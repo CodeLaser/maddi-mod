@@ -87,6 +87,15 @@ import io.codelaser.maddi.modification.prepwork.io.LoadAnalysisResults;
  * exactly why the annotated API contracts the unconditional form — see the long note in
  * {@code maddi-aapi-archive/.../libs/kotlin/Kotlin.java}, which records what that choice gives up.
  * <p>
+ * <h2>The getters</h2>
+ * {@code slot.value} is a read of {@code kotlin.Lazy}'s {@code value} on the field {@code slot}, a field of another
+ * object, so {@code get()} is no getter (CodeLaser/maddi-mod#86): its independence is computed from what it returns,
+ * no longer from the formal {@code T} of {@code Lazy.value}, which made all three {@code INDEPENDENT_HC}. Over
+ * {@code Lazy<String>} the result is a {@code String}: {@code INDEPENDENT}, as {@code b.JavaHolder.get()} over
+ * {@code b.Lazy<String>} has always been. Over {@code Lazy<StringBuilder>} it is the {@code StringBuilder} the holder
+ * keeps, and the holder wrote that type argument on its own field, so the object is its accessible content (#159):
+ * {@code DEPENDENT}.
+ * <p>
  * <h2>kotlin.Lazy is contracted now, and the fix was in the registry</h2>
  * The {@code kotlin.Lazy} row reads {@code IMMUTABLE_HC} because
  * {@code maddi-aapi-archive/.../libs/kotlin/Kotlin.java} says so ({@code c39524c32}). It did not, for a while:
@@ -121,17 +130,17 @@ public class TestKotlinLazyVsJavaLazy {
             a.KotlinDelegated  type=IMMUTABLE_HC  eventual=<not eventual>
                 field n : Type int
                 field expensive$delegate : Type kotlin.Lazy<String>
-                method getExpensive/0  independent=INDEPENDENT_HC  eventual=<not eventual>
+                method getExpensive/0  independent=INDEPENDENT  eventual=<not eventual>
                 ANNOTATIONS SEEN: []
             a.KotlinExplicit  type=IMMUTABLE_HC  eventual=<not eventual>
                 field n : Type int
                 field slot : Type kotlin.Lazy<String>
-                method get/0  independent=INDEPENDENT_HC  eventual=<not eventual>
+                method get/0  independent=INDEPENDENT  eventual=<not eventual>
                 ANNOTATIONS SEEN: []
             a.KotlinMutable  type=FINAL_FIELDS  eventual=@Immutable(hc=true)(after="slot")
                 field n : Type int
                 field slot : Type kotlin.Lazy<StringBuilder>
-                method get/0  independent=INDEPENDENT_HC  eventual=<not eventual>
+                method get/0  independent=DEPENDENT  eventual=<not eventual>
                 ANNOTATIONS SEEN: []
             b.JavaHolder  type=FINAL_FIELDS  eventual=@Immutable(hc=true)(after="slot")
                 field n : Type int
