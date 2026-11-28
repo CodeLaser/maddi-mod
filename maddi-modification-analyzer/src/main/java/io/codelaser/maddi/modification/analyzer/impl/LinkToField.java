@@ -169,6 +169,7 @@ class LinkToField {
     private static final boolean NO_OBJECT_GRAPH_INDEP = Gate.isSet("NOOBJECTGRAPHINDEP");
 
     private static final boolean NO_OG_CONTAINS_FIELD = Gate.isSet("NOOGCONTAINSFIELD");
+    private static final boolean NO_COULD_MEMBER = Gate.isSet("NOCOULDMEMBER");
 
     /**
      * Whether {@code variable} (or the variable at the root of its field chain) is a parameter of a method that
@@ -246,11 +247,14 @@ class LinkToField {
             // variant (a pass set) is an exception list, TypeModIndyAnalyzerImpl.withDependentExceptions
             return primaryTo.parameterizedType();
         }
-        if (link.linkNature().equals(LinkNatureImpl.CONTAINS_AS_MEMBER)) {
-            // 0:element ∋ this.set.§cs
+        if (link.linkNature().equals(LinkNatureImpl.CONTAINS_AS_MEMBER)
+            || !NO_COULD_MEMBER && link.linkNature().equals(LinkNatureImpl.COULD_CONTAIN_AS_MEMBER)) {
+            // 0:element ∋ this.set.§cs; 'r.§$s ∋? this.first', a list that may hold the field's object (fernflower's
+            // Statement.getReversePostOrderList, filled from a local stack). Gate NOCOULDMEMBER
             return link.to().parameterizedType();
         }
-        if (link.linkNature().equals(LinkNatureImpl.IS_ELEMENT_OF)) {
+        if (link.linkNature().equals(LinkNatureImpl.IS_ELEMENT_OF)
+            || !NO_COULD_MEMBER && link.linkNature().equals(LinkNatureImpl.COULD_BE_ELEMENT_OF)) {
             //getFile∈this._mruFileList.§es
             return link.from().parameterizedType();
         }
