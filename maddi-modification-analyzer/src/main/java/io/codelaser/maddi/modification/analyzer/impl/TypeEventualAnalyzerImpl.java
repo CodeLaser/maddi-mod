@@ -2531,7 +2531,9 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
         TypeInfo member = fieldInfo.owner();
         TypeInfo fieldType = fieldInfo.type().bestTypeInfo();
         if (fieldType == null) return false;
-        if (isEventuallyImmutableFieldType(member, fieldType)) return true;
+        if (isEventuallyImmutableFieldType(member, fieldType)) {
+            return NO_WRITTEN_ARGS_COMMIT || writtenArgumentsCommit(member, fieldInfo.type(), 0);
+        }
         if (siteDebug()) ecsite("fieldHolds refusal for " + fieldInfo.name() + ": type "
                 + fieldType.fullyQualifiedName() + " not committable for member " + member.simpleName());
         if (!immutableOf(fieldType).isAtLeastImmutableHC()) return false; // the wrapper read must not itself modify
@@ -2540,6 +2542,35 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
             if (argType != null && isEventuallyImmutableFieldType(member, argType)) return true;
         }
         return false;
+    }
+
+    /*
+     #159, the holder's view, after the mark: a type argument the holder writes on its own field is its accessible
+     content ('Lazy<StringBuilder> slot': the StringBuilder), not the wrapper's hidden content. The wrapper committing
+     (kotlin.Lazy, @Immutable(hc=true); an eventually immutable b.Lazy after its mark) freezes the wrapper, not that
+     content: the field commits only when each written argument does too -- immutable (hc, its own written arguments
+     committing), or eventually immutable as the walk judges a field type. A type parameter, Object or a wildcard is
+     hidden content. TestKotlinLazyVsJavaLazy's KotlinMutable: '@Immutable(hc=true)(after="slot")' while get() hands
+     out the StringBuilder (dependent, CodeLaser/maddi-mod#86). Gate NOWRITTENARGSCOMMIT: the wrapper alone.
+     */
+    private static final boolean NO_WRITTEN_ARGS_COMMIT = Gate.isSet("NOWRITTENARGSCOMMIT");
+
+    private boolean writtenArgumentsCommit(TypeInfo member, ParameterizedType type, int depth) {
+        if (depth > MAX_HARMLESS_DEPTH) return false;
+        for (ParameterizedType arg : type.parameters()) {
+            if (arg.typeParameter() != null || arg.wildcard() != null && arg.typeInfo() == null) continue;
+            TypeInfo argType = arg.bestTypeInfo();
+            if (argType == null || argType.isJavaLangObject()) continue;
+            Value.Immutable immutable = immutableOf(argType);
+            if (immutable.isImmutable()) continue;
+            if (immutable.isAtLeastImmutableHC() && writtenArgumentsCommit(member, arg, depth + 1)) continue;
+            if (eventuallyImmutable(argType).isEventual()
+                || eventualCluster.treatAsEventuallyImmutable(member, argType, eventuallyImmutable(argType))) {
+                if (writtenArgumentsCommit(member, arg, depth + 1)) continue;
+            }
+            return false;
+        }
+        return true;
     }
 
     // positive cache only: wrapper stability becomes provable monotonically as callee verdicts decide

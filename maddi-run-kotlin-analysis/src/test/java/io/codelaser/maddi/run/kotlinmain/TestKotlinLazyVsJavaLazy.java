@@ -64,11 +64,15 @@ import io.codelaser.maddi.modification.prepwork.io.LoadAnalysisResults;
  * that claim is checked rather than asserted.
  * <p>
  * <h2>What the run says</h2>
- * <b>The equivalence holds, and over a mutable payload it is exact.</b> {@code a.KotlinMutable} and
- * {@code b.JavaHolder} are the same shape over two unrelated {@code Lazy} types — one from the Kotlin
- * standard library, one compiled from source here — and both come out {@code @FinalFields} unconditionally
- * and {@code @Immutable(hc=true)(after="slot")}. Not "both immutable in some sense": the same verdict, at the
- * same precision, on the same lattice. That is the cross-language claim §12.6 rests on.
+ * <b>The two holders agree unconditionally, and the payload decides what comes after the mark.</b>
+ * {@code a.KotlinMutable} and {@code b.JavaHolder} are the same shape over two unrelated {@code Lazy} types — one
+ * from the Kotlin standard library, one compiled from source here — and both come out {@code @FinalFields}
+ * unconditionally. {@code b.JavaHolder} holds a {@code Lazy<String>} and is {@code @Immutable(hc=true)(after="slot")}:
+ * once the value is computed, nothing it hands out can change. {@code a.KotlinMutable} holds a
+ * {@code Lazy<StringBuilder>} and gets no eventual verdict: the holder wrote {@code StringBuilder} on its own field,
+ * so the builder is its accessible content (CodeLaser/maddi-mod#159), {@code get()} hands it out ({@code DEPENDENT}),
+ * and no mark freezes a {@code StringBuilder}. The wrapper committing is not enough; what the holder put in it must
+ * commit too (gate NOWRITTENARGSCOMMIT).
  * <p>
  * Over an <em>immutable</em> payload the Kotlin side goes one better. {@code a.KotlinExplicit} and
  * {@code a.KotlinDelegated} hold a {@code Lazy<String>} and are {@code IMMUTABLE_HC}, unconditionally. Not plain
@@ -137,7 +141,7 @@ public class TestKotlinLazyVsJavaLazy {
                 field slot : Type kotlin.Lazy<String>
                 method get/0  independent=INDEPENDENT  eventual=<not eventual>
                 ANNOTATIONS SEEN: []
-            a.KotlinMutable  type=FINAL_FIELDS  eventual=@Immutable(hc=true)(after="slot")
+            a.KotlinMutable  type=FINAL_FIELDS  eventual=<not eventual>
                 field n : Type int
                 field slot : Type kotlin.Lazy<StringBuilder>
                 method get/0  independent=DEPENDENT  eventual=<not eventual>
