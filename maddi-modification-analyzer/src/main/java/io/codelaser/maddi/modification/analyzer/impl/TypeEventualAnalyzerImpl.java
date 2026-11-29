@@ -997,7 +997,8 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
                                           && dv.arrayExpression() != null
                                           && referencesRootOrTracked(walk, dv.arrayExpression(), localContext.commit());
                 boolean capture = a.variableTarget() instanceof FieldReference
-                                  && referencesRootOrTracked(walk, a.value(), localContext.commit());
+                                  && referencesRootOrTracked(walk, a.value(), localContext.commit())
+                                  && !harmlessStore(a);
                 boolean rebind = walk.isRoot(a.variableTarget()) && !rootFieldInitialization(walk, methodInfo, a);
                 if (capture && pi != null) {
                     Set<String> captured = capturedParameterLabels(walk, methodInfo, pi, a);
@@ -1050,6 +1051,14 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
      */
     private static final boolean NO_FIELD_EUP = Gate.isSet("NOFIELDEUP");
     private static final boolean NO_ECI_EUP = Gate.isSet("NOECIEUP");
+
+    /** §10: storing a value no one can modify through (an int, a String: ParameterizedTypeImpl.hashCode caching
+     *  a hash computed from typeInfo) is no capture. Gate NOFIELDEUP: every root-derived store is. */
+    private boolean harmlessStore(Assignment a) {
+        if (NO_FIELD_EUP) return false;
+        ParameterizedType type = a.value().parameterizedType();
+        return type != null && valueIsHarmless(type);
+    }
 
     /** The euf root's own initialization: {@code this.g = ..} in a constructor of {@code g}'s owner. */
     private static boolean rootFieldInitialization(WalkRoot walk, MethodInfo methodInfo, Assignment a) {

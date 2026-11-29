@@ -57,6 +57,9 @@ public class TestEventuallyUnmodifiedField extends CommonTest {
                 Holder(T t) { this(t, 0); }
                 private Holder(T t, int x) { this.t = t; }
                 int size() { return t.data().length(); }
+                // storing an int computed from t is no capture of t
+                private int cached;
+                int cache() { cached = t.data().length(); return cached; }
               }
               // the class's own code commits ANOTHER instance's captured T: a transition, which no label excuses
               static class Poker {
