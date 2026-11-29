@@ -32,8 +32,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -56,6 +58,7 @@ import io.codelaser.maddi.cst.api.expression.MethodReference;
 import io.codelaser.maddi.cst.api.expression.Negation;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
+import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -874,14 +877,15 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
                 Value.Bool calleeNonMod = mc.methodInfo().analysis()
                         .getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
                 boolean calleeModifies = calleeNonMod == null || calleeNonMod.isFalse();
+                Boolean narrowed = narrowedModifies(mc);
                 if (EventualCluster.ENABLED) {
                     // the site-level modification view must not be more optimistic than the dispatch
                     // closure (the ∅-enm gap, 2026-07-23): a contract-non-modifying ABSTRACT callee
                     // (Comparable.compareTo, Object.equals) whose implementations honestly modify
                     // pre-mark (ExpressionImpl.compareTo forces lazy inspection) still demands the
                     // receiver's labels, exactly as if the honest implementation were called directly
-                    Set<String> excused = commitExcusedLabels(walk, mc,
-                            calleeModifies || implementationHonestlyModifies(mc.methodInfo()), localContext);
+                    Set<String> excused = commitExcusedLabels(walk, mc, narrowed != null ? narrowed
+                            : calleeModifies || implementationHonestlyModifies(mc.methodInfo()), localContext);
                     if (excused == null) {
                         bail[0] = true;
                         return false;
@@ -1028,6 +1032,7 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
                 Value.Bool calleeNonMod = mc.methodInfo().analysis()
                         .getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
                 boolean calleeModifies = calleeNonMod == null || calleeNonMod.isFalse();
+                if (Boolean.FALSE.equals(narrowedModifies(mc))) calleeModifies = false;
                 Set<String> excused = commitExcusedLabels(walk, mc, calleeModifies, localContext);
                 if (excused == null) {
                     if (siteDebug()) ecsite("rooted walk bail: call " + mc.methodInfo().fullyQualifiedName()
@@ -1185,7 +1190,7 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
         }
         if (object instanceof MethodCall inner) {
             // the chained step (getLeft/getRight/get) must itself be non-modifying, and rooted in an own field
-            if (!isNonModifyingRead(inner.methodInfo())) return null;
+            if (!isNonModifyingRead(inner.methodInfo()) && !Boolean.FALSE.equals(narrowedModifies(inner))) return null;
             return receiverAfterLabels(typeInfo, inner.object());
         }
         return null;
@@ -1226,8 +1231,7 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
                     if (siteDebug()) ecsite("self-call excused: " + mc.methodInfo().name());
                 } else {
                     // root.<accessor>() forward: the accessor itself must be eventually-non-modifying
-                    Set<String> enm = mc.methodInfo().analysis()
-                            .getOrDefault(EVENTUALLY_NON_MODIFYING_METHOD, ValueImpl.SetOfStringsImpl.EMPTY_SET).set();
+                    Set<String> enm = callEnm(mc);
                     if (enm.isEmpty()) return null;
                     labels.addAll(enm);
                 }
@@ -1682,13 +1686,11 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
                 // eventually-non-modifying, and contributes its labels. A direct SELF-call is exempt from
                 // the empty-enm bail: its excuse set is the one under computation (write-once, in flight)
                 // -- the fixpoint hypothesis -- and the result still runs the handed-on gauntlet below.
-                if (!isNonModifyingRead(mc.methodInfo())) {
+                if (!isNonModifyingRead(mc.methodInfo()) && !Boolean.FALSE.equals(narrowedModifies(mc))) {
                     if (EventualCluster.ENABLED && walk.isSelfCall(mc)) {
                         if (siteDebug()) ecsite("self-call excused (value): " + mc.methodInfo().name());
                     } else {
-                        Set<String> enm = mc.methodInfo().analysis()
-                                .getOrDefault(EVENTUALLY_NON_MODIFYING_METHOD, ValueImpl.SetOfStringsImpl.EMPTY_SET)
-                                .set();
+                        Set<String> enm = callEnm(mc);
                         if (enm.isEmpty()) return null;
                         acc.addAll(enm);
                     }
@@ -1719,7 +1721,8 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
                 // derives from; the value commits after their labels. A result linked to no root field (a fresh
                 // map built from the argument: CommonType.makeHierarchy) keeps its ∅ -- labelling it root-derived
                 // made a lambda capturing it bail (CommonType.commonType lost its promise on the first attempt).
-                if (EventualCluster.ENABLED && acc.isEmpty() && isNonModifyingRead(mc.methodInfo())
+                if (EventualCluster.ENABLED && acc.isEmpty()
+                    && (isNonModifyingRead(mc.methodInfo()) || Boolean.FALSE.equals(narrowedModifies(mc)))
                     && !factoryCall(mc)) {
                     Set<String> derived = accessorResultLabels(walk, mc.methodInfo());
                     if (!derived.isEmpty()) {
@@ -2722,6 +2725,130 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
 
     /** Non-modifying by its own verdict, or -- for a jar accessor whose verdict was never materialized --
      *  because it is declared on an immutable type, whose methods cannot modify anything (e.g. Either.getRight). */
+    /*
+     spec-eventually-unmodified-parameter §11, dispatch narrowing (eventual layer only). An abstract callee's
+     verdict is the union over all its implementations; on a receiver whose declared type R is narrower than the
+     callee's declaring type, only the implementations that dispatch selects for the program's concrete classes
+     below R can run: typeInfo.fullyQualifiedName() reaches TypeInfoImpl's, never MethodInfoImpl's. Closed world
+     over the program's classes, as IMPLEMENTATIONS itself (a library class cannot extend a program type); no
+     narrowing for a non-program R, a functional interface at or below R (lambdas), or a class whose dispatch
+     lands on no concrete class method (a default method). Gate NODISPATCHNARROW.
+     */
+    private static final boolean NO_DISPATCH_NARROW = Gate.isSet("NODISPATCHNARROW");
+    private volatile Set<TypeInfo> programTypes = Set.of();
+    private volatile List<TypeInfo> programClasses = List.of();
+    private final Map<MethodInfo, Map<TypeInfo, Optional<List<MethodInfo>>>> coneCache = new ConcurrentHashMap<>();
+
+    /** The program's types, anonymous and local classes included; called once per analysis, before its first
+     *  iteration. */
+    public void noteProgram(List<Info> analysisOrder) {
+        Set<TypeInfo> primaries = new LinkedHashSet<>();
+        for (Info info : analysisOrder) {
+            if (info instanceof TypeInfo t) primaries.add(t.primaryType());
+        }
+        Set<TypeInfo> types = new HashSet<>();
+        List<TypeInfo> classes = new ArrayList<>();
+        for (TypeInfo primary : primaries) {
+            primary.recursiveSubTypeStreamIncludingLocal().forEach(t -> {
+                if (types.add(t) && !t.isInterface() && !t.isAbstract()) classes.add(t);
+            });
+        }
+        programTypes = types;
+        programClasses = classes;
+        coneCache.clear();
+    }
+
+    /** The implementations dispatch can select at this call, or null when no narrowing applies. */
+    private List<MethodInfo> dispatchCone(MethodCall mc) {
+        if (NO_DISPATCH_NARROW || !EventualCluster.ENABLED) return null;
+        MethodInfo m = mc.methodInfo();
+        if (!m.isAbstract() || mc.object() == null) return null;
+        ParameterizedType rt = mc.object().parameterizedType();
+        if (rt == null || rt.arrays() > 0 || rt.typeParameter() != null) return null;
+        TypeInfo r = rt.typeInfo();
+        if (r == null || r == m.typeInfo() || !programTypes.contains(r)) {
+            if (siteDebug()) ecsite("no narrowing of " + m.name() + ": receiver " + r + " program="
+                                    + (r != null && programTypes.contains(r)) + " (" + programTypes.size() + ")");
+            return null;
+        }
+        return coneCache.computeIfAbsent(m, k -> new ConcurrentHashMap<>())
+                .computeIfAbsent(r, k -> Optional.ofNullable(computeCone(m, r))).orElse(null);
+    }
+
+    private List<MethodInfo> computeCone(MethodInfo m, TypeInfo r) {
+        for (TypeInfo t : programTypes) {
+            if (t.isInterface() && t.isFunctionalInterface() && (t == r || isAncestorType(r, t))) {
+                if (siteDebug()) ecsite("no narrowing of " + m.name() + ": functional interface " + t);
+                return null;
+            }
+        }
+        Set<MethodInfo> cone = new LinkedHashSet<>();
+        for (TypeInfo c : programClasses) {
+            if (c != r && !isAncestorType(r, c)) continue;
+            MethodInfo target = dispatchTarget(c, m);
+            if (target == null) {
+                if (siteDebug()) ecsite("no narrowing of " + m.name() + ": no class method in " + c);
+                return null;
+            }
+            cone.add(target);
+        }
+        return cone.isEmpty() ? null : List.copyOf(cone);
+    }
+
+    /** The concrete method a call of {@code m} on an instance of class {@code c} runs, along {@code c}'s superclass
+     *  chain; null when no class there implements it (a default method). */
+    private static MethodInfo dispatchTarget(TypeInfo c, MethodInfo m) {
+        TypeInfo t = c;
+        while (t != null && !t.isJavaLangObject()) {
+            for (MethodInfo mi : t.methods()) {
+                if (!mi.isAbstract() && (mi == m || mi.overrides().contains(m))) return mi;
+            }
+            ParameterizedType parent = t.parentClass();
+            t = parent == null ? null : parent.typeInfo();
+        }
+        return null;
+    }
+
+    /** null when no narrowing applies; else whether an implementation in the receiver's dispatch cone may modify
+     *  (an undecided one counts as modifying) */
+    private Boolean narrowedModifies(MethodCall mc) {
+        List<MethodInfo> cone = dispatchCone(mc);
+        if (cone == null) return null;
+        for (MethodInfo mi : cone) {
+            Value.Bool nm = mi.analysis().getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+            if (nm == null || nm.isFalse()) return true;
+        }
+        if (siteDebug()) ecsite("dispatch narrowed " + mc.methodInfo().fullyQualifiedName() + " on "
+                                + mc.object().parameterizedType().typeInfo().simpleName() + ": non-modifying");
+        return false;
+    }
+
+    /** The callee's eventual non-modification at this call: its own, or the union over the receiver's dispatch
+     *  cone (each modifying implementation must carry labels) */
+    private Set<String> callEnm(MethodCall mc) {
+        Set<String> enm = mc.methodInfo().analysis()
+                .getOrDefault(EVENTUALLY_NON_MODIFYING_METHOD, ValueImpl.SetOfStringsImpl.EMPTY_SET).set();
+        if (!enm.isEmpty()) return enm;
+        List<MethodInfo> cone = dispatchCone(mc);
+        if (siteDebug()) ecsite("callEnm " + mc.methodInfo().name() + " cone=" + cone);
+        if (cone == null) return enm;
+        Set<String> acc = new HashSet<>();
+        for (MethodInfo mi : cone) {
+            Value.Bool nm = mi.analysis().getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+            if (nm != null && nm.isTrue()) continue;
+            Set<String> e = mi.analysis()
+                    .getOrDefault(EVENTUALLY_NON_MODIFYING_METHOD, ValueImpl.SetOfStringsImpl.EMPTY_SET).set();
+            if (e.isEmpty()) {
+                if (siteDebug()) ecsite("dispatch cone member without labels: " + mi.fullyQualifiedName());
+                return Set.of();
+            }
+            acc.addAll(e);
+        }
+        if (siteDebug()) ecsite("dispatch narrowed enm " + mc.methodInfo().fullyQualifiedName() + " -> "
+                                + new TreeSet<>(acc));
+        return acc;
+    }
+
     private boolean isNonModifyingRead(MethodInfo methodInfo) {
         Value.Bool nm = methodInfo.analysis().getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
         if (nm != null) return nm.isTrue();

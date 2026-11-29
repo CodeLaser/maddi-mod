@@ -440,3 +440,36 @@ excuses `this` after the labels in `euf(IsAssignableFrom.target)`.
   - Gate-off and `EVENTUALCLUSTER`-off: dormant.
 - Dogfood: `TestEventualRatchet` passes with ECI links on (no `NOECILINKS`), keystones at or above
   `@Immutable(hc=true)` after the mark.
+
+---
+
+## 11. Dispatch narrowing in the eventual walks (2026-11-29)
+
+**Status: implemented in the eventual layer only, gate `NODISPATCHNARROW` (inside `EVENTUALCLUSTER`).**
+
+An abstract method's verdict is the union over all its implementations. `ParameterizedTypeImpl`'s euf walk
+for `typeInfo` (§10) gave up on `typeInfo.fullyQualifiedName()` and `typeInfo.asParameterizedType()`: the
+callees are `Info.fullyQualifiedName()` and `NamedType.asParameterizedType()`, modifying because
+`MethodInfoImpl`'s and `TypeParameterImpl`'s implementations are. On a receiver whose declared type is
+`TypeInfo`, only `TypeInfoImpl`'s implementations can run, and they are non-modifying.
+
+- **The cone.** For a call of abstract `m` on a receiver of declared type `R` (`R` narrower than `m`'s
+  declaring type): the methods that dispatch selects for every concrete class of the program at or below
+  `R`, walking each class's superclass chain to the first concrete override of `m`. The program's classes
+  include anonymous and local classes; the list is taken once per analysis from the analysis order.
+- **No narrowing** when `R` is not a program type (library implementations unknown), when a functional
+  interface sits at or below `R` (lambdas and method references implement it without a class), when a class's
+  chain has no concrete override (a default method), or when the cone is empty.
+- **The verdict.** Non-modifying when every cone method is; otherwise the eventual excuse is the union of the
+  cone methods' enm, each modifying one carrying labels (implementation field names, the abstract-union
+  convention).
+- **Soundness.** Closed world over the program's classes, the same assumption `IMPLEMENTATIONS` makes; a
+  library class cannot extend a program type.
+- **Where.** The receiver-call sites of the commit walks: the enm visitor, the rooted walk (eup, euf), the
+  root-accessor value position, and the committed-receiver chain. In the rooted walk narrowing only ever
+  turns a call non-modifying, so no existing promise is lost.
+- **Not here: the plain layer.** The link engine, the fixpoint and the reachability pass keep the union, so
+  plain modification verdicts are unchanged. Narrowing there (per call-site dispatch in summaries, per
+  receiver-type nodes in the reachability graph) is a separate decision.
+
+Unit pin: `TestDispatchNarrowing`.

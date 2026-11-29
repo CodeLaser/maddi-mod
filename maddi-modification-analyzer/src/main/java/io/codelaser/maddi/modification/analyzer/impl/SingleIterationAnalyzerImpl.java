@@ -458,6 +458,9 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             churnPass.set(0);
             summaryHistory.clear();
             firstCaught.clear();
+            // the eventual layer's dispatch narrowing needs the whole program's classes (spec-eventually-
+            // unmodified-parameter §11)
+            if (typeEventualAnalyzer instanceof TypeEventualAnalyzerImpl tea) tea.noteProgram(analysisOrder);
         }
         churnPass.incrementAndGet();
         linkComputer.reset();
