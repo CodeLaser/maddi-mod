@@ -62,6 +62,7 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.statement.AssertStatement;
 import io.codelaser.maddi.cst.api.statement.Block;
+import io.codelaser.maddi.cst.api.statement.ExplicitConstructorInvocation;
 import io.codelaser.maddi.cst.api.statement.ForEachStatement;
 import io.codelaser.maddi.cst.api.statement.IfElseStatement;
 import io.codelaser.maddi.cst.api.statement.LocalTypeDeclaration;
@@ -1696,8 +1697,19 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
     }
 
     /** The constructor's capture map, field name -> parameter, computed syntactically ({@code this.f = pi};
-     *  the {@code PARAMETER_ASSIGNED_TO_FIELD} property is not reliably present on source constructors). */
+     *  the {@code PARAMETER_ASSIGNED_TO_FIELD} property is not reliably present on source constructors). A
+     *  delegating {@code this(..)}/{@code super(..)} contributes the target constructor's captures, mapped back
+     *  through the arguments: a field captured there from a bare parameter of this constructor is captured here
+     *  too. Without that, every field of a delegating constructor read as fresh-owned state, and the wrapper fold
+     *  dropped its labels as vacuous (gate NOECICAPTURES). */
     private static Map<String, ParameterInfo> ctorCaptures(MethodInfo constructor) {
+        return ctorCaptures(constructor, 0);
+    }
+
+    private static final boolean NO_ECI_CAPTURES = Gate.isSet("NOECICAPTURES");
+    private static final int MAX_DELEGATION_DEPTH = 8;
+
+    private static Map<String, ParameterInfo> ctorCaptures(MethodInfo constructor, int depth) {
         Map<String, ParameterInfo> map = new HashMap<>();
         if (constructor.methodBody().isEmpty()) return map;
         constructor.methodBody().visit(e -> {
@@ -1705,6 +1717,17 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
                 && a.variableTarget() instanceof FieldReference fr && fr.scopeIsThis()
                 && a.value() instanceof VariableExpression ve && ve.variable() instanceof ParameterInfo pi) {
                 map.put(fr.fieldInfo().name(), pi);
+            }
+            if (!NO_ECI_CAPTURES && e instanceof ExplicitConstructorInvocation eci && !eci.isSynthetic()
+                && depth < MAX_DELEGATION_DEPTH) {
+                List<Expression> args = eci.parameterExpressions();
+                ctorCaptures(eci.methodInfo(), depth + 1).forEach((field, targetParam) -> {
+                    if (targetParam.index() < args.size()
+                        && args.get(targetParam.index()) instanceof VariableExpression ve
+                        && ve.variable() instanceof ParameterInfo pi) {
+                        map.put(field, pi);
+                    }
+                });
             }
             return true;
         });
