@@ -30,6 +30,7 @@ import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.EventualCluster;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
+import io.codelaser.maddi.modification.analyzer.impl.TypeEventualAnalyzerImpl;
 
 /**
  * Dispatch narrowing (spec-eventually-unmodified-parameter §11): {@code Named.name()} is modifying as the union
@@ -74,7 +75,9 @@ public class TestDispatchNarrowing extends CommonTest {
     @Test
     public void test() {
         boolean saved = EventualCluster.ENABLED;
+        boolean savedNarrow = TypeEventualAnalyzerImpl.DISPATCH_NARROW;
         EventualCluster.ENABLED = true;
+        TypeEventualAnalyzerImpl.DISPATCH_NARROW = true; // opt-in until the plain layer narrows too
         try {
             TypeInfo B = javaInspector.parse("B", INPUT);
             new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
@@ -86,6 +89,7 @@ public class TestDispatchNarrowing extends CommonTest {
             assertEquals(Set.of(), eup(helper, "lenNamed"));
         } finally {
             EventualCluster.ENABLED = saved;
+            TypeEventualAnalyzerImpl.DISPATCH_NARROW = savedNarrow;
         }
     }
 }

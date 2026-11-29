@@ -446,7 +446,12 @@ excuses `this` after the labels in `euf(IsAssignableFrom.target)`.
 
 ## 11. Dispatch narrowing in the eventual walks (2026-11-29)
 
-**Status: implemented in the eventual layer only, gate `NODISPATCHNARROW` (inside `EVENTUALCLUSTER`).**
+**Status: implemented in the eventual layer only, opt-in `DISPATCHNARROW` (inside `EVENTUALCLUSTER`).** Narrowing
+the eventual layer alone leaves an excuse empty where the plain layer, still taking the union, says modifying:
+`AssignmentImpl.parameterizedType()` is `target.parameterizedType()`, non-modifying on a `VariableExpression`
+receiver, so its walk finds nothing to excuse, the empty set is never written, and `Expression.parameterizedType()`
+loses its abstract union (`TestEventualRatchet` drops `Expression`). Recomputing such an excuse without narrowing
+made it worse (`Info`, `MethodInfo`, 3 of 3 runs). On by default once the plain layer narrows too.
 
 An abstract method's verdict is the union over all its implementations. `ParameterizedTypeImpl`'s euf walk
 for `typeInfo` (§10) gave up on `typeInfo.fullyQualifiedName()` and `typeInfo.asParameterizedType()`: the

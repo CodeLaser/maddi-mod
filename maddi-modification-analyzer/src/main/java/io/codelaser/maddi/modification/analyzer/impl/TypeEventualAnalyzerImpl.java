@@ -2732,9 +2732,12 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
      below R can run: typeInfo.fullyQualifiedName() reaches TypeInfoImpl's, never MethodInfoImpl's. Closed world
      over the program's classes, as IMPLEMENTATIONS itself (a library class cannot extend a program type); no
      narrowing for a non-program R, a functional interface at or below R (lambdas), or a class whose dispatch
-     lands on no concrete class method (a default method). Gate NODISPATCHNARROW.
+     lands on no concrete class method (a default method). Opt-in: DISPATCHNARROW.
      */
-    private static final boolean NO_DISPATCH_NARROW = Gate.isSet("NODISPATCHNARROW");
+    // opt-in (DISPATCHNARROW, presence): narrowing the eventual layer alone leaves excuses empty where the plain
+    // layer, still taking the union, says modifying (AssignmentImpl.parameterizedType(): Expression drops in
+    // TestEventualRatchet); on by default once the plain layer narrows too. Settable for tests.
+    public static boolean DISPATCH_NARROW = System.getenv("DISPATCHNARROW") != null;
     private volatile Set<TypeInfo> programTypes = Set.of();
     private volatile List<TypeInfo> programClasses = List.of();
     private final Map<MethodInfo, Map<TypeInfo, Optional<List<MethodInfo>>>> coneCache = new ConcurrentHashMap<>();
@@ -2760,7 +2763,7 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
 
     /** The implementations dispatch can select at this call, or null when no narrowing applies. */
     private List<MethodInfo> dispatchCone(MethodCall mc) {
-        if (NO_DISPATCH_NARROW || !EventualCluster.ENABLED) return null;
+        if (!DISPATCH_NARROW || !EventualCluster.ENABLED) return null;
         MethodInfo m = mc.methodInfo();
         if (!m.isAbstract() || mc.object() == null) return null;
         ParameterizedType rt = mc.object().parameterizedType();
