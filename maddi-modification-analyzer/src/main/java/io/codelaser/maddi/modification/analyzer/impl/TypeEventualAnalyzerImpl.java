@@ -225,7 +225,10 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
         // twin of the loop above -- the same commit walk, rooted in a parameter instead of this. Entirely under
         // the gate: nothing here runs, and nothing is written, without EVENTUALCLUSTER.
         if (EventualCluster.ENABLED) {
-            for (MethodInfo methodInfo : typeInfo.methods()) {
+            // spec §10: a constructor's parameter earns a promise too (capture, delegation)
+            List<MethodInfo> eupMethods = NO_FIELD_EUP ? typeInfo.methods()
+                    : typeInfo.constructorAndMethodStream().toList();
+            for (MethodInfo methodInfo : eupMethods) {
                 for (ParameterInfo pi : methodInfo.parameters()) {
                     if (pi.analysis().haveAnalyzedValueFor(EVENTUALLY_UNMODIFIED_PARAMETER)) continue;
                     eventualCluster.setDebugContext("eup " + pi.fullyQualifiedName());
@@ -960,16 +963,34 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
             if (siteDebug()) ecsite("eup guard: no pType");
             return null;
         }
-        WalkRoot walk = WalkRoot.ofParameter(typeInfo, pType, pi);
+        return rootedBodyLabels(WalkRoot.ofParameter(typeInfo, pType, pi), methodInfo, pi);
+    }
+
+    /**
+     * The body walk shared by the eup walk (root = {@code pi}) and the euf walk (root = a field, {@code pi} null;
+     * spec §10): every modification site rooted in the root must be excused; the union of the labels, or null on
+     * a site no label excuses.
+     */
+    private Set<String> rootedBodyLabels(WalkRoot walk, MethodInfo methodInfo, ParameterInfo pi) {
         LocalContext localContext = buildLocalContext(walk, methodInfo);
         Set<String> labels = new HashSet<>();
         boolean[] bail = {false};
         methodInfo.methodBody().visit(e -> {
             if (bail[0]) return false;
+            if (e instanceof ExplicitConstructorInvocation eci) {
+                Set<String> delegated = delegatedLabels(walk, eci, pi, localContext);
+                if (delegated == null) {
+                    bail[0] = true;
+                    return false;
+                }
+                labels.addAll(delegated);
+                return true;
+            }
             if (e instanceof Assignment a) {
-                // rebinding the parameter breaks the rooting; a store through a p-rooted face (p.f = x,
-                // p.f[i] = x) is a modification no label excuses; and storing a p-derived value into a field
-                // of any object is capture the walk does not track -- all conservative bails
+                // rebinding the root breaks the rooting (the euf root's own initialization in its owner's
+                // constructor excepted); a store through a root-rooted face (p.f = x, p.f[i] = x) is a
+                // modification no label excuses; and storing a root-derived value into a field of any object
+                // is capture -- tracked only for a constructor storing its parameter in an own field (§10.4)
                 boolean targetRooted = a.variableTarget() instanceof FieldReference fr
                                        && fr.scope() != null && referencesRootOrTracked(walk, fr.scope(), localContext.commit())
                                        || a.variableTarget() instanceof DependentVariable dv
@@ -977,13 +998,23 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
                                           && referencesRootOrTracked(walk, dv.arrayExpression(), localContext.commit());
                 boolean capture = a.variableTarget() instanceof FieldReference
                                   && referencesRootOrTracked(walk, a.value(), localContext.commit());
-                if (pi.equals(a.variableTarget()) || targetRooted || capture) {
+                boolean rebind = walk.isRoot(a.variableTarget()) && !rootFieldInitialization(walk, methodInfo, a);
+                if (capture && pi != null) {
+                    Set<String> captured = capturedParameterLabels(walk, methodInfo, pi, a);
+                    if (captured != null) {
+                        labels.addAll(captured);
+                        capture = false;
+                    }
+                }
+                if (rebind || targetRooted || capture) {
+                    if (siteDebug()) ecsite("rooted walk bail: assignment to " + a.variableTarget()
+                                            + " in " + methodInfo.fullyQualifiedName());
                     bail[0] = true;
                     return false;
                 }
             }
             if (e instanceof ConstructorCall cc) {
-                // capture of p-derived arguments into a fresh object: value-position discipline at the site
+                // capture of root-derived arguments into a fresh object: value-position discipline at the site
                 Set<String> excused = commitLabels(walk, cc, localContext);
                 if (excused == null) {
                     bail[0] = true;
@@ -998,6 +1029,8 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
                 boolean calleeModifies = calleeNonMod == null || calleeNonMod.isFalse();
                 Set<String> excused = commitExcusedLabels(walk, mc, calleeModifies, localContext);
                 if (excused == null) {
+                    if (siteDebug()) ecsite("rooted walk bail: call " + mc.methodInfo().fullyQualifiedName()
+                                            + " in " + methodInfo.fullyQualifiedName());
                     bail[0] = true;
                     return false;
                 }
@@ -1007,6 +1040,103 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
         });
         return bail[0] ? null : labels;
     }
+
+    /*
+     spec-eventually-unmodified-parameter §10: capture. A constructor that stores its parameter in a private final
+     field of its own class leaves the argument unmodified once the labels end the modifications that class's code
+     performs through that field, on any instance (euf); a delegating this(..)/super(..) passes the target
+     constructor's promise on. Gate NOFIELDEUP: capture bails, constructors earn no promise (as before);
+     NOECIEUP: a this(..)/super(..) handing on a root-derived argument bails.
+     */
+    private static final boolean NO_FIELD_EUP = Gate.isSet("NOFIELDEUP");
+    private static final boolean NO_ECI_EUP = Gate.isSet("NOECIEUP");
+
+    /** The euf root's own initialization: {@code this.g = ..} in a constructor of {@code g}'s owner. */
+    private static boolean rootFieldInitialization(WalkRoot walk, MethodInfo methodInfo, Assignment a) {
+        return walk.rootField() != null && methodInfo.isConstructor()
+               && methodInfo.typeInfo() == walk.rootField().owner()
+               && a.variableTarget() instanceof FieldReference fr && fr.scopeIsThis();
+    }
+
+    /** §10.4: {@code this.g = p} in a constructor, {@code g} an own field, contributes euf(g); null when the
+     *  capture is not that shape or the field has no promise. */
+    private Set<String> capturedParameterLabels(WalkRoot walk, MethodInfo methodInfo, ParameterInfo pi,
+                                                Assignment a) {
+        if (NO_FIELD_EUP || !methodInfo.isConstructor()) return null;
+        if (!(a.variableTarget() instanceof FieldReference fr) || !fr.scopeIsThis()) return null;
+        if (fr.fieldInfo().owner() != methodInfo.typeInfo() || !assignsParameter(a.value(), pi)) return null;
+        Set<String> euf = eventuallyUnmodifiedField(fr.fieldInfo(), walk.labelType());
+        if (siteDebug()) ecsite("capture into " + fr.fieldInfo().name() + ": euf=" + euf);
+        return euf;
+    }
+
+    /** §10.4: {@code this(..)}/{@code super(..)}. The bare root handed on at position i contributes the target
+     *  constructor parameter's eup (same label space only); any other root-derived argument bails. */
+    private Set<String> delegatedLabels(WalkRoot walk, ExplicitConstructorInvocation eci, ParameterInfo pi,
+                                        LocalContext ctx) {
+        Set<String> acc = new HashSet<>();
+        List<Expression> args = eci.parameterExpressions();
+        for (int i = 0; i < args.size(); i++) {
+            Expression arg = args.get(i);
+            if (!referencesRootOrTracked(walk, arg, ctx.commit())) continue;
+            if (NO_ECI_EUP || pi == null || !isParameter(arg, pi)) return null;
+            List<ParameterInfo> targetParams = eci.methodInfo().parameters();
+            if (targetParams.isEmpty()) return null;
+            ParameterInfo target = targetParams.get(Math.min(i, targetParams.size() - 1));
+            if (target.isVarArgs() || target.parameterizedType().arrays() > 0
+                || target.parameterizedType().bestTypeInfo() != walk.labelType()) {
+                return null;
+            }
+            Value.Bool unmodified = target.analysis().getOrNull(UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
+            if (unmodified != null && unmodified.isTrue()) continue;
+            Set<String> eup = target.analysis()
+                    .getOrDefault(EVENTUALLY_UNMODIFIED_PARAMETER, ValueImpl.SetOfStringsImpl.EMPTY_SET).set();
+            if (siteDebug()) ecsite("delegation to " + eci.methodInfo().fullyQualifiedName() + " arg " + i
+                                    + ": eup=" + eup);
+            if (eup.isEmpty()) return null;
+            acc.addAll(eup);
+        }
+        return acc;
+    }
+
+    /**
+     * §10.2-10.3, euf: the labels after which the code of {@code g}'s owner no longer modifies the object held in
+     * {@code g}, on any instance; null when it cannot be excused. Private, final, instance, not
+     * {@code @IgnoreModifications}; {@code labelType} must be {@code g}'s declared type (one label space). Every
+     * method of the owner's primary type tree is walked, anonymous and local classes included (a private field
+     * is visible there). Handing the value out is no modification by the owner. Deliberately uncached: the
+     * walk's cluster leans must be recorded in the consumer's assumption buffer every time.
+     */
+    private Set<String> eventuallyUnmodifiedField(FieldInfo g, TypeInfo labelType) {
+        if (!g.access().isPrivate() || !g.isFinal() || g.isStatic() || g.isIgnoreModifications()) return null;
+        if (g.type().arrays() > 0) return null;
+        TypeInfo gType = g.type().bestTypeInfo();
+        if (gType == null || gType != labelType) return null;
+        Value.Bool unmodified = g.analysis().getOrNull(PropertyImpl.UNMODIFIED_FIELD, ValueImpl.BoolImpl.class);
+        if (unmodified == null) return null;
+        if (unmodified.isTrue()) return Set.of();
+        if (!eufInProgress.get().add(g)) return null; // a cycle through the field: no promise (yet)
+        try {
+            WalkRoot walk = WalkRoot.ofField(g.owner(), gType, g);
+            Set<String> acc = new HashSet<>();
+            List<MethodInfo> code = g.owner().primaryType().recursiveSubTypeStreamIncludingLocal()
+                    .flatMap(TypeInfo::constructorAndMethodStream).toList();
+            for (MethodInfo m : code) {
+                if (m.isAbstract() || m.methodBody() == null || m.methodBody().isEmpty()) continue;
+                Set<String> labels = rootedBodyLabels(walk, m, null);
+                if (labels == null) {
+                    if (siteDebug()) ecsite("euf " + g.name() + " bail in " + m.fullyQualifiedName());
+                    return null;
+                }
+                acc.addAll(labels);
+            }
+            return acc;
+        } finally {
+            eufInProgress.get().remove(g);
+        }
+    }
+
+    private final ThreadLocal<Set<FieldInfo>> eufInProgress = ThreadLocal.withInitial(HashSet::new);
 
     /**
      * The labels excusing a modifying call, or null when it cannot be excused: a call on {@code this.<own
@@ -1119,22 +1249,36 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
      * consumer onto {@code member}). For the receiver walk the three coincide with the historical
      * {@code owner} parameter, and the behavior is unchanged.
      */
-    private record WalkRoot(TypeInfo member, TypeInfo labelType, Variable root, MethodInfo underAnalysis) {
+    private record WalkRoot(TypeInfo member, TypeInfo labelType, Variable root, MethodInfo underAnalysis,
+                            FieldInfo rootField) {
         static WalkRoot ofThis(TypeInfo typeInfo, MethodInfo underAnalysis) {
-            return new WalkRoot(typeInfo, typeInfo, null, underAnalysis);
+            return new WalkRoot(typeInfo, typeInfo, null, underAnalysis, null);
         }
 
         static WalkRoot ofParameter(TypeInfo analyzed, TypeInfo parameterType, ParameterInfo pi) {
-            return new WalkRoot(analyzed, parameterType, pi, pi.methodInfo());
+            return new WalkRoot(analyzed, parameterType, pi, pi.methodInfo(), null);
         }
 
-        /** the root variable itself: bare {@code this}, resp. the bare parameter */
+        /** spec §10: the euf walk, rooted in a private field's value on ANY instance ({@code this.g},
+         *  {@code o.g}); no self-call exemption, the walk spans the owner's code, not one method's excuse set */
+        static WalkRoot ofField(TypeInfo analyzed, TypeInfo fieldType, FieldInfo fieldInfo) {
+            return new WalkRoot(analyzed, fieldType, null, null, fieldInfo);
+        }
+
+        /** the receiver walk: rooted in bare {@code this} */
+        boolean isThisWalk() {
+            return root == null && rootField == null;
+        }
+
+        /** the root variable itself: bare {@code this}, the bare parameter, resp. a read of the root field */
         boolean isRoot(Variable v) {
+            if (rootField != null) return v instanceof FieldReference fr && fr.fieldInfo().equals(rootField);
             return root == null ? v instanceof This : root.equals(v);
         }
 
-        /** a field read directly off the root: {@code this.f}, resp. {@code p.f} */
+        /** a field read directly off the root: {@code this.f}, {@code p.f}, resp. {@code o.g.f} */
         boolean scopeIsRoot(FieldReference fr) {
+            if (rootField != null) return fr.scope() instanceof VariableExpression ve && isRoot(ve.variable());
             if (root == null) return fr.scopeIsThis();
             return fr.scope() instanceof VariableExpression ve && root.equals(ve.variable());
         }
@@ -1147,7 +1291,7 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
         /** the same walk, re-rooted at {@code this} of {@code type}: inlining an accessor body evaluates the
          *  callee's {@code this}, which IS the root object */
         WalkRoot inlineInto(TypeInfo type) {
-            return new WalkRoot(member, type, null, underAnalysis);
+            return new WalkRoot(member, type, null, underAnalysis, null);
         }
 
         /** direct recursion: the call site's callee is the very method whose labels are being computed */
@@ -1448,6 +1592,17 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
             for (int i = 0; i < ccArgs.size(); i++) {
                 Expression arg = ccArgs.get(i);
                 Set<String> argLabels = commitLabels(walk, arg, ctx, depth);
+                if (argLabels != null && cc.callsConstructorOfCreatedType()
+                    && arg instanceof VariableExpression ve && walk.isRoot(ve.variable())) {
+                    // §10.5: the bare root captured by the fresh object -- its code stops modifying the root
+                    // after the constructor parameter's labels (the label-less self-assumption gains names)
+                    Set<String> eup = constructorArgumentAfterLabels(walk, cc.constructor(), i);
+                    if (eup != null) {
+                        Set<String> union = new HashSet<>(argLabels);
+                        union.addAll(eup);
+                        argLabels = union;
+                    }
+                }
                 if (argLabels == null && cc.callsConstructorOfCreatedType()) {
                     // the container ride-along, argument position (the fluent-copy constructor)
                     argLabels = containerArgumentLabels(walk, cc.constructor(), i, arg, ctx);
@@ -1939,7 +2094,7 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
                 // wider (GreaterThanZero -> Expression: compareBinaryToGt0 forwarding into compareVariables)
                 // -- the downward-interface-closure argument, mirrored; interface roots only, a class root
                 // must pass committability (or the dispatch narrowing below).
-                boolean sameLabelSpace = walk.root() != null && !eup.isEmpty()
+                boolean sameLabelSpace = !walk.isThisWalk() && !eup.isEmpty()
                         && (calleeParameterType(mc.methodInfo(), i) == walk.labelType()
                             || EventualCluster.ENABLED && walk.labelType().isInterface()
                                && isAncestorType(calleeParameterType(mc.methodInfo(), i), walk.labelType()));
@@ -1993,6 +2148,29 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
         ParameterInfo pi = parameters.get(Math.min(i, parameters.size() - 1));
         Value.Bool unmodified = pi.analysis().getOrNull(UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
         return unmodified != null && unmodified.isFalse();
+    }
+
+    /*
+     §10.5: consumption of a constructor parameter's eup where the bare root is handed to new C(..), mirroring the
+     method-call fold in commitArguments (same-label-space pass-through, or committable on the root). Gate
+     NOCTORARGEUP: a constructor call never asks.
+     */
+    private static final boolean NO_CTOR_ARG_EUP = Gate.isSet("NOCTORARGEUP");
+
+    private Set<String> constructorArgumentAfterLabels(WalkRoot walk, MethodInfo constructor, int i) {
+        if (NO_CTOR_ARG_EUP || !EventualCluster.ENABLED) return null;
+        Set<String> eup = calleeParameterAfterLabels(constructor, i);
+        if (eup.isEmpty()) return null;
+        boolean sameLabelSpace = !walk.isThisWalk() && calleeParameterType(constructor, i) == walk.labelType();
+        if (!sameLabelSpace && !labelsCommittableOnRoot(walk, eup)) {
+            if (siteDebug()) ecsite("CC arg " + i + " eup " + new TreeSet<>(eup) + " not committable at "
+                                    + constructor.fullyQualifiedName());
+            return null;
+        }
+        if (siteDebug()) ecsite("CC arg " + i + " eup " + new TreeSet<>(eup) + " at "
+                                + constructor.fullyQualifiedName());
+        eventualCluster.noteLabelInheritance(walk.member(), constructor.typeInfo());
+        return eup;
     }
 
     /** The {@code EVENTUALLY_UNMODIFIED_PARAMETER} labels of the callee's parameter receiving argument

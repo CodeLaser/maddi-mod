@@ -308,3 +308,135 @@ the long tail of expression/statement interfaces. Breadth work: each needs its r
 modifying-unlabeled methods excused (`rewire`/`translate`/print families — shapes 1–3 again, plus
 the noted look-through gap for CONCRETE superclass-declared accessors like `StatementImpl
 .comments()`, which neither the same-class inline nor the abstract bridge covers today).
+
+---
+
+## 10. DRAFT (2026-11-29, for review): capture — the eventually unmodified field
+
+**Status: design only, nothing implemented.** Revisits §7's "Constructors: capture is linking, not
+modification — out of scope".
+
+### 10.1 Why now
+
+maddi-mod `77050cec` (gate `NOECILINKS`) links `this(..)` / an explicit `super(..)` as a call on `this`.
+A delegating constructor's parameter now carries the storing constructor's link, so it reads
+`@Modified` exactly when the field it lands in is `@Modified`, as it always should have. The field is
+often honestly `@Modified` before the mark: `ParameterizedTypeImpl.typeInfo` and `.typeParameter` are
+read through `inspection.get()` (`EventuallyFinalOnDemand`, `@NotModified(after = "isFinal")`). About 55
+CST methods that build a fresh object through a public delegating constructor became modifying:
+`copyWithOneMoreArray`, `copyWithArrays`, `asSimpleParameterizedType`, `isAssignableFrom`
+(`new IsAssignableFrom(runtime, this, other).execute()`), and so on. `TestEventualRatchet` drops
+`ParameterizedType`, `Info` and `MethodInfo` below `@Immutable(hc=true)` after the mark.
+
+Traces (`EC_SITE_DEBUG`) of two of those methods:
+
+- `copyWithOneMoreArray`: the `ConstructorCall` branch of `commitLabels` must commit each argument on its
+  own. `this.typeParameter` is not committable in most iterations (`CC arg 1 bail`), so no enm.
+- `isAssignableFrom`: the walk passes, but with labels `[]`. Bare `this` passes on the self-assumption,
+  label-less, and an empty enm is never written. §4 turns exactly this label-less excusal into named
+  labels for METHOD calls (the callee parameter's eup); a constructor call never asks.
+
+Both need the same missing fact: once a constructor has stored its argument in a field, which labels end
+the fresh object's modifications of it.
+
+### 10.2 The property: `EVENTUALLY_UNMODIFIED_FIELD` (euf)
+
+A `SetOfStrings` on a `FieldInfo` `g` of class `C`, with declared type `G`:
+
+> `euf(g) = L` (non-empty): every modification that `C`'s code performs on the object graph held in
+> `g`, on any instance of `C`, is a chain rooted in that field and excused by the labels in `L`. Labels
+> are field names in `G`'s label space, as for eup.
+
+- Only meaningful when `UNMODIFIED_FIELD == FALSE`; never written empty. Same write-once regime as enm
+  and eup; eventual layer only, all writes gated.
+- **Scope (first cut):** `g` private, final, non-static, and not `@IgnoreModifications` (that one is
+  already disclaimed). Private makes "`C`'s code" a closed set: the methods of `C`'s primary type tree,
+  nested and anonymous types included.
+- **Handing the value out is not a modification by `C`.** A getter returning `g`, or `g` passed to a
+  callee's unmodified parameter, does not count. Whoever receives the value is judged at their own site,
+  and the link (dependent return) attributes that modification to them. This is the eup semantics
+  ("modifications this method performs"), lifted from one method to a field's whole owner.
+
+### 10.3 Computation
+
+The eup walk (§3, `WalkRoot`) gains a third root kind: a field. `WalkRoot.ofField(C, G, g)` treats every
+`FieldReference` to `g` as the root, whatever its scope. `this.g`, `that.g` and `o.g` all count: the
+"on any instance" rule of `ownerNeverMutatesWrapper`, because a method of another instance can modify
+the captured value as easily as the fresh object's own methods. Per method of `C`, constructors
+excluded:
+
+1. Visit the body as the eup walk does: modification sites rooted in the field's value; locals derived
+   from it; lambdas through `lambdaCommitLabels`.
+2. Excuse each site with `commitLabels` in `G`'s label space, as the parameter walk does with `p`. A call
+   `g.m()` with enm(m) = `[inspection]` contributes `inspection`.
+3. Bail on: assignment through a root-rooted face; capture of the root into another field (out of scope
+   for the first cut); an anonymous or local class body that references `g` (conservative).
+
+euf = the union over the methods, or no value on any bail. The cost per field is one pass over `C`'s
+methods; it is cached, like `wrapperStableCache`.
+
+### 10.4 Constructor parameters: eup for capture
+
+In the eup walk for a constructor's parameter `p`:
+
+- **Capture.** `this.g = p` (behind casts, a ternary branch or an `@Identity` forward, as
+  `assignsParameter` already unwraps), with `g` in the 10.2 scope, contributes `euf(g)` instead of
+  bailing. It needs the same-label-space condition as §8.1's pass-through: `G` is the walk's label type,
+  or `p`'s type is a subtype of `G`. If `euf(g)` is absent, bail as today.
+- **Delegation.** A `this(..)` or `super(..)` statement (`ExplicitConstructorInvocation`) that passes `p`
+  at position `i` contributes `eup(target constructor's parameter i)`, under the same pass-through rule.
+  Today the walk does not see this statement at all.
+
+`ParameterizedTypeImpl(TypeInfo)` then gets eup = `euf(typeInfo)` through its chain of `this(..)`
+calls, and `IsAssignableFrom(Predefined, ParameterizedType, ParameterizedType)` gets
+`eup(1) = euf(target)`.
+
+### 10.5 Consumption at `new C(args)`
+
+In the `ConstructorCall` branch of `commitLabels` (§9.1), an argument whose own commitment fails, or
+succeeds without a label (bare `this` on the self-assumption), consults the constructor parameter's eup
+exactly as `commitArguments` does for a method call (§4): `labelsCommittableOnRoot` for bare `this`;
+for `this.f`, the caller's label is `f` when `L` is committable on `f`'s type. Provenance goes through
+`noteLabelInheritance` as for eup today. The container ride-along keeps priority where it applies.
+
+`copyWithOneMoreArray` then excuses `this.typeParameter` after `typeParameter`, and `isAssignableFrom`
+excuses `this` after the labels in `euf(IsAssignableFrom.target)`.
+
+### 10.6 Soundness
+
+- The fresh object is exactly `C`: an anonymous `ConstructorCall` is refused already, so no subclass
+  can add code that touches `g`.
+- Private `g`: no code outside `C`'s primary type tree reads the field directly. Everything else
+  reaches the value only after `C` handed it out, and is judged where it receives it.
+- Any instance: a method of `C` acting on another instance's `g` is in the walk (10.3).
+- Cluster: euf leans on the same candidate assumptions as enm and eup (its callee enm sets), recorded
+  through the success-only buffers, so the contraction retracts it like the others.
+
+### 10.7 Risks
+
+- **Recursion.** `IsAssignableFrom`'s methods call `target.isAssignableFrom(..)` and build new
+  `IsAssignableFrom(runtime, target, bound, cache)` objects. Then euf(target) needs enm of
+  `ParameterizedType` methods, whose enm needs euf(target). The walk's self-call exemption covers direct
+  recursion only. A cycle through a field may need the fixpoint hypothesis made explicit: assume euf
+  while it is being computed, witnessed, and retracted by the contraction.
+- **Convergence.** Each euf adds leans. `60786352` showed what a lean refused in some iterations does
+  (`TypeInspection` seed versus refused): the verdict never settled. euf on a `TypeParameter` field
+  will meet the same oscillation, since `TypeParameter` is a survivor but not a candidate.
+
+### 10.8 Gates and definition of done
+
+- Gates: `NOFIELDEUP` (euf computation and capture contribution), `NOECIEUP` (delegation),
+  `NOCTORARGEUP` (consumption at `new C(..)`), all inside `EVENTUALCLUSTER`.
+- Unit, composed analyzer as in `TestEventuallyUnmodifiedParameter`, over an eventual `T` with an
+  on-demand `inspection`:
+  - `Holder { private final T t; Holder(T t) { this(t, 0); } private Holder(T t, int x) { this.t = t; }
+    int size() { return t.size(); } }` gives `euf(t) = [inspection]`, eup = `[inspection]` on both
+    constructors' `t`, and a method of `T` doing `return new Holder(this).size();` gains
+    `enm = [inspection]`.
+  - The copy shape: a method of `T` returning `new T(this.inner, …)` through a delegating constructor is
+    excused after `inner`.
+  - Negatives: a `Holder` method that genuinely mutates `t`; `Holder.poke(Holder o) { o.t.mutate(); }`;
+    an anonymous class touching `t`. Each gives no euf, so the caller gets no enm.
+  - Gate-off and `EVENTUALCLUSTER`-off: dormant.
+- Dogfood: `TestEventualRatchet` passes with ECI links on (no `NOECILINKS`), keystones at or above
+  `@Immutable(hc=true)` after the mark.
