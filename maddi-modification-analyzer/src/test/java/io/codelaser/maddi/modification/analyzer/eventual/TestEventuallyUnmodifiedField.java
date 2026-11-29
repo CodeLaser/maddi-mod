@@ -22,8 +22,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.Set;
 
 import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
@@ -39,6 +42,20 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * on, and a caller handing bare {@code this} to {@code new Holder(..)} consumes them.
  */
 public class TestEventuallyUnmodifiedField extends CommonTest {
+
+    // the ECI links are opt-in (ECILINKS) until the eventual layer can excuse what they reveal
+    private boolean savedEciLinks;
+
+    @BeforeEach
+    public void eciLinksOn() {
+        savedEciLinks = LinkComputerImpl.ECI_LINKS;
+        LinkComputerImpl.ECI_LINKS = true;
+    }
+
+    @AfterEach
+    public void eciLinksRestore() {
+        LinkComputerImpl.ECI_LINKS = savedEciLinks;
+    }
 
     @Language("java")
     private static final String INPUT = """

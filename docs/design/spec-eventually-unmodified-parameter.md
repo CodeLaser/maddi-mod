@@ -318,7 +318,8 @@ modification — out of scope".
 
 ### 10.1 Why now
 
-maddi-mod `77050cec` (gate `NOECILINKS`) links `this(..)` / an explicit `super(..)` as a call on `this`.
+maddi-mod `77050cec` links `this(..)` / an explicit `super(..)` as a call on `this` (opt-in since 2026-11-29,
+`ECILINKS`, presence, until this section and §11 reach the plain layer; it was on by default, gate `NOECILINKS`).
 A delegating constructor's parameter now carries the storing constructor's link, so it reads
 `@Modified` exactly when the field it lands in is `@Modified`, as it always should have. The field is
 often honestly `@Modified` before the mark: `ParameterizedTypeImpl.typeInfo` and `.typeParameter` are
@@ -438,7 +439,7 @@ excuses `this` after the labels in `euf(IsAssignableFrom.target)`.
   - Negatives: a `Holder` method that genuinely mutates `t`; `Holder.poke(Holder o) { o.t.mutate(); }`;
     an anonymous class touching `t`. Each gives no euf, so the caller gets no enm.
   - Gate-off and `EVENTUALCLUSTER`-off: dormant.
-- Dogfood: `TestEventualRatchet` passes with ECI links on (no `NOECILINKS`), keystones at or above
+- Dogfood: `TestEventualRatchet` passes with ECI links on (`ECILINKS`), keystones at or above
   `@Immutable(hc=true)` after the mark.
 
 ---
