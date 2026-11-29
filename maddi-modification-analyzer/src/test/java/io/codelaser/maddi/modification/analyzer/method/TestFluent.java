@@ -193,4 +193,46 @@ public class TestFluent extends CommonTest {
         assertSame(TRUE, W.findUniqueMethod("viaSuper", 1).analysis().getOrDefault(PropertyImpl.FLUENT_METHOD, FALSE));
         assertSame(FALSE, W.findUniqueMethod("flag", 0).analysis().getOrDefault(PropertyImpl.FLUENT_METHOD, FALSE));
     }
+
+    @Language("java")
+    private static final String INPUT4 = """
+            package a.b;
+            import java.util.ArrayList;
+            import java.util.List;
+            class F {
+                abstract static class Statement {
+                    protected int type;
+                    protected Statement first;
+                    protected final List<Statement> stats = new ArrayList<>();
+                    public BasicBlockStatement getBasichead() {
+                        if (type == 8) {
+                            return (BasicBlockStatement) this;
+                        } else {
+                            return first.getBasichead();
+                        }
+                    }
+                    public Statement setType(int t) { type = t; return (Statement) this; }
+                }
+                static final class BasicBlockStatement extends Statement {
+                }
+            }
+            """;
+
+    /**
+     * fernflower's Statement.getBasichead (CodeLaser/maddi#196): this cast down, or the same call on a field. The
+     * recursive call yields 'first', not this; the Rust translation printed both branches as 'return self'.
+     */
+    @DisplayName("fluent: a recursive call on a field is not this (maddi#196)")
+    @Test
+    public void test4() {
+        TypeInfo F = javaInspector.parse("a.b.F", INPUT4);
+        List<Info> ao = prepWork(F);
+        TypeInfo statement = F.findSubType("Statement");
+        analyzer.go(ao);
+        assertSame(FALSE, statement.findUniqueMethod("getBasichead", 0).analysis()
+                .getOrDefault(PropertyImpl.FLUENT_METHOD, FALSE));
+        // CONTROL: this, through a cast, is fluent
+        assertSame(TRUE, statement.findUniqueMethod("setType", 1).analysis()
+                .getOrDefault(PropertyImpl.FLUENT_METHOD, FALSE));
+    }
 }
