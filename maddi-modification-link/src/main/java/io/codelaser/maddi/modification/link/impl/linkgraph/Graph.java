@@ -685,6 +685,7 @@ public class Graph {
     }
 
     private static final boolean NO_OG_REAL_VIRTUAL = Gate.isSet("NOOGRV");
+    private static final boolean NO_COULD_MEMBER = Gate.isSet("NOCOULDMEMBER");
 
 
     private boolean invalidEdge(Variable from, LinkNature label, Variable to) {
@@ -699,6 +700,14 @@ public class Graph {
             || label == LinkNatureImpl.IS_ELEMENT_OF
             || label == LinkNatureImpl.IS_ASSIGNED_FROM
             || label == LinkNatureImpl.IS_ASSIGNED_TO) return false;
+        // likewise the weaker membership (∈? ∋?): a callee that takes an argument out of a local container before
+        // adding it exports '0:root ∈? 1:lst.§$s'; refused, the caller's list held nothing (fernflower's
+        // Statement.getReversePostOrderList, an iterative walk over a LinkedList stack; the dynamic check's 2c).
+        // Gate NOCOULDMEMBER.
+        if (!NO_COULD_MEMBER
+            && (label == LinkNatureImpl.COULD_BE_ELEMENT_OF || label == LinkNatureImpl.COULD_CONTAIN_AS_MEMBER)) {
+            return false;
+        }
         if (!Gate.isSet("NORVSUB")
             && (label == LinkNatureImpl.IS_SUBSET_OF || label == LinkNatureImpl.IS_SUPERSET_OF)) return false;
         // and for a value inside a hidden content's object graph (≤ ≥): within a method this is derived ('0:e ∈
