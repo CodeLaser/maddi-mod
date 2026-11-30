@@ -444,12 +444,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      */
     static final boolean CALLEE_SCOPE_OFF = System.getenv("NOCALLEESCOPE") != null;
     /*
-     Opt-in (ECILINKS, presence) since 2026-11-29: with the links, ~55 CST methods building a fresh object through a
-     delegating constructor turn honestly modifying, and the eventual layer cannot yet excuse them all
-     (TestEventualRatchet drops keystones). On by default again once dispatch narrowing reaches the plain layer
-     (spec-eventually-unmodified-parameter §10-11). Settable for tests.
+     On by default (gate NOECILINKS, presence). Opt-in from 2026-11-29 until dispatch narrowing reached the plain
+     layer (docs/design/dispatch-narrowing.md, step 2): with the links, ~55 CST methods building a fresh object
+     through a delegating constructor turn honestly modifying, and only a narrowed plain layer lets the eventual layer
+     excuse them. Settable for tests.
      */
-    public static boolean ECI_LINKS = System.getenv("ECILINKS") != null;
+    public static boolean ECI_LINKS = System.getenv("NOECILINKS") == null;
 
     private MethodLinkedVariables doMethod(MethodInfo methodInfo, boolean shallow, boolean write, boolean writeShallow) {
         if (CALLEE_SCOPE_OFF) return doMethodInScope(methodInfo, shallow, write, writeShallow);
@@ -1527,7 +1527,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          argument in a field lost the link from the argument to the field, and a method building the object and then
          modifying the stored object through it read non-modifying. The invocation is the invoked constructor run on
          this object: link it as the call 'this.<init>(args)', which brings the callee's summary (1:p→this*.p) over
-         to this constructor's arguments, as for any own-method call. Opt-in, ECILINKS (presence); off: no links, as before.
+         to this constructor's arguments, as for any own-method call. Gate NOECILINKS (presence): no links, as before.
          */
         private MethodCall asCallOnThis(ExplicitConstructorInvocation eci) {
             var runtime = javaInspector.runtime();

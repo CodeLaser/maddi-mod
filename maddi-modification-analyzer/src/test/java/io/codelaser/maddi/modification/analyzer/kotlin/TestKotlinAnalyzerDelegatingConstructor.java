@@ -5,11 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 
 /**
  * CodeLaser/maddi-mod#150, the Kotlin twin of {@code TestDelegatingConstructorLink}: a secondary constructor
@@ -18,19 +15,6 @@ import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
  */
 public class TestKotlinAnalyzerDelegatingConstructor extends CommonKotlinAnalyzerTest {
 
-    // the ECI links are opt-in (ECILINKS) until the eventual layer can excuse what they reveal
-    private boolean savedEciLinks;
-
-    @BeforeEach
-    public void eciLinksOn() {
-        savedEciLinks = LinkComputerImpl.ECI_LINKS;
-        LinkComputerImpl.ECI_LINKS = true;
-    }
-
-    @AfterEach
-    public void eciLinksRestore() {
-        LinkComputerImpl.ECI_LINKS = savedEciLinks;
-    }
 
     @Language("kotlin")
     private static final String KOTLIN = """
