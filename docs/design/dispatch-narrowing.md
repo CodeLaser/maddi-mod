@@ -1,8 +1,8 @@
 # Dispatch narrowing in every layer: one cone (2026-11-30)
 
-**Status: step 1 implemented (maddi-mod `998e67c6`, 2026-11-30): `DispatchCone`, on by default, gate
-`NODISPATCHCONE`; `RECEIVERLEVEL` is the level rule alone; `DISPATCHNARROW` is gone. Step 2, `ECILINKS` back on,
-is next (§7).** Decisions of 2026-11-30: one cone, default-on behind its own gate; scope as §3.4; order as §7.3.
+**Status: steps 1 and 2 implemented (2026-11-30).** Step 1, maddi-mod `998e67c6`: `DispatchCone`, on by default,
+gate `NODISPATCHCONE`; `RECEIVERLEVEL` is the level rule alone; `DISPATCHNARROW` is gone. Step 2, `e9cd141f`: the ECI
+links on by default again, gate `NOECILINKS` (§6). Decisions of 2026-11-30: one cone, default-on behind its own gate; scope as §3.4; order as §7.3.
 Follows `spec-eventually-unmodified-parameter.md` §11 and `receiver-level.md`. Measurement: §6, probe
 `DISPATCHPROBE`.
 
@@ -164,10 +164,40 @@ The sound cone excuses more than the prototype's: 1,276–1,302 receiver calls a
 prototype: 965 and 14). It applies at 192,500 of 2.25 million queries; a mean cone holds 3.6 implementations;
 computing them takes 134–168 ms per run. `TestShadowCloneBench` is unchanged (142 reverse, 41 divergences).
 
-Not measured yet:
-- vavr, where `receiver-level.md` recorded 13.5 → 15.0 min with the level rule on.
-- The closed-core corpus.
-- The ratchet runs here are two per configuration; the plan of §5 asks three.
+**Step 2** (`e9cd141f`, ECI links on by default): on and off interleaved, three each, at the same machine load as
+step 1's runs (the module tests and the vavr runs below shared the Mac).
+
+| configuration | analysis | passes | ratchet |
+|---|---:|---:|---|
+| ECI links on (default) | 77.0 / 79.0 / 72.5 s | 86 / 85 / 85 | pass ×3 |
+| `NOECILINKS` (step 1) | 66.3 / 74.6 / 61.7 s | 83 / 81 / 81 | pass ×3 |
+
+About 4 passes, +13% on the means: the price of the links, as round 4 above measured. `TestShadowCloneBench` is
+unchanged (142 reverse, 41 divergences).
+
+**vavr** (main sources, `maddi-cli`, work ceiling 30M, MODREACH default), the three configurations one after another
+in one `lab run` on the Mac, results compared element by element:
+
+| | base (`NODISPATCHCONE NOECILINKS`) | step 1 (`NOECILINKS`) | step 2 (default) |
+|---|---:|---:|---|
+| wall time (build included) | 15.4 min | 14.4 min | 15.5 min |
+| iterations (two analyses) | 51 + 59 | 51 + 59 | 51 + 59 |
+| non-modifying methods | 3,244 | 3,296 | 3,296 |
+| unmodified parameters | 3,553 | 3,664 | 3,658 |
+| unmodified fields | 531 | 542 | 542 |
+| hc-immutable types (`immutableType` 2) | 98 | 98 | 95 |
+
+- **Step 1 only gains:** 51 methods non-modifying, 102 parameters and 10 fields unmodified (mostly `API.Match`'s
+  `Case`/`Pattern` classes), nothing the other way, no type changes level.
+- **Step 2 loses, honestly.** `HashMultimap`, `LinkedHashMultimap` and `TreeMultimap` hand their `back` map to
+  `AbstractMultimap`'s constructor through `super(..)`, which stores it in a field that is computed modified in every
+  configuration. Linked, the parameter reads modified too: 3 constructor parameters, the 3 `Builder`s drop from hc to
+  final fields, and with them the independence of about 90 builder methods. `StreamModule.ConsImpl` and
+  `AppendElements` pass `tail` the same way (`Stream.cons`'s `tailSupplier`, `Stream`'s independence). These verdicts
+  were optimistic for want of the link (#150); the field's verdict is the weakness, not the link. In all, 4
+  parameters and 3 types, plus about 160 independence verdicts that follow from them.
+
+Not measured yet: the closed-core corpus.
 
 ## 7. Decisions
 
