@@ -35,7 +35,6 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -84,14 +83,13 @@ import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
-import io.codelaser.maddi.modification.link.impl.DispatchProbe;
+import io.codelaser.maddi.modification.link.impl.DispatchCone;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
 import io.codelaser.maddi.modification.analyzer.TypeEventualAnalyzer;
 import io.codelaser.maddi.modification.analyzer.TypeImmutableAnalyzer;
 import io.codelaser.maddi.modification.common.defaults.ContractReader;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
-import io.codelaser.maddi.modification.link.impl.ReceiverLevel;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
@@ -2728,115 +2726,16 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
     /** Non-modifying by its own verdict, or -- for a jar accessor whose verdict was never materialized --
      *  because it is declared on an immutable type, whose methods cannot modify anything (e.g. Either.getRight). */
     /*
-     spec-eventually-unmodified-parameter §11, dispatch narrowing (eventual layer only). An abstract callee's
-     verdict is the union over all its implementations; on a receiver whose declared type R is narrower than the
-     callee's declaring type, only the implementations that dispatch selects for the program's concrete classes
-     below R can run: typeInfo.fullyQualifiedName() reaches TypeInfoImpl's, never MethodInfoImpl's. Closed world
-     over the program's classes, as IMPLEMENTATIONS itself (a library class cannot extend a program type); no
-     narrowing for a non-program R, a functional interface at or below R (lambdas), or a class whose dispatch
-     lands on no concrete class method (a default method). Opt-in: DISPATCHNARROW.
+     spec-eventually-unmodified-parameter §11, dispatch narrowing: an abstract callee's verdict is the union over all
+     its implementations; on a receiver whose declared type is narrower than the callee's declaring type, only the
+     implementations that dispatch selects below it can run: typeInfo.fullyQualifiedName() reaches TypeInfoImpl's,
+     never MethodInfoImpl's. The cone is the plain layer's (DispatchCone, docs/design/dispatch-narrowing.md), so the
+     two layers judge the call alike; gate NODISPATCHCONE.
      */
-    // opt-in (DISPATCHNARROW, presence): narrowing the eventual layer alone leaves excuses empty where the plain
-    // layer, still taking the union, says modifying (AssignmentImpl.parameterizedType(): Expression drops in
-    // TestEventualRatchet); on by default once the plain layer narrows too. Settable for tests.
-    public static boolean DISPATCH_NARROW = System.getenv("DISPATCHNARROW") != null;
-    private volatile Set<TypeInfo> programTypes = Set.of();
-    private volatile List<TypeInfo> programClasses = List.of();
-    private final Map<MethodInfo, Map<TypeInfo, Optional<List<MethodInfo>>>> coneCache = new ConcurrentHashMap<>();
-
-    /** The program's types, anonymous and local classes included; called once per analysis, before its first
-     *  iteration. */
-    public void noteProgram(List<Info> analysisOrder) {
-        Set<TypeInfo> primaries = new LinkedHashSet<>();
-        for (Info info : analysisOrder) {
-            if (info instanceof TypeInfo t) primaries.add(t.primaryType());
-        }
-        Set<TypeInfo> types = new HashSet<>();
-        List<TypeInfo> classes = new ArrayList<>();
-        for (TypeInfo primary : primaries) {
-            primary.recursiveSubTypeStreamIncludingLocal().forEach(t -> {
-                if (types.add(t) && !t.isInterface() && !t.isAbstract()) classes.add(t);
-            });
-        }
-        programTypes = types;
-        programClasses = classes;
-        coneCache.clear();
-    }
-
     /** The implementations dispatch can select at this call, or null when no narrowing applies. */
-    private List<MethodInfo> dispatchCone(MethodCall mc) {
-        if (!DISPATCH_NARROW || !EventualCluster.ENABLED) return null;
-        MethodInfo m = mc.methodInfo();
-        if (!m.isAbstract() || mc.object() == null) return null;
-        ParameterizedType rt = mc.object().parameterizedType();
-        if (rt == null || rt.arrays() > 0 || rt.typeParameter() != null) return null;
-        TypeInfo r = rt.typeInfo();
-        if (r == null || r == m.typeInfo() || !programTypes.contains(r)) {
-            if (siteDebug()) ecsite("no narrowing of " + m.name() + ": receiver " + r + " program="
-                                    + (r != null && programTypes.contains(r)) + " (" + programTypes.size() + ")");
-            return null;
-        }
-        if (!DispatchProbe.ON) {
-            return coneCache.computeIfAbsent(m, k -> new ConcurrentHashMap<>())
-                    .computeIfAbsent(r, k -> Optional.ofNullable(computeCone(m, r))).orElse(null);
-        }
-        long start = DispatchProbe.start();
-        boolean[] computed = {false};
-        List<MethodInfo> cone = coneCache.computeIfAbsent(m, k -> new ConcurrentHashMap<>())
-                .computeIfAbsent(r, k -> {
-                    computed[0] = true;
-                    return Optional.ofNullable(computeCone(m, r));
-                }).orElse(null);
-        int full = 0;
-        for (MethodInfo ignored : m.analysis().getOrDefault(PropertyImpl.IMPLEMENTATIONS,
-                ValueImpl.SetOfMethodInfoImpl.EMPTY).methodInfoSet()) {
-            full++;
-        }
-        DispatchProbe.record(computed[0] ? "dispatchCone.computed" : "dispatchCone.cached", start,
-                cone == null ? -1 : cone.size(), full);
-        if (computed[0] && cone != null) {
-            // the receiver cone rule's cone, which keeps the implementations DECLARED below r: one that a class
-            // below r inherits from above r is missing (TestReceiverLevelInheritedImplementation)
-            List<MethodInfo> byDeclaration = ReceiverLevel.coneImplementationsUnrecorded(m, rt);
-            if (byDeclaration != null && !byDeclaration.containsAll(cone)) {
-                DispatchProbe.count("dispatchCone.receiverLevelMissesInherited");
-            }
-        }
-        return cone;
-    }
-
-    private List<MethodInfo> computeCone(MethodInfo m, TypeInfo r) {
-        for (TypeInfo t : programTypes) {
-            if (t.isInterface() && t.isFunctionalInterface() && (t == r || isAncestorType(r, t))) {
-                if (siteDebug()) ecsite("no narrowing of " + m.name() + ": functional interface " + t);
-                return null;
-            }
-        }
-        Set<MethodInfo> cone = new LinkedHashSet<>();
-        for (TypeInfo c : programClasses) {
-            if (c != r && !isAncestorType(r, c)) continue;
-            MethodInfo target = dispatchTarget(c, m);
-            if (target == null) {
-                if (siteDebug()) ecsite("no narrowing of " + m.name() + ": no class method in " + c);
-                return null;
-            }
-            cone.add(target);
-        }
-        return cone.isEmpty() ? null : List.copyOf(cone);
-    }
-
-    /** The concrete method a call of {@code m} on an instance of class {@code c} runs, along {@code c}'s superclass
-     *  chain; null when no class there implements it (a default method). */
-    private static MethodInfo dispatchTarget(TypeInfo c, MethodInfo m) {
-        TypeInfo t = c;
-        while (t != null && !t.isJavaLangObject()) {
-            for (MethodInfo mi : t.methods()) {
-                if (!mi.isAbstract() && (mi == m || mi.overrides().contains(m))) return mi;
-            }
-            ParameterizedType parent = t.parentClass();
-            t = parent == null ? null : parent.typeInfo();
-        }
-        return null;
+    private static List<MethodInfo> dispatchCone(MethodCall mc) {
+        if (!EventualCluster.ENABLED || mc.object() == null) return null;
+        return DispatchCone.cone(mc.methodInfo(), mc.object().parameterizedType());
     }
 
     /** null when no narrowing applies; else whether an implementation in the receiver's dispatch cone may modify

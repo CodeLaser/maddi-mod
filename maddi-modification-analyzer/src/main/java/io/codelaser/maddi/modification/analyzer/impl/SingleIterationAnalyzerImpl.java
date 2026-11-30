@@ -458,9 +458,6 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             churnPass.set(0);
             summaryHistory.clear();
             firstCaught.clear();
-            // the eventual layer's dispatch narrowing needs the whole program's classes (spec-eventually-
-            // unmodified-parameter §11)
-            if (typeEventualAnalyzer instanceof TypeEventualAnalyzerImpl tea) tea.noteProgram(analysisOrder);
         }
         churnPass.incrementAndGet();
         io.codelaser.maddi.modification.link.impl.DispatchProbe.count("passes");
@@ -841,13 +838,13 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
 
     /*
     the state outside the analysis maps that a link computation depends on: a frozen modification property refuses
-    the computation's write without reading the map; ReceiverLevel is a gate that tests switch at runtime. The
+    the computation's write without reading the map; ReceiverLevel and DispatchCone are gates that tests switch at runtime. The
     recursion-prevention stack is not part of it: a hit replaces a top-level computation, which always starts from
     an empty stack, and nested on-demand computations recorded inside it see the same stack each time.
      */
     private static Object linkCacheContext() {
         return List.of(TolerantWrite.modificationPropertiesFrozen(),
-                ReceiverLevel.enabled());
+                ReceiverLevel.enabled(), io.codelaser.maddi.modification.link.impl.DispatchCone.enabled());
     }
 
     private void linkCacheStore(MethodInfo methodInfo, AnalysisAccessRecorder.Recording recording, boolean completed) {

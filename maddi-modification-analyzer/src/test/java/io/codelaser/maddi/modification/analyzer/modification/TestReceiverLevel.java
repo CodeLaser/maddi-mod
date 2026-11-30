@@ -35,14 +35,15 @@ import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
+import io.codelaser.maddi.modification.link.impl.DispatchCone;
 import io.codelaser.maddi.modification.link.impl.ReceiverLevel;
 
 /**
  * The receiver rules of {@link ReceiverLevel}, on the shape that capped vavr's persistent collections (VAVR.md, G1):
  * a stateful type shares the collection interface with the persistent ones, so the interface's abstract method is
  * modifying by the union over its implementations, and a persistent type calling that method on a field of the
- * interface type modified the field, and itself with it. The cone rule judges the call by the implementations
- * below the field's static type; the level rule (mirrored in the shadow pass) keeps the result under MODREACH.
+ * interface type modified the field, and itself with it. The cone rule (DispatchCone, on by default) judges the
+ * call by the implementations dispatch selects below the field's static type, in the engine and in the shadow pass.
  */
 public class TestReceiverLevel extends CommonTest {
 
@@ -75,8 +76,9 @@ public class TestReceiverLevel extends CommonTest {
             """;
 
     @AfterEach
-    public void gateOff() {
+    public void gatesRestored() {
         ReceiverLevel.setEnabled(false);
+        DispatchCone.setEnabled(true);
     }
 
     private void analyze(TypeInfo typeInfo, boolean modReach) {
@@ -99,10 +101,10 @@ public class TestReceiverLevel extends CommonTest {
         return fieldInfo.analysis().getOrDefault(PropertyImpl.UNMODIFIED_FIELD, ValueImpl.BoolImpl.FALSE);
     }
 
-    @DisplayName("gate off: the union caps the persistent type (the shape as it stands)")
+    @DisplayName("cone off (NODISPATCHCONE): the union caps the persistent type")
     @Test
     public void gateOff_unionCaps() {
-        ReceiverLevel.setEnabled(false);
+        DispatchCone.setEnabled(false);
         TypeInfo X = javaInspector.parse("a.b.G1", G1);
         analyze(X, true);
         TypeInfo cons = X.findSubType("Cons");
@@ -112,11 +114,10 @@ public class TestReceiverLevel extends CommonTest {
         assertEquals(ValueImpl.ImmutableImpl.FINAL_FIELDS, immutable(cons));
     }
 
-    @DisplayName("gate on: the cone rule judges tail.isEmpty() by Nil and Cons; the level rule holds under MODREACH")
+    @DisplayName("cone on (the default): tail.isEmpty() is judged by Nil and Cons, in both modes")
     @Test
     public void gateOn_cone() {
         for (boolean modReach : new boolean[]{false, true}) {
-            ReceiverLevel.setEnabled(true);
             String name = modReach ? "G1R" : "G1";
             TypeInfo X = javaInspector.parse("a.b." + name, G1.replace("class G1 {", "class " + name + " {"));
             analyze(X, modReach);

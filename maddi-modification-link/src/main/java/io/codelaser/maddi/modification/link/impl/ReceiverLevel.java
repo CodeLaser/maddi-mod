@@ -17,17 +17,13 @@
 
 package io.codelaser.maddi.modification.link.impl;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.function.Consumer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.codelaser.maddi.cst.api.analysis.Value;
-import io.codelaser.maddi.cst.api.expression.AnnotationExpression;
-import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -36,56 +32,51 @@ import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
-import io.codelaser.maddi.modification.prepwork.Util;
 
 /**
  * The receiver of a call decides, next to the callee, whether the call modifies it. Two rules, both sound,
- * neither waiting on an undecided value; gate {@code RECEIVERLEVEL} (environment, presence), off by default
- * while the prototype is measured.
+ * neither waiting on an undecided value.
  * <p>
- * <b>Level rule.</b> A call cannot modify a receiver (or an argument) whose object is immutable with hidden
- * content or better: its own fields cannot change through any of its methods, whatever the callee's verdict
- * says. The level is the receiver's <em>effective</em> one: the static type's own verdict (the base type, not
- * the deep immutability of the parameterized type, which folds the type arguments in and says nothing about
- * the container), improved by what the variable is known to HOLD -- {@code IMMUTABLE_FIELD} /
- * {@code IMMUTABLE_PARAMETER}, the dynamic immutability of {@code DynamicImmutability} in the analyzer, until
- * now consumed for independence only. An undecided level is no evidence: the call is judged as before.
+ * <b>Level rule</b>, gate {@code RECEIVERLEVEL} (environment, presence), off by default: on dogfood it costs some
+ * 20 passes and two eventual survivors (docs/design/dispatch-narrowing.md §6). A call cannot modify a receiver
+ * (or an argument) whose object is immutable with hidden content or better: its own fields cannot change through
+ * any of its methods, whatever the callee's verdict says. The level is the receiver's <em>effective</em> one: the
+ * static type's own verdict (the base type, not the deep immutability of the parameterized type, which folds the
+ * type arguments in and says nothing about the container), improved by what the variable is known to HOLD --
+ * {@code IMMUTABLE_FIELD} / {@code IMMUTABLE_PARAMETER}, the dynamic immutability of {@code DynamicImmutability}
+ * in the analyzer. An undecided level is no evidence: the call is judged as before.
  * <p>
- * <b>Cone rule.</b> An abstract callee's verdict is the union over ALL its implementations. The receiver's
- * static type {@code T} bounds the runtime type, so only the implementations in {@code T}'s cone (T and its
- * subtypes) can run: for a source type {@code T} that does not redeclare the callee, the call is judged by the
- * cone's implementations alone. This is the shape that capped vavr's persistent collections ({@code VAVR.md} G1:
- * {@code Value.isEmpty()} is modifying because {@code Iterator} implements it by consuming; a {@code Cons}
- * calling {@code tail.isEmpty()} on a {@code List}-typed field reaches only {@code Cons}/{@code Nil}), and the
- * one that shares the collection interfaces between mutable and immutable implementations in Eclipse
- * Collections and Guava. A contracted callee (annotated {@code @Modified}/{@code @NotModified} at its
- * declaration, or declared in a jar or a hint, where every verdict is a contract) keeps its declaration; a cone
- * without implementations gives no evidence. An undecided implementation counts as modifying, as in
- * {@code AbstractMethodAnalyzerImpl.methodNonModifying}, and the caller's verdict is upgradeable when it decides.
+ * <b>Cone rule</b>, on by default, gate {@code NODISPATCHCONE}: an abstract callee's verdict is the union over
+ * ALL its implementations, and only those that dispatch selects for the classes below the receiver's static type
+ * can run ({@link DispatchCone}, one cone for this rule, the reachability pass and the eventual layer). The shape
+ * that capped vavr's persistent collections ({@code VAVR.md} G1: {@code Value.isEmpty()} is modifying because
+ * {@code Iterator} implements it by consuming; a {@code Cons} calling {@code tail.isEmpty()} on a {@code List}-typed
+ * field reaches only {@code Cons}/{@code Nil}), and the one that shares the collection interfaces between mutable
+ * and immutable implementations in Eclipse Collections and Guava. An undecided implementation counts as modifying,
+ * as in {@code AbstractMethodAnalyzerImpl.methodNonModifying}, and the caller's verdict is upgradeable when it
+ * decides.
  * <p>
  * Neither rule touches the type-immutability rule: a type's own abstract methods are still folded over the
- * cone by the interface walk of {@code TypeImmutableAnalyzerImpl}; what changes is what a call on a receiver
- * of that type charges to the receiver, and so which fields and parameters come out modified.
- * {@code ShadowModificationPass} mirrors the level rule (a face of a receiver at hc-level contributes no
- * node); the cone rule needs no mirror there once the engine has decided the receiver types.
+ * implementations by the interface walk of {@code TypeImmutableAnalyzerImpl}; what changes is what a call on a
+ * receiver of that type charges to the receiver, and so which fields and parameters come out modified.
+ * {@code ShadowModificationPass} mirrors both: a face of a receiver at hc-level contributes no node, and a call
+ * site with a cone is wired to the cone's implementations instead of to the callee.
  */
 public final class ReceiverLevel {
     private static final Logger LOGGER = LoggerFactory.getLogger(ReceiverLevel.class);
     private static final String GATE = "RECEIVERLEVEL";
-    private static final Set<String> CONTRACT_ANNOTATIONS = Set.of("Modified", "NotModified");
 
     private static volatile boolean enabled = Gate.isSet(GATE);
-    // measurement (docs/design/dispatch-narrowing.md §6): the cone rule without the level rule
-    private static final boolean NO_LEVEL_RULE = Gate.isSet("NORECEIVERLEVELRULE");
 
     static {
-        if (enabled) LOGGER.info("Gate {} set: receiver level and cone rules active", GATE);
+        if (enabled) LOGGER.info("Gate {} set: the receiver level rule active", GATE);
     }
 
     private ReceiverLevel() {
         // utility
     }
 
+    /** The level rule's gate; the cone rule's is {@link DispatchCone#enabled()}. */
     public static boolean enabled() {
         return enabled;
     }
@@ -130,7 +121,6 @@ public final class ReceiverLevel {
 
     /** The level rule: the object the variable holds cannot be modified by any call. */
     public static boolean immutableObject(Variable primary, ParameterizedType staticType) {
-        if (NO_LEVEL_RULE) return false;
         long start = DispatchProbe.start();
         boolean result = effectiveLevel(primary, staticType) != null;
         if (DispatchProbe.ON) DispatchProbe.record("receiverLevel.levelRule", start, result ? 1 : -1, 1);
@@ -143,7 +133,6 @@ public final class ReceiverLevel {
      * second arm, so a fully immutable {@code String} parameter still counts when the gate is off.
      */
     public static boolean immutableBaseType(ParameterizedType pt) {
-        if (NO_LEVEL_RULE) return false;
         if (pt == null || pt.arrays() > 0) return false;
         TypeInfo bestType = pt.bestTypeInfo();
         if (bestType == null) return false;
@@ -190,99 +179,22 @@ public final class ReceiverLevel {
     }
 
     /**
-     * The implementations of the abstract callee that a receiver of the given static type can dispatch to, or
-     * {@code null} when the cone rule does not apply to this call (see {@link #coneNonModifying}). The shadow
-     * pass wires a call site's receiver nodes to exactly these, instead of to the callee.
+     * The implementations of the callee that a receiver of the given static type can dispatch to, or {@code null}
+     * when the cone rule does not apply to this call: {@link DispatchCone}, gated by it. The shadow pass wires a call
+     * site's receiver nodes to exactly these, instead of to the callee.
      */
     public static List<MethodInfo> coneImplementations(MethodInfo callee, ParameterizedType receiverType) {
-        long start = DispatchProbe.start();
-        List<MethodInfo> result = coneImplementationsInternal(callee, receiverType);
-        if (DispatchProbe.ON) {
-            DispatchProbe.record("receiverLevel.method", start, result == null ? -1 : result.size(),
-                    result == null ? 0 : implementationCount(callee));
-        }
-        return result;
-    }
-
-    /** Probe only: this rule's cone without being recorded, to compare with the dispatch cone. */
-    public static List<MethodInfo> coneImplementationsUnrecorded(MethodInfo callee, ParameterizedType receiverType) {
-        return coneImplementationsInternal(callee, receiverType);
-    }
-
-    private static int implementationCount(MethodInfo callee) {
-        int n = 0;
-        for (MethodInfo ignored : implementations(callee)) n++;
-        return n;
-    }
-
-    private static List<MethodInfo> coneImplementationsInternal(MethodInfo callee, ParameterizedType receiverType) {
-        TypeInfo cone = coneRoot(callee, receiverType);
-        if (cone == null || contracted(callee)) return null;
-        List<MethodInfo> result = new ArrayList<>();
-        for (MethodInfo implementation : implementations(callee)) {
-            if (inCone(implementation.typeInfo(), cone)) result.add(implementation);
-        }
-        return result.isEmpty() ? null : result;
+        return DispatchCone.cone(callee, receiverType);
     }
 
     /** As {@link #coneImplementations}, for the callee's parameter: its own contract counts, and the arity must agree. */
     public static List<MethodInfo> coneImplementationsForParameter(ParameterInfo pi, ParameterizedType receiverType) {
-        long start = DispatchProbe.start();
-        List<MethodInfo> result = coneImplementationsForParameterInternal(pi, receiverType);
-        if (DispatchProbe.ON) {
-            DispatchProbe.record("receiverLevel.parameter", start, result == null ? -1 : result.size(),
-                    result == null ? 0 : implementationCount(pi.methodInfo()));
-        }
-        return result;
-    }
-
-    private static List<MethodInfo> coneImplementationsForParameterInternal(ParameterInfo pi,
-                                                                            ParameterizedType receiverType) {
-        MethodInfo callee = pi.methodInfo();
-        TypeInfo cone = coneRoot(callee, receiverType);
-        if (cone == null || contracted(pi)) return null;
-        List<MethodInfo> result = new ArrayList<>();
-        for (MethodInfo implementation : implementations(callee)) {
-            if (!inCone(implementation.typeInfo(), cone)) continue;
+        if (DispatchCone.contracted(pi)) return null;
+        List<MethodInfo> cone = DispatchCone.cone(pi.methodInfo(), receiverType);
+        if (cone == null) return null;
+        for (MethodInfo implementation : cone) {
             if (pi.index() >= implementation.parameters().size()) return null; // arity differs: no evidence
-            result.add(implementation);
         }
-        return result.isEmpty() ? null : result;
-    }
-
-    /*
-    The cone's root: the receiver's static type, when the callee's verdict is a union over implementations, the
-    type is a source type strictly below the callee's declaring type (the callee's own type is the full union;
-    a jar type's implementations are not registered), and not a type parameter.
-     */
-    private static TypeInfo coneRoot(MethodInfo callee, ParameterizedType receiverType) {
-        if (receiverType == null || receiverType.arrays() > 0) return null;
-        if (!Util.unionOverImplementations(callee)) return null;
-        TypeInfo root = receiverType.typeInfo();
-        if (root == null || root.equals(callee.typeInfo())) return null;
-        if (root.compilationUnit().externalLibrary()) return null;
-        if (!root.superTypesExcludingJavaLangObject().contains(callee.typeInfo())) return null;
-        return root;
-    }
-
-    private static Iterable<MethodInfo> implementations(MethodInfo callee) {
-        return callee.analysis().getOrDefault(PropertyImpl.IMPLEMENTATIONS, ValueImpl.SetOfMethodInfoImpl.EMPTY)
-                .methodInfoSet();
-    }
-
-    private static boolean inCone(TypeInfo typeInfo, TypeInfo root) {
-        return typeInfo.equals(root) || typeInfo.superTypesExcludingJavaLangObject().contains(root);
-    }
-
-    /*
-    An authored @Modified / @NotModified on the declaration is a contract the analyzer's fold does not override
-    (ContractResolution); neither does the cone. A jar or hint declaration is excluded earlier (its type is external).
-     */
-    private static boolean contracted(Info info) {
-        for (AnnotationExpression ae : info.annotations()) {
-            TypeInfo at = ae.typeInfo();
-            if (at != null && CONTRACT_ANNOTATIONS.contains(at.simpleName())) return true;
-        }
-        return false;
+        return cone;
     }
 }

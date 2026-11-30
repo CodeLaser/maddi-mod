@@ -908,8 +908,7 @@ public class ShadowModificationPass {
                     // rule (ReceiverLevel): an abstract callee's node aggregates EVERY implementation through
                     // E6, so a receiver whose static type bounds the dispatch is wired to the cone's
                     // implementations instead
-                    List<MethodInfo> cone = ReceiverLevel.enabled()
-                            ? ReceiverLevel.coneImplementations(mc.methodInfo(), receiverType) : null;
+                    List<MethodInfo> cone = ReceiverLevel.coneImplementations(mc.methodInfo(), receiverType);
                     // engine mirror (MethodModification's receiver rule, and seedBoundaryCallee's): an
                     // @IgnoreModifications or @Finalizer callee never implicates its receiver
                     boolean receiverExempt = mc.methodInfo().isIgnoreModification() || mc.methodInfo().isFinalizer();
@@ -925,8 +924,14 @@ public class ShadowModificationPass {
                     // whose pass set contains the called method (WriteLinksAndModification's rule, pass-marked half).
                     // The iterator of `this`: it.§m ☷(remove) this.§m, so it.remove() modifies this, it.next() not.
                     // Missing, the cutover overwrote a correct fixpoint @Modified (EC work list O4).
+                    // at a call with a cone, from the cone's implementations, as the receiver edges above: the engine
+                    // judges the call by them (docs/design/dispatch-narrowing.md §3.2)
                     for (Object node : projectModificationIdenticals(mi, vd, mc.object(), mc.methodInfo())) {
-                        addEdge(mc.methodInfo(), node);
+                        if (cone == null) {
+                            addEdge(mc.methodInfo(), node);
+                        } else {
+                            for (MethodInfo implementation : cone) addEdge(implementation, node);
+                        }
                     }
                 } else if (e instanceof ConstructorCall cc && cc.callsConstructorOfCreatedType()) {
                     seedBoundaryCalleeParameters(mi, cc.constructor());
@@ -1126,8 +1131,7 @@ public class ShadowModificationPass {
                 continue;
             }
             // engine mirror (MethodModification.parameterExcusedByCone): the cone's implementations' parameters
-            List<MethodInfo> cone = ReceiverLevel.enabled()
-                    ? ReceiverLevel.coneImplementationsForParameter(pi, receiverType) : null;
+            List<MethodInfo> cone = ReceiverLevel.coneImplementationsForParameter(pi, receiverType);
             for (Object node : targets) {
                 if (cone == null) {
                     addEdge(pi, node); // E1: callee parameter modified => argument's nodes modified

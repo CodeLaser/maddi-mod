@@ -570,6 +570,8 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         boolean frozenBefore = TolerantWrite.modificationPropertiesFrozen();
         TolerantWrite.insideAnalyze(true);
         CanonicalVirtuals.beginAnalysis();
+        // the program's classes, for the dispatch cones of every layer (docs/design/dispatch-narrowing.md)
+        io.codelaser.maddi.modification.link.impl.DispatchCone.beginAnalysis(analysisOrder);
         try {
             iterate(analysisOrder, dependencyGraph, initialDirty, beforeFirstRecompute);
             if (SingleIterationAnalyzerImpl.LINK_RECHECK && lastSingleIterationAnalyzer != null) {
@@ -594,6 +596,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             // the virtual-field cache and the changed targets of the last pass are JVM-wide as well, and they hold
             // elements of this model: kept, they kept a model its owner had dropped reachable (TestAnalysedModelRelease)
             CanonicalVirtuals.endAnalysis();
+            io.codelaser.maddi.modification.link.impl.DispatchCone.endAnalysis();
             TolerantWrite.resetChangedTargets();
             if (io.codelaser.maddi.modification.link.impl.DispatchProbe.ON) {
                 // stdout: a test class path may bind SLF4J to a logger that drops INFO (the Gradle plugin's)

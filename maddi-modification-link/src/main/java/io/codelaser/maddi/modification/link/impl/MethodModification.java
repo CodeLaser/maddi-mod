@@ -118,7 +118,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             && !(inRecursion && methodInfo.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD,
                 ValueImpl.BoolImpl.class) == null)) {
             if (methodInfo.isModifying() && !methodInfo.isIgnoreModification()) {
-                if (ReceiverLevel.enabled() && receiverExcused(objectPrimary, receiverType, methodInfo)) {
+                if (receiverExcused(objectPrimary, receiverType, methodInfo)) {
                     receiverExcused = true;
                 } else {
                     LOGGER.debug("Mark object primary {} as modified by {}", objectPrimary, methodInfo);
@@ -301,11 +301,12 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     }
 
     /*
-    ReceiverLevel: the level rule (the object held cannot be modified), then the cone rule (only the callee's
-    implementations below the receiver's static type can run, and none of them modifies).
+    ReceiverLevel: the level rule (the object held cannot be modified; gate RECEIVERLEVEL), then the cone rule (only
+    the implementations dispatch selects below the receiver's static type can run, and none of them modifies;
+    DispatchCone, gate NODISPATCHCONE).
      */
     private boolean receiverExcused(Variable objectPrimary, ParameterizedType receiverType, MethodInfo methodInfo) {
-        if (ReceiverLevel.immutableObject(objectPrimary, receiverType)) {
+        if (ReceiverLevel.enabled() && ReceiverLevel.immutableObject(objectPrimary, receiverType)) {
             LOGGER.debug("Receiver {} of {} is immutable: not modified", objectPrimary, methodInfo);
             return true;
         }
@@ -319,7 +320,6 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     }
 
     private boolean parameterExcusedByCone(ParameterInfo pi, ParameterizedType receiverType) {
-        if (!ReceiverLevel.enabled()) return false;
         Value.Bool cone = ReceiverLevel.coneUnmodifiedParameter(pi, receiverType, dependsOn);
         return cone != null && cone.isTrue();
     }
