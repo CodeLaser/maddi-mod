@@ -563,6 +563,10 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
     public void analyze(List<Info> analysisOrder, G<Info> dependencyGraph,
                         Set<Info> initialDirty, Consumer<Info> beforeFirstRecompute) {
         ownershipFeedFellBack = false;
+        if (io.codelaser.maddi.modification.link.impl.DispatchProbe.ON) {
+            io.codelaser.maddi.modification.link.impl.DispatchProbe.reset();
+        }
+        long probeStart = System.nanoTime();
         boolean frozenBefore = TolerantWrite.modificationPropertiesFrozen();
         TolerantWrite.insideAnalyze(true);
         CanonicalVirtuals.beginAnalysis();
@@ -591,6 +595,11 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             // elements of this model: kept, they kept a model its owner had dropped reachable (TestAnalysedModelRelease)
             CanonicalVirtuals.endAnalysis();
             TolerantWrite.resetChangedTargets();
+            if (io.codelaser.maddi.modification.link.impl.DispatchProbe.ON) {
+                LOGGER.info("DISPATCHPROBE analyze() of {} element(s): {} ms\n{}", analysisOrder.size(),
+                        (System.nanoTime() - probeStart) / 1_000_000,
+                        io.codelaser.maddi.modification.link.impl.DispatchProbe.report());
+            }
         }
         if (io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataCensus.ON) {
             io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataCensus.log("after modification",

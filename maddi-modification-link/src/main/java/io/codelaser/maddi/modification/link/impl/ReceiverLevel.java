@@ -162,6 +162,8 @@ public final class ReceiverLevel {
                     ValueImpl.BoolImpl.FALSE);
             if (nonModifying.isFalse()) return ValueImpl.BoolImpl.FALSE;
         }
+        // the cone excuses a call the union charges
+        if (DispatchProbe.ON && callee.isModifying()) DispatchProbe.count("receiverLevel.method.excused");
         return ValueImpl.BoolImpl.TRUE;
     }
 
@@ -176,6 +178,7 @@ public final class ReceiverLevel {
                     .getOrDefault(PropertyImpl.UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.FALSE);
             if (unmodified.isFalse()) return ValueImpl.BoolImpl.FALSE;
         }
+        if (DispatchProbe.ON && pi.isModified()) DispatchProbe.count("receiverLevel.parameter.excused");
         return ValueImpl.BoolImpl.TRUE;
     }
 
@@ -185,6 +188,27 @@ public final class ReceiverLevel {
      * pass wires a call site's receiver nodes to exactly these, instead of to the callee.
      */
     public static List<MethodInfo> coneImplementations(MethodInfo callee, ParameterizedType receiverType) {
+        long start = DispatchProbe.start();
+        List<MethodInfo> result = coneImplementationsInternal(callee, receiverType);
+        if (DispatchProbe.ON) {
+            DispatchProbe.record("receiverLevel.method", start, result == null ? -1 : result.size(),
+                    result == null ? 0 : implementationCount(callee));
+        }
+        return result;
+    }
+
+    /** Probe only: this rule's cone without being recorded, to compare with the dispatch cone. */
+    public static List<MethodInfo> coneImplementationsUnrecorded(MethodInfo callee, ParameterizedType receiverType) {
+        return coneImplementationsInternal(callee, receiverType);
+    }
+
+    private static int implementationCount(MethodInfo callee) {
+        int n = 0;
+        for (MethodInfo ignored : implementations(callee)) n++;
+        return n;
+    }
+
+    private static List<MethodInfo> coneImplementationsInternal(MethodInfo callee, ParameterizedType receiverType) {
         TypeInfo cone = coneRoot(callee, receiverType);
         if (cone == null || contracted(callee)) return null;
         List<MethodInfo> result = new ArrayList<>();
@@ -196,6 +220,17 @@ public final class ReceiverLevel {
 
     /** As {@link #coneImplementations}, for the callee's parameter: its own contract counts, and the arity must agree. */
     public static List<MethodInfo> coneImplementationsForParameter(ParameterInfo pi, ParameterizedType receiverType) {
+        long start = DispatchProbe.start();
+        List<MethodInfo> result = coneImplementationsForParameterInternal(pi, receiverType);
+        if (DispatchProbe.ON) {
+            DispatchProbe.record("receiverLevel.parameter", start, result == null ? -1 : result.size(),
+                    result == null ? 0 : implementationCount(pi.methodInfo()));
+        }
+        return result;
+    }
+
+    private static List<MethodInfo> coneImplementationsForParameterInternal(ParameterInfo pi,
+                                                                            ParameterizedType receiverType) {
         MethodInfo callee = pi.methodInfo();
         TypeInfo cone = coneRoot(callee, receiverType);
         if (cone == null || contracted(pi)) return null;

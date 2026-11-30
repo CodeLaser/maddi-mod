@@ -84,12 +84,14 @@ import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
+import io.codelaser.maddi.modification.link.impl.DispatchProbe;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
 import io.codelaser.maddi.modification.analyzer.TypeEventualAnalyzer;
 import io.codelaser.maddi.modification.analyzer.TypeImmutableAnalyzer;
 import io.codelaser.maddi.modification.common.defaults.ContractReader;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
+import io.codelaser.maddi.modification.link.impl.ReceiverLevel;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
@@ -2774,8 +2776,33 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
                                     + (r != null && programTypes.contains(r)) + " (" + programTypes.size() + ")");
             return null;
         }
-        return coneCache.computeIfAbsent(m, k -> new ConcurrentHashMap<>())
-                .computeIfAbsent(r, k -> Optional.ofNullable(computeCone(m, r))).orElse(null);
+        if (!DispatchProbe.ON) {
+            return coneCache.computeIfAbsent(m, k -> new ConcurrentHashMap<>())
+                    .computeIfAbsent(r, k -> Optional.ofNullable(computeCone(m, r))).orElse(null);
+        }
+        long start = DispatchProbe.start();
+        boolean[] computed = {false};
+        List<MethodInfo> cone = coneCache.computeIfAbsent(m, k -> new ConcurrentHashMap<>())
+                .computeIfAbsent(r, k -> {
+                    computed[0] = true;
+                    return Optional.ofNullable(computeCone(m, r));
+                }).orElse(null);
+        int full = 0;
+        for (MethodInfo ignored : m.analysis().getOrDefault(PropertyImpl.IMPLEMENTATIONS,
+                ValueImpl.SetOfMethodInfoImpl.EMPTY).methodInfoSet()) {
+            full++;
+        }
+        DispatchProbe.record(computed[0] ? "dispatchCone.computed" : "dispatchCone.cached", start,
+                cone == null ? -1 : cone.size(), full);
+        if (computed[0] && cone != null) {
+            // the receiver cone rule's cone, which keeps the implementations DECLARED below r: one that a class
+            // below r inherits from above r is missing (TestReceiverLevelInheritedImplementation)
+            List<MethodInfo> byDeclaration = ReceiverLevel.coneImplementationsUnrecorded(m, rt);
+            if (byDeclaration != null && !byDeclaration.containsAll(cone)) {
+                DispatchProbe.count("dispatchCone.receiverLevelMissesInherited");
+            }
+        }
+        return cone;
     }
 
     private List<MethodInfo> computeCone(MethodInfo m, TypeInfo r) {
