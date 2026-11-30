@@ -84,6 +84,9 @@ public final class IncrementalFixpointEngine<V, L> {
      materializeWitnessOrphans.
      */
     private static final boolean SORTED_SUCC = Gate.isSet("SORTEDSUCC");
+    // INSERTIONORDER: the closure's rows keep insertion order (Closure), so the successors need no sort; the seeds
+    // and the orphans still get their canonical order
+    private static final boolean CANONICAL = SORTED_SUCC || Closure.INSERTION_ORDER;
 
     private Iterable<Map.Entry<V, L>> ordered(Iterable<Map.Entry<V, L>> successors) {
         if (!SORTED_SUCC) return successors;
@@ -514,7 +517,7 @@ public final class IncrementalFixpointEngine<V, L> {
             if (orphaned) orphans.add(fact);
         });
         // SORTEDSUCC: each orphan reads the reverse label an earlier one may have upgraded; a canonical order
-        if (SORTED_SUCC) {
+        if (CANONICAL) {
             orphans.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
                     .thenComparing(f -> vertexPrinter.apply(f.target()))
                     .thenComparing(Fact::source, vertexComparator)
@@ -670,7 +673,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 .thenComparing(f -> vertexPrinter.apply(f.target()))
                 .thenComparing(f -> String.valueOf(f.label())));
         // SORTEDSUCC: two distinct vertices can print the same name ('oc:112-35.§$$s[-2]'); break that tie too
-        if (SORTED_SUCC && vertexComparator != null) {
+        if (CANONICAL && vertexComparator != null) {
             sortedSeeds.sort(Comparator
                     .comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
                     .thenComparing(f -> vertexPrinter.apply(f.target()))
