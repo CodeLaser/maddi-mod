@@ -80,7 +80,8 @@ public final class IncrementalFixpointEngine<V, L> {
     private static final boolean LABEL_WITNESS = Gate.isSet("LABELWITNESS");
     /*
      SORTEDSUCC (opt-in, experiment for maddi-mod#173): propagation visits a vertex's successors in the order of their
-     printed names instead of hash-map order, as the seeds already are (incrementalUpdate).
+     printed names instead of hash-map order, as the seeds already are (incrementalUpdate); likewise the orphans of
+     materializeWitnessOrphans.
      */
     private static final boolean SORTED_SUCC = Gate.isSet("SORTEDSUCC");
 
@@ -511,6 +512,11 @@ public final class IncrementalFixpointEngine<V, L> {
                     dead.contains(f.source()) || dead.contains(f.target()));
             if (orphaned) orphans.add(fact);
         });
+        // SORTEDSUCC: each orphan reads the reverse label an earlier one may have upgraded; a canonical order
+        if (SORTED_SUCC) {
+            orphans.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
+                    .thenComparing(f -> vertexPrinter.apply(f.target())));
+        }
         for (Fact<V, L> fact : orphans) {
             // The closure's two directions derive independently (feature #1: rev(combined) != combine(reversed))
             // and may hold different-strength labels (∩ one way, ~ the other). The consistency invariant demands
