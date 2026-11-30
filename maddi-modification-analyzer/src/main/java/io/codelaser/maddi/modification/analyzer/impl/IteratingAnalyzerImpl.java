@@ -596,9 +596,10 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             CanonicalVirtuals.endAnalysis();
             TolerantWrite.resetChangedTargets();
             if (io.codelaser.maddi.modification.link.impl.DispatchProbe.ON) {
-                LOGGER.info("DISPATCHPROBE analyze() of {} element(s): {} ms\n{}", analysisOrder.size(),
-                        (System.nanoTime() - probeStart) / 1_000_000,
-                        io.codelaser.maddi.modification.link.impl.DispatchProbe.report());
+                // stdout: a test class path may bind SLF4J to a logger that drops INFO (the Gradle plugin's)
+                System.out.println("DISPATCHPROBE analyze() of " + analysisOrder.size() + " element(s): "
+                                   + (System.nanoTime() - probeStart) / 1_000_000 + " ms\n"
+                                   + io.codelaser.maddi.modification.link.impl.DispatchProbe.report());
             }
         }
         if (io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataCensus.ON) {

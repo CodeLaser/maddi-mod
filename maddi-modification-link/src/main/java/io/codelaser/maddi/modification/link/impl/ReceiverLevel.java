@@ -128,7 +128,10 @@ public final class ReceiverLevel {
 
     /** The level rule: the object the variable holds cannot be modified by any call. */
     public static boolean immutableObject(Variable primary, ParameterizedType staticType) {
-        return effectiveLevel(primary, staticType) != null;
+        long start = DispatchProbe.start();
+        boolean result = effectiveLevel(primary, staticType) != null;
+        if (DispatchProbe.ON) DispatchProbe.record("receiverLevel.levelRule", start, result ? 1 : -1, 1);
+        return result;
     }
 
     /**

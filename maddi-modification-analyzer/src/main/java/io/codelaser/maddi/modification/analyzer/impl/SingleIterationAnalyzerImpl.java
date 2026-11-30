@@ -463,6 +463,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             if (typeEventualAnalyzer instanceof TypeEventualAnalyzerImpl tea) tea.noteProgram(analysisOrder);
         }
         churnPass.incrementAndGet();
+        io.codelaser.maddi.modification.link.impl.DispatchProbe.count("passes");
         linkComputer.reset();
         elementsDoneInPass.set(0);
         changedInfos.clear();
