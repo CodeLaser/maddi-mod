@@ -543,7 +543,14 @@ Verdicts: properties in the verdict dump (`FPDUMP`) that differ between off and 
 | Timefold | 0 | 9 | 2 parameters unmodified, 2 independence verdicts up; 2 methods modifying, 1 parameter and 1 field modified, 1 independence verdict down (the composite move selector factories)
 |===
 
-The rows that turn pessimistic have not been checked against the source.
+The rows that turn pessimistic, read against the source and the verdicts both runs share:
+
+* *Consistent with a field both runs compute modified.* The `Multimaps.Unmodifiable*` constructors hand `delegate` to `super(delegate)`, which stores it in `UnmodifiableMultimap.delegate`, modified in both runs; without collapse the sorted-set constructor already followed it and the list and set constructors did not. Timefold's `buildInnerMoveSelectors` builds a factory around each element of its list (`MoveSelectorFactory.create`) and calls the modifying `buildMoveSelector` on it; the config sits in `AbstractFromConfigFactory.config`, modified in both runs, and the deletion of the face `oc:N.config` hid that. Collapse restores the link the deletion lost.
+* *A choice between fixed points.* `TypeToken.getSubtypeFromLowerBounds` and `getSupertypeFromUpperBounds` have one shape (`of(bound).getSubtype(..)`, `.getSupertype(..)`) and in each run exactly one of the two has its array modified; collapse swaps which. Both follow from `TypeToken.runtimeType` computed modified in both runs, a final field nothing modifies.
+* *A coarse `∩`.* Timefold's `DefaultConstructionHeuristicPhase.terminationStatus` becomes modified. It holds a `TerminationStatus`, a record of three primitives that both runs compute `@Mutable`; a collapsed `∩` to the record created in `translateEarlyTermination` carries a modification onto it. Not traced to the link.
+* *Not explained:* `buildInnerMoveSelectors` itself becoming modifying, `ValueRangeState.buildEntityValueRangeItem` going from `@Independent(hc=true)` to `@Dependent`, and on Guava `TreeRangeSetTest.<static_0>` and two independence verdicts in test code.
+
+So most of what turns pessimistic is collapse doing its job on top of verdicts that are already too pessimistic (`TypeToken.runtimeType`, `TerminationStatus`); the open question is whether `∩` should carry a modification at all.
 
 [[measurements]]
 == Measurements, 2026-11-26
