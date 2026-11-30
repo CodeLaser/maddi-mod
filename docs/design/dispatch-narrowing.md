@@ -1,9 +1,10 @@
 # Dispatch narrowing in every layer: one cone (2026-11-30)
 
-**Status: design, for decision. Nothing here is implemented beyond what §2 lists.** Cost, measured (§6): the cone
-rule is free on dogfood (81 passes instead of 84, ratchet held); the prototype's +16–25% is its level rule. Follows
-`spec-eventually-unmodified-parameter.md` §11 (the eventual layer's narrowing, opt-in `DISPATCHNARROW`) and
-`receiver-level.md` (the plain layer's cone rule, opt-in `RECEIVERLEVEL`). Measurement: §6, probe `DISPATCHPROBE`.
+**Status: step 1 implemented (maddi-mod `998e67c6`, 2026-11-30): `DispatchCone`, on by default, gate
+`NODISPATCHCONE`; `RECEIVERLEVEL` is the level rule alone; `DISPATCHNARROW` is gone. Step 2, `ECILINKS` back on,
+is next (§7).** Decisions of 2026-11-30: one cone, default-on behind its own gate; scope as §3.4; order as §7.3.
+Follows `spec-eventually-unmodified-parameter.md` §11 and `receiver-level.md`. Measurement: §6, probe
+`DISPATCHPROBE`.
 
 ## 1. The problem
 
@@ -150,6 +151,18 @@ What it says:
 - **The unsound case does not occur on dogfood.** The probe compares the two cones wherever both apply and found
   no dispatch cone with an inherited member that `ReceiverLevel`'s misses. So the sound cone should not change
   these numbers; the fix matters for correctness elsewhere (`TestReceiverLevelInheritedImplementation`).
+
+**After step 1** (`998e67c6`, the sound cone, on by default): cone on and off interleaved, three each, on the Mac
+while two other lab runs shared it, so the times are noisier than above.
+
+| configuration | analysis | passes | ratchet |
+|---|---:|---:|---|
+| cone on (default) | 71.0 / 72.2 / 72.2 s | 81 / 82 / 82 | pass ×3 |
+| `NODISPATCHCONE` | 66.6 / 69.8 / 75.6 s | 85 / 84 / 83 | pass ×3 |
+
+The sound cone excuses more than the prototype's: 1,276–1,302 receiver calls and 178 parameters per run (the
+prototype: 965 and 14). It applies at 192,500 of 2.25 million queries; a mean cone holds 3.6 implementations;
+computing them takes 134–168 ms per run. `TestShadowCloneBench` is unchanged (142 reverse, 41 divergences).
 
 Not measured yet:
 - vavr, where `receiver-level.md` recorded 13.5 → 15.0 min with the level rule on.
