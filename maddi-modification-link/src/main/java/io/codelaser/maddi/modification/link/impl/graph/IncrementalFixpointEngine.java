@@ -89,7 +89,8 @@ public final class IncrementalFixpointEngine<V, L> {
         if (!SORTED_SUCC) return successors;
         List<Map.Entry<V, L>> list = new ArrayList<>();
         successors.forEach(e -> list.add(Map.entry(e.getKey(), e.getValue())));
-        list.sort(Comparator.comparing((Map.Entry<V, L> e) -> vertexPrinter.apply(e.getKey())));
+        list.sort(Comparator.comparing((Map.Entry<V, L> e) -> vertexPrinter.apply(e.getKey()))
+                .thenComparing(Map.Entry::getKey, vertexComparator));
         return list;
     }
 
@@ -515,7 +516,9 @@ public final class IncrementalFixpointEngine<V, L> {
         // SORTEDSUCC: each orphan reads the reverse label an earlier one may have upgraded; a canonical order
         if (SORTED_SUCC) {
             orphans.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
-                    .thenComparing(f -> vertexPrinter.apply(f.target())));
+                    .thenComparing(f -> vertexPrinter.apply(f.target()))
+                    .thenComparing(Fact::source, vertexComparator)
+                    .thenComparing(Fact::target, vertexComparator));
         }
         for (Fact<V, L> fact : orphans) {
             // The closure's two directions derive independently (feature #1: rev(combined) != combine(reversed))
@@ -666,6 +669,15 @@ public final class IncrementalFixpointEngine<V, L> {
                 .comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
                 .thenComparing(f -> vertexPrinter.apply(f.target()))
                 .thenComparing(f -> String.valueOf(f.label())));
+        // SORTEDSUCC: two distinct vertices can print the same name ('oc:112-35.§$$s[-2]'); break that tie too
+        if (SORTED_SUCC && vertexComparator != null) {
+            sortedSeeds.sort(Comparator
+                    .comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
+                    .thenComparing(f -> vertexPrinter.apply(f.target()))
+                    .thenComparing(Fact::source, vertexComparator)
+                    .thenComparing(Fact::target, vertexComparator)
+                    .thenComparing(f -> String.valueOf(f.label())));
+        }
         int newFacts = 0;
         Deque<Fact<V, L>> queue = new ArrayDeque<>();
         for (Fact<V, L> fact : sortedSeeds) {
