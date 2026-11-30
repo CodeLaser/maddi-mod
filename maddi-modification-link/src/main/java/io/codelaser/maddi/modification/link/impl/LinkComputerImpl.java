@@ -942,13 +942,21 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             // COLLAPSEPROBE (measurement only): the summary before the export's deletions, see CollapseProbe
             CollapseProbe.Export probe = CollapseProbe.ON ? CollapseProbe.export(methodInfo.fullyQualifiedName()) : null;
             Links fullReturnValue = ofReturnValue;
-            if (!KEEP_OC_FACES && ofReturnValue.primary() != null) {
-                ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfObjectCreation);
+            if (ExportCollapse.ON) {
+                // COLLAPSEEXPORT (#158): the faces and the paths round a field cycle collapse instead of going
+                if (DROP_CONSTANT_FACES && ofReturnValue.primary() != null) {
+                    ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfConstant);
+                }
+                ofReturnValue = ExportCollapse.collapse(ofReturnValue, !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES);
+            } else {
+                if (!KEEP_OC_FACES && ofReturnValue.primary() != null) {
+                    ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfObjectCreation);
+                }
+                if (DROP_CONSTANT_FACES && ofReturnValue.primary() != null) {
+                    ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfConstant);
+                }
+                ofReturnValue = withoutFieldCycles(ofReturnValue);
             }
-            if (DROP_CONSTANT_FACES && ofReturnValue.primary() != null) {
-                ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfConstant);
-            }
-            ofReturnValue = withoutFieldCycles(ofReturnValue);
             if (probe != null && fullReturnValue.primary() == null) probe.links(null, ofReturnValue);
             Set<ParameterInfo> paramsInOfReturnValue = ofReturnValue.stream()
                     .flatMap(Link::parameterStream)
@@ -958,7 +966,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     .filter(VariableInfo::isVariableInClosure)
                     .map(VariableInfo::variable).collect(Collectors.toUnmodifiableSet());
             List<Links> ofParameters = methodInfo.parameters().stream()
-                    .map(pi -> withoutFieldCycles(filteredPi(pi, paramsInOfReturnValue, vd, inClosure,
+                    .map(pi -> ExportCollapse.ON
+                            ? ExportCollapse.collapse(filteredPi(pi, paramsInOfReturnValue, vd, inClosure, true),
+                            !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES)
+                            : withoutFieldCycles(filteredPi(pi, paramsInOfReturnValue, vd, inClosure,
                             KEEP_OC_FACES))).toList();
             if (probe != null) {
                 if (fullReturnValue.primary() != null) probe.links(fullReturnValue, ofReturnValue);
