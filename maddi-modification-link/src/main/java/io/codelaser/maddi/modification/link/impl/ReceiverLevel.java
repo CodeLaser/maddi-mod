@@ -75,6 +75,8 @@ public final class ReceiverLevel {
     private static final Set<String> CONTRACT_ANNOTATIONS = Set.of("Modified", "NotModified");
 
     private static volatile boolean enabled = Gate.isSet(GATE);
+    // measurement (docs/design/dispatch-narrowing.md §6): the cone rule without the level rule
+    private static final boolean NO_LEVEL_RULE = Gate.isSet("NORECEIVERLEVELRULE");
 
     static {
         if (enabled) LOGGER.info("Gate {} set: receiver level and cone rules active", GATE);
@@ -128,6 +130,7 @@ public final class ReceiverLevel {
 
     /** The level rule: the object the variable holds cannot be modified by any call. */
     public static boolean immutableObject(Variable primary, ParameterizedType staticType) {
+        if (NO_LEVEL_RULE) return false;
         long start = DispatchProbe.start();
         boolean result = effectiveLevel(primary, staticType) != null;
         if (DispatchProbe.ON) DispatchProbe.record("receiverLevel.levelRule", start, result ? 1 : -1, 1);
@@ -140,6 +143,7 @@ public final class ReceiverLevel {
      * second arm, so a fully immutable {@code String} parameter still counts when the gate is off.
      */
     public static boolean immutableBaseType(ParameterizedType pt) {
+        if (NO_LEVEL_RULE) return false;
         if (pt == null || pt.arrays() > 0) return false;
         TypeInfo bestType = pt.bestTypeInfo();
         if (bestType == null) return false;
