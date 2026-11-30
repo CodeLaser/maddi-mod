@@ -38,7 +38,7 @@ import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
  * export): the termination status, a record of primitives, is stored in a field and must stay unmodified. It does
  * not: {@code Status.regular(scope.nextIndex())} copies an int of the scope into the record, the engine links
  * {@code status.stepCount ← scope.next} and derives {@code scope ≈ status}, and {@code scope.end()} modifies the
- * status over it. With or without COLLAPSEEXPORT. Disabled until a link through a primitive is fixed.
+ * status over it. With or without COLLAPSEEXPORT. Disabled until a link through a primitive is fixed (CodeLaser/maddi-mod#174).
  */
 public class TestCollapseTermination extends CommonTest {
 
@@ -71,7 +71,7 @@ public class TestCollapseTermination extends CommonTest {
             }
             """;
 
-    @Disabled("a copied primitive links its holders: scope ≈ status")
+    @Disabled("#174: a copied primitive links its holders: scope ≈ status")
     @Test
     public void test() {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
