@@ -78,6 +78,19 @@ public final class IncrementalFixpointEngine<V, L> {
      rv6.§$s' re-derived as '~' through the seed's own mirror, then 'message ∈ messages.§$s ∘ ~' = '∈? rv6.§$s').
      */
     private static final boolean LABEL_WITNESS = Gate.isSet("LABELWITNESS");
+    /*
+     SORTEDSUCC (opt-in, experiment for maddi-mod#173): propagation visits a vertex's successors in the order of their
+     printed names instead of hash-map order, as the seeds already are (incrementalUpdate).
+     */
+    private static final boolean SORTED_SUCC = Gate.isSet("SORTEDSUCC");
+
+    private Iterable<Map.Entry<V, L>> ordered(Iterable<Map.Entry<V, L>> successors) {
+        if (!SORTED_SUCC) return successors;
+        List<Map.Entry<V, L>> list = new ArrayList<>();
+        successors.forEach(e -> list.add(Map.entry(e.getKey(), e.getValue())));
+        list.sort(Comparator.comparing((Map.Entry<V, L> e) -> vertexPrinter.apply(e.getKey())));
+        return list;
+    }
 
     // LABELWITNESS: the closure already holds the pair with a strictly better label than this derivation's
     private boolean weakerThanStored(Fact<V, L> next) {
@@ -695,9 +708,9 @@ public final class IncrementalFixpointEngine<V, L> {
 
     private void propagateForward(Fact<V, L> fact, Deque<Fact<V, L>> queue, boolean optimize, Set<Fact<V, L>> history) {
         if (isImplicit(fact.label())) return;
-        Iterable<Map.Entry<V, L>> successors = optimize
+        Iterable<Map.Entry<V, L>> successors = ordered(optimize
                 ? closure.successors(fact.target())
-                : graph.successors(fact.target());
+                : graph.successors(fact.target()));
         for (Map.Entry<V, L> edge : successors) {
             if (isImplicit(edge.getValue())) continue;
             countWork();
@@ -781,7 +794,7 @@ public final class IncrementalFixpointEngine<V, L> {
     private void propagateBackward(Fact<V, L> fact, Deque<Fact<V, L>> queue, boolean optimize, Set<Fact<V, L>> history) {
         if (isImplicit(fact.label())) return;
         V source = fact.source();
-        for (Map.Entry<V, L> edge : closure.successors(source)) {
+        for (Map.Entry<V, L> edge : ordered(closure.successors(source))) {
             if (isImplicit(edge.getValue())) continue;
             countWork();
             V p = edge.getKey();
