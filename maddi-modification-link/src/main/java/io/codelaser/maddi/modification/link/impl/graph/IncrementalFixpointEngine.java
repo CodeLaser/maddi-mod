@@ -70,6 +70,21 @@ public final class IncrementalFixpointEngine<V, L> {
     // complete), whereas LinkGraph's round limit is structural, and a degraded corpus needs to tell them apart.
     private static final long WORK_CEILING = Long.getLong("maddi.workCeiling", 10_000_000L);
     private static final boolean NO_WORK_CEILING = Gate.isSet("NOWORKCEILING");
+    /*
+     LABELWITNESS (opt-in, maddi-mod#173): a derivation of a pair that the closure already holds with a better label is
+     dropped: it neither replaces the pair's witness nor is queued. Without it, the witness index (keyed on the pair,
+     not the label) takes the weaker derivation's witness when it is cheaper, and the weaker fact is propagated although
+     the closure keeps the stronger label; whether that happens depends on the order of the work (#173: 'messages.§$s ⊇
+     rv6.§$s' re-derived as '~' through the seed's own mirror, then 'message ∈ messages.§$s ∘ ~' = '∈? rv6.§$s').
+     */
+    private static final boolean LABEL_WITNESS = Gate.isSet("LABELWITNESS");
+
+    // LABELWITNESS: the closure already holds the pair with a strictly better label than this derivation's
+    private boolean weakerThanStored(Fact<V, L> next) {
+        if (!LABEL_WITNESS) return false;
+        L stored = closure.label(next.source(), next.target());
+        return stored != null && !stored.equals(next.label()) && best.apply(stored, next.label()).equals(stored);
+    }
     private long work;
 
     // LINKTRACE forensics (set by LinkComputerImpl for the matching method): print every seed,
@@ -697,6 +712,7 @@ public final class IncrementalFixpointEngine<V, L> {
                     Witness<V, L> leftW = witnessIndex.get(fact);
                     Witness<V, L> rightW = witnessIndex.get(newFact);
                     if (leftW != null && rightW != null && doesNotCreateCycle(next, leftW, rightW)) {
+                        if (weakerThanStored(next)) continue;
                         Witness.CompositeWitness<V, L> candidate = Witness.CompositeWitness.of(leftW, rightW, fact,
                                 newFact, !optimize);
                         boolean improved = witnessIndex.putIfBetter(next, candidate);
@@ -782,6 +798,7 @@ public final class IncrementalFixpointEngine<V, L> {
                         Witness<V, L> leftW = witnessIndex.get(newFact);
                         Witness<V, L> rightW = witnessIndex.get(fact);
                         if (leftW != null && rightW != null && doesNotCreateCycle(next, leftW, rightW)) {
+                            if (weakerThanStored(next)) continue;
                             Witness.CompositeWitness<V, L> candidate = Witness.CompositeWitness.of(leftW, rightW, newFact,
                                     fact, !optimize);
                             // (the doesNotCreateCycle check above IS 'candidate.support() does not contain next';
