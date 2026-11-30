@@ -475,6 +475,76 @@ Every assignment is recorded, also between two members of one group (opt-out `NO
 
 Not established: a reproduction without Guava (`TestResolverRing` has the shape and settles); the final verdicts with and without the repair have not been compared; whether `sib` is acceptable.
 
+[[collapse]]
+== Collapse at the export, 2026-11-30
+
+The design rule "abstraction collapses, it does not delete" applied to the fourth negative edge: the export of a summary deleted every link with an end that is a face of a created object (`oc:N.f`) or that goes round a field cycle.
+
+=== What deletion throws away
+
+The probe `COLLAPSEPROBE` (measurement only, `CollapseProbe`) records, at every export, the links deleted and what each would collapse to: the face onto its marker, the cycling path onto its longest prefix that does not go round.
+Counted over the summaries a run ends with:
+
+[cols="2,1,1,1,1"]
+|===
+| | dogfood | Guava | Jenkins | Timefold
+
+| methods with a deletion | 667 of 5,352 | 3,138 of 33,760 | 1,485 of 18,419 | 2,518 of 31,630
+| links kept | 21,881 | 168,441 | 30,234 | 153,956
+| deleted: face of a created object | 7,655 | 70,640 | 19,820 | 94,857
+| deleted: round a field cycle | 0 | 92,011 | 1,989 | 391
+| collapse: pairs the summary does not link yet | 3,495 (+16%) | 30,443 (+18%) | 7,836 (+26%) | 27,204 (+18%)
+| collapse: pairs it links already | 350 | 92,887 | 1,287 | 15,295
+|===
+
+Keeping every deleted link (`KEEPOCFACES`) adds 62% to Timefold's summaries, on a set of names that grows from pass to pass; collapse adds 18% on names that exist.
+The modified and assigned variables cut by the bound are a few dozen per corpus.
+The growth sits in the ring members: Jenkins' `LabelExpressionParser.term1` to `term6`, Guava's `TypeResolver.resolveType`, Timefold's selector factories, at +40% to +80% each.
+
+=== The rule
+
+Gate `COLLAPSEEXPORT` (`ExportCollapse`, off by default).
+The offending end is rewritten onto its marker or its bounded prefix, and the link becomes `≤` (`≥` the other way round) when the other end was that object or a part of it, `∩` otherwise.
+A pair the summary already links keeps its link; a `§m` link, which cannot be spelled on a marker, is dropped as before; the modified and assigned sets keep their bound.
+
+A collapsed link survives only when some link the export keeps names the marker.
+Without that condition an object that never left the method (`l.add(r)` on a local list) became a holder: `TestFreshMethod` lost `addedToLocal`, `TestBorrowedParameter` lost `localNew`.
+The condition grows with the input, so the step stays monotone.
+
+=== Measurements
+
+`TestWrapUnwrapRing` (`LATESTWINSCOUNTS`, `LINKCHURN`) certifies in 8 passes with the gate alone; without it, it is not certified after 120.
+The analyzer suite passes with the gate on; in the link suite only the two tests that pin the deletion fail (`TestSummaryObjectCreationFaces`, `TestCollapseProbe`).
+
+Corpora, one run per configuration, off and on in one script (first round on the Mac, second on laser3); the iterations are those at which each phase stopped, `*` not certified:
+
+[cols="1,1,3,1"]
+|===
+| Code | Gate | Phases | Time
+
+| Jenkins | off | 30* 50 63 66 71 | 196 s
+| Jenkins | on | 30* 48 61 64 69 | 188 s
+| Guava | off | 30* 56 89 92 94 104; the first round 30* 58 90* 93 95 105 | 642 s, 698 s
+| Guava | on | 30* 52 85 88 90 100, in both rounds | 426 s, 452 s
+| Timefold | off | 30* 50 66 81 89 | 883 s, 1,061 s
+| Timefold | on | 30* 52 68 75 83 | 767 s, 852 s
+|===
+
+Dogfood (`TestEventualRatchet`, three runs each): the ratchet holds; 84 to 88 passes against 85 to 87; analysis about 6% to 8% slower, on a shared machine.
+
+Verdicts: properties in the verdict dump (`FPDUMP`) that differ between off and on while the two runs without the gate agree, so that the difference is not the run-to-run variance (CodeLaser/maddi-mod#173):
+
+[cols="1,1,1,3"]
+|===
+| Code | Off against off | Off against on | What moves
+
+| Jenkins | 63 | 0 |
+| Guava | 2 | 166, the same in both rounds | 68 parameters unmodified, 67 methods non-modifying (`TypeToken`, `TypeTokenSubtypeTest`); 16 independence verdicts up; the other way 5 parameters modified (`TypeToken.getSubtypeFromLowerBounds`, the `Multimaps.Unmodifiable*` constructors), 2 methods modifying, 2 independence verdicts down
+| Timefold | 0 | 9 | 2 parameters unmodified, 2 independence verdicts up; 2 methods modifying, 1 parameter and 1 field modified, 1 independence verdict down (the composite move selector factories)
+|===
+
+The rows that turn pessimistic have not been checked against the source.
+
 [[measurements]]
 == Measurements, 2026-11-26
 
@@ -567,6 +637,12 @@ All are environment variables; unless stated otherwise they are read by presence
 | `MONOTABLE=<list>`
 | The cells of the table of compositions of <<records>>: a comma-separated list of `sib`, `sim`, `mem`, `may`, or `all`.
 
+| `COLLAPSEEXPORT`
+| The export collapses what it deleted (<<collapse>>).
+
+| `COLLAPSEPROBE`
+| Measurement: what collapse would keep, per export (<<collapse>>).
+
 | `NORECORDSAMEGROUP`
 | Opt-out: an assignment between two members of one alias group is not recorded (the behaviour before <<records>>).
 
@@ -592,7 +668,7 @@ A ring can disappear when elements are left out, because a rule over all impleme
 
 == Open questions
 
-. Whether the collapse of created-object faces onto their marker settles the Jenkins parser ring at an acceptable cost on Timefold.
+. Whether the collapse of created-object faces onto their marker settles the Jenkins parser ring at an acceptable cost on Timefold. Measured in <<collapse>>: it costs nothing on Timefold and settles `TestWrapUnwrapRing` and the Guava ring; the first phase of Jenkins, Guava and Timefold still ends at the 30-pass limit.
 . Whether the work ceiling can saturate upward without making every caller of an expensive method pessimistic.
 . Whether the first phase of Guava and Jenkins, which ends at the pass limit in every configuration, is one more ring or slow convergence.
 . The verdict differences of the fixes: `Types.newParameterizedType` becoming modifying on Guava with `RVCOMPLETE`, and 14 rows around `hudson.model.Label` becoming unmodified on Jenkins with the bound on the assigned set, have not been checked against the source.
