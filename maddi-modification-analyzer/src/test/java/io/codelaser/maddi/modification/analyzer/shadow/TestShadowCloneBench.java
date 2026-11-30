@@ -394,7 +394,14 @@ public class TestShadowCloneBench extends CommonTest {
         //     opened are fixpoint pessimism, the pass is right: invertIndexToClusterToSequence(HashMap targetHash) and
         //     createTreatmentToTargetSequenceIndex(HashMap values) only read the map; the sets they add to are fresh,
         //     held by a fresh map.
-        Assertions.assertEquals(143, totalRev,
+        //   2026-11-30, the slowTest gate at maddi-mod 3ec1f8af: reverse 143 -> 213. f5e48414 (#152, a tentative
+        //     element carries its modification to the container) met a '~' the closure derived at the wrong array
+        //     depth ('copy[i][j] = matrix[i][j]' gave 'copy ~ matrix', so 'copy[i] ∈? matrix'): 70 opened, all arrays
+        //     copied, transposed or packed row by row (transpose(double[][]), packArrays(double[],double[]), ...).
+        //     The depth rule of LinkComputerImpl.sharesAtElementDepth (gate NOARRAYDEPTHSHARE) closes all 70. One
+        //     more closed between 9a251885 and 3ec1f8af, createTreatmentToTargetSequenceIndex(HashMap values) of the
+        //     OVERLAPBYTYPE pair above: 143 -> 142, divergences unchanged (41, the same lists).
+        Assertions.assertEquals(142, totalRev,
                 "reverse divergences are expected since design A (110695ece) retired the "
                 + "walkable-summary seed channel; re-baseline deliberately, and reclassify");
         // Re-baselined 2026-09-22 for the RECEIVER-DISCLAIMER rule (@IgnoreModifications on a parameter now

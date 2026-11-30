@@ -714,12 +714,15 @@ public class TestVarious extends CommonTest {
         // pass (tmp[1][1]), see #72 4a
         VariableData vd5 = VariableDataImpl.of(methodInfo.methodBody().statements().get(5));
         VariableInfo tmp5 = vd5.variableInfo("tmp");
+        // the values are shared two dimensions deep: tmp's rows share dcts's rows' values (tmp[u]~0:dcts[u]), but
+        // no row of tmp is (maybe) a row of dcts: no tmp~0:dcts, no tmp[u]∈?0:dcts (LinkComputerImpl
+        // sharesAtElementDepth, TestArrayRowsRead)
         assertEquals("""
-                tmp~0:dcts,tmp∋?0:dcts[u],tmp∋∋0:dcts[u][v],tmp[u]∈?0:dcts,tmp[u]∋?0:dcts[u],tmp[u]∋0:dcts[u][v],\
-                tmp[u][v]∈∈0:dcts,tmp[u][v]∈0:dcts[u],tmp[u][v]←0:dcts[u][v],tmp[u][v]∈tmp[u]\
+                tmp∋∋0:dcts[u][v],tmp[u]~0:dcts[u],tmp[u]∋0:dcts[u][v],tmp[u][v]∈∈0:dcts,tmp[u][v]∈0:dcts[u],\
+                tmp[u][v]←0:dcts[u][v],tmp[u][v]∈tmp[u]\
                 """, tmp5.linkedVariables().toString());
         Link l0 = tmp5.linkedVariables().link(0);
-        assertEquals("tmp~0:dcts", l0.toString());
+        assertEquals("tmp∋∋0:dcts[u][v]", l0.toString());
         // the 'tmp←$_ce57' null-constant marker link that used to sit here (left over from 'tmp = null;'
         // BEFORE the reassignment 'tmp = new double[N][N];') is gone under the sv engine: reassignment
         // clearing correctly drops it. The test's intent — no illegal links to constants — holds stronger:
@@ -728,11 +731,13 @@ public class TestVarious extends CommonTest {
 
         VariableData vd7 = VariableDataImpl.of(methodInfo.methodBody().statements().get(7));
         VariableInfo tmp7 = vd7.variableInfo("tmp");
+        // nxnTmp is a double[]: its values are shared with tmp's rows (tmp[u]~this.nxnTmp), not tmp's rows with it.
+        // tmp[u][v]'s own links keep 'tmp[u][v]→this.nxnTmp[u]' (7.0.0); tmp's list has the ∩ of the overwrite
+        // 'tmp[u][v] = nxnTmp[u] * c' (7.0.2), the → having come through the refused 'tmp~this.nxnTmp'
         assertEquals("""
-                tmp~0:dcts,tmp∋?0:dcts[u],tmp∋∋0:dcts[u][v],tmp[u]∈?0:dcts,tmp[u]∋?0:dcts[u],tmp[u]∋0:dcts[u][v],\
-                tmp[u][v]∈∈0:dcts,tmp[u][v]∈0:dcts[u],tmp[u][v]←0:dcts[u][v],tmp[u][v]∈tmp[u],tmp~this.nxnTmp,\
-                tmp∋∋this.nxnTmp[u],tmp[u]∈?this.nxnTmp,tmp[u]∋this.nxnTmp[u],tmp[u][v]∈this.nxnTmp,\
-                tmp[u][v]→this.nxnTmp[u]\
+                tmp∋∋0:dcts[u][v],tmp[u]~0:dcts[u],tmp[u]∋0:dcts[u][v],tmp[u][v]∈∈0:dcts,tmp[u][v]∈0:dcts[u],\
+                tmp[u][v]←0:dcts[u][v],tmp[u][v]∈tmp[u],tmp∋∋this.nxnTmp[u],tmp[u]~this.nxnTmp,\
+                tmp[u]∋this.nxnTmp[u],tmp[u][v]∈this.nxnTmp,tmp[u][v]∩this.nxnTmp[u]\
                 """, tmp7.linkedVariables().toString());
 
         Statement s8 = methodInfo.methodBody().statements().get(8);
@@ -742,9 +747,9 @@ public class TestVarious extends CommonTest {
         // no tmp[u][v]←0:dcts[u][v]: statement 7 overwrote every element with a product. The loop fork (#72) joins
         // the body's state with the state before the loop; it adds tmp[u][v]∈?this.nxnTmp next to the stronger ∈
         assertEquals("""
-                tmp~0:dcts,tmp∋?0:dcts[u],tmp∋∋0:dcts[u][v],tmp~this.nxnTmp,tmp∋∋this.nxnTmp[u],tmp[u]∈?0:dcts,\
-                tmp[u]∋?0:dcts[u],tmp[u]∋0:dcts[u][v],tmp[u]∈?this.nxnTmp,tmp[u]∋this.nxnTmp[u],tmp[u][v]∈∈0:dcts,\
-                tmp[u][v]∈0:dcts[u],tmp[u][v]∈?this.nxnTmp,tmp[u][v]∈this.nxnTmp,tmp[u][v]→this.nxnTmp[u],tmp[u][v]∈tmp[u]\
+                tmp∋∋0:dcts[u][v],tmp∋∋this.nxnTmp[u],tmp[u]~0:dcts[u],tmp[u]∋0:dcts[u][v],tmp[u]~this.nxnTmp,\
+                tmp[u]∋this.nxnTmp[u],tmp[u][v]∈∈0:dcts,tmp[u][v]∈0:dcts[u],tmp[u][v]∈?this.nxnTmp,\
+                tmp[u][v]∈this.nxnTmp,tmp[u][v]∩this.nxnTmp[u],tmp[u][v]→this.nxnTmp[u],tmp[u][v]∈tmp[u]\
                 """, tmp8.linkedVariables().toString());
     }
 

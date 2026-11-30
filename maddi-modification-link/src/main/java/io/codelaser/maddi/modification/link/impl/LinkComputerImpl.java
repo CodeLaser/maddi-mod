@@ -849,6 +849,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     // never reads a null-marker fact. Gate NULLCOMPOSE restores.
                     (fact, middle) -> !(middle instanceof MarkerVariable mv && mv.isConstant())
                             && (!nullTerminal || nullOnlyAssigned(fact))
+                            && sharesAtElementDepth(fact, middle)
                             && (Util.notOwnFieldPath(fact.source(), fact.target())
                                 || !(fact.label().isIdenticalTo() || fact.label() == LinkNatureImpl.IS_ASSIGNED_FROM
                                      || fact.label() == LinkNatureImpl.IS_ASSIGNED_TO)));
@@ -1223,6 +1224,31 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         private static boolean isNullConstant(Variable v) {
             return v instanceof MarkerVariable mv && mv.isConstant() && mv.assignmentExpression() instanceof NullConstant;
         }
+
+        /*
+         '~' is sharing ELEMENTS. Derived through a shared member ('A ∋ a', 'a ∈ B'), it holds only when a is an
+         element of both, one array dimension below each. The natures do not count dimensions (a '∋' two dimensions
+         deep prints as '∋∋'), so the closure turned 'copy[i][j] = matrix[i][j]' ('copy ∋∋ matrix[i][j]',
+         'matrix[i][j] ∈∈ matrix') into 'copy ~ matrix': the rows shared. That made a fresh row a tentative element
+         of the parameter ('copy[i] ∈? matrix'), whose modification #152 carries to the container: every array
+         copied, transposed or packed row by row came out @Modified (TestArrayRowsRead; the shadow clone-bench's
+         70 reverse divergences of 2026-11-30). A middle with fewer dimensions than both array endpoints is such a
+         member; a middle of the endpoints' own depth ('A ⊆ M ~ B') is a container, not judged here.
+         Gate NOARRAYDEPTHSHARE.
+         */
+        private static boolean sharesAtElementDepth(Fact<Variable, LinkNature> fact, Variable middle) {
+            if (NO_ARRAY_DEPTH_SHARE || fact.label() != LinkNatureImpl.SHARES_ELEMENTS) return true;
+            Variable a = fact.source();
+            Variable b = fact.target();
+            if (Util.virtual(a) || Util.virtual(b) || Util.virtual(middle)) return true;
+            int da = a.parameterizedType().arrays();
+            int db = b.parameterizedType().arrays();
+            int dm = middle.parameterizedType().arrays();
+            if (da == 0 || db == 0 || dm >= da || dm >= db) return true;
+            return da - dm == 1 && db - dm == 1;
+        }
+
+        private static final boolean NO_ARRAY_DEPTH_SHARE = Gate.isSet("NOARRAYDEPTHSHARE");
 
         // a composite with a null constant at an end: only 'x ← $_ce', or its mirror '$_ce → x'
         private static boolean nullOnlyAssigned(Fact<Variable, LinkNature> fact) {
