@@ -566,6 +566,9 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         if (io.codelaser.maddi.modification.link.impl.DispatchProbe.ON) {
             io.codelaser.maddi.modification.link.impl.DispatchProbe.reset();
         }
+        if (io.codelaser.maddi.modification.link.impl.CollapseProbe.ON) {
+            io.codelaser.maddi.modification.link.impl.CollapseProbe.reset();
+        }
         long probeStart = System.nanoTime();
         boolean frozenBefore = TolerantWrite.modificationPropertiesFrozen();
         TolerantWrite.insideAnalyze(true);
@@ -603,6 +606,10 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                 System.out.println("DISPATCHPROBE analyze() of " + analysisOrder.size() + " element(s): "
                                    + (System.nanoTime() - probeStart) / 1_000_000 + " ms\n"
                                    + io.codelaser.maddi.modification.link.impl.DispatchProbe.report());
+            }
+            if (io.codelaser.maddi.modification.link.impl.CollapseProbe.ON) {
+                System.out.println("COLLAPSEPROBE analyze() of " + analysisOrder.size() + " element(s)\n"
+                                   + io.codelaser.maddi.modification.link.impl.CollapseProbe.report());
             }
         }
         if (io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataCensus.ON) {
