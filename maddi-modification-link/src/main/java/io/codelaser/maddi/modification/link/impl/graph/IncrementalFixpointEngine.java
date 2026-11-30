@@ -56,6 +56,8 @@ public final class IncrementalFixpointEngine<V, L> {
     // a derived fact must also be acceptable as a whole (source, target, label); see LinkComputerImpl: no
     // identity, assignment or sharing derived between a variable and its own field path
     private final BiPredicate<Fact<V, L>, V> acceptComposite;
+    // EngineTap: an optional observer of the mutations below, null unless EngineTap.Install has a factory
+    private EngineTap<V, L> tap;
 
     // Per-method effort ceiling. The engine lives for ONE method (created in SourceMethodComputer);
     // one pathological method must not consume minutes of CPU and gigabytes of closure (elasticsearch
@@ -113,6 +115,7 @@ public final class IncrementalFixpointEngine<V, L> {
     private List<List<V>> frozenGroups = new ArrayList<>();
 
     public void setImplicitLabel(L label, Predicate<V> middleOk, BiPredicate<V, V> pairOk) {
+        if (tap != null) tap.setImplicitLabel(label, middleOk, pairOk);
         this.implicit = label;
         this.implicitMiddleOk = middleOk;
         this.implicitPairOk = pairOk;
@@ -148,6 +151,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public void refreshImplicit() {
+        if (tap != null) tap.refreshImplicit();
         if (implicit == null) return;
         // nothing changed since the last refresh
         if (currentOverlap != null && refreshedAt == closure.modCount() && ghostRows.isEmpty()
@@ -264,6 +268,11 @@ public final class IncrementalFixpointEngine<V, L> {
         this(new LabeledGraph<>(), new Closure<>(best), new WitnessIndex<>(scoreFunction, vertexComparator),
                 combine, best, valid, reverse, vertexPrinter, vertexComparator, acceptForComposite,
                 acceptComposite);
+        EngineTap.Factory factory = EngineTap.Install.factory();
+        if (factory != null) {
+            tap = factory.created(this, combine, best, valid, scoreFunction, reverse, vertexPrinter,
+                    vertexComparator, acceptForComposite, acceptComposite);
+        }
     }
 
     private IncrementalFixpointEngine(LabeledGraph<V, L> graph,
@@ -309,6 +318,7 @@ public final class IncrementalFixpointEngine<V, L> {
         copy.refreshedAt = refreshedAt;
         copy.pendingDead = new HashSet<>(pendingDead);
         ghostRows.forEach((v, row) -> copy.ghostRows.put(v, new HashMap<>(row)));
+        if (tap != null) copy.tap = tap.copied(copy);
         return copy;
     }
 
@@ -321,6 +331,7 @@ public final class IncrementalFixpointEngine<V, L> {
      another (TestImplicitSnapshotJoin, test5; measured on four corpora, one verdict depends on it).
      */
     public void unionWith(IncrementalFixpointEngine<V, L> other) {
+        if (tap != null) tap.unionWith(other);
         graph.unionWith(other.graph, best);
         closure.unionWith(other.closure);
         witnessIndex.unionWith(other.witnessIndex);
@@ -425,6 +436,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public boolean addVertex(V v) {
+        if (tap != null) tap.addVertex(v);
         return graph.addVertex(v);
     }
 
@@ -435,6 +447,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public boolean removeVertices(Set<V> vertices) {
+        if (tap != null) tap.removeVertices(vertices);
         if (!Gate.isSet("NOMAT")) {
             if (implicit != null) {
                 touchImplicitPartners(vertices);
@@ -594,6 +607,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public int addSymmetricEdge(V from, V to, L label, String statementIndex) {
+        if (tap != null) tap.addSymmetricEdge(from, to, label, statementIndex);
         assert valid.test(label) : "invalid label " + label + " on edge " + from + " -> " + to
                                    + " at statement " + statementIndex;
         L reverseLabel = reverse.apply(label);
@@ -841,6 +855,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public Set<V> replaceReturnAffected(V from, V to, L currentLabel, L newLabel, String skipStatementIndex,
                                         Predicate<Fact<V, L>> acceptRaw) {
+        if (tap != null) tap.replaceReturnAffected(from, to, currentLabel, newLabel, skipStatementIndex, acceptRaw);
         return replaceReturnAffected(new Fact<>(from, to, currentLabel), newLabel, reverse.apply(newLabel),
                 skipStatementIndex, acceptRaw, new HashSet<>());
     }
@@ -876,6 +891,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public void recompute(Set<V> affected, String statementIndex, Predicate<Fact<V, L>> acceptRemoval) {
+        if (tap != null) tap.recompute(affected, statementIndex, acceptRemoval);
         if (TRACE) lt("recompute@" + statementIndex + " affected="
                       + affected.stream().map(vertexPrinter).sorted().collect(Collectors.joining(",")));
         // remove affected region
