@@ -32,6 +32,7 @@ import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
+import io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable;
 import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 
 /**
@@ -64,11 +65,11 @@ final class ExportCollapse {
      * @param links      a place of the summary (the return value, a parameter), before the export's deletions
      * @param ocFaces    whether faces of created objects are offending (not under KEEPOCFACES)
      * @param fieldCycle whether paths round a field cycle are offending (not under NOFIELDCYCLE)
+     * @param nameable   the markers of created objects a caller can reach: see {@link #nameableMarkers}
      */
-    static Links collapse(Links links, boolean ocFaces, boolean fieldCycle) {
+    static Links collapse(Links links, boolean ocFaces, boolean fieldCycle, Set<Variable> nameable) {
         if (links.primary() == null || links.isEmpty()) return links;
-        Predicate<Variable> offending = v -> ocFaces && LinkComputerImpl.isFaceOfObjectCreation(v)
-                                             || fieldCycle && LinkComputerImpl.goesRoundAFieldCycle(v);
+        Predicate<Variable> offending = offending(ocFaces, fieldCycle);
         List<Link> kept = new ArrayList<>(links.size());
         List<Link> toCollapse = new ArrayList<>();
         Set<List<Variable>> pairs = new HashSet<>();
@@ -86,6 +87,10 @@ final class ExportCollapse {
             Variable from = collapseEnd(l.from(), ocFaces, fieldCycle, offending);
             Variable to = collapseEnd(l.to(), ocFaces, fieldCycle, offending);
             if (from == null || to == null || from.equals(to)) continue;
+            // a created object no kept link of the summary names is one the caller cannot reach (it stayed inside
+            // the method, 'l.add(r)' on a local list): a fact about it says nothing to the caller
+            if (from instanceof ObjectCreationVariable && !nameable.contains(from)
+                || to instanceof ObjectCreationVariable && !nameable.contains(to)) continue;
             if (!links.primary().equals(Util.primary(from))) continue;
             // a §m link pairs two §m faces; its collapse onto an object is no §m link, and is dropped as before
             if (Util.isVirtualModification(from) != Util.isVirtualModification(to)) continue;
@@ -100,6 +105,31 @@ final class ExportCollapse {
         added.sort(null);
         kept.addAll(added);
         return new LinksImpl(links.primary(), List.copyOf(kept));
+    }
+
+    private static Predicate<Variable> offending(boolean ocFaces, boolean fieldCycle) {
+        return v -> ocFaces && LinkComputerImpl.isFaceOfObjectCreation(v)
+                    || fieldCycle && LinkComputerImpl.goesRoundAFieldCycle(v);
+    }
+
+    /**
+     * The markers of created objects that an end of a link the export keeps names, over every place of the summary:
+     * the objects a caller can reach. Monotone: more kept links name more markers.
+     */
+    static Set<Variable> nameableMarkers(List<Links> places, boolean ocFaces, boolean fieldCycle) {
+        Predicate<Variable> offending = offending(ocFaces, fieldCycle);
+        Set<Variable> markers = new HashSet<>();
+        for (Links links : places) {
+            if (links == null || links.primary() == null) continue;
+            for (Link l : links) {
+                if (Stream.concat(l.from().variableStreamDescend(), l.to().variableStreamDescend())
+                        .anyMatch(offending)) continue;
+                Stream.concat(l.from().variableStreamDescend(), l.to().variableStreamDescend())
+                        .filter(v -> v instanceof ObjectCreationVariable)
+                        .forEach(markers::add);
+            }
+        }
+        return markers;
     }
 
     // the face onto its marker, the cycling path onto its longest prefix that does not go round; null when the

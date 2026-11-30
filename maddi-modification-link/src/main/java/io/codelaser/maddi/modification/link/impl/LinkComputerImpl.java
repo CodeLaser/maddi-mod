@@ -942,21 +942,15 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             // COLLAPSEPROBE (measurement only): the summary before the export's deletions, see CollapseProbe
             CollapseProbe.Export probe = CollapseProbe.ON ? CollapseProbe.export(methodInfo.fullyQualifiedName()) : null;
             Links fullReturnValue = ofReturnValue;
-            if (ExportCollapse.ON) {
-                // COLLAPSEEXPORT (#158): the faces and the paths round a field cycle collapse instead of going
-                if (DROP_CONSTANT_FACES && ofReturnValue.primary() != null) {
-                    ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfConstant);
-                }
-                ofReturnValue = ExportCollapse.collapse(ofReturnValue, !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES);
-            } else {
-                if (!KEEP_OC_FACES && ofReturnValue.primary() != null) {
-                    ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfObjectCreation);
-                }
-                if (DROP_CONSTANT_FACES && ofReturnValue.primary() != null) {
-                    ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfConstant);
-                }
-                ofReturnValue = withoutFieldCycles(ofReturnValue);
+            if (DROP_CONSTANT_FACES && ofReturnValue.primary() != null) {
+                ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfConstant);
             }
+            // COLLAPSEEXPORT (#158) collapses from the complete return value, after the parameters are known
+            Links uncollapsedReturnValue = ofReturnValue;
+            if (!KEEP_OC_FACES && ofReturnValue.primary() != null) {
+                ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfObjectCreation);
+            }
+            ofReturnValue = withoutFieldCycles(ofReturnValue);
             if (probe != null && fullReturnValue.primary() == null) probe.links(null, ofReturnValue);
             Set<ParameterInfo> paramsInOfReturnValue = ofReturnValue.stream()
                     .flatMap(Link::parameterStream)
@@ -965,12 +959,28 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     : vd.variableInfoStream()
                     .filter(VariableInfo::isVariableInClosure)
                     .map(VariableInfo::variable).collect(Collectors.toUnmodifiableSet());
-            List<Links> ofParameters = methodInfo.parameters().stream()
-                    .map(pi -> ExportCollapse.ON
-                            ? ExportCollapse.collapse(filteredPi(pi, paramsInOfReturnValue, vd, inClosure, true),
-                            !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES)
-                            : withoutFieldCycles(filteredPi(pi, paramsInOfReturnValue, vd, inClosure,
-                            KEEP_OC_FACES))).toList();
+            List<Links> ofParameters;
+            if (ExportCollapse.ON) {
+                // COLLAPSEEXPORT (#158): the faces and the paths round a field cycle collapse instead of going.
+                // The markers a caller can reach are read off every place; a parameter the collapsed return value
+                // links to leaves that link to the return value, as for any other return link (filteredPi)
+                Set<Variable> nameable = ExportCollapse.nameableMarkers(Stream.concat(
+                        methodInfo.parameters().stream().map(pi -> filteredPi(pi, paramsInOfReturnValue, vd,
+                                inClosure, true)), Stream.of(uncollapsedReturnValue)).toList(),
+                        !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES);
+                ofReturnValue = ExportCollapse.collapse(uncollapsedReturnValue, !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES,
+                        nameable);
+                Set<ParameterInfo> paramsInCollapsed = ofReturnValue.stream().flatMap(Link::parameterStream)
+                        .collect(Collectors.toUnmodifiableSet());
+                ofParameters = methodInfo.parameters().stream()
+                        .map(pi -> ExportCollapse.collapse(filteredPi(pi, paramsInCollapsed, vd, inClosure, true),
+                                !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES, nameable))
+                        .toList();
+            } else {
+                ofParameters = methodInfo.parameters().stream()
+                        .map(pi -> withoutFieldCycles(filteredPi(pi, paramsInOfReturnValue, vd, inClosure,
+                                KEEP_OC_FACES))).toList();
+            }
             if (probe != null) {
                 if (fullReturnValue.primary() != null) probe.links(fullReturnValue, ofReturnValue);
                 for (int i = 0; i < ofParameters.size(); i++) {
