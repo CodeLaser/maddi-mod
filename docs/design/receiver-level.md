@@ -1,7 +1,9 @@
 # The receiver decides too: level and cone rules at a call site (2026-09-29)
 
 **Status: prototype behind the `RECEIVERLEVEL` gate (environment, presence), off by default.** Measured on vavr;
-fast pin `TestReceiverLevel`. The gap it addresses is G1 of `VAVR.md`, F1 of `ECLIPSECOLLECTIONS.md` and the
+fast pin `TestReceiverLevel`. The cone rule keeps implementations by declaring type and misses an inherited one (unsound,
+`TestReceiverLevelInheritedImplementation`); on dogfood it is free while the level rule costs 20 passes: see
+`dispatch-narrowing.md`. The gap it addresses is G1 of `VAVR.md`, F1 of `ECLIPSECOLLECTIONS.md` and the
 `Immutable*` rows of `GUAVA.md`: a collection interface shared between stateful and persistent implementations
 makes its abstract methods modifying by the union over all implementations, and a persistent type calling such a
 method on `this` or on a field of the interface type is charged the modification.

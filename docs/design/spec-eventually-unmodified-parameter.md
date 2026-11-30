@@ -477,5 +477,7 @@ callees are `Info.fullyQualifiedName()` and `NamedType.asParameterizedType()`, m
 - **Not here: the plain layer.** The link engine, the fixpoint and the reachability pass keep the union, so
   plain modification verdicts are unchanged. Narrowing there (per call-site dispatch in summaries, per
   receiver-type nodes in the reachability graph) is a separate decision.
+  Design and cost: `dispatch-narrowing.md` (one cone for both layers; `ReceiverLevel`'s cone rule is the
+  plain layer's existing narrowing).
 
 Unit pin: `TestDispatchNarrowing`.
