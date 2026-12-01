@@ -754,6 +754,8 @@ class WriteLinksAndModification {
                                  List<Link> toRemove) {
         modifiedNow = modifiedInThisEvaluation;
         structurallyModifiedNow = structurallyModifiedInThisEvaluation;
+        traceLink = null;
+        traceRule = null;
         // 'modified by THIS statement's evaluation' — directly, or through a link to something modified now.
         // For previouslyModified variables only the direct check runs: the notLinked* probes (and
         // notLinkedToModified's completion side effect) stay short-circuited exactly as before.
@@ -781,6 +783,15 @@ class WriteLinksAndModification {
                     || !notLinkedToModified(builder, structurallyModifiedInThisEvaluation, true));
         boolean structurallyUnmodified = unmodified
                 || !previouslyStructurallyModified.contains(variable) && !structurallyModifiedInEval;
+        if (MOD_TRACE != null && variable.fullyQualifiedName().contains(MOD_TRACE)
+            && (modifiedInEval || structurallyModifiedInEval || previouslyModified.contains(variable))) {
+            System.out.println("MODTRACE " + statement.source().compact2() + " " + variable
+                               + " modifiedInEval=" + modifiedInEval + " structural=" + structurallyModifiedInEval
+                               + " previously=" + previouslyModified.contains(variable)
+                               + " direct=" + modifiedInThisEvaluation.containsKey(variable)
+                               + " viaLink=" + traceLink + " rule=" + traceRule
+                               + " links=" + builder.build());
+        }
         builder.removeIf(WriteLinksAndModification::notInLinkedVariables);
 
         if (variable instanceof This) {
@@ -1279,7 +1290,7 @@ class WriteLinksAndModification {
     /**
      * True when {@code primary ≈ other} is explained by field-level links of the builder -- {@code primary.f} linked
      * by identity or assignment to {@code other.g} -- and every one of them carries a value of a concrete, fully
-     * immutable type (an enum, a String, a record of such; under PRIMITIVESHARES a primitive). Then nothing the two share can
+     * immutable type (an enum, a String, a record of such; a primitive, unless NOPRIMITIVESHARES). Then nothing the two share can
      * change, and a modification of {@code other} (a setter writing its own field, say) does not reach
      * {@code primary}. When no field-level link explains the ≈, nothing is known about what is shared: false, and
      * the over-approximation stays. ⛔ {@code instance.setKind(command.getKind())}, an enum: {@code command ≈ instance},
@@ -1292,7 +1303,7 @@ class WriteLinksAndModification {
             if (!(l.from() instanceof FieldReference from) || !(l.to() instanceof FieldReference to)) continue;
             // any link between something under primary and something under other counts: a deeper one
             // (primary.a.§es ~ other.b.§es) is sharing this method cannot judge, and keeps the over-approximation
-            // #174 (PRIMITIVESHARES): 'under' along the scope chain, so that a field as primary ('this.status',
+            // #174 (default; NOPRIMITIVESHARES): 'under' along the scope chain, so that a field as primary ('this.status',
             // whose fields have 'this' as their base) is judged too
             if (LinkComputerImpl.PRIMITIVE_SHARES
                 ? !Util.scopeVariables(from).contains(primary) || !Util.scopeVariables(to).contains(other)
@@ -1305,7 +1316,7 @@ class WriteLinksAndModification {
             // the declared type must say what the runtime object is: not a type parameter, not an abstract type
             // (unlike the assigned-to rule, a concrete library type such as String is fine: its verdict is annotated)
             ParameterizedType pt = from.parameterizedType();
-            // #174 (PRIMITIVESHARES): a primitive is a value, copied; the two objects share nothing through it
+            // #174 (default; NOPRIMITIVESHARES): a primitive is a value, copied; the two objects share nothing through it
             if (LinkComputerImpl.PRIMITIVE_SHARES && pt.isPrimitiveExcludingVoid()) {
                 any = true;
                 continue;
@@ -1417,11 +1428,27 @@ class WriteLinksAndModification {
      * @param structural the structural question (#25): a modified ELEMENT of the primary (∋) does not count, the
      *                   other natures do -- identity, assignment, a modified field of the primary (≻), shared fields (≈)
      */
+    // DIAGNOSTIC (#174): MODTRACE=<fqn substring>. At every statement where a matching variable is (or stays)
+    // modified, the link through which notLinkedToModified found the modification, and the variable's links.
+    private static final String MOD_TRACE = Gate.get("MODTRACE");
+    private Link traceLink;
+    private String traceRule;
+
     private boolean notLinkedToModified(Links.Builder builder,
                                         Map<Variable, Set<MethodInfo>> modifiedVariablesAndTheirCause,
                                         boolean structural) {
+        boolean result = notLinkedToModified0(builder, modifiedVariablesAndTheirCause, structural);
+        if (MOD_TRACE != null && result) traceLink = null;
+        if (MOD_TRACE != null && !result) traceRule = (structural ? "structural " : "") + traceLink.linkNature();
+        return result;
+    }
+
+    private boolean notLinkedToModified0(Links.Builder builder,
+                                         Map<Variable, Set<MethodInfo>> modifiedVariablesAndTheirCause,
+                                         boolean structural) {
         Map<Variable, Set<MethodInfo>> elementOf = structural ? structurallyModifiedElementOf : modifiedElementOf;
         for (Link link : builder) {
+            if (MOD_TRACE != null) traceLink = link;
             if (structural) {
                 Set<MethodInfo> causes = holderElementModified(builder.primary(), link);
                 if (causes != null) {
