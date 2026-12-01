@@ -98,7 +98,8 @@ public class TestBareBlockStatement extends CommonTest {
         assertEquals("[TryStatementImpl@0, BlockImpl@1, ReturnStatementImpl@2]",
                 m.methodBody().statements().stream().map(s -> s.getClass().getSimpleName() + "@" + s.source().index()).toList().toString());
         // the return value of findMethod.invoke(plugin, ...) inside the bare block is linked to the parameter
-        assertEquals("[0:plugin.§$∩$_ce18.§$, -] --> getPluginImageURL←$_ce33,getPluginImageURL.§$≺$_ce33,getPluginImageURL.§$←$_ce18.§$,getPluginImageURL.§$←0:plugin.§$",
+        // a constant takes no fields (#158, KEEPCONSTFACES restores '0:plugin.§$∩$_ce18.§$' and '.§$←$_ce18.§$')
+        assertEquals("[-, -] --> getPluginImageURL←$_ce33,getPluginImageURL.§$≺$_ce33,getPluginImageURL.§$←0:plugin.§$",
                 mlv.toString());
         ParameterInfo plugin = m.parameters().getFirst();
         assertTrue(plugin.analysis().getOrDefault(PropertyImpl.UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.FALSE).isTrue());

@@ -119,8 +119,8 @@ public class TestCallResultFieldOfReceiver extends CommonTest {
         assertEquals("[-] --> -  MOD[a.b.C.viaLoop(a.b.C.Node):0:parent]", mlv("viaLoop"));
         assertEquals("[0:parent*.parent≻parent.getWrapper().x,0:parent*≻parent.getWrapper().x] --> -"
                      + "  MOD[a.b.C.viaChain(a.b.C.Node):0:parent]", mlv("viaChain"));
-        assertEquals("[-] --> -  MOD[$_ce1, a.b.C.viaCall(a.b.C.Node):0:parent]", mlv("viaCall"));
-        assertEquals("[-] --> -  MOD[$_ce1, a.b.C.viaLocalCall(a.b.C.Node):0:parent]", mlv("viaLocalCall"));
+        assertEquals("[-] --> -  MOD[a.b.C.viaCall(a.b.C.Node):0:parent]", mlv("viaCall"));
+        assertEquals("[-] --> -  MOD[a.b.C.viaLocalCall(a.b.C.Node):0:parent]", mlv("viaLocalCall"));
     }
 
     @DisplayName("a getter on the result, and an element of a collection on the result held in a local")

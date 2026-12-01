@@ -570,6 +570,46 @@ Collapse with the two repairs of #173 (`LABELWITNESS`, `INSERTIONORDER`), two ru
 
 A middle phase of Guava does not certify in some runs of either configuration (a third run of collapse alone: 30* 60* 90* 95 97 107). Both are the default since 2026-12-01; the run-to-run variance (79 rows on Jenkins in both) is unchanged, it comes from the parallel schedule.
 
+[[constant-faces]]
+== Constants take no fields, 2026-12-01
+
+The 134 rows of Guava that decided between collapse with and without the #173 repairs (<<collapse>>) are one method over the work ceiling, `SubtypeTester.isSubtype`, and its 64 callers.
+Its statement links (`STMTLINKS`) show why: after `TypeToken.of(paramType).isSubtypeOf(returnType)`, `returnType` has 306 links, 158 of them to a field of a constant (`$_ce2.rawType.§$`, `$_ce9.ownerType.§$s`); after four such calls it has 1,254, 571 of them to such faces, and every path of `returnType` is linked to every face.
+
+A constant (`null`, a string, a number) has no fields the analysis tracks, and one marker stands for it at every place it reaches.
+Its faces are made where a callee's summary is applied with a literal argument (`copyInto(dst, null)` gives `dst.§$s ~ $_ce0.§$s`; `TestConstantFaces`), and by the expansion mirroring a variable's fields onto the constant it was assigned.
+The rule that keeps a constant out of the middle of a composition sees the bare marker, not a field built on it.
+
+Two rules, both on by default since 2026-12-01:
+
+* no edge with an end that is a face of a constant enters a method's link graph (`Graph.CONST_NO_FACES`; opt-out `KEEPCONSTFACES`);
+* the export does not hand such faces to the callers (`LinkComputerImpl`; opt-out `EXPORTCONSTFACES`; tried alone on 2026-11-25 against the `TypeResolver` ring, not the cause of that ring).
+
+The edge to the bare marker stays. Removing a fact that says nothing is not a negative edge.
+
+Two runs of each configuration, consistent rows against collapse with #173:
+
+[cols="1,3,3,1"]
+|===
+| Code | Before | Both rules | Rows
+
+| Guava | first phase 30* in every run; 72 to 133 linkings abandoned; runs differ by 19 rows | first phase certified at 27 (one run 30*); 33 and 32 abandoned; `isSubtype` at most 85%; runs differ by 2 rows | 147, nearly all better: 69 methods non-modifying, 65 parameters unmodified, 5 types and fields `@Independent`
+| Timefold | 30* 50 66 73 81; 675 s, 708 s | the same phases; 688 s, 682 s | 0
+| Jenkins | 30* 50 63 66 71; 207 s, 215 s | the same phases; 190 s, 158 s | 1 better (`Hudson.<init>`, `context` unmodified)
+|===
+
+With the first rule alone, Guava's first phase certified in both runs (at 30 and 28) and the verdicts were the same; the runs differed by 14 rows.
+
+[[primitives-and-constants]]
+== A copied primitive and a modified constant, 2026-12-01 (#174)
+
+`DefaultConstructionHeuristicPhase.terminationStatus` (Timefold), a record of primitives stored in a field, came out modified. Two rules are behind it, both on by default since 2026-12-01:
+
+* *A copied primitive.* `Status.regular(scope.nextIndex())` links `status.stepCount ← scope.next` and derives `scope ≈ status`. The rule that a modification does not travel over `x ≈ y` when every link behind it carries an immutable value did not count a primitive, and did not judge a field as primary (`this.status`, whose fields have the base `this`). Opt-out `NOPRIMITIVESHARES`; `TestCollapseTermination`. Timefold 11 rows, Guava 1, all better.
+* *A modified constant.* `MODTRACE` showed the field modified directly at `phaseEnded(phaseScope)`. `phaseEnded` exported its own literal `$_ce1`, handed to a modifying call, as modified; in `solve` that name is the `true` of `TerminationStatus.early` (constants are numbered per method, #180), which `this.terminationStatus ≥ $_ce1` holds after collapse. A method's own constants are no longer exported as modified (opt-out `KEEPCONSTMODIFIED`). Timefold 4 rows better, `terminationStatus` among them; Jenkins and Guava unchanged (Guava five runs each way: one run of each configuration took three more MODREACH rounds and differs by about 50 rows from the others).
+
+The name collision itself (#180) stays open.
+
 [[measurements]]
 == Measurements, 2026-11-26
 
@@ -656,6 +696,15 @@ All are environment variables; unless stated otherwise they are read by presence
 | `KEEPOCFACES`
 | The export keeps the faces of created objects (the behaviour before CodeLaser/maddi#91).
 
+| `NOPRIMITIVESHARES`, `KEEPCONSTMODIFIED`
+| Opt-outs of the two rules of <<primitives-and-constants>>.
+
+| `MODTRACE=<substring>`
+| Diagnostic: at every statement where a matching variable is or stays modified, the link that carried it; for a result's modified set, the code path that put it there.
+
+| `MAXITER=<n>`
+| Diagnostic: the pass budget of the first round; every later round adds it again (default 30, from the driver).
+
 | `LINKCHURN=<pass>`, `LINKCHURNFULL=<substring>`
 | Diagnostics: from that pass on, print every method whose summary write changed; for matching methods, the whole value.
 
@@ -664,6 +713,9 @@ All are environment variables; unless stated otherwise they are read by presence
 
 | `NOCOLLAPSEEXPORT`
 | Opt-out: the export deletes instead of collapsing (the behaviour before <<collapse>>).
+
+| `KEEPCONSTFACES`, `EXPORTCONSTFACES`
+| Opt-outs: a face of a constant enters the link graph, and the export hands such faces on (<<constant-faces>>).
 
 | `NOLABELWITNESS`, `NOINSERTIONORDER`
 | Opt-outs of the two repairs of #173, on by default since 2026-12-01: a derivation weaker than the label the closure holds is dropped, and the closure's rows and the seeds keep a canonical order (<<collapse>>).
@@ -698,7 +750,7 @@ A ring can disappear when elements are left out, because a rule over all impleme
 
 . Whether the collapse of created-object faces onto their marker settles the Jenkins parser ring at an acceptable cost on Timefold. Measured in <<collapse>>: it costs nothing on Timefold and settles `TestWrapUnwrapRing` and the Guava ring; the first phase of Jenkins, Guava and Timefold still ends at the 30-pass limit.
 . Whether the work ceiling can saturate upward without making every caller of an expensive method pessimistic.
-. Whether the first phase of Guava and Jenkins, which ends at the pass limit in every configuration, is one more ring or slow convergence.
+. The first phase of Jenkins and Timefold, which ends at the pass limit in every configuration: slow convergence, not a ring (2026-12-01). A phase is a round of the iteration before a reachability (MODREACH) cutover; the first round has the configured budget of 30 passes and every later round adds 30 (`IteratingAnalyzerImpl`, `maxIterations += configuration.maxIterations()`). In the first round the verification passes find fewer changes each time: Jenkins 131, then 12 (residue 77, then 6 elements), quiet at pass 29, cut at 30; Timefold residue 645, then 112. The next round continues from that state and certifies. With a first-round budget of 45 or 60 (diagnostic `MAXITER`), two runs each on one machine: the first round certifies at 37 to 39 on both; still 5 MODREACH rounds; Jenkins 130 to 135 s against 145 s, Timefold 727 to 802 s against 716 to 744 s; Timefold's verdicts identical, Jenkins 14 rows (11 independence verdicts up, 3 methods no longer non-modifying, among them `DescriptorList.newInstanceFromRadioList`); the two runs of each budget above 30 identical in every row (at 30: Jenkins 2). Closed: the budget is a little short, there is no ring. On Guava it certifies since constants take no fields (<<constant-faces>>).
 . The verdict differences of the fixes: `Types.newParameterizedType` becoming modifying on Guava with `RVCOMPLETE`, and 14 rows around `hudson.model.Label` becoming unmodified on Jenkins with the bound on the assigned set, have not been checked against the source.
 . The rows of the <<audit>> marked _reported_ have not been checked by hand, and none of its rows has been exercised on a corpus.
 . Whether the table of compositions can be completed along the implication order without a cost in precision.

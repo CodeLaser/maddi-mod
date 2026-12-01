@@ -189,7 +189,7 @@ public class TestNullFlowProbe extends CommonTest {
         assertEquals("this.f←$_ce0", links(t, "caller", "f"));
         assertEquals("$_ce0=null", markers(t, "caller"));
 
-        assertEquals("[0:other*.f←$_ce0*] --> -", summary(t, "callerOther"));
+        assertEquals("[0:other*.f←$_ce0] --> -", summary(t, "callerOther"));
         assertEquals("$_ce0=null", markers(t, "callerOther"));
     }
 
@@ -248,7 +248,7 @@ public class TestNullFlowProbe extends CommonTest {
                 }
                 """;
         TypeInfo t = analyze("a.b.N5", src);
-        assertEquals("[0:box*.t←$_ce0*] --> -", summary(t, "reset"));
+        assertEquals("[0:box*.t←$_ce0] --> -", summary(t, "reset"));
         assertEquals("$_ce0=null", markers(t, "reset"));
 
         // GAP: both carry the null in the variable data, neither in the summary

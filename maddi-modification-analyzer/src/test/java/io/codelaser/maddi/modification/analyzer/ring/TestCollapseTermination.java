@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.FieldInfo;
@@ -31,6 +31,7 @@ import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
+import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 
 /**
@@ -38,7 +39,7 @@ import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
  * export): the termination status, a record of primitives, is stored in a field and must stay unmodified. It does
  * not: {@code Status.regular(scope.nextIndex())} copies an int of the scope into the record, the engine links
  * {@code status.stepCount ← scope.next} and derives {@code scope ≈ status}, and {@code scope.end()} modifies the
- * status over it. With or without collapse at the export (NOCOLLAPSEEXPORT). Disabled until a link through a primitive is fixed (CodeLaser/maddi-mod#174).
+ * status over it. With or without collapse at the export (NOCOLLAPSEEXPORT). Fixed by the default rule of CodeLaser/maddi-mod#174 (NOPRIMITIVESHARES turns it off).
  */
 public class TestCollapseTermination extends CommonTest {
 
@@ -71,9 +72,16 @@ public class TestCollapseTermination extends CommonTest {
             }
             """;
 
-    @Disabled("#174: a copied primitive links its holders: scope ≈ status")
+    @AfterEach
+    public void restore() {
+        LinkComputerImpl.PRIMITIVE_SHARES = System.getenv("NOPRIMITIVESHARES") == null;
+        io.codelaser.maddi.modification.common.util.Culprits.ENABLED = System.getenv("CULPRITS") != null;
+    }
+
     @Test
     public void test() {
+        LinkComputerImpl.PRIMITIVE_SHARES = true;
+        io.codelaser.maddi.modification.common.util.Culprits.ENABLED = true;
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
@@ -83,6 +91,66 @@ public class TestCollapseTermination extends CommonTest {
         // today: [0:scope*.next→this.status*.stepCount,0:scope*≈this.status*,0:scope*≈oc:5-45,0:scope*≈oc:6-47, -] --> -
         System.out.println("SOLVE " + solve.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                 MethodLinkedVariablesImpl.class));
+        System.out.println("CULPRIT " + status.analysis().getOrNull(io.codelaser.maddi.cst.impl.analysis.PropertyImpl.MODIFIED_CULPRIT,
+                io.codelaser.maddi.cst.impl.analysis.ValueImpl.CulpritImpl.class));
+        assertEquals(true, status.isUnmodified());
+    }
+    @Language("java")
+    private static final String INPUT2 = """
+            package a.b;
+            class Y {
+                record Status(boolean terminated, boolean early, int stepCount) {
+                    static Status NOT = new Status(false, false, -1);
+                    static Status early(int n) { return new Status(true, true, n); }
+                    static Status regular(int n) { return new Status(true, false, n); }
+                }
+                static class Step { final Phase phase; int stepIndex; Step(Phase p) { phase = p; } int getStepIndex() { return stepIndex; } }
+                static class Phase {
+                    Step lastCompleted; int count;
+                    int getNextStepIndex() { return lastCompleted.getStepIndex() + 1; }
+                    void setLastCompleted(Step s) { lastCompleted = s; }
+                    void ended() { count++; }
+                }
+                static abstract class Base {
+                    protected static Status translate(Phase phase, Status early, boolean more) {
+                        if (early == null || !more) return Status.regular(phase.getNextStepIndex());
+                        return early;
+                    }
+                }
+                static class Impl extends Base {
+                    private Status status = Status.NOT;
+                    void phaseEnded(Phase phase) { phase.ended(); }
+                    void solve(Phase phase, int max) {
+                        Status early = null;
+                        for (int i = 0; i < max; i++) {
+                            Step step = new Step(phase);
+                            if (i > 5) { early = Status.early(phase.getNextStepIndex()); break; }
+                            phase.setLastCompleted(step);
+                            if (i > 3) { early = Status.regular(phase.getNextStepIndex()); break; }
+                        }
+                        status = translate(phase, early, max > 2);
+                        phaseEnded(phase);
+                    }
+                    Status getStatus() { return status; }
+                }
+            }
+            """;
+
+    @Test
+    public void timefoldShape() {
+        LinkComputerImpl.PRIMITIVE_SHARES = true;
+        io.codelaser.maddi.modification.common.util.Culprits.ENABLED = true;
+        TypeInfo Y = javaInspector.parse("a.b.Y", INPUT2);
+        List<Info> ao = prepWork(Y);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+        TypeInfo impl = Y.findSubType("Impl");
+        MethodInfo solve = impl.findUniqueMethod("solve", 2);
+        FieldInfo status = impl.getFieldByName("status", true);
+        System.out.println("SOLVE2 " + solve.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class));
+        System.out.println("CULPRIT2 " + status.analysis().getOrNull(io.codelaser.maddi.cst.impl.analysis.PropertyImpl.MODIFIED_CULPRIT,
+                io.codelaser.maddi.cst.impl.analysis.ValueImpl.CulpritImpl.class));
         assertEquals(true, status.isUnmodified());
     }
 }
