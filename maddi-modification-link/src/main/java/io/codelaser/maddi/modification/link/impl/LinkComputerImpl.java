@@ -782,9 +782,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     graph.size(), graph.engine().printClosure());
         }
         if (tripped || work >= WORK_REPORT) {
-            LOGGER.info("LINKWORK {} work={} ceilingPct={} graph={} closure={} witnesses={} method={}",
+            LOGGER.info("LINKWORK {} work={} ceilingPct={} extractPct={} graph={} closure={} witnesses={} method={}",
                     tripped ? "TRIPPED" : "ok", work,
                     100 * work / Math.max(1, IncrementalFixpointEngine.workCeiling()),
+                    100 * graph.engine().extractionWork() / Math.max(1, work),
                     graph.size(), graph.sizeOfClosure(), graph.sizeOfWitnesses(),
                     methodInfo.fullyQualifiedName());
         } else if (LOGGER.isDebugEnabled()) {

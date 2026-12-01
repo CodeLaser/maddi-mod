@@ -342,6 +342,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 witnessIndex.copy(), combine, best, valid, reverse, vertexPrinter, vertexComparator,
                 acceptForComposite, acceptComposite);
         copy.work = work;
+        copy.extractionWork = extractionWork;
         copy.touched.addAll(touched);
         copy.implicit = implicit;
         copy.implicitMiddleOk = implicitMiddleOk;
@@ -401,9 +402,17 @@ public final class IncrementalFixpointEngine<V, L> {
      */
     private static final int EXTRACTION_WORK = 10;
 
+    // the part of 'work' charged by the extraction (diagnostic: the LINKWORK line)
+    private long extractionWork;
+
+    public long extractionWork() {
+        return extractionWork;
+    }
+
     public void chargeExtraction(int links) {
         if (implicit == null || NO_WORK_CEILING) return;
         work += (long) EXTRACTION_WORK * links;
+        extractionWork += (long) EXTRACTION_WORK * links;
         if (work > WORK_CEILING) throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
     }
 
