@@ -142,7 +142,7 @@ public class MethodAnalyzer {
     Map<MethodInfo, String> endGetSetAssumptions() {
         Map<MethodInfo, String> map = getSetAssumptions.get();
         getSetAssumptions.remove();
-        return map == null ? Map.of() : map;
+        return Objects.requireNonNullElse(map, Map.of());
     }
 
     private static class InternalVariables {

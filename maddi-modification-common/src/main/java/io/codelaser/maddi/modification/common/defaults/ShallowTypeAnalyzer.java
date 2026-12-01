@@ -196,9 +196,7 @@ public class ShallowTypeAnalyzer extends AnnotationToProperty {
                 fieldMap.put(FINAL_FIELD, FROM_OWNER_TRUE);
             } else if (fieldInfo.isFinal()) {
                 fieldMap.put(FINAL_FIELD, FROM_FIELD_TRUE);
-            } else if (ff == null) {
-                fieldMap.put(FINAL_FIELD, DEFAULT_FALSE);
-            }
+            } else fieldMap.putIfAbsent(FINAL_FIELD, DEFAULT_FALSE);
         }
         ValueOrigin nn = fieldMap.get(NULLABILITY_FIELD);
         if (nn == null) {
@@ -214,9 +212,7 @@ public class ShallowTypeAnalyzer extends AnnotationToProperty {
         if (c == null || c.valueAsBool().isFalse()) {
             if (typeIsContainer(fieldInfo.type())) {
                 fieldMap.put(CONTAINER_FIELD, FROM_TYPE_TRUE);
-            } else if (c == null) {
-                fieldMap.put(CONTAINER_FIELD, DEFAULT_FALSE);
-            }
+            } else fieldMap.putIfAbsent(CONTAINER_FIELD, DEFAULT_FALSE);
         }
         Value.Immutable formallyImmutable = analysisHelper.typeImmutable(fieldInfo.type());
         if (formallyImmutable == null) {
@@ -230,9 +226,7 @@ public class ShallowTypeAnalyzer extends AnnotationToProperty {
                 fieldMap.put(UNMODIFIED_FIELD, FROM_TYPE_TRUE);
             } else if (ownerImmutable.isAtLeastImmutableHC()) {
                 fieldMap.put(UNMODIFIED_FIELD, FROM_OWNER_TRUE);
-            } else if (um == null) {
-                fieldMap.put(UNMODIFIED_FIELD, DEFAULT_FALSE);
-            }
+            } else fieldMap.putIfAbsent(UNMODIFIED_FIELD, DEFAULT_FALSE);
         }
         // A field of an immutable type is itself immutable, at least to the owner's level: an @Immutable
         // type guarantees all its fields hold immutable content, even when a field's declared type is
