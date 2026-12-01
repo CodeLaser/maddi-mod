@@ -110,9 +110,13 @@ tasks.test {
     // 12G: the elasticsearch-server closure under PARALLEL=8; TESTXMX overrides (see maddi-run-openjdk)
     jvmArgs("-Xmx" + (System.getenv("TESTXMX") ?: "12G"))
     jvmArgs(javacAddExports)
+    // TESTJVMARGS: extra JVM options for the test JVM, space separated (e.g. a JFR recording)
+    System.getenv("TESTJVMARGS")?.let { jvmArgs(it.split(" ").filter(String::isNotBlank)) }
+    // ASPROF: the agent's arguments; ASPROF_LIB: the library, where it is not Homebrew's (Linux)
     System.getenv("ASPROF")?.let {
+        val lib = System.getenv("ASPROF_LIB") ?: "/opt/homebrew/lib/libasyncProfiler.dylib"
         jvmArgs(
-            "-agentpath:/opt/homebrew/lib/libasyncProfiler.dylib=$it",
+            "-agentpath:$lib=$it",
             "-XX:+UnlockDiagnosticVMOptions", "-XX:+DebugNonSafepoints"
         )
     }

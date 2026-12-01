@@ -117,13 +117,19 @@ public class TestSummaryObjectCreationFaces extends CommonTest {
         }
         if (pruned) {
             // with KEEPOCFACES: [0:keys.§$s~oc:15-31.§$s] --> ..., fillAfter≻oc:15-31.§$s, ..., fillAfter.keys.§m≡oc:15-31.§m
-            assertEquals("[-] --> fillAfter.keys←oc:15-31,fillAfter←oc:15-20,fillAfter.keys.§$s~0:keys.§$s", summary(X, "fillAfter"));
-            // with KEEPOCFACES: ..., withSupplier.first←Λoc:26-20.first, ...
-            assertEquals("[-] --> withSupplier.first←Λ$_fi2,withSupplier←oc:26-20", summary(X, "withSupplier"));
-            // with KEEPOCFACES: ..., top.size←oc:39-16.size, ...
+            // collapse at the export (#158, TestExportCollapse): 'fillAfter≻oc:15-31.§$s' and '0:keys.§$s~oc:15-31.§$s'
+            // survive on the marker as overlaps; under NOCOLLAPSEEXPORT the two '∩' links are absent
+            String collapsed = ExportCollapse.ON ? "[0:keys.§$s∩oc:15-31] --> " : "[-] --> ";
+            assertEquals(collapsed + "fillAfter.keys←oc:15-31,fillAfter←oc:15-20,fillAfter.keys.§$s~0:keys.§$s"
+                         + (ExportCollapse.ON ? ",fillAfter∩oc:15-31" : ""), summary(X, "fillAfter"));
+            // with KEEPOCFACES: ..., withSupplier.first←Λoc:26-20.first, ...; collapse keeps it on the marker as '≤',
+            // true and redundant next to 'withSupplier←oc:26-20'
+            assertEquals("[-] --> withSupplier.first←Λ$_fi2,withSupplier←oc:26-20"
+                         + (ExportCollapse.ON ? ",withSupplier.first≤oc:26-20" : ""), summary(X, "withSupplier"));
+            // with KEEPOCFACES: ..., top.size←oc:39-16.size, ...; collapsed: 'top.size≤oc:39-16'
             assertEquals("[-, -] --> top.selector≈oc:34-22,top.selector≈oc:36-22,top.selector←oc:38-29,top.size←$_ce2,"
-                         + "top.selector.names←1:names,top≈oc:34-22,top≈oc:36-22,top←oc:39-16,top.selector.names.§m≡1:names.§m",
-                    summary(X, "top"));
+                         + "top.selector.names←1:names,top≈oc:34-22,top≈oc:36-22,top←oc:39-16,top.selector.names.§m≡1:names.§m"
+                         + (ExportCollapse.ON ? ",top.size≤oc:39-16" : ""), summary(X, "top"));
         }
         // the object stored into a parameter's field keeps its path spelled on the parameter, in both modes
         assertEquals("[-, 1:h*.selector←oc:22-22,1:h*.selector.sorter←oc:21-20,1:h*.selector.sorter.keys←0:keys,"

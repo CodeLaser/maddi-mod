@@ -11,7 +11,18 @@ import java.util.stream.Stream;
 // not symmetric by design!
 
 public class Closure<V, L> {
-    private final Map<V, Map<V, L>> reachable = new HashMap<>();
+    // INSERTIONORDER (maddi-mod#173, on by default since 2026-12-01, opt-out NOINSERTIONORDER): rows keep insertion
+    // order, so that iterating them does not depend on the vertices' hash codes
+    static final boolean INSERTION_ORDER = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOINSERTIONORDER");
+    private final Map<V, Map<V, L>> reachable = newMap();
+
+    private static <K, W> Map<K, W> newMap() {
+        return INSERTION_ORDER ? new java.util.LinkedHashMap<>() : new HashMap<>();
+    }
+
+    private static <K, W> Map<K, W> copyMap(Map<K, W> m) {
+        return INSERTION_ORDER ? new java.util.LinkedHashMap<>(m) : new HashMap<>(m);
+    }
     private final BinaryOperator<L> best;
     // bumped on every content change: the engine's implicit-overlap cache is valid for one value of it
     private long modCount;
@@ -27,7 +38,7 @@ public class Closure<V, L> {
     /** An independent copy of the facts (labels and vertices are immutable and shared). */
     public Closure<V, L> copy() {
         Closure<V, L> copy = new Closure<>(best);
-        reachable.forEach((v, row) -> copy.reachable.put(v, new HashMap<>(row)));
+        reachable.forEach((v, row) -> copy.reachable.put(v, copyMap(row)));
         return copy;
     }
 
@@ -39,7 +50,7 @@ public class Closure<V, L> {
     public boolean add(V from, V to, L label) {
         assert !from.equals(to);
 
-        Map<V, L> map = reachable.computeIfAbsent(from, _ -> new HashMap<>());
+        Map<V, L> map = reachable.computeIfAbsent(from, _ -> newMap());
 
         L current = map.get(to);
         if (current == null) {
