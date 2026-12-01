@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.analysis.Property;
+import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 import io.codelaser.maddi.modification.prepwork.MethodAnalyzer;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
@@ -34,12 +35,13 @@ public class TestEveryLinkPropertyDecodes {
 
     private static final List<Class<?>> DECLARING = List.of(MethodLinkedVariablesImpl.class, LinksImpl.class,
             ComputePartOfConstructionFinalField.class, LazyCacheField.class, PrepAnalyzer.class, MethodAnalyzer.class,
-            VariableInfoImpl.class);
+            VariableInfoImpl.class, InheritedModification.class);
 
     // never in a file: WriteAnalysisResults.NEVER_SERIALISED, a value that does not stream (encode returns null), and
     // the per-variable properties, which live on variable infos rather than on an element's analysis
     private static final Set<String> NOT_WRITTEN = Set.of("typePrepped", "localVariablesOfEnclosingMethod",
-            "getSetAssumptions", "unmodifiedVariable", "structurallyUnmodifiedVariable", "downcastVariable");
+            "getSetAssumptions", "unmodifiedVariable", "structurallyUnmodifiedVariable", "downcastVariable",
+            "inheritedModifyingBelow");
 
     @Test
     public void everyPropertyResolves() throws IllegalAccessException {
