@@ -116,10 +116,6 @@ final class Lending {
         return r == null;
     }
 
-    String reason(MethodInfo m) {
-        return reasons.get(m);
-    }
-
     Set<MethodInfo> lent() {
         return lent;
     }
