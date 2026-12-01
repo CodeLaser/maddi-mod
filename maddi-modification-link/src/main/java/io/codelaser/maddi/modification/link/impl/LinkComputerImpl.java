@@ -699,6 +699,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     // settable for tests
     public static boolean PRIMITIVE_SHARES = !Gate.isSet("NOPRIMITIVESHARES");
 
+    // EXPERIMENT (CodeLaser/maddi-mod#174), gate DROPCONSTMODIFIED (presence): see the summary's modified set in go()
+    // settable for tests
+    public static boolean DROP_CONST_MODIFIED = Gate.isSet("DROPCONSTMODIFIED");
+
     static boolean isFaceOfConstant(Variable v) {
         Variable primary = Util.primary(v);
         return primary instanceof MarkerVariable mv && mv.isConstant() && !primary.equals(v);
@@ -1027,8 +1031,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             // names made recomputed summaries spuriously unequal. MarkerVariables ($_fiN, $_ceN) STAY: their
             // modified-ness deliberately crosses the boundary (a functional-interface marker's star tells the
             // call site the SAM modifies, TestStaticValuesRecord 'interface in between').
+            // #174 (gate DROPCONSTMODIFIED): a constant of THIS method ('$_ce1', a literal it hands to a modifying
+            // call) is not exported as modified: a literal cannot be modified, and under the per-method numbering of
+            // constants (#180) the caller reads the name as one of its own constants (Timefold's solve: phaseEnded's
+            // '$_ce1' became the 'true' that 'this.terminationStatus ≥ $_ce1' holds, and the field was modified)
             Set<Variable> summaryModified = allModified.stream()
                     .filter(v -> !(Util.primary(v) instanceof IntermediateVariable))
+                    .filter(v -> !DROP_CONST_MODIFIED || !(v instanceof MarkerVariable mv && mv.isConstant()))
                     .filter(v -> EXPORT_FIELD_CYCLES || !goesRoundAFieldCycle(v))
                     .collect(Collectors.toUnmodifiableSet());
             if (probe != null) {
