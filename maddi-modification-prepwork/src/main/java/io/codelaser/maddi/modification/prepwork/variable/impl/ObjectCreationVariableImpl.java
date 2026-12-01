@@ -51,13 +51,14 @@ public class ObjectCreationVariableImpl implements ObjectCreationVariable {
     private boolean hashIsZero;
 
     /*
-     EXPERIMENT (CodeLaser/maddi-mod#182), gate OCORIGIN (presence): the primary type in which the 'new' is written takes
+     CodeLaser/maddi-mod#182, on by default since 2026-12-01 (opt-out NOOCORIGIN; it was the experiment gate OCORIGIN):
+     the primary type in which the 'new' is written takes
      part in the identity (the full name, equals, hashCode), not in the printed name. Without it two objects created at
      the same line and column of two files, of one type, are one marker in a graph that meets both, as constants of a
      callee and of the caller were (#180).
      */
     // settable for tests
-    public static boolean ORIGIN = System.getenv("OCORIGIN") != null;
+    public static boolean ORIGIN = System.getenv("NOOCORIGIN") == null;
 
     public final String origin;
 
