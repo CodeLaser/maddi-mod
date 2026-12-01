@@ -673,7 +673,29 @@ public final class IncrementalFixpointEngine<V, L> {
         return valid.test(label);
     }
 
+    // WORKOPS_EDGES=<threshold>: with WORKOPS, every edge whose propagation costs at least that many visits
+    private static final long WORK_OPS_EDGES = System.getenv("WORKOPS_EDGES") == null ? -1
+            : Long.parseLong(System.getenv("WORKOPS_EDGES"));
+    private final List<String> expensiveEdges = new ArrayList<>();
+
+    public List<String> expensiveEdges() {
+        return expensiveEdges;
+    }
+
     public int addSymmetricEdge(V from, V to, L label, String statementIndex) {
+        if (!WORK_OPS || WORK_OPS_EDGES < 0) return addSymmetricEdge0(from, to, label, statementIndex);
+        long before = work;
+        try {
+            return addSymmetricEdge0(from, to, label, statementIndex);
+        } finally {
+            if (work - before >= WORK_OPS_EDGES) {
+                expensiveEdges.add(statementIndex + " " + (work - before) + " " + vertexPrinter.apply(from) + " "
+                                   + label + " " + vertexPrinter.apply(to));
+            }
+        }
+    }
+
+    private int addSymmetricEdge0(V from, V to, L label, String statementIndex) {
         if (tap != null) tap.addSymmetricEdge(from, to, label, statementIndex);
         if (WORK_OPS) op = "addEdge@" + statementIndex;
         assert valid.test(label) : "invalid label " + label + " on edge " + from + " -> " + to
