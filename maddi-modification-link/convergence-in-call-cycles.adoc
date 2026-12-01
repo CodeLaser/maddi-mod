@@ -557,6 +557,19 @@ The rows that turn pessimistic, read against the source and the verdicts both ru
 
 So what turns pessimistic is collapse on top of defects that exist without it: verdicts already too pessimistic (`TypeToken.runtimeType`), a link through a primitive, and the work ceiling.
 
+Collapse with the two repairs of #173 (`LABELWITNESS`, `INSERTIONORDER`), two runs of each configuration, both configurations of a run on one machine; consistent rows only:
+
+[cols="1,2,2,2"]
+|===
+| Code | Collapse | Collapse and #173 | Rows
+
+| Jenkins | 30* 50 63 66 71; 257 s, 299 s | the same phases; 207 s, 215 s | 0
+| Guava | 30* 57 90 93 95 105, 30* 52 85 88 90 100; 608 s, 444 s | 30* 60* 90* 95 97 107, 30* 58 90* 93 95 105; 764 s, 468 s | 134, `isSubtype` (above)
+| Timefold | 30* 54 70 77 85, 35 abandoned; 668 s, 949 s | 30* 50 66 73 81, 26 abandoned; 675 s, 708 s | 5 up: `buildInnerMoveSelectors` and `buildBaseMoveSelector` no longer abandoned
+|===
+
+A middle phase of Guava does not certify in some runs of either configuration (a third run of collapse alone: 30* 60* 90* 95 97 107). Both are the default since 2026-12-01; the run-to-run variance (79 rows on Jenkins in both) is unchanged, it comes from the parallel schedule.
+
 [[measurements]]
 == Measurements, 2026-11-26
 
@@ -651,6 +664,9 @@ All are environment variables; unless stated otherwise they are read by presence
 
 | `NOCOLLAPSEEXPORT`
 | Opt-out: the export deletes instead of collapsing (the behaviour before <<collapse>>).
+
+| `NOLABELWITNESS`, `NOINSERTIONORDER`
+| Opt-outs of the two repairs of #173, on by default since 2026-12-01: a derivation weaker than the label the closure holds is dropped, and the closure's rows and the seeds keep a canonical order (<<collapse>>).
 
 | `COLLAPSEPROBE`
 | Measurement: what collapse would keep, per export (<<collapse>>).

@@ -71,13 +71,14 @@ public final class IncrementalFixpointEngine<V, L> {
     private static final long WORK_CEILING = Long.getLong("maddi.workCeiling", 10_000_000L);
     private static final boolean NO_WORK_CEILING = Gate.isSet("NOWORKCEILING");
     /*
-     LABELWITNESS (opt-in, maddi-mod#173): a derivation of a pair that the closure already holds with a better label is
-     dropped: it neither replaces the pair's witness nor is queued. Without it, the witness index (keyed on the pair,
-     not the label) takes the weaker derivation's witness when it is cheaper, and the weaker fact is propagated although
-     the closure keeps the stronger label; whether that happens depends on the order of the work (#173: 'messages.§$s ⊇
-     rv6.§$s' re-derived as '~' through the seed's own mirror, then 'message ∈ messages.§$s ∘ ~' = '∈? rv6.§$s').
+     LABELWITNESS (maddi-mod#173, on by default since 2026-12-01, opt-out NOLABELWITNESS): a derivation of a pair that
+     the closure already holds with a better label is dropped: it neither replaces the pair's witness nor is queued.
+     Without it, the witness index (keyed on the pair, not the label) takes the weaker derivation's witness when it is
+     cheaper, and the weaker fact is propagated although the closure keeps the stronger label; whether that happens
+     depends on the order of the work (#173: 'messages.§$s ⊇ rv6.§$s' re-derived as '~' through the seed's own mirror,
+     then 'message ∈ messages.§$s ∘ ~' = '∈? rv6.§$s').
      */
-    private static final boolean LABEL_WITNESS = Gate.isSet("LABELWITNESS");
+    private static final boolean LABEL_WITNESS = !Gate.isSet("NOLABELWITNESS");
     /*
      SORTEDSUCC (opt-in, experiment for maddi-mod#173): propagation visits a vertex's successors in the order of their
      printed names instead of hash-map order, as the seeds already are (incrementalUpdate); likewise the orphans of
