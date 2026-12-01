@@ -33,7 +33,8 @@ import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 /**
  * The probe of "collapse instead of delete" (CollapseProbe, gate COLLAPSEPROBE) sees both deletions of the export:
  * a path round a field cycle ({@code n.next.next.value}) and the faces of a created object
- * ({@code fillAfter}, the shape of TestSummaryObjectCreationFaces).
+ * ({@code fillAfter}, the shape of TestSummaryObjectCreationFaces). The probe counts against the export by deletion,
+ * so the test switches collapse off (NOCOLLAPSEEXPORT): with collapse on, the collapsed links are among the kept ones.
  */
 public class TestCollapseProbe extends CommonTest {
 
@@ -59,11 +60,13 @@ public class TestCollapseProbe extends CommonTest {
     public void restore() {
         CollapseProbe.ON = System.getenv("COLLAPSEPROBE") != null;
         CollapseProbe.reset();
+        ExportCollapse.ON = !Gate.isSet("NOCOLLAPSEEXPORT");
     }
 
     @Test
     public void test() {
         CollapseProbe.ON = true;
+        ExportCollapse.ON = false;
         CollapseProbe.reset();
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(X);
