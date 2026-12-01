@@ -200,16 +200,6 @@ public class SharedVariables {
     private SharedVariable groupOfWithSiblingSpelling(Variable v) {
         SharedVariable direct = memberToGroup.get(v);
         if (direct != null || Gate.isSet("NOSIBFACE")) return direct;
-        if (ELEMSIB && v instanceof DependentVariable dv && dv.arrayVariable() != null) {
-            // an element spelled through a sibling of its array joins that spelling's group (see translateForward)
-            Variable spelled = memberSpellingThroughArraySibling(dv);
-            if (spelled != null) {
-                SharedVariable g = memberToGroup.get(spelled);
-                add(g, v);
-                joinedBySpelling = true;
-                return g;
-            }
-        }
         if (v instanceof FieldReference fr && fr.scopeVariable() != null) {
             SharedVariable scopeGroup = memberToGroup.get(fr.scopeVariable());
             if (scopeGroup != null) {
@@ -685,16 +675,15 @@ public class SharedVariables {
     }
 
     public Variable translateForward(Variable variable) {
-        Variable v = ELEMSIB ? elementSiblingSpelling(variable) : variable;
-        return variableTranslationMap.translateVariableRecursively(v);
+        return variableTranslationMap.translateVariableRecursively(variable);
     }
 
     /*
-     Gate ELEMSIB (CodeLaser/maddi-mod#175). An element face 'x[i]' with no group of its own, whose array 'x' is a
-     member of a group G or G's rep, holds the same object as 'm[i]' for every other member 'm' of G: when one of
-     those spellings is a member of a group H, 'x[i]' stands for H. Without this, the identification happened only
-     when H's rep, named after its first member ('$__sv_a[0]'), coincided by name with the element of G's rep
-     ('$__sv_a' + '[0]'), i.e. when G and H were named after the same variable.
+     Gate ELEMSIB (CodeLaser/maddi-mod#175). The group made for an element 'm[i]' and the element face of the group
+     of 'm' hold one object. Without this, maddi identified them only when the two reps' names coincided ('$__sv_a[0]',
+     the rep made for 'a[0]', is also '$__sv_a' + '[0]'), i.e. when both groups were named after the same variable.
+     With it: the rep's element is a member of the element's group (addElementFaces), and element aliasing follows
+     the array's whole chain of sources (assignmentEdgeStream).
      */
     private static final boolean ELEMSIB = Gate.isSet("ELEMSIB");
 
@@ -715,37 +704,6 @@ public class SharedVariables {
             a = a instanceof DependentVariable d ? d.arrayVariable() : a instanceof FieldReference fr ? fr.scopeVariable() : null;
         }
         return false;
-    }
-
-    // the spelling through a sibling of the array that is a member of a group, for 'v' or its longest element
-    // prefix; 'v' itself when there is none
-    private Variable elementSiblingSpelling(Variable v) {
-        if (memberToGroup.isEmpty() || memberToGroup.containsKey(v)) return v;
-        List<Variable> prefixes = Util.variableAndScopes(v).toList(); // innermost first
-        for (int k = prefixes.size() - 1; k >= 0; k--) {
-            Variable p = prefixes.get(k);
-            if (k < prefixes.size() - 1 && memberToGroup.containsKey(p)) return v; // a direct member: as before
-            if (!(p instanceof DependentVariable dv) || dv.arrayVariable() == null) continue;
-            Variable spelled = memberSpellingThroughArraySibling(dv);
-            if (spelled != null) {
-                return p == v ? spelled : new VariableTranslationMap(runtime).put(p, spelled)
-                        .translateVariableRecursively(v);
-            }
-        }
-        return v;
-    }
-
-    private Variable memberSpellingThroughArraySibling(DependentVariable dv) {
-        Variable array = dv.arrayVariable();
-        SharedVariable g = memberToGroup.get(array);
-        if (g == null && array instanceof SharedVariable sv) g = sharedVariablesByName.get(sv.fullyQualifiedName());
-        if (g == null) return null;
-        for (Variable sib : g.variables()) {
-            if (sib.equals(array)) continue;
-            Variable spelled = new VariableTranslationMap(runtime).put(array, sib).translateVariableRecursively(dv);
-            if (memberToGroup.containsKey(spelled)) return spelled;
-        }
-        return null;
     }
 
     public String print(Function<Variable, String> variablePrinter) {
@@ -983,11 +941,7 @@ public class SharedVariables {
     }
 
     private SharedVariable create(Variable referenceVariable, Variable firstAssignedTo) {
-        // gate ELEMSIB: brackets written '‹›', so that a rep made for 'a[0]' is never spelled like element 0 of the
-        // rep of 'a' ('$__sv_a' + '[0]'): the element identity comes from addElementFaces, not from the name
-        String part = ELEMSIB ? referenceVariable.simpleName().replace('[', '‹').replace(']', '›')
-                : referenceVariable.simpleName();
-        String newName = makeName(SharedVariable.PREFIX + part);
+        String newName = makeName(SharedVariable.PREFIX + referenceVariable.simpleName());
         SharedVariable sv = new SharedVariable(newName, referenceVariable.parameterizedType(),
                 runtime);
         sharedVariablesByName.put(sv.fullyQualifiedName(), sv);
