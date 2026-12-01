@@ -186,6 +186,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public void refreshImplicit() {
         if (tap != null) tap.refreshImplicit();
+        if (WORK_OPS) op = "refreshImplicit";
         if (implicit == null) return;
         // nothing changed since the last refresh
         if (currentOverlap != null && refreshedAt == closure.modCount() && ghostRows.isEmpty()
@@ -272,7 +273,20 @@ public final class IncrementalFixpointEngine<V, L> {
         System.out.println("LT " + message);
     }
 
+    /*
+     DIAGNOSTIC: WORKOPS=<fqn substring> (read by LinkComputerImpl): the work of a matching method per public operation
+     of the engine (the last one entered: an operation called from another one is charged to itself).
+     */
+    public static final boolean WORK_OPS = System.getenv("WORKOPS") != null;
+    private String op = "other";
+    private Map<String, Long> workPerOp = new java.util.TreeMap<>();
+
+    public Map<String, Long> workPerOp() {
+        return workPerOp;
+    }
+
     private void countWork() {
+        if (WORK_OPS) workPerOp.merge(op, 1L, Long::sum);
         if (!NO_WORK_CEILING && ++work > WORK_CEILING) {
             throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
         }
@@ -342,6 +356,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 witnessIndex.copy(), combine, best, valid, reverse, vertexPrinter, vertexComparator,
                 acceptForComposite, acceptComposite);
         copy.work = work;
+        if (WORK_OPS) copy.workPerOp = new java.util.TreeMap<>(workPerOp);
         copy.extractionWork = extractionWork;
         copy.touched.addAll(touched);
         copy.implicit = implicit;
@@ -367,6 +382,7 @@ public final class IncrementalFixpointEngine<V, L> {
      */
     public void unionWith(IncrementalFixpointEngine<V, L> other) {
         if (tap != null) tap.unionWith(other);
+        if (WORK_OPS) op = "union";
         graph.unionWith(other.graph, best);
         closure.unionWith(other.closure);
         witnessIndex.unionWith(other.witnessIndex);
@@ -491,6 +507,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public boolean removeVertices(Set<V> vertices) {
         if (tap != null) tap.removeVertices(vertices);
+        if (WORK_OPS) op = "removeVertices";
         if (!Gate.isSet("NOMAT")) {
             if (implicit != null) {
                 touchImplicitPartners(vertices);
@@ -658,6 +675,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public int addSymmetricEdge(V from, V to, L label, String statementIndex) {
         if (tap != null) tap.addSymmetricEdge(from, to, label, statementIndex);
+        if (WORK_OPS) op = "addEdge";
         assert valid.test(label) : "invalid label " + label + " on edge " + from + " -> " + to
                                    + " at statement " + statementIndex;
         L reverseLabel = reverse.apply(label);
@@ -917,6 +935,7 @@ public final class IncrementalFixpointEngine<V, L> {
     public Set<V> replaceReturnAffected(V from, V to, L currentLabel, L newLabel, String skipStatementIndex,
                                         Predicate<Fact<V, L>> acceptRaw) {
         if (tap != null) tap.replaceReturnAffected(from, to, currentLabel, newLabel, skipStatementIndex, acceptRaw);
+        if (WORK_OPS) op = "replaceReturnAffected";
         return replaceReturnAffected(new Fact<>(from, to, currentLabel), newLabel, reverse.apply(newLabel),
                 skipStatementIndex, acceptRaw, new HashSet<>());
     }
@@ -953,6 +972,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public void recompute(Set<V> affected, String statementIndex, Predicate<Fact<V, L>> acceptRemoval) {
         if (tap != null) tap.recompute(affected, statementIndex, acceptRemoval);
+        if (WORK_OPS) op = "recompute";
         if (TRACE) lt("recompute@" + statementIndex + " affected="
                       + affected.stream().map(vertexPrinter).sorted().collect(Collectors.joining(",")));
         // remove affected region
