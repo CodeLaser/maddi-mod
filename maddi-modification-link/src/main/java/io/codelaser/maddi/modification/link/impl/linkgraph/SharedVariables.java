@@ -1015,6 +1015,25 @@ public class SharedVariables {
         variableTranslationMap.put(face, group);
     }
 
+    /*
+     A face of the rep of either side ('R1[i]' sitting in the element's group sv2, or 'R2[i]' in sv1) becomes, once the
+     two merge, an element of the merged group inside that group: the array identified with its own element. The
+     element's §m is then mirrored one level deeper every expansion round ('$__sv_a[0]...[0].§m'), until the guard
+     (guava IterablesTest.testMergeSorted_single, #175). Such a face adds nothing the members do not already say:
+     drop it.
+     */
+    private void dropOwnFaces(SharedVariable sv1, SharedVariable sv2) {
+        for (SharedVariable group : List.of(sv1, sv2)) {
+            for (Variable v : List.copyOf(group.variables())) {
+                if (v instanceof DependentVariable dv && (sv1.equals(dv.arrayVariable()) || sv2.equals(dv.arrayVariable()))) {
+                    group.removeMemberKeepSourceRecords(v);
+                    if (memberToGroup.remove(v) != null) unindexMember(v);
+                    variableTranslationMap.remove(v);
+                }
+            }
+        }
+    }
+
     // 'x = y; ...; x = z' style bridging of two existing groups: fold sv2 into sv1. Members, assignments and
     // member->group/translation entries move; the bridging assignment is recorded on the survivor. sv2's rep is
     // remembered in lastMergedAway so the caller can re-key its graph vertices onto sv1.
@@ -1025,6 +1044,7 @@ public class SharedVariables {
             variableTranslationMap.put(v, sv1);
         }
         if (ELEMSIB) {
+            dropOwnFaces(sv1, sv2);
             for (Variable v : List.copyOf(sv2.variables())) addElementFaces(sv1, v);
         }
         sv1.addAssignments(sv2.assignments());
