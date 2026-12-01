@@ -29,6 +29,7 @@ import io.codelaser.maddi.cst.impl.analysis.PropertyProviderImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.cst.io.CodecImpl;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
+import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.link.impl.LinkedVariablesImpl;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 import io.codelaser.maddi.modification.link.impl.Result;
@@ -674,7 +675,8 @@ public class LinkCodec {
             PART_OF_CONSTRUCTION.key(), PART_OF_CONSTRUCTION,
             LazyCacheField.LAZY_CACHE_FIELD.key(), LazyCacheField.LAZY_CACHE_FIELD,
             METHOD_LINKS.key(), METHOD_LINKS,
-            LinksImpl.LINKS.key(), LinksImpl.LINKS);
+            LinksImpl.LINKS.key(), LinksImpl.LINKS,
+            InheritedModification.INHERITED_MODIFYING.key(), InheritedModification.INHERITED_MODIFYING);
     // recursiveMethod (the call graph's, present on checkpointed methods, task #34) is decoded by the
     // fallback below: it is declared in PropertyImpl and registered in PropertyProviderImpl since 2026-09-30.
 

@@ -22,6 +22,7 @@ import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.translate.TranslationMap;
+import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
@@ -117,7 +118,9 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         if (objectPrimary != null && !methodInfo.isFinalizer()
             && !(inRecursion && methodInfo.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD,
                 ValueImpl.BoolImpl.class) == null)) {
-            if (methodInfo.isModifying() && !methodInfo.isIgnoreModification()) {
+            // a hint on the receiver's type for a method it only inherits (CodeLaser/maddi-mod#178)
+            boolean hintedBelow = InheritedModification.modifiesReceiver(methodInfo, receiverType);
+            if ((methodInfo.isModifying() || hintedBelow) && !methodInfo.isIgnoreModification()) {
                 if (receiverExcused(objectPrimary, receiverType, methodInfo)) {
                     receiverExcused = true;
                 } else {
@@ -347,7 +350,9 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     }
 
     private void propagateModificationOfObject(Collector modified, MethodReference mr) {
-        if (mr.methodInfo().isModifying() && mr.scope() instanceof VariableExpression ve) {
+        if ((mr.methodInfo().isModifying()
+             || InheritedModification.modifiesReceiver(mr.methodInfo(), mr.scope().parameterizedType()))
+            && mr.scope() instanceof VariableExpression ve) {
             modified.addWithScopes(ve.variable(), !mr.methodInfo().isStructurallyNonModifying());
         }
     }

@@ -38,6 +38,7 @@ import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
 import io.codelaser.maddi.inspection.api.integration.JavaInspectorFactory;
+import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.common.defaults.ShallowAnalyzer;
 import io.codelaser.maddi.modification.prepwork.io.LoadAnalysisResults;
 import io.codelaser.maddi.modification.prepwork.io.WriteAnalysisResults;
@@ -120,6 +121,13 @@ public class AnalysisHintsCompiler {
             if (ha instanceof Info i && !i.analysis().haveAnalyzedValueFor(PropertyImpl.ANNOTATED_API)) {
                 i.analysis().set(PropertyImpl.ANNOTATED_API, ValueImpl.BoolImpl.TRUE);
             }
+        });
+
+        // CodeLaser/maddi-mod#178: the inherited methods a hint says modify a receiver of the hinted type
+        analysisHintsParser.inheritedModifying().forEach((typeInfo, methods) -> {
+            ValueImpl.SetOfMethodInfoImpl set = new ValueImpl.SetOfMethodInfoImpl();
+            methods.forEach(set::add);
+            typeInfo.analysis().set(InheritedModification.INHERITED_MODIFYING, set);
         });
 
         Set<TypeInfo> writeOut = new HashSet<>(analysisHintsParser.types());

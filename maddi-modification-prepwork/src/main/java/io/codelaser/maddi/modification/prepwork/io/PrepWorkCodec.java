@@ -31,6 +31,7 @@ import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.PropertyProviderImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.cst.io.CodecImpl;
+import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField;
 import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
 import io.codelaser.maddi.modification.prepwork.variable.impl.ReturnVariableImpl;
@@ -84,7 +85,8 @@ public class PrepWorkCodec {
     }
 
     private static final Map<String, Property> PROPERTY_MAP = Map.of(
-            ComputePartOfConstructionFinalField.PART_OF_CONSTRUCTION.key(), ComputePartOfConstructionFinalField.PART_OF_CONSTRUCTION);
+            ComputePartOfConstructionFinalField.PART_OF_CONSTRUCTION.key(), ComputePartOfConstructionFinalField.PART_OF_CONSTRUCTION,
+            InheritedModification.INHERITED_MODIFYING.key(), InheritedModification.INHERITED_MODIFYING);
 
     static class P implements Codec.PropertyProvider {
         @Override

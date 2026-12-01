@@ -39,6 +39,7 @@ import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
+import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
 import io.codelaser.maddi.modification.common.util.Culprits;
 import io.codelaser.maddi.modification.common.util.OwnStaticState;
@@ -912,8 +913,17 @@ public class ShadowModificationPass {
                     // engine mirror (MethodModification's receiver rule, and seedBoundaryCallee's): an
                     // @IgnoreModifications or @Finalizer callee never implicates its receiver
                     boolean receiverExempt = mc.methodInfo().isIgnoreModification() || mc.methodInfo().isFinalizer();
+                    // engine mirror (MethodModification, CodeLaser/maddi-mod#178): a hint on the receiver's type says
+                    // this method, which the type only inherits, modifies it; the callee's own node says not
+                    boolean hintedBelow = !receiverExempt
+                                          && InheritedModification.modifiesReceiver(mc.methodInfo(), receiverType);
                     for (Object node : receiverExempt ? Set.<Object>of()
                             : projectReceiverChain(mi, vd, mc.object(), mc.methodInfo())) {
+                        if (hintedBelow) {
+                            seedWithOrigin(node, mi, "receiver of " + mc.methodInfo().fullyQualifiedName()
+                                                     + ", modifying on " + receiverType.detailedString(),
+                                    !mc.methodInfo().isStructurallyNonModifying());
+                        }
                         if (cone == null) {
                             addEdge(mc.methodInfo(), node);
                         } else {
