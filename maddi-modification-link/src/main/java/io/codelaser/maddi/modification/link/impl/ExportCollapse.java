@@ -36,7 +36,8 @@ import io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable;
 import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 
 /**
- * EXPERIMENT (CodeLaser/maddi-mod#158), gate {@code COLLAPSEEXPORT} (presence): the export of a summary collapses
+ * CodeLaser/maddi-mod#158, on by default since 2026-12-01 (gate {@code NOCOLLAPSEEXPORT}, presence, turns it off;
+ * it was the experiment gate {@code COLLAPSEEXPORT}): the export of a summary collapses
  * the links it used to delete (convergence-in-call-cycles.adoc, design rule "abstraction collapses, it does not
  * delete").
  * <p>
@@ -56,7 +57,7 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
  */
 final class ExportCollapse {
     // settable for tests
-    static boolean ON = Gate.isSet("COLLAPSEEXPORT");
+    static boolean ON = !Gate.isSet("NOCOLLAPSEEXPORT");
 
     private ExportCollapse() {
     }

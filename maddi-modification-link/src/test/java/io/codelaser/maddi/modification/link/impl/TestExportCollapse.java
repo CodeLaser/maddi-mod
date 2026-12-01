@@ -30,7 +30,7 @@ import io.codelaser.maddi.modification.link.LinkComputer;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 
 /**
- * COLLAPSEEXPORT (#158): the export rewrites a path round a field cycle onto its bounded prefix, and a face of a
+ * Collapse at the export (#158, default; NOCOLLAPSEEXPORT turns it off): the export rewrites a path round a field cycle onto its bounded prefix, and a face of a
  * created object onto its marker, instead of deleting the link. Off, the summaries are those of
  * TestCollapseProbe's deletions.
  */
@@ -56,7 +56,7 @@ public class TestExportCollapse extends CommonTest {
 
     @AfterEach
     public void restore() {
-        ExportCollapse.ON = Gate.isSet("COLLAPSEEXPORT");
+        ExportCollapse.ON = !Gate.isSet("NOCOLLAPSEEXPORT");
     }
 
     @Test

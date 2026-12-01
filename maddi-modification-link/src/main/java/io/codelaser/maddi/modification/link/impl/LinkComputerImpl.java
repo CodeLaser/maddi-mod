@@ -945,7 +945,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             if (DROP_CONSTANT_FACES && ofReturnValue.primary() != null) {
                 ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfConstant);
             }
-            // COLLAPSEEXPORT (#158) collapses from the complete return value, after the parameters are known
+            // collapse at the export (#158, default; NOCOLLAPSEEXPORT) collapses from the complete return value, after the parameters are known
             Links uncollapsedReturnValue = ofReturnValue;
             if (!KEEP_OC_FACES && ofReturnValue.primary() != null) {
                 ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfObjectCreation);
@@ -961,7 +961,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     .map(VariableInfo::variable).collect(Collectors.toUnmodifiableSet());
             List<Links> ofParameters;
             if (ExportCollapse.ON) {
-                // COLLAPSEEXPORT (#158): the faces and the paths round a field cycle collapse instead of going.
+                // collapse at the export (#158, default; NOCOLLAPSEEXPORT): the faces and the paths round a field cycle collapse instead of going.
                 // The markers a caller can reach are read off every place; a parameter the collapsed return value
                 // links to leaves that link to the return value, as for any other return link (filteredPi)
                 Set<Variable> nameable = ExportCollapse.nameableMarkers(Stream.concat(
