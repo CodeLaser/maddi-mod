@@ -58,6 +58,37 @@ public class TestStaticValuesRecord extends CommonTest {
     // one slot read both ways; gate NORECORDSAMEGROUP restores the old behaviour
     private static final boolean RECORD_SAME_GROUP = !Gate.isSet("NORECORDSAMEGROUP");
 
+    /*
+     Gate ELEMSIB (CodeLaser/maddi-mod#175): 'b.variables[0]' and the element of the group of 'b.variables' are one
+     slot by group membership, no longer by the coinciding rep names '$__sv_variables[0]' / '$__sv_variables' + '[0]'.
+     The coincidence gave 'r.variables[0].§m ≡ r.variables.§m' (an Object[]'s element is hidden content: its
+     modification is no modification of the array); the slot gives 'r.variables[0] ∈ b.variables' (one array) and the
+     element links in both directions.
+     */
+    private static final boolean ELEMSIB = Gate.isSet("ELEMSIB");
+
+    private static String elemsib(String expected) {
+        if (!ELEMSIB) return expected;
+        String s = expected;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[rb]\\.variables\\[(\\d+)]").matcher(expected);
+        java.util.Set<String> indices = new java.util.TreeSet<>();
+        while (m.find()) indices.add(m.group(1));
+        for (String k : indices) {
+            String rk = "r.variables[" + k + "]", bk = "b.variables[" + k + "]";
+            s = s.replace("," + rk + ".§m≡r.variables.§m", "");
+            if (s.contains(rk + "≡" + bk) && !s.contains(rk + "∈b.variables,")) {
+                s = s.replace(rk + "≡" + bk, rk + "∈b.variables," + rk + "≡" + bk);
+            }
+            if (s.contains(rk + "←" + bk + ",") && !s.contains(rk + "→" + bk + ",")) {
+                s = s.replace(rk + "←" + bk + ",", rk + "←" + bk + "," + rk + "→" + bk + ",");
+            }
+            if (s.contains(bk + "∈r.variables") && !s.contains("b.variables∋" + rk)) {
+                s = s.replaceFirst("b\\.variables∋0:", "b.variables∋" + rk.replace("[", "\\[") + ",b.variables∋0:");
+            }
+        }
+        return s;
+    }
+
     @Language("java")
     private static final String INPUT1 = """
             package a.b;
@@ -620,13 +651,13 @@ public class TestStaticValuesRecord extends CommonTest {
             VariableData vd1 = VariableDataImpl.of(rLvc);
             VariableInfo rVi1 = vd1.variableInfo(r);
             // code of ExpressionAnalyzer.checkCaseForBuilder
-            assertEquals("""
+            assertEquals(elemsib("""
                     r.function←Λ$_fi1,r.function←Λb.function,r.variables~b.variables,r.variables←b.variables,\
                     r.variables→b.variables,r.variables∋b.variables[0],r.variables∋0:in,r.variables[0]≡b.variables[0],\
                     r.variables[0]←b.variables[0],r.variables[0]∈r.variables,r.variables.§m≡b.variables.§m,\
                     r.variables[0].§m≡r.variables.§m,r≈b\
                     """.replace("r.variables[0]←b.variables[0],", RECORD_SAME_GROUP
-                    ? "r.variables[0]←b.variables[0],r.variables[0]→b.variables[0]," : "r.variables[0]←b.variables[0],"),
+                    ? "r.variables[0]←b.variables[0],r.variables[0]→b.variables[0]," : "r.variables[0]←b.variables[0],")),
                     rVi1.linkedVariables().toString());
         }
         assertEquals("[-] --> method3∋0:in*,method3[0]←0:in*", mlvMethod3.toString());
@@ -663,13 +694,13 @@ public class TestStaticValuesRecord extends CommonTest {
                     vi0b.linkedVariables().toString());
             Statement s1 = method4.methodBody().statements().get(1);
             VariableInfo vi1r = VariableDataImpl.of(s1).variableInfo("r");
-            assertEquals("""
+            assertEquals(elemsib("""
                     r.function←Λ$_fi1,r.function←Λb.function,r.variables~b.variables,r.variables←b.variables,\
                     r.variables→b.variables,r.variables∋b.variables[1],r.variables∋0:t,r.variables[1]≡b.variables[1],\
                     r.variables[1]←b.variables[1],r.variables[1]∈r.variables,r.variables.§m≡b.variables.§m,\
                     r.variables[1].§m≡r.variables.§m,r≈b\
                     """.replace("r.variables[1]←b.variables[1],", RECORD_SAME_GROUP
-                    ? "r.variables[1]←b.variables[1],r.variables[1]→b.variables[1]," : "r.variables[1]←b.variables[1],"),
+                    ? "r.variables[1]←b.variables[1],r.variables[1]→b.variables[1]," : "r.variables[1]←b.variables[1],")),
                     vi1r.linkedVariables().toString());
         }
         assertEquals("[-] --> -", mlvMethod4.toString());
@@ -679,7 +710,7 @@ public class TestStaticValuesRecord extends CommonTest {
         {
             Statement s0 = method5.methodBody().statements().getFirst();
             VariableInfo vi0b = VariableDataImpl.of(s0).variableInfo("r");
-            assertEquals("r.function←Λ$_fi1,r.variables∋0:t,r.variables[1]∈r.variables,r.variables[1]←0:t,r.variables[1].§m≡r.variables.§m",
+            assertEquals(elemsib("r.function←Λ$_fi1,r.variables∋0:t,r.variables[1]∈r.variables,r.variables[1]←0:t,r.variables[1].§m≡r.variables.§m"),
                     vi0b.linkedVariables().toString());
         }
         assertEquals("[-] --> -", mlvMethod5.toString());
@@ -763,13 +794,13 @@ public class TestStaticValuesRecord extends CommonTest {
             LocalVariableCreation rLvc = (LocalVariableCreation) method.methodBody().statements().get(2);
             VariableData vd2 = VariableDataImpl.of(rLvc);
             VariableInfo rVi2 = vd2.variableInfo("r");
-            assertEquals("""
+            assertEquals(elemsib("""
                     r.function←Λ$_fi1,r.function←Λb.function,r.function→Λb.function,r.variables~b.variables,\
                     r.variables←b.variables,r.variables∋b.variables[0],r.variables∋0:s,r.variables[0]∈b.variables,\
                     r.variables[0]←b.variables[0],r.variables[0]∈r.variables,r.variables.§m≡b.variables.§m,\
                     r.variables.§m≡0:s.§m,r≈b\
                     """.replace("r.variables[0]←b.variables[0],", RECORD_SAME_GROUP
-                    ? "r.variables[0]≡b.variables[0],r.variables[0]←b.variables[0]," : "r.variables[0]←b.variables[0],"),
+                    ? "r.variables[0]≡b.variables[0],r.variables[0]←b.variables[0]," : "r.variables[0]←b.variables[0],")),
                     rVi2.linkedVariables().toString());
         }
         // example of the use of VariableTranslationAllowHierarchy
@@ -787,22 +818,22 @@ public class TestStaticValuesRecord extends CommonTest {
         {
             VariableData vd0 = VariableDataImpl.of(method2.methodBody().statements().get(1));
             VariableInfo vi0B = vd0.variableInfo("b");
-            assertEquals("""
+            assertEquals(elemsib("""
                     b.function→Λr.function,b.variables~r.variables,b.variables→r.variables,b.variables∋0:s,\
                     b.variables[0]∈b.variables,b.variables[0]∈r.variables,b.variables[0]←0:s,b.variables[0]≤r,b≈r,\
                     b.variables.§m≡r.variables.§m\
-                    """, vi0B.linkedVariables().toString());
+                    """), vi0B.linkedVariables().toString());
         }
         {
             VariableData v1 = VariableDataImpl.of(method2.methodBody().statements().get(1));
             VariableInfo vi2Rv = v1.variableInfo("r");
-            assertEquals("""
+            assertEquals(elemsib("""
                     r.function←Λ$_fi1,r.function←Λb.function,r.variables~b.variables,r.variables←b.variables,\
                     r.variables→b.variables,r.variables∋b.variables[0],r.variables∋0:s,r.variables[0]≡b.variables[0],\
                     r.variables[0]←b.variables[0],r.variables[0]∈r.variables,r.variables.§m≡b.variables.§m,\
                     r.variables[0].§m≡r.variables.§m,r≈b\
                     """.replace("r.variables[0]←b.variables[0],", RECORD_SAME_GROUP
-                    ? "r.variables[0]←b.variables[0],r.variables[0]→b.variables[0]," : "r.variables[0]←b.variables[0],"),
+                    ? "r.variables[0]←b.variables[0],r.variables[0]→b.variables[0]," : "r.variables[0]←b.variables[0],")),
                     vi2Rv.linkedVariables().toString());
         }
         {

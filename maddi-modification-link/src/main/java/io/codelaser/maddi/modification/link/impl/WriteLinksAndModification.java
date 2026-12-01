@@ -1246,7 +1246,7 @@ class WriteLinksAndModification {
 
     private Stream<Variable> iterateOverShared(Variable variable) {
         if (variable instanceof SharedVariable sv) {
-            return sv.variables().stream();
+            return io.codelaser.maddi.modification.link.impl.linkgraph.SharedVariables.expandFaces(sv, this::iterateOverShared);
         }
         if (variable instanceof FieldReference fr && fr.scopeVariable() != null) {
             return iterateOverShared(fr.scopeVariable())

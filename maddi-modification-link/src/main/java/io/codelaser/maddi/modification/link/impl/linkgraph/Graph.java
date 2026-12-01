@@ -1066,6 +1066,8 @@ public class Graph {
         return primary instanceof MarkerVariable mv && mv.isConstant() && !primary.equals(v);
     }
 
+    private static final boolean NO_SELF_REKEY = Gate.isSet("NOSELFREKEY");
+
     boolean mergeEdgeBi(Variable from, LinkNature linkNature, Variable to, String statementIndex) {
         if (CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to))) return false;
         if (Gate.isSet("TRACEVAR")
@@ -1177,12 +1179,16 @@ public class Graph {
                         ? sharedVariables.groupOf(from) : sharedVariables.groupOf(to);
                 if (group == null) return false;
                 boolean change = false;
-                if (!fromInGraph.isEmpty()) {
+                // a side that IS the rep ('$__sv_a[0]', the rep made for 'a[0]', is also element 0 of the rep of
+                // 'a': a member of its own group) is no residue: re-keying it onto itself changes nothing, and
+                // reporting a change made the expansion mirror the same edge every round until its guard
+                // (Guava ImmutableList.copyOf, Maps.indexMap; #175). Gate NOSELFREKEY: the change of before.
+                if (!fromInGraph.isEmpty() && (NO_SELF_REKEY || !from.equals(group))) {
                     transformToSharedVariable(from, fromInGraph, group, statementIndex);
                     change = true;
                 }
                 Set<Variable> toResidue = isKnownInGraph(to);
-                if (!toResidue.isEmpty()) {
+                if (!toResidue.isEmpty() && (NO_SELF_REKEY || !to.equals(group))) {
                     transformToSharedVariable(to, toResidue, group, statementIndex);
                     change = true;
                 }
@@ -1272,7 +1278,7 @@ public class Graph {
     // itself.
     public Stream<Variable> expandRepToMembers(Variable variable) {
         if (variable instanceof SharedVariable sv) {
-            return sv.variables().stream();
+            return SharedVariables.expandFaces(sv, this::expandRepToMembers);
         }
         if (variable instanceof FieldReference fr && fr.scopeVariable() != null) {
             return expandRepToMembers(fr.scopeVariable())
