@@ -694,9 +694,21 @@ public class SharedVariables {
      */
     public static Stream<Variable> expandFaces(SharedVariable sv, Function<Variable, Stream<Variable>> expand) {
         if (!ELEMSIB) return sv.variables().stream();
-        return sv.variables().stream().flatMap(m -> m instanceof DependentVariable dv && hasRepInArray(dv)
-                ? expand.apply(m) : Stream.of(m)).distinct();
+        // two groups can hold each other's element faces (nested arrays: guava IterablesTest.testMergeSorted_single
+        // overflowed the stack): a rep whose faces are being expanded yields its members without faces
+        Set<SharedVariable> busy = EXPANDING.get();
+        if (!busy.add(sv)) {
+            return sv.variables().stream().filter(m -> !(m instanceof DependentVariable dv && hasRepInArray(dv)));
+        }
+        try {
+            return sv.variables().stream().flatMap(m -> m instanceof DependentVariable dv && hasRepInArray(dv)
+                    ? expand.apply(m) : Stream.of(m)).distinct().toList().stream();
+        } finally {
+            busy.remove(sv);
+        }
     }
+
+    private static final ThreadLocal<Set<SharedVariable>> EXPANDING = ThreadLocal.withInitial(HashSet::new);
 
     private static boolean hasRepInArray(DependentVariable dv) {
         for (Variable a = dv.arrayVariable(); a != null; ) {
