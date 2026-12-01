@@ -1048,6 +1048,8 @@ public class Graph {
     private static final boolean NO_ALT_PRIMITIVE = Gate.isSet("NOALTPRIMITIVE");
     private static final boolean NO_ALT_FRESH = Gate.isSet("NOALTFRESH");
 
+    private static final boolean NO_SELF_REKEY = Gate.isSet("NOSELFREKEY");
+
     boolean mergeEdgeBi(Variable from, LinkNature linkNature, Variable to, String statementIndex) {
         if (Gate.isSet("TRACEVAR")
             && (from.toString().contains(Gate.get("TRACEVAR")) || to.toString().contains(Gate.get("TRACEVAR")))) {
@@ -1158,12 +1160,16 @@ public class Graph {
                         ? sharedVariables.groupOf(from) : sharedVariables.groupOf(to);
                 if (group == null) return false;
                 boolean change = false;
-                if (!fromInGraph.isEmpty()) {
+                // a side that IS the rep ('$__sv_a[0]', the rep made for 'a[0]', is also element 0 of the rep of
+                // 'a': a member of its own group) is no residue: re-keying it onto itself changes nothing, and
+                // reporting a change made the expansion mirror the same edge every round until its guard
+                // (Guava ImmutableList.copyOf, Maps.indexMap; #175). Gate NOSELFREKEY: the change of before.
+                if (!fromInGraph.isEmpty() && (NO_SELF_REKEY || !from.equals(group))) {
                     transformToSharedVariable(from, fromInGraph, group, statementIndex);
                     change = true;
                 }
                 Set<Variable> toResidue = isKnownInGraph(to);
-                if (!toResidue.isEmpty()) {
+                if (!toResidue.isEmpty() && (NO_SELF_REKEY || !to.equals(group))) {
                     transformToSharedVariable(to, toResidue, group, statementIndex);
                     change = true;
                 }
