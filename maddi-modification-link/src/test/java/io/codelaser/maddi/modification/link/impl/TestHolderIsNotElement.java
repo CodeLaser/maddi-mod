@@ -40,6 +40,10 @@ import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
  * alone; only a modification of d's hidden content ({@code d.get().append(..)}) is one of c's element. With
  * {@code List.add} the link is {@code ~} and with {@code Optional.get} {@code ←}, so neither showed it. Gate
  * NOHOLDERISNOTELEMENT.
+ * <p>
+ * The same through a field of the element, {@code d.set(c.get().text)}: {@code c ≻ d.§$} and the derived
+ * {@code c ≈ d}, through which d's modification reached c (the C# {@code descriptions.Add(condition.Description)}
+ * over a list whose only accessor is {@code get_Item}).
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public class TestHolderIsNotElement extends CommonTest {
@@ -50,9 +54,12 @@ public class TestHolderIsNotElement extends CommonTest {
             import java.util.*;
             import java.util.concurrent.atomic.AtomicReference;
             public class C {
+                static class Cond { String text; StringBuilder sb; }
                 void ref(AtomicReference<StringBuilder> d, List<StringBuilder> c) { d.set(c.get(0)); }
                 void refLocal(AtomicReference<StringBuilder> d, List<StringBuilder> c) { StringBuilder e = c.get(0); d.set(e); }
                 void list(List<StringBuilder> d, List<StringBuilder> c) { d.add(c.get(0)); }
+                void refField(AtomicReference<String> d, AtomicReference<Cond> c) { d.set(c.get().text); }
+                void refFieldDeep(AtomicReference<StringBuilder> d, AtomicReference<Cond> c) { d.set(c.get().sb); d.get().append("x"); }
                 void refDeep(AtomicReference<StringBuilder> d, List<StringBuilder> c) { d.set(c.get(0)); d.get().append("x"); }
             }
             """;
@@ -65,7 +72,7 @@ public class TestHolderIsNotElement extends CommonTest {
             new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(c);
             LinkComputerImpl lc = new LinkComputerImpl(javaInspector);
             cache = new HashMap<>();
-            c.methodStream().forEach(m -> {
+            c.methodStream().filter(m -> m.typeInfo() == c).forEach(m -> {
                 MethodLinkedVariables mlv = lc.doMethod(m);
                 cache.put(m.name(), mlv.toString().replaceAll("a\\.b\\.C\\.[a-zA-Z]+\\([^)]*\\):", "")
                                     + "  MOD[" + mlv.sortedModifiedString()
@@ -73,6 +80,11 @@ public class TestHolderIsNotElement extends CommonTest {
             });
         }
         return cache.get(name);
+    }
+
+    private String modOnly(String name) {
+        String s = mod(name);
+        return s.substring(s.indexOf("MOD["));
     }
 
     @DisplayName("d.set(c.get(0)): d is modified, c is not")
@@ -86,6 +98,18 @@ public class TestHolderIsNotElement extends CommonTest {
     @Test
     public void list() {
         assertEquals("[0:d*.§$s~1:c.§$s, 1:c.§$s~0:d*.§$s] --> -  MOD[0:d]", mod("list"));
+    }
+
+    @DisplayName("d.set(c.get().text): d shares with c only through its hidden content; d modified, c not")
+    @Test
+    public void refField() {
+        assertEquals("MOD[0:d]", modOnly("refField"));
+    }
+
+    @DisplayName("d.set(c.get().sb), then d's hidden content modified: c's element's field is, so c is")
+    @Test
+    public void refFieldDeep() {
+        assertEquals("MOD[0:d, 1:c, c.get().sb]", modOnly("refFieldDeep"));
     }
 
     @DisplayName("d's hidden content modified: one of c's elements is, so c is, deeply")
