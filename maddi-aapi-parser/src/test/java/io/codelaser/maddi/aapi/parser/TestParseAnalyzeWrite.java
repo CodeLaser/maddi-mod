@@ -111,7 +111,12 @@ public class TestParseAnalyzeWrite extends CommonTest {
         // counted apart, not pinned. So are libs/kotlinx's (2026-11-15), compiled through a factory of its own too.
         long sideLoadedUnits = types.stream().filter(t -> t.packageName().endsWith(".libs.eclipsecollections")
                                                         || t.packageName().endsWith(".libs.guava")
-                                                        || t.packageName().endsWith(".libs.kotlinx")).count();
+                                                        || t.packageName().endsWith(".libs.kotlinx")
+                                                        // #56: their signatures name the library's own types too
+                                                        || t.packageName().endsWith(".libs.servlet")
+                                                        || t.packageName().endsWith(".libs.spring")
+                                                        || t.packageName().endsWith(".libs.protobuf")
+                                                        || t.packageName().endsWith(".libs.netty")).count();
         LOGGER.info("Side-loaded hint units parsed on the shared factory: {}", sideLoadedUnits);
         // + OrgAssertjCoreApi (libs/assertj, 2026-10-11): it names AssertJ types in full and imports none, so, like
         // the Kotlin units that import nothing from kotlin.*, it survives whatever the shared factory carries

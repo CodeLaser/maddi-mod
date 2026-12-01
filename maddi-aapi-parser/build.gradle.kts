@@ -74,6 +74,13 @@ dependencies {
     testImplementation("org.mockito:mockito-core:5.23.0") // libs/mockito
     testImplementation("commons-io:commons-io:2.20.0") // libs/commonsio
     testImplementation("org.apache.commons:commons-collections4:4.5.0") // libs/commonscollections4, side-loaded (#56)
+    // the side-loaded server-side hints (CodeLaser/maddi-mod#56): libs/servlet, libs/spring, libs/protobuf, libs/netty
+    testImplementation("jakarta.servlet:jakarta.servlet-api:6.0.0")
+    testImplementation("javax.servlet:javax.servlet-api:4.0.1")
+    testImplementation("org.springframework:spring-jdbc:6.2.5")
+    testImplementation("org.springframework.boot:spring-boot:3.4.4")
+    testImplementation("com.google.protobuf:protobuf-java:3.25.5")
+    testImplementation("io.netty:netty-transport:4.1.53.Final")
     testImplementation("com.fasterxml.jackson.core:jackson-databind:2.20.2") // libs/jackson
     // and for the kotlinx hints (libs/kotlinx, in libs.jar): the versions the Exposed corpus resolves (2026-11-15)
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0")

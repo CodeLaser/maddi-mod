@@ -92,7 +92,7 @@ public class CompileAnalysisHints {
      */
     // libs/guava was one until 2026-10-12: every corpus in test-oss but one uses it (GUAVA.md)
     static final List<String> SIDE_LOADED_LIBRARIES = List.of("libs/vavr", "libs/eclipsecollections",
-            "libs/commonscollections4");
+            "libs/commonscollections4", "libs/servlet", "libs/spring", "libs/protobuf", "libs/netty");
     static final String VAVR_LIBRARY = "libs/vavr";
     static final String ECLIPSE_COLLECTIONS_LIBRARY = "libs/eclipsecollections";
     static final String COMMONS_COLLECTIONS4_LIBRARY = "libs/commonscollections4";
@@ -280,6 +280,29 @@ public class CompileAnalysisHints {
                 compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("org.apache.commons.collections4.",
                         org.apache.commons.collections4.CollectionUtils.class), null, jdkPreload), library,
                         resultsBase);
+            } else if ("libs/servlet".equals(library)) {
+                // #56: both namespaces, jakarta (Spring Boot 3) and javax (Boot 2)
+                compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("jakarta.servlet.",
+                        jakarta.servlet.ServletRequest.class, javax.servlet.ServletRequest.class), null, jdkPreload),
+                        library, resultsBase);
+            } else if ("libs/spring".equals(library)) {
+                // #56: JdbcTemplate, SpringApplication; spring-core, -context, -tx and -beans for their signatures and supertypes
+                compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("org.springframework.jdbc.core.",
+                        org.springframework.jdbc.core.JdbcTemplate.class,
+                        org.springframework.boot.SpringApplication.class,
+                        org.springframework.context.ConfigurableApplicationContext.class,
+                        org.springframework.core.env.Environment.class,
+                        org.springframework.dao.DataAccessException.class,
+                        // JdbcTemplate implements InitializingBean: without spring-beans the supertype is a stub
+                        org.springframework.beans.factory.InitializingBean.class), null, jdkPreload), library,
+                        resultsBase);
+            } else if ("libs/protobuf".equals(library)) {
+                compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("com.google.protobuf.",
+                        com.google.protobuf.Parser.class), null, jdkPreload), library, resultsBase);
+            } else if ("libs/netty".equals(library)) {
+                compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("io.netty.channel.",
+                        io.netty.channel.ChannelHandlerContext.class, io.netty.util.concurrent.EventExecutor.class,
+                        io.netty.buffer.ByteBufAllocator.class), null, jdkPreload), library, resultsBase);
             } else {
                 throw new UnsupportedOperationException("No inspector factory for side-loaded " + library);
             }

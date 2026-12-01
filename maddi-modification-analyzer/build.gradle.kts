@@ -51,6 +51,13 @@ dependencies {
     // TestJacksonCommonsIo, the same
     testImplementation("commons-io:commons-io:2.20.0")
     testImplementation("org.apache.commons:commons-collections4:4.5.0") // side-loaded libs/commonscollections4 (#56)
+    // the side-loaded server-side hints (CodeLaser/maddi-mod#56): libs/servlet, libs/spring, libs/protobuf, libs/netty
+    testImplementation("jakarta.servlet:jakarta.servlet-api:6.0.0")
+    testImplementation("javax.servlet:javax.servlet-api:4.0.1")
+    testImplementation("org.springframework:spring-jdbc:6.2.5")
+    testImplementation("org.springframework.boot:spring-boot:3.4.4")
+    testImplementation("com.google.protobuf:protobuf-java:3.25.5")
+    testImplementation("io.netty:netty-transport:4.1.53.Final")
     testImplementation("com.fasterxml.jackson.core:jackson-databind:2.20.2")
     testImplementation("io.codelaser:maddi-java-bytecode:$maddiVersion")
     testImplementation("io.codelaser:maddi-java-parser:$maddiVersion")
