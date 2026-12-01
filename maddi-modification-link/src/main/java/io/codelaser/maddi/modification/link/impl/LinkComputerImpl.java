@@ -29,7 +29,9 @@ import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.InfoMapView;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
+import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.statement.*;
 import io.codelaser.maddi.cst.api.translate.TranslationMap;
 import io.codelaser.maddi.cst.api.variable.*;
@@ -668,6 +670,67 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 : links.removeIfFromTo(LinkComputerImpl::goesRoundAFieldCycle);
     }
 
+    /*
+     A summary does not export a variable whose scope chain reads a field on a scope that can never hold an object of
+     the field's type: 'subclass.rawType' with 'subclass : Class<?>', 'rawType' declared in guava's
+     Types.ParameterizedTypeImpl. Such paths arise when a callee's summary is applied: the callee casts its 'Type t'
+     and reads 't.rawType'; the caller passes a Class, and the translation spells 'subclass.rawType'. They name no
+     object, but they compose: guava's TypeToken.getSubtype / getSubtypeFromLowerBounds re-imported them from each
+     other until 89% of getSubtype's 5,321 links read a field on a Class-typed scope, the summary oscillated between
+     ~450k and ~720k characters, and the pair needed 10-11M of work per linking (2026-12-01): at the default ceiling
+     getSubtype tripped, and the result depended on the ceiling.
+
+     The field's owner cannot tell: a translation that changes a field reference's scope re-owns the field to the
+     new scope's type (VariableTranslationMap.translateVariableRecursively, deliberately: getters became field reads,
+     and getters are inherited), so 'c.raw' reads a synthesized 'Cls.raw'. What can tell is the scope's type: when
+     it is a final class, every object it holds is of exactly that class, whose fields are known. A non-virtual
+     field that neither it nor any of its supertypes declares names no object. A non-final scope type is never
+     judged (a subclass may declare the field), nor are type parameters, arrays and virtual fields ('§...').
+     Gate KEEPIMPOSSIBLEFIELDS exports them, for A/B.
+     */
+    static final boolean KEEP_IMPOSSIBLE_FIELDS = Gate.isSet("KEEPIMPOSSIBLEFIELDS");
+
+    static boolean readsAnImpossibleField(Variable v) {
+        Variable w = v;
+        while (true) {
+            if (w instanceof FieldReference fr && fr.scopeVariable() != null) {
+                if (!Util.virtual(fr.fieldInfo()) && !fr.fieldInfo().isStatic()
+                    && cannotHold(fr.scopeVariable().parameterizedType(), fr.fieldInfo().name())) {
+                    return true;
+                }
+                w = fr.scopeVariable();
+            } else if (w instanceof DependentVariable dv && dv.arrayVariable() != null) {
+                w = dv.arrayVariable();
+            } else {
+                return false;
+            }
+        }
+    }
+
+    // the scope's static type is a final class, and neither it nor a supertype declares a field of that name
+    private static boolean cannotHold(ParameterizedType scopeType, String fieldName) {
+        if (scopeType == null || scopeType.arrays() > 0 || scopeType.typeParameter() != null) return false;
+        TypeInfo s = scopeType.typeInfo();
+        if (s == null || s.isInterface() || !s.isFinal()) return false;
+        if (declares(s, fieldName)) return false;
+        for (TypeInfo superType : s.superTypesExcludingJavaLangObject()) {
+            if (declares(superType, fieldName)) return false;
+        }
+        return true;
+    }
+
+    private static boolean declares(TypeInfo typeInfo, String fieldName) {
+        for (FieldInfo fi : typeInfo.fields()) {
+            if (fi.name().equals(fieldName)) return true;
+        }
+        return false;
+    }
+
+    private static Links withoutImpossibleFields(Links links) {
+        return KEEP_IMPOSSIBLE_FIELDS || links.primary() == null ? links
+                : links.removeIfFromTo(LinkComputerImpl::readsAnImpossibleField);
+    }
+
     // 'oc:N.f', 'oc:N.§$s', 'oc:N.f.g': a field or virtual-field face rooted at an object-creation marker; the
     // bare marker 'oc:N' is not a face
     static boolean isFaceOfObjectCreation(Variable v) {
@@ -968,6 +1031,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             if (DROP_CONSTANT_FACES && ofReturnValue.primary() != null) {
                 ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfConstant);
             }
+            ofReturnValue = withoutImpossibleFields(ofReturnValue);
             // collapse at the export (#158, default; NOCOLLAPSEEXPORT) collapses from the complete return value, after the parameters are known
             Links uncollapsedReturnValue = ofReturnValue;
             if (!KEEP_OC_FACES && ofReturnValue.primary() != null) {
@@ -988,21 +1052,21 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // The markers a caller can reach are read off every place; a parameter the collapsed return value
                 // links to leaves that link to the return value, as for any other return link (filteredPi)
                 Set<Variable> nameable = ExportCollapse.nameableMarkers(Stream.concat(
-                        methodInfo.parameters().stream().map(pi -> filteredPi(pi, paramsInOfReturnValue, vd,
-                                inClosure, true)), Stream.of(uncollapsedReturnValue)).toList(),
+                        methodInfo.parameters().stream().map(pi -> withoutImpossibleFields(filteredPi(pi,
+                                paramsInOfReturnValue, vd, inClosure, true))), Stream.of(uncollapsedReturnValue)).toList(),
                         !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES);
                 ofReturnValue = ExportCollapse.collapse(uncollapsedReturnValue, !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES,
                         nameable);
                 Set<ParameterInfo> paramsInCollapsed = ofReturnValue.stream().flatMap(Link::parameterStream)
                         .collect(Collectors.toUnmodifiableSet());
                 ofParameters = methodInfo.parameters().stream()
-                        .map(pi -> ExportCollapse.collapse(filteredPi(pi, paramsInCollapsed, vd, inClosure, true),
-                                !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES, nameable))
+                        .map(pi -> ExportCollapse.collapse(withoutImpossibleFields(filteredPi(pi, paramsInCollapsed,
+                                        vd, inClosure, true)), !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES, nameable))
                         .toList();
             } else {
                 ofParameters = methodInfo.parameters().stream()
-                        .map(pi -> withoutFieldCycles(filteredPi(pi, paramsInOfReturnValue, vd, inClosure,
-                                KEEP_OC_FACES))).toList();
+                        .map(pi -> withoutImpossibleFields(withoutFieldCycles(filteredPi(pi, paramsInOfReturnValue,
+                                vd, inClosure, KEEP_OC_FACES)))).toList();
             }
             if (probe != null) {
                 if (fullReturnValue.primary() != null) probe.links(fullReturnValue, ofReturnValue);
@@ -1047,6 +1111,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     .filter(v -> !(Util.primary(v) instanceof IntermediateVariable))
                     .filter(v -> !DROP_CONST_MODIFIED || !(v instanceof MarkerVariable mv && mv.isConstant()))
                     .filter(v -> EXPORT_FIELD_CYCLES || !goesRoundAFieldCycle(v))
+                    .filter(v -> KEEP_IMPOSSIBLE_FIELDS || !readsAnImpossibleField(v))
                     .collect(Collectors.toUnmodifiableSet());
             if (probe != null) {
                 probe.variables(true, allModified.stream()
@@ -1074,6 +1139,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     // DemandForwardingBridgeSupport.duplexInitiatingConnection) hand each other's assigned slots
                     // round, one lap deeper per round, and the summaries never stop changing (#158)
                     .filter(v -> EXPORT_FIELD_CYCLES || !goesRoundAFieldCycle(v))
+                    .filter(v -> KEEP_IMPOSSIBLE_FIELDS || !readsAnImpossibleField(v))
                     .collect(Collectors.toUnmodifiableSet());
             if (probe != null) {
                 probe.variables(false, assignedOwnFieldsFull, assignedOwnFields);
