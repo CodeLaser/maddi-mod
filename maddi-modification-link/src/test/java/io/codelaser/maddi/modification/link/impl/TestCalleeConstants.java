@@ -35,7 +35,7 @@ import io.codelaser.maddi.modification.prepwork.variable.VariableInfo;
 import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
 
 /**
- * CodeLaser/maddi-mod#180, gate CALLEECONSTANTS: constants are numbered per method, so the callee's '$_ce1' (the
+ * CodeLaser/maddi-mod#180 (default; NOCALLEECONSTANTS turns it off): constants are numbered per method, so the callee's '$_ce1' (the
  * 'true' of Status.early) and the caller's '$_ce1' (its "b") were one vertex. Under the gate the callee's constants
  * are renamed at the call site. Prints the constants of the last statement's links of 'solve'.
  */
@@ -76,8 +76,8 @@ public class TestCalleeConstants extends CommonTest {
             });
         }
         System.out.println("CE " + ends);
-        boolean gate = Gate.isSet("CALLEECONSTANTS");
-        // the caller's "b" is '$_ce1'; the callee's 'true' is '$_ce1' too without the gate, '$_ce1@11-..' with it
+        boolean gate = !Gate.isSet("NOCALLEECONSTANTS");
+        // the caller's "b" is '$_ce1'; the callee's 'true' is '$_ce1' too without the gate, '$_ce1@<file>:11-..' with it
         assertEquals(gate, ends.stream().anyMatch(s -> s.contains("$_ce1@")));
     }
 }

@@ -218,13 +218,14 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     /*
-     EXPERIMENT (CodeLaser/maddi-mod#180), gate CALLEECONSTANTS (presence). Constants are numbered per method
+     CodeLaser/maddi-mod#180, on by default since 2026-12-01 (opt-out NOCALLEECONSTANTS; it was the experiment gate
+     CALLEECONSTANTS). Constants are numbered per method
      ('$_ce1'), and a variable's identity is its name: a callee's constant applied at a call site was the same vertex as
      the caller's constant of the same number, two different literals (Timefold's solve: its '-1' and the 'true' of
-     TerminationStatus.early). The callee's constants are renamed at the call site to '$_ceN@<position of the call>':
-     still constants, stable from pass to pass, never one of the caller's, one per call site.
+     TerminationStatus.early). The callee's constants are renamed at the call site to '$_ceN@<file>:<position of the
+     call>': still constants, stable from pass to pass, never one of the caller's, one per call site.
      */
-    private static final boolean CALLEE_CONSTANTS = Gate.isSet("CALLEECONSTANTS");
+    private static final boolean CALLEE_CONSTANTS = !Gate.isSet("NOCALLEECONSTANTS");
 
     private MethodLinkedVariables calleeConstants(MethodLinkedVariables mlv, Expression call) {
         if (!CALLEE_CONSTANTS || mlv == null || call.source() == null) return mlv;
@@ -238,7 +239,10 @@ public record ExpressionVisitor(Runtime runtime,
                 .flatMap(Variable::variableStreamDescend)
                 .forEach(v -> addConstant(v, constants));
         if (constants.isEmpty()) return mlv;
-        String suffix = "@" + call.source().compact2();
+        // the file (the caller's primary type, hashed to keep the name short) and the position of the call in it
+        String file = currentMethod == null ? "" : Integer.toHexString(
+                currentMethod.typeInfo().primaryType().fullyQualifiedName().hashCode()) + ":";
+        String suffix = "@" + file + call.source().compact2();
         VariableTranslationMap tm = new VariableTranslationMap(runtime);
         for (MarkerVariable c : constants) {
             if (c.simpleName().contains("@")) continue; // already a call site's, inside a summary passed through
