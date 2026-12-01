@@ -136,7 +136,18 @@ public class LinkGraph {
                 // method level, which degrades to a SHALLOW summary (LinkComputerImpl.doMethod).
                 throw new DegradedAnalysisException(DegradedAnalysisException.Reason.EXPANSION_ROUNDS);
             }
+            java.util.Set<String> before = cycleProtection > 27 && io.codelaser.maddi.modification.link.impl.Gate.isSet("EXPDUMP")
+                    ? edgeStrings() : null;
             change = makeGraph.expandGraph(statementIndex, modifiedInThisEvaluation.keySet());
+            if (before != null) {
+                java.util.Set<String> after = edgeStrings();
+                StringBuilder sb = new StringBuilder("EXPDUMP round " + cycleProtection + " stmt " + statementIndex
+                        + " edges " + after.size() + "\n");
+                after.stream().filter(e -> !before.contains(e)).sorted().limit(60).forEach(e -> sb.append("  + ").append(e).append("\n"));
+                before.stream().filter(e -> !after.contains(e)).sorted().limit(60).forEach(e -> sb.append("  - ").append(e).append("\n"));
+                if (cycleProtection == 30) sb.append(graph.printShared(Object::toString)).append("\n");
+                System.out.println(sb);
+            }
         }
         if (LOGGER.isDebugEnabled()) {
             LOGGER.debug("Bi-directional graph for local:\n{}\n{}", graph.engine().printClosure(),
@@ -312,4 +323,11 @@ public class LinkGraph {
         return variable.simpleName();
     }
 
+
+    // DIAGNOSTIC, temporary (EXPDUMP)
+    private java.util.Set<String> edgeStrings() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (var e : graph.edges()) for (var e2 : e.getValue().entrySet()) out.add(e.getKey() + " " + e2.getValue() + " " + e2.getKey());
+        return out;
+    }
 }
