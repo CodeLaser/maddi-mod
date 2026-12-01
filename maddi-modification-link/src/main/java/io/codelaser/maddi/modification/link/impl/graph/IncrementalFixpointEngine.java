@@ -675,7 +675,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public int addSymmetricEdge(V from, V to, L label, String statementIndex) {
         if (tap != null) tap.addSymmetricEdge(from, to, label, statementIndex);
-        if (WORK_OPS) op = "addEdge";
+        if (WORK_OPS) op = "addEdge@" + statementIndex;
         assert valid.test(label) : "invalid label " + label + " on edge " + from + " -> " + to
                                    + " at statement " + statementIndex;
         L reverseLabel = reverse.apply(label);
@@ -972,7 +972,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public void recompute(Set<V> affected, String statementIndex, Predicate<Fact<V, L>> acceptRemoval) {
         if (tap != null) tap.recompute(affected, statementIndex, acceptRemoval);
-        if (WORK_OPS) op = "recompute";
+        if (WORK_OPS) op = "recompute@" + statementIndex;
         if (TRACE) lt("recompute@" + statementIndex + " affected="
                       + affected.stream().map(vertexPrinter).sorted().collect(Collectors.joining(",")));
         // remove affected region
