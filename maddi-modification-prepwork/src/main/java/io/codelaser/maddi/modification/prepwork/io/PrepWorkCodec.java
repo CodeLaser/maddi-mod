@@ -86,6 +86,7 @@ public class PrepWorkCodec {
 
     private static final Map<String, Property> PROPERTY_MAP = Map.of(
             ComputePartOfConstructionFinalField.PART_OF_CONSTRUCTION.key(), ComputePartOfConstructionFinalField.PART_OF_CONSTRUCTION,
+            ComputePartOfConstructionFinalField.UNREACHABLE.key(), ComputePartOfConstructionFinalField.UNREACHABLE,
             InheritedModification.INHERITED_MODIFYING.key(), InheritedModification.INHERITED_MODIFYING);
 
     static class P implements Codec.PropertyProvider {

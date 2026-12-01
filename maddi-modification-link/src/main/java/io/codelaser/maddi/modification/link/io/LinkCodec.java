@@ -2,6 +2,7 @@ package io.codelaser.maddi.modification.link.io;
 
 import static io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl.METHOD_LINKS;
 import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.PART_OF_CONSTRUCTION;
+import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.UNREACHABLE;
 
 import io.codelaser.maddi.modification.prepwork.callgraph.LazyCacheField;
 
@@ -673,6 +674,7 @@ public class LinkCodec {
     // lazyCacheField (#136) was missing: "Have no property object for key lazyCacheField", and the whole file was lost
     private static final Map<String, Property> PROPERTY_MAP = Map.of(
             PART_OF_CONSTRUCTION.key(), PART_OF_CONSTRUCTION,
+            UNREACHABLE.key(), UNREACHABLE,
             LazyCacheField.LAZY_CACHE_FIELD.key(), LazyCacheField.LAZY_CACHE_FIELD,
             METHOD_LINKS.key(), METHOD_LINKS,
             LinksImpl.LINKS.key(), LinksImpl.LINKS,

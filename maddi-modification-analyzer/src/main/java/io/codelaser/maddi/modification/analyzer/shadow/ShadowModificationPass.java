@@ -1,7 +1,7 @@
 package io.codelaser.maddi.modification.analyzer.shadow;
 
-import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.EMPTY_PART_OF_CONSTRUCTION;
-import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.PART_OF_CONSTRUCTION;
+import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.neverCalled;
+import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.writesAreNoModification;
 
 import java.util.*;
 import java.util.function.BiConsumer;
@@ -524,10 +524,7 @@ public class ShadowModificationPass {
             Value.Bool unmodified = vi.analysis().getOrNull(VariableInfoImpl.UNMODIFIED_VARIABLE,
                     ValueImpl.BoolImpl.class);
             if (unmodified == null || !unmodified.isFalse()) continue;
-            if (mi.isConstructor()) continue;
-            Value.SetOfInfo poc = fieldInfo.owner().analysis().getOrDefault(PART_OF_CONSTRUCTION,
-                    EMPTY_PART_OF_CONSTRUCTION);
-            if (poc.infoSet().contains(mi)) continue;
+            if (writesAreNoModification(fieldInfo.owner(), mi)) continue; // construction, or never called (#83)
             // #25: deep-only when the statement-level structural verdict is TRUE (absent: it falls back to the deep one)
             boolean structural = !twinTrue(vi.analysis(), VariableInfoImpl.STRUCTURALLY_UNMODIFIED_VARIABLE);
             if (isFieldNode(fieldInfo)) {
@@ -806,10 +803,19 @@ public class ShadowModificationPass {
         return true;
     }
 
+    /*
+     The field node a write in mi through fr implicates: none through a disclaimed (@IgnoreModifications) face, and none
+     from a method nothing calls (CodeLaser/maddi-mod#83: its writes are no modifications, as FieldAnalyzerImpl and
+     seedStatementLevelFieldModifications read them)
+     */
+    private boolean fieldNode(MethodInfo mi, FieldReference fr) {
+        return !fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo()) && !neverCalled(fr.fieldInfo().owner(), mi);
+    }
+
     private void seedFieldReference(MethodInfo mi, FieldReference fr, boolean structural) {
         // mirror MethodModification's Util.variableAndScopes(...).filter(!isIgnoreModifications):
         // modification through a disclaimed face never implicates the field node itself
-        if (!fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo())) seed(fr.fieldInfo(), structural);
+        if (fieldNode(mi, fr)) seed(fr.fieldInfo(), structural);
         if (fr.scopeIsRecursivelyThis()) seed(mi, structural);
         // E5: modification of a component this.m.i implicates the containing field this.m (its accessible content:
         // the same kind, #25)
@@ -1044,11 +1050,9 @@ public class ShadowModificationPass {
         }
     }
 
+    // construction, or a method nothing calls (#83)
     private boolean constructionPhaseWrite(MethodInfo mi, FieldInfo fi) {
-        if (mi.isConstructor()) return true;
-        Value.SetOfInfo poc = fi.owner().analysis().getOrDefault(PART_OF_CONSTRUCTION,
-                EMPTY_PART_OF_CONSTRUCTION);
-        return poc.infoSet().contains(mi);
+        return writesAreNoModification(fi.owner(), mi);
     }
 
     private void handleCallSite(MethodInfo mi, VariableData vd, MethodInfo callee, PropertyValueMap analysis,
@@ -1267,7 +1271,7 @@ public class ShadowModificationPass {
                             }
                         }
                         case FieldReference fr -> {
-                            if (!fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo())) out.add(fr.fieldInfo());
+                            if (fieldNode(mi, fr)) out.add(fr.fieldInfo());
                             if (fr.scopeIsRecursivelyThis()) {
                                 out.addAll(projectReceiverChain(mi, vd, mc.object(), outer));
                             }
@@ -1485,7 +1489,7 @@ public class ShadowModificationPass {
                 case FieldReference fr -> {
                     // engine mirror: a disclaimed (@IgnoreModifications) face never implicates its
                     // field node; the scope chain still projects (Util.variableAndScopes filter)
-                    if (!fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo())) out.add(fr.fieldInfo());
+                    if (fieldNode(mi, fr)) out.add(fr.fieldInfo());
                     if (fr.scopeIsRecursivelyThis()) out.add(mi);
                     if (fr.scopeVariable() != null) {
                         pushT(todo, v, parents, fr.scopeVariable());

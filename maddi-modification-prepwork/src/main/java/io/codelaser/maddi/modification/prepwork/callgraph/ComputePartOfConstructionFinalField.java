@@ -52,6 +52,41 @@ public class ComputePartOfConstructionFinalField {
     public static final Property PART_OF_CONSTRUCTION = new PropertyImpl("partOfConstructionType",
             EMPTY_PART_OF_CONSTRUCTION, Property.AnalysisTier.INTRINSIC);
 
+    /**
+     * CodeLaser/maddi-mod#83: the private methods of a type that nothing can call. Their writes are no modifications:
+     * a field written only there, and in construction, stays effectively final, and what they do to a field's object
+     * does not modify the field. A private method is unreachable when neither the constructors nor the non-private
+     * methods of its primary type reach it (the call graph has the edges of method references, lambdas and anonymous
+     * bodies too, and none of javadoc links). It stays reachable when a framework may call it:
+     * <ul>
+     *     <li>it carries an annotation from outside {@code java.lang} ({@code @Subscribe}, {@code @JsonSetter},
+     *     {@code @PostLoad}, ...), or a method that does reaches it;</li>
+     *     <li>it is a serialization hook run on a live object: {@code writeObject}, {@code writeReplace},
+     *     {@code readResolve}. ({@code readObject} and {@code readObjectNoData} rebuild the object: they count as
+     *     construction.)</li>
+     * </ul>
+     * Only methods declared directly in the type: a lambda's or a local type's method is never in this set, so its
+     * writes count, as they do in construction. INTRINSIC, like {@link #PART_OF_CONSTRUCTION}.
+     */
+    public static final Property UNREACHABLE = new PropertyImpl("unreachableMethodsType",
+            EMPTY_PART_OF_CONSTRUCTION, Property.AnalysisTier.INTRINSIC);
+
+    /**
+     * Writes to a field of {@code owner} in {@code methodInfo} are no modifications of the field: a constructor, part
+     * of construction, or never called (#83).
+     */
+    public static boolean writesAreNoModification(TypeInfo owner, MethodInfo methodInfo) {
+        if (methodInfo.isConstructor()) return true;
+        Value.SetOfInfo poc = owner.analysis().getOrDefault(PART_OF_CONSTRUCTION, EMPTY_PART_OF_CONSTRUCTION);
+        return poc.infoSet().contains(methodInfo) || neverCalled(owner, methodInfo);
+    }
+
+    /** Is {@code methodInfo} a private method of {@code owner} that nothing can call (#83)? */
+    public static boolean neverCalled(TypeInfo owner, MethodInfo methodInfo) {
+        Value.SetOfInfo unreachable = owner.analysis().getOrDefault(UNREACHABLE, EMPTY_PART_OF_CONSTRUCTION);
+        return unreachable.infoSet().contains(methodInfo);
+    }
+
     private final boolean parallel;
     private final AtomicInteger count = new AtomicInteger();
 
@@ -124,11 +159,15 @@ public class ComputePartOfConstructionFinalField {
             return; // we're going to assume that all FINAL_FIELDS are set as well
         }
 
-        Set<MethodInfo> partOfConstruction = computePartOfConstruction(typeInfo, constructorsAndMethodsOfPrimaryType, callGraph);
+        Lanes lanes = computePartOfConstruction(typeInfo, constructorsAndMethodsOfPrimaryType, callGraph);
+        Set<MethodInfo> partOfConstruction = lanes.partOfConstruction;
         typeInfo.analysis().set(PART_OF_CONSTRUCTION, new ValueImpl.SetOfInfoImpl(partOfConstruction));
+        if (!lanes.unreachable.isEmpty()) {
+            typeInfo.analysis().set(UNREACHABLE, new ValueImpl.SetOfInfoImpl(lanes.unreachable));
+        }
         Map<FieldInfo, Set<MethodInfo>> assigningMethods = new HashMap<>();
         Map<FieldInfo, Boolean> effectivelyFinalFieldMap = computeEffectivelyFinalFields(typeInfo, callGraph,
-                partOfConstruction, constructorsAndMethodsOfPrimaryType, assigningMethods);
+                partOfConstruction, lanes.unreachable, constructorsAndMethodsOfPrimaryType, assigningMethods);
         for (Map.Entry<FieldInfo, Boolean> entry : effectivelyFinalFieldMap.entrySet()) {
             FieldInfo fieldInfo = entry.getKey();
             boolean isEffectivelyFinal = entry.getValue();
@@ -145,6 +184,7 @@ public class ComputePartOfConstructionFinalField {
 
     private Map<FieldInfo, Boolean> computeEffectivelyFinalFields(TypeInfo typeInfo, G<Info> callGraph,
                                                                   Set<MethodInfo> partOfConstruction,
+                                                                  Set<MethodInfo> unreachable,
                                                                   List<MethodInfo> constructorsAndMethodsOfPrimaryType,
                                                                   Map<FieldInfo, Set<MethodInfo>> assigningMethods) {
         Map<FieldInfo, Boolean> effectivelyFinalFieldMap = new HashMap<>();
@@ -162,6 +202,7 @@ public class ComputePartOfConstructionFinalField {
                 if (edges != null) {
                     for (Map.Entry<V<Info>, Long> entry : edges.entrySet()) {
                         if (entry.getKey().t() instanceof MethodInfo methodInfo
+                            && !unreachable.contains(methodInfo)
                             && notInConstructionOfSameStaticType(methodInfo, fieldInfo, partOfConstruction)) {
                             // so methodInfo references toField... check whether that is an assignment, or simply a read
                             if (isAssigned(methodInfo, fieldInfo)) {
@@ -225,18 +266,25 @@ public class ComputePartOfConstructionFinalField {
                 .anyMatch(vi -> !vi.assignments().isEmpty());
     }
 
-    private Set<MethodInfo> computePartOfConstruction(TypeInfo typeInfo,
-                                                      List<MethodInfo> constructorsAndMethodsOfPrimaryType,
-                                                      G<Info> callGraph) {
+    private record Lanes(Set<MethodInfo> partOfConstruction, Set<MethodInfo> unreachable) {
+    }
+
+    private Lanes computePartOfConstruction(TypeInfo typeInfo,
+                                            List<MethodInfo> constructorsAndMethodsOfPrimaryType,
+                                            G<Info> callGraph) {
         Set<MethodInfo> calledFromConstruction = new HashSet<>();
         Set<MethodInfo> calledFromOutside = new HashSet<>();
+        // #83: the private methods a framework may call, and what they reach: neither construction nor unreachable
+        Set<MethodInfo> calledByFramework = new HashSet<>();
 
         boolean changes = true;
         while (changes) {
             changes = false;
             for (MethodInfo methodInfo : constructorsAndMethodsOfPrimaryType) {
-                if (methodInfo.isConstructor()) {
+                if (methodInfo.isConstructor() || isDeserializationHook(methodInfo)) {
                     changes |= calledFromConstruction.add(methodInfo);
+                } else if (calledByFramework(methodInfo)) {
+                    changes |= calledByFramework.add(methodInfo);
                 } else if (methodInfo.access() == null || !methodInfo.access().isPrivate()) {
                     // a null access is only possible for a method left partially built by a dropped (fault-
                     // isolated) compilation unit; treat it conservatively as non-private (called from outside)
@@ -244,6 +292,7 @@ public class ComputePartOfConstructionFinalField {
                 }
                 boolean isCalledFromConstruction = calledFromConstruction.contains(methodInfo);
                 boolean isCalledFromOutside = calledFromOutside.contains(methodInfo);
+                boolean isCalledByFramework = calledByFramework.contains(methodInfo);
                 V<Info> v = callGraph.vertex(methodInfo);
                 Map<V<Info>, Long> edges = callGraph.edges(v);
                 if (edges != null) {
@@ -264,6 +313,9 @@ public class ComputePartOfConstructionFinalField {
                             if (isCalledFromOutside && !toMethod.isConstructor()) {
                                 changes |= calledFromOutside.add(toMethod);
                             }
+                            if (isCalledByFramework && !toMethod.isConstructor()) {
+                                changes |= calledByFramework.add(toMethod);
+                            }
                         }
                     }
                 }
@@ -271,9 +323,42 @@ public class ComputePartOfConstructionFinalField {
         }
         Set<MethodInfo> candidates = typeInfo.constructorAndMethodStream()
                 .filter(this::canBePartOfConstruction).collect(Collectors.toCollection(HashSet::new));
+        Set<MethodInfo> unreachable = typeInfo.constructorAndMethodStream()
+                .filter(mi -> !mi.isConstructor() && mi.access() != null && mi.access().isPrivate()
+                              && mi.typeInfo().enclosingMethod() == null
+                              && !calledFromConstruction.contains(mi)
+                              && !calledFromOutside.contains(mi)
+                              && !calledByFramework.contains(mi))
+                .collect(Collectors.toUnmodifiableSet());
         candidates.removeAll(calledFromOutside);
+        candidates.removeAll(calledByFramework);
         candidates.retainAll(calledFromConstruction);
-        return Set.copyOf(candidates);
+        return new Lanes(Set.copyOf(candidates), unreachable);
+    }
+
+    // #83: readObject and readObjectNoData rebuild a deserialized object: construction
+    private static boolean isDeserializationHook(MethodInfo mi) {
+        if (mi.isStatic() || mi.access() == null || !mi.access().isPrivate()) return false;
+        return "readObject".equals(mi.name()) && hasOneParameterOf(mi, "java.io.ObjectInputStream")
+               || "readObjectNoData".equals(mi.name()) && mi.parameters().isEmpty();
+    }
+
+    // #83: a private method a framework may call at any time: annotated, or a serialization hook on a live object
+    private static boolean calledByFramework(MethodInfo mi) {
+        if (mi.isConstructor() || mi.access() == null || !mi.access().isPrivate()) return false;
+        if (mi.annotations().stream().anyMatch(ae -> ae.typeInfo() == null
+                                                     || !"java.lang".equals(ae.typeInfo().packageName()))) {
+            return true;
+        }
+        if (mi.isStatic()) return false;
+        return "writeObject".equals(mi.name()) && hasOneParameterOf(mi, "java.io.ObjectOutputStream")
+               || ("writeReplace".equals(mi.name()) || "readResolve".equals(mi.name())) && mi.parameters().isEmpty();
+    }
+
+    private static boolean hasOneParameterOf(MethodInfo mi, String fqn) {
+        if (mi.parameters().size() != 1) return false;
+        TypeInfo t = mi.parameters().getFirst().parameterizedType().typeInfo();
+        return t != null && fqn.equals(t.fullyQualifiedName());
     }
 
     private boolean canBePartOfConstruction(MethodInfo mi) {
