@@ -38,6 +38,8 @@ public class Graph {
     private IncrementalFixpointEngine<Variable, LinkNature> engine;
     private VirtualModificationIdenticals virtualModificationIdenticals = new VirtualModificationIdenticals();
     private final SharedVariables sharedVariables;
+    // GraphTap: an optional observer of the calls from outside, set by LinkGraph when GraphTap.Install has a factory
+    GraphTap tap;
     private final LabeledGraph.VertexListener<Variable> vertexListener = new LabeledGraph.VertexListener<>() {
         @Override
         public void vertexAdded(Variable v) {
@@ -77,7 +79,10 @@ public class Graph {
                         Set<Set<Variable>> mediatedPairs,
                         Map<List<Object>, LinkNature> directEdges) {
         public State copy() {
-            return copyWith(sharedVariables.copy());
+            State copy = copyWith(sharedVariables.copy());
+            GraphTap.Factory factory = GraphTap.Install.factory();
+            if (factory != null) factory.stateCopied(this, copy);
+            return copy;
         }
 
         // a copy of everything but the groups, which the caller has copied already
@@ -94,9 +99,11 @@ public class Graph {
 
     /** An independent copy of the current state. */
     public State snapshot() {
-        return new State(engine, virtualModificationIdenticals, null, verticesByScopePart, verticesWithRepInScope,
+        State result = new State(engine, virtualModificationIdenticals, null, verticesByScopePart, verticesWithRepInScope,
                 verticesWithReturnPrimary, freshObjectReturns, patternBindings, mediatedPairs, directEdges)
                 .copyWith(sharedVariables.snapshot());
+        if (tap != null) tap.snapshot(result);
+        return result;
     }
 
     /**
@@ -104,6 +111,12 @@ public class Graph {
      * restore or join.
      */
     public State detach() {
+        State result = detachState();
+        if (tap != null) tap.detach(result);
+        return result;
+    }
+
+    private State detachState() {
         return new State(engine, virtualModificationIdenticals, sharedVariables.detach(), verticesByScopePart,
                 verticesWithRepInScope, verticesWithReturnPrimary, freshObjectReturns, patternBindings,
                 mediatedPairs, directEdges);
@@ -111,6 +124,11 @@ public class Graph {
 
     /** Install a state; it is owned by this graph from now on (pass a copy to keep using it). */
     public void restore(State state) {
+        if (tap != null) tap.restore(state);
+        restoreState(state);
+    }
+
+    private void restoreState(State state) {
         engine = state.engine();
         engine.setVertexListener(vertexListener);
         virtualModificationIdenticals = state.virtualModificationIdenticals();
@@ -134,6 +152,7 @@ public class Graph {
      linked to each alternative's rep by a plain edge. The alternatives are owned by this graph from now on.
      */
     public void join(List<State> alternatives, String statementIndex) {
+        if (tap != null) tap.join(alternatives, statementIndex);
         SharedVariables.JoinPlan plan = sharedVariables.planJoin(alternatives.stream()
                 .map(State::sharedVariables).toList());
         List<State> linked = new ArrayList<>(alternatives.size());
@@ -142,15 +161,15 @@ public class Graph {
             if (edges.isEmpty()) {
                 linked.add(alternatives.get(i));
             } else {
-                restore(alternatives.get(i));
+                restoreState(alternatives.get(i));
                 for (SharedVariables.JoinEdge edge : edges) {
                     engine.addSymmetricEdge(edge.from(), edge.to(), LinkNatureImpl.IS_ASSIGNED_FROM, statementIndex);
                     mirrorFaces(edge.from(), edge.to(), statementIndex);
                 }
-                linked.add(detach());
+                linked.add(detachState());
             }
         }
-        restore(linked.getFirst());
+        restoreState(linked.getFirst());
         for (State other : linked.subList(1, linked.size())) {
             engine.unionWith(other.engine());
             virtualModificationIdenticals.unionWith(other.virtualModificationIdenticals());
@@ -267,10 +286,12 @@ public class Graph {
     }
 
     public void enterAlternatives() {
+        if (tap != null) tap.enterAlternatives();
         sharedVariables.enterAlternatives();
     }
 
     public void leaveAlternatives() {
+        if (tap != null) tap.leaveAlternatives();
         sharedVariables.leaveAlternatives();
     }
 
@@ -382,12 +403,14 @@ public class Graph {
      */
     // cheap drain for the NOREUSE opt-out: empty the tracking sets without computing the closure
     public void drainRaw() {
+        if (tap != null) tap.drainRaw();
         engine.drainTouched();
         touchedVariables.clear();
         dirtyEverything = false;
     }
 
     public Set<Variable> drainDirtyVariables() {
+        if (tap != null) tap.drainDirtyVariables();
         Set<Variable> seeds = engine.drainTouched();
         seeds.addAll(touchedVariables);
         touchedVariables.clear();
@@ -483,6 +506,7 @@ public class Graph {
     private Map<Variable, Set<Variable>> patternBindings = new HashMap<>();
 
     public void markPatternBinding(Variable container, Variable binding) {
+        if (tap != null) tap.markPatternBinding(container, binding);
         patternBindings.computeIfAbsent(container, _ -> new HashSet<>()).add(binding);
         touchVariable(container);
         touchVariable(binding);
@@ -503,6 +527,11 @@ public class Graph {
     // a type-pattern alias of an existing binding ('o instanceof Set set' where o is a bound component of i):
     // the alias is the same object, so it is a component of every container o is bound in
     public void markPatternBindingAlias(Variable original, Variable alias) {
+        if (tap != null) tap.markPatternBindingAlias(original, alias);
+        markPatternBindingAliasInternal(original, alias);
+    }
+
+    void markPatternBindingAliasInternal(Variable original, Variable alias) {
         for (Map.Entry<Variable, Set<Variable>> entry : patternBindings.entrySet()) {
             if (entry.getValue().contains(original)) {
                 entry.getValue().add(alias);
@@ -1368,6 +1397,7 @@ public class Graph {
     public void recompute(Set<Variable> affected,
                           String statementIndex,
                           Predicate<Fact<Variable, LinkNature>> acceptRemoval) {
+        if (tap != null) tap.recompute(affected, statementIndex, acceptRemoval);
         engine.recompute(affected, statementIndex, acceptRemoval);
     }
 
@@ -1381,6 +1411,7 @@ public class Graph {
     private static final boolean NO_SCOPE_LIFT = Gate.isSet("NOSCOPELIFT");
 
     public void liftElementsLeavingScope(Set<Variable> toRemove, String statementIndex) {
+        if (tap != null) tap.liftElementsLeavingScope(toRemove, statementIndex);
         if (NO_SCOPE_LIFT || toRemove.isEmpty()) return;
         List<Link> lifted = new ArrayList<>();
         Set<Variable> vertices = variables();
@@ -1448,6 +1479,11 @@ public class Graph {
     }
 
     public void remove(Set<Variable> toRemove) {
+        if (tap != null) tap.remove(toRemove);
+        removeInternal(toRemove);
+    }
+
+    void removeInternal(Set<Variable> toRemove) {
         engine.removeVertices(toRemove);
         mediatedPairs.removeIf(pair -> {
             boolean remove = pair.stream().anyMatch(toRemove::contains);
@@ -1462,6 +1498,9 @@ public class Graph {
                                                LinkNature newLinkNature,
                                                String skipStatementIndex,
                                                Predicate<Fact<Variable, LinkNature>> acceptRaw) {
+        if (tap != null) {
+            tap.replaceReturnAffected(from, to, currentLinkNature, newLinkNature, skipStatementIndex, acceptRaw);
+        }
         return engine.replaceReturnAffected(from, to, currentLinkNature, newLinkNature, skipStatementIndex,
                 acceptRaw);
     }
@@ -1484,6 +1523,7 @@ public class Graph {
 
     // #92: compute the implicit '∩' of the closure as it is now (see IncrementalFixpointEngine)
     public void refreshImplicit() {
+        if (tap != null) tap.refreshImplicit();
         engine.refreshImplicit();
     }
 

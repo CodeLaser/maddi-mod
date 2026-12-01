@@ -44,6 +44,8 @@ public class LinkGraph {
         this.graph = graph;
         this.makeGraph = makeGraph;
         this.runtime = runtime;
+        GraphTap.Factory factory = GraphTap.Install.factory();
+        if (factory != null) graph.tap = factory.created(this);
     }
 
     public Graph graph() {
@@ -78,6 +80,9 @@ public class LinkGraph {
                         Set<Variable> toRemove,
                         TranslationMap replaceConstants,
                         Map<Variable, Set<MethodInfo>> modifiedInThisEvaluation) {
+        if (graph.tap != null) {
+            graph.tap.compute(statementIndex, newLinks, toRemove, replaceConstants, modifiedInThisEvaluation);
+        }
         graph.dropDetached(toRemove);
         graph.evictReassignedSources(toRemove, statementIndex);
         graph.dropReassignedFaces(toRemove, statementIndex);
@@ -85,7 +90,7 @@ public class LinkGraph {
                 .filter(v -> toRemove.contains(Util.firstRealVariable(v)))
                 .collect(Collectors.toUnmodifiableSet());
         if (!allToRemove.isEmpty()) {
-            graph.remove(allToRemove);
+            graph.removeInternal(allToRemove);
         }
         Set<Variable> allToRemove2 = graph.eqVariables()
                 .filter(v -> toRemove.contains(Util.firstRealVariable(v)))
@@ -222,6 +227,7 @@ public class LinkGraph {
     private Links carriedReturn;
 
     public void carryReturn(Links linksBeforeThisStatement) {
+        if (graph.tap != null) graph.tap.carryReturn(linksBeforeThisStatement);
         if (NO_CARRY_RETURN || linksBeforeThisStatement == null || linksBeforeThisStatement.primary() == null) return;
         // the values only ('rv ← n', 'rv ← null'): what holds of a value's faces comes with the value, and a face
         // link of the return variable ('rv.§m ≡ 0:in.§m') next to this statement's own turned into 'rv.§m ≡ rv.§m'
@@ -263,7 +269,7 @@ public class LinkGraph {
         if (source == null) return null;
         // the intermediate's links become target's: so does a containment the call site marked genuine on it
         // ('w = parent.getWrapper()', ExpressionVisitor, CodeLaser/maddi-mod#80)
-        graph.markPatternBindingAlias(source, target);
+        graph.markPatternBindingAliasInternal(source, target);
         // 'node = node.next': until the reduction below, every spelling of 'target' (and of its faces) in this
         // statement's links is the OLD value, the new one is still the intermediate. compute() clears 'target'
         // before the links go in, so those spellings would land on fresh vertices, unrelated to anything: the
