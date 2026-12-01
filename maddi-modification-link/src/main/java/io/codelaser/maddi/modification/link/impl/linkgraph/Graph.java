@@ -1068,6 +1068,19 @@ public class Graph {
 
     private static final boolean NO_SELF_REKEY = Gate.isSet("NOSELFREKEY");
 
+    /*
+     Gate ELEMSIB: an element face of the group's own rep ('$__sv_a[0]' in the group of '$__sv_a', the array and its
+     element identified) is no residue either. Re-keying it folds the element vertex into the rep, the next round's
+     mirror spells it again, and the expansion reports a change every round until its guard (guava
+     IterablesTest.testMergeSorted_single, #175).
+     */
+    private static final boolean ELEMSIB = Gate.isSet("ELEMSIB");
+
+    private static boolean isRepOrOwnFace(Variable side, SharedVariable group) {
+        return side.equals(group)
+               || ELEMSIB && side instanceof DependentVariable dv && group.equals(dv.arrayVariable());
+    }
+
     boolean mergeEdgeBi(Variable from, LinkNature linkNature, Variable to, String statementIndex) {
         if (CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to))) return false;
         if (Gate.isSet("TRACEVAR")
@@ -1183,12 +1196,12 @@ public class Graph {
                 // 'a': a member of its own group) is no residue: re-keying it onto itself changes nothing, and
                 // reporting a change made the expansion mirror the same edge every round until its guard
                 // (Guava ImmutableList.copyOf, Maps.indexMap; #175). Gate NOSELFREKEY: the change of before.
-                if (!fromInGraph.isEmpty() && (NO_SELF_REKEY || !from.equals(group))) {
+                if (!fromInGraph.isEmpty() && (NO_SELF_REKEY || !isRepOrOwnFace(from, group))) {
                     transformToSharedVariable(from, fromInGraph, group, statementIndex);
                     change = true;
                 }
                 Set<Variable> toResidue = isKnownInGraph(to);
-                if (!toResidue.isEmpty() && (NO_SELF_REKEY || !to.equals(group))) {
+                if (!toResidue.isEmpty() && (NO_SELF_REKEY || !isRepOrOwnFace(to, group))) {
                     transformToSharedVariable(to, toResidue, group, statementIndex);
                     change = true;
                 }
