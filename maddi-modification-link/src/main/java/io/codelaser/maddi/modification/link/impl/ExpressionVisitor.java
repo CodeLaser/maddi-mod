@@ -217,6 +217,40 @@ public record ExpressionVisitor(Runtime runtime,
         return combined.with(links);
     }
 
+    /*
+     EXPERIMENT (CodeLaser/maddi-mod#180), gate CALLEECONSTANTS (presence). Constants are numbered per method
+     ('$_ce1'), and a variable's identity is its name: a callee's constant applied at a call site was the same vertex as
+     the caller's constant of the same number, two different literals (Timefold's solve: its '-1' and the 'true' of
+     TerminationStatus.early). The callee's constants are renamed at the call site to '$_ceN@<position of the call>':
+     still constants, stable from pass to pass, never one of the caller's, one per call site.
+     */
+    private static final boolean CALLEE_CONSTANTS = Gate.isSet("CALLEECONSTANTS");
+
+    private MethodLinkedVariables calleeConstants(MethodLinkedVariables mlv, Expression call) {
+        if (!CALLEE_CONSTANTS || mlv == null || call.source() == null) return mlv;
+        Set<MarkerVariable> constants = new LinkedHashSet<>();
+        Stream.concat(Stream.ofNullable(mlv.ofReturnValue()), mlv.ofParameters().stream())
+                .filter(Objects::nonNull)
+                .flatMap(Links::stream)
+                .flatMap(l -> Stream.concat(l.from().variableStreamDescend(), l.to().variableStreamDescend()))
+                .forEach(v -> addConstant(v, constants));
+        Stream.concat(mlv.modified().stream(), mlv.assigned().stream())
+                .flatMap(Variable::variableStreamDescend)
+                .forEach(v -> addConstant(v, constants));
+        if (constants.isEmpty()) return mlv;
+        String suffix = "@" + call.source().compact2();
+        VariableTranslationMap tm = new VariableTranslationMap(runtime);
+        for (MarkerVariable c : constants) {
+            if (c.simpleName().contains("@")) continue; // already a call site's, inside a summary passed through
+            tm.put(c, new MarkerVariable(c.simpleName() + suffix, c.parameterizedType(), c.assignmentExpression()));
+        }
+        return tm.isEmpty() ? mlv : mlv.translate(tm);
+    }
+
+    private static void addConstant(Variable v, Set<MarkerVariable> constants) {
+        if (v instanceof MarkerVariable mv && mv.isConstant()) constants.add(mv);
+    }
+
     Result constantExpression(ConstantExpression<?> ce) {
         LocalVariable lv = MarkerVariable.constant(variableCounter.getAndIncrement(), ce.parameterizedType(), ce);
         return new Result(new LinksImpl.Builder(lv).build(), LinkedVariablesImpl.EMPTY)
@@ -308,7 +342,7 @@ public record ExpressionVisitor(Runtime runtime,
     // ('target::add', scope is an instance), unbound instance ('M::clear', scope is the type — callee 'this' is the
     // SAM's first parameter), static ('String::valueOf'), and constructor ('R::new' — re-homed like a factory below).
     private Result methodReference(VariableData variableData, Stage stage, MethodReference mr) {
-        MethodLinkedVariables mlv = linkComputer.recurseMethod(mr.methodInfo());
+        MethodLinkedVariables mlv = calleeConstants(linkComputer.recurseMethod(mr.methodInfo()), mr);
         Result object = visit(mr.scope(), variableData, stage);
         MethodLinkedVariables tMlv;
         if (object.links().primary() != null) {
@@ -675,7 +709,7 @@ public record ExpressionVisitor(Runtime runtime,
             if (cc.constructor().typeInfo().compilationUnit().externalLibrary()) return object;
             return EMPTY; // cannot do anything at the moment, no data
         }
-        MethodLinkedVariables mlv = mlv0.removeSomeValue();
+        MethodLinkedVariables mlv = calleeConstants(mlv0.removeSomeValue(), cc);
         MethodLinkedVariables mlvTranslated1;
         if (mlv.virtual()) {
             VirtualFieldComputer.VfTm vfTm = virtualFieldComputer.compute(cc.parameterizedType(), true);
@@ -986,7 +1020,7 @@ public record ExpressionVisitor(Runtime runtime,
 
         MethodLinkedVariables mlv0 = recurseIntoLinkComputer(mc.methodInfo());
         if (mlv0 == null) return EMPTY; // cannot do anything at the moment, no data
-        MethodLinkedVariables mlv = mlv0.removeSomeValue();
+        MethodLinkedVariables mlv = calleeConstants(mlv0.removeSomeValue(), mc);
         // translate conditionally wrt concrete type, evaluated object
         MethodLinkedVariables mlvTranslated2;
         if (FunctionTypes.isSAMOfStandardFunctionalInterface(mc.methodInfo())) {
