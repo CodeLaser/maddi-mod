@@ -1259,7 +1259,7 @@ public class Graph {
     // itself.
     public Stream<Variable> expandRepToMembers(Variable variable) {
         if (variable instanceof SharedVariable sv) {
-            return sv.variables().stream();
+            return SharedVariables.expandFaces(sv, this::expandRepToMembers);
         }
         if (variable instanceof FieldReference fr && fr.scopeVariable() != null) {
             return expandRepToMembers(fr.scopeVariable())
