@@ -92,6 +92,20 @@ public class VirtualFieldComputer {
 
     // ----- computation of "temporary" virtual fields
 
+    /*
+     The base of a type parameter's hidden-content field: its name in lower case ('E' -> '§e', '§es'). A type
+     parameter 'M' gave '§m', the name of the modification field newMField puts on the same type: one variable
+     'x.§m' for both, a modification face for one instance and hidden content for the other, while every map and set
+     keyed by variables holds whichever came first (CodeLaser/maddi-mod#176). 'm' becomes "m'": the quote cannot
+     occur in a type parameter's name. Gate NOTPMNAME: the name of before.
+     */
+    private static final boolean NO_TP_M_NAME = System.getenv("NOTPMNAME") != null;
+
+    static String hiddenContentBaseName(String typeParameterName) {
+        String lower = typeParameterName.toLowerCase();
+        return !NO_TP_M_NAME && "m".equals(lower) ? "m'" : lower;
+    }
+
     public FieldInfo newMField(TypeInfo typeInfo) {
         return newField("m", atomicBooleanPt, typeInfo);
     }
@@ -313,7 +327,7 @@ public class VirtualFieldComputer {
         VirtualFields vf;
         NamedType namedType = pt.typeParameter();
         TypeInfo typeInfo = pt.typeParameter().typeInfo();
-        String baseName = namedType.simpleName().toLowerCase();
+        String baseName = hiddenContentBaseName(namedType.simpleName());
 
         if (arrays > 0) {
             // there'll be multiple "mutable" fields on "typeInfo", so we append the type parameter name
@@ -350,7 +364,7 @@ public class VirtualFieldComputer {
         for (FieldInfo fi : hiddenContentComponents) {
             TypeParameter tp = fi.type().typeParameter();
             int arrays = fi.type().arrays();
-            FieldInfo fieldInfo = runtime.newFieldInfo(VF_CHAR + (tp == null ? "$" : tp.simpleName().toLowerCase())
+            FieldInfo fieldInfo = runtime.newFieldInfo(VF_CHAR + (tp == null ? "$" : hiddenContentBaseName(tp.simpleName()))
                                                        + "s".repeat(arrays), false,
                     tp == null ? fi.type().copyWithArrays(arrays)
                             : runtime.newParameterizedType(tp, arrays, null), newType);
