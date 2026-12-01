@@ -91,9 +91,11 @@ public class CompileAnalysisHints {
      * evidence of universal value. Each has a report next to its hints ({@code libs/vavr/VAVR.md}).
      */
     // libs/guava was one until 2026-10-12: every corpus in test-oss but one uses it (GUAVA.md)
-    static final List<String> SIDE_LOADED_LIBRARIES = List.of("libs/vavr", "libs/eclipsecollections");
+    static final List<String> SIDE_LOADED_LIBRARIES = List.of("libs/vavr", "libs/eclipsecollections",
+            "libs/commonscollections4");
     static final String VAVR_LIBRARY = "libs/vavr";
     static final String ECLIPSE_COLLECTIONS_LIBRARY = "libs/eclipsecollections";
+    static final String COMMONS_COLLECTIONS4_LIBRARY = "libs/commonscollections4";
     static final String GUAVA_LIBRARY = "libs/guava";
     static final String HAMCREST_LIBRARY = "libs/hamcrest";
     static final String JUNIT_PARAMS_LIBRARY = "libs/junitparams";
@@ -273,6 +275,11 @@ public class CompileAnalysisHints {
                 compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("org.eclipse.collections.",
                         RichIterable.class,
                         Lists.class), null, jdkPreload), library, resultsBase);
+            } else if (COMMONS_COLLECTIONS4_LIBRARY.equals(library)) {
+                // CodeLaser/maddi-mod#56: CollectionUtils' and MapUtils' queries
+                compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("org.apache.commons.collections4.",
+                        org.apache.commons.collections4.CollectionUtils.class), null, jdkPreload), library,
+                        resultsBase);
             } else {
                 throw new UnsupportedOperationException("No inspector factory for side-loaded " + library);
             }

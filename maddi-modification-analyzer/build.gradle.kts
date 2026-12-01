@@ -50,6 +50,7 @@ dependencies {
     testImplementation("org.mockito:mockito-core:5.23.0")
     // TestJacksonCommonsIo, the same
     testImplementation("commons-io:commons-io:2.20.0")
+    testImplementation("org.apache.commons:commons-collections4:4.5.0") // side-loaded libs/commonscollections4 (#56)
     testImplementation("com.fasterxml.jackson.core:jackson-databind:2.20.2")
     testImplementation("io.codelaser:maddi-java-bytecode:$maddiVersion")
     testImplementation("io.codelaser:maddi-java-parser:$maddiVersion")

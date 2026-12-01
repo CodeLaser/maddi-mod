@@ -73,6 +73,7 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter-params:6.0.3")
     testImplementation("org.mockito:mockito-core:5.23.0") // libs/mockito
     testImplementation("commons-io:commons-io:2.20.0") // libs/commonsio
+    testImplementation("org.apache.commons:commons-collections4:4.5.0") // libs/commonscollections4, side-loaded (#56)
     testImplementation("com.fasterxml.jackson.core:jackson-databind:2.20.2") // libs/jackson
     // and for the kotlinx hints (libs/kotlinx, in libs.jar): the versions the Exposed corpus resolves (2026-11-15)
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0")
