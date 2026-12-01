@@ -111,14 +111,19 @@ public class TestParseAnalyzeWrite extends CommonTest {
         // counted apart, not pinned. So are libs/kotlinx's (2026-11-15), compiled through a factory of its own too.
         long sideLoadedUnits = types.stream().filter(t -> t.packageName().endsWith(".libs.eclipsecollections")
                                                         || t.packageName().endsWith(".libs.guava")
-                                                        || t.packageName().endsWith(".libs.kotlinx")).count();
+                                                        || t.packageName().endsWith(".libs.kotlinx")
+                                                        // #56: their signatures name the library's own types too
+                                                        || t.packageName().endsWith(".libs.servlet")
+                                                        || t.packageName().endsWith(".libs.spring")
+                                                        || t.packageName().endsWith(".libs.protobuf")
+                                                        || t.packageName().endsWith(".libs.netty")).count();
         LOGGER.info("Side-loaded hint units parsed on the shared factory: {}", sideLoadedUnits);
         // + OrgAssertjCoreApi (libs/assertj, 2026-10-11): it names AssertJ types in full and imports none, so, like
         // the Kotlin units that import nothing from kotlin.*, it survives whatever the shared factory carries
         // + JavaUtilLogging, OrgHamcrest, OrgJunitJupiterParamsProvider and OrgMockito (2026-10-12): the last three name
         // their types in full, as OrgAssertjCoreApi does
         // + OrgMockitoStubbing, OrgApacheCommonsIo and the three Jackson units (2026-10-13), the same
-        assertEquals(43 + kotlinUnits, types.size() - sideLoadedUnits); // 28 + JavaMath + JavaTimeFormat + OrgE2immuSupport + JavaLangRef + JavaUtilJar + OrgAssertjCoreApi + JavaUtilLogging + OrgHamcrest + OrgJunitJupiterParamsProvider + OrgMockito + OrgMockitoStubbing + OrgApacheCommonsIo + 3 x ComFasterxmlJacksonDatabind*
+        assertEquals(47 + kotlinUnits, types.size() - sideLoadedUnits); // 28 + JavaMath + JavaTimeFormat + OrgE2immuSupport + JavaLangRef + JavaUtilJar + OrgAssertjCoreApi + JavaUtilLogging + OrgHamcrest + OrgJunitJupiterParamsProvider + OrgMockito + OrgMockitoStubbing + OrgApacheCommonsIo + 3 x ComFasterxmlJacksonDatabind* + JavaNio + JavaSql + JavaText + OrgApacheCommonsCollections4 (#56; side-loaded, but it names its types in full and imports none)
         for (TypeInfo typeInfo : types) {
             if ("JavaLang".equals(typeInfo.fullyQualifiedName())) {
                 TypeInfo charSeq = typeInfo.findSubType("CharSequence$");

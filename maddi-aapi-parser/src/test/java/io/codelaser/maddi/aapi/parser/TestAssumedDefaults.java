@@ -63,9 +63,12 @@ public class TestAssumedDefaults extends CommonTest {
             Map.entry("java.lang.reflect", List.of(10, 15)),
             Map.entry("java.net", List.of(64, 73)),
             Map.entry("java.net.http", List.of(23, 22)),
+            Map.entry("java.nio", List.of(64, 13)), // #56: Buffer, ByteBuffer; the moves and puts
             Map.entry("java.nio.charset", List.of(0, 2)),
             Map.entry("java.nio.file", List.of(8, 34)),
             Map.entry("java.security", List.of(80, 110)),
+            Map.entry("java.sql", List.of(147, 68)), // #56: ResultSet; cursor moves, updaters, streams
+            Map.entry("java.text", List.of(23, 14)), // #56: MessageFormat, Format
             Map.entry("java.time", List.of(9, 5)),
             Map.entry("java.time.chrono", List.of(24, 8)),
             Map.entry("java.time.format", List.of(9, 6)),

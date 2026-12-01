@@ -91,9 +91,11 @@ public class CompileAnalysisHints {
      * evidence of universal value. Each has a report next to its hints ({@code libs/vavr/VAVR.md}).
      */
     // libs/guava was one until 2026-10-12: every corpus in test-oss but one uses it (GUAVA.md)
-    static final List<String> SIDE_LOADED_LIBRARIES = List.of("libs/vavr", "libs/eclipsecollections");
+    static final List<String> SIDE_LOADED_LIBRARIES = List.of("libs/vavr", "libs/eclipsecollections",
+            "libs/commonscollections4", "libs/servlet", "libs/spring", "libs/protobuf", "libs/netty");
     static final String VAVR_LIBRARY = "libs/vavr";
     static final String ECLIPSE_COLLECTIONS_LIBRARY = "libs/eclipsecollections";
+    static final String COMMONS_COLLECTIONS4_LIBRARY = "libs/commonscollections4";
     static final String GUAVA_LIBRARY = "libs/guava";
     static final String HAMCREST_LIBRARY = "libs/hamcrest";
     static final String JUNIT_PARAMS_LIBRARY = "libs/junitparams";
@@ -176,9 +178,9 @@ public class CompileAnalysisHints {
     /** As {@link #compileAll(Path)}; {@code includeJdk} false leaves the {@code jdk} library out (see {@link #JDK_RELEASE_FILE}). */
     public static void compileAll(Path resultsBase, boolean includeJdk) throws IOException {
         DROPPED_HINTS.clear();
-        // the archive covers java.desktop (swing/awt), java.net.http and java.logging, which the lean default omits
+        // the archive covers java.desktop (swing/awt), java.net.http, java.logging and java.sql, which the lean default omits
         AnalysisHintsCompiler compiler = new AnalysisHintsCompiler(
-                javaInspectorFactory("java.desktop", "java.net.http", "java.logging"));
+                javaInspectorFactory("java.desktop", "java.net.http", "java.logging", "java.sql"));
         // Every library but the jdk itself is compiled with the committed jdk results preloaded (CodeLaser/maddi-mod#7): the
         // defaults the compiler writes for an UNCONTRACTED member of a shadowed type -- stamped defaultsAnalyzer,
         // never recomputed at run time -- otherwise see String, CharSequence and the collections as mutable, and a
@@ -187,7 +189,7 @@ public class CompileAnalysisHints {
         // path until 2026-10-09.
         List<String> jdkPreload = List.of(RESULTS_BASE_DIR.resolve(JDK_LIBRARY).toString());
         AnalysisHintsCompiler compilerWithJdk = new AnalysisHintsCompiler(
-                javaInspectorFactory("java.desktop", "java.net.http", "java.logging"), null, jdkPreload);
+                javaInspectorFactory("java.desktop", "java.net.http", "java.logging", "java.sql"), null, jdkPreload);
         for (String library : LIBRARIES) {
             if (!includeJdk && JDK_LIBRARY.equals(library)) continue;
             if (KOTLIN_LIBRARY.equals(library)) {
@@ -273,6 +275,34 @@ public class CompileAnalysisHints {
                 compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("org.eclipse.collections.",
                         RichIterable.class,
                         Lists.class), null, jdkPreload), library, resultsBase);
+            } else if (COMMONS_COLLECTIONS4_LIBRARY.equals(library)) {
+                // CodeLaser/maddi-mod#56: CollectionUtils' and MapUtils' queries
+                compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("org.apache.commons.collections4.",
+                        org.apache.commons.collections4.CollectionUtils.class), null, jdkPreload), library,
+                        resultsBase);
+            } else if ("libs/servlet".equals(library)) {
+                // #56: both namespaces, jakarta (Spring Boot 3) and javax (Boot 2)
+                compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("jakarta.servlet.",
+                        jakarta.servlet.ServletRequest.class, javax.servlet.ServletRequest.class), null, jdkPreload),
+                        library, resultsBase);
+            } else if ("libs/spring".equals(library)) {
+                // #56: JdbcTemplate, SpringApplication; spring-core, -context, -tx and -beans for their signatures and supertypes
+                compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("org.springframework.jdbc.core.",
+                        org.springframework.jdbc.core.JdbcTemplate.class,
+                        org.springframework.boot.SpringApplication.class,
+                        org.springframework.context.ConfigurableApplicationContext.class,
+                        org.springframework.core.env.Environment.class,
+                        org.springframework.dao.DataAccessException.class,
+                        // JdbcTemplate implements InitializingBean: without spring-beans the supertype is a stub
+                        org.springframework.beans.factory.InitializingBean.class), null, jdkPreload), library,
+                        resultsBase);
+            } else if ("libs/protobuf".equals(library)) {
+                compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("com.google.protobuf.",
+                        com.google.protobuf.Parser.class), null, jdkPreload), library, resultsBase);
+            } else if ("libs/netty".equals(library)) {
+                compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("io.netty.channel.",
+                        io.netty.channel.ChannelHandlerContext.class, io.netty.util.concurrent.EventExecutor.class,
+                        io.netty.buffer.ByteBufAllocator.class), null, jdkPreload), library, resultsBase);
             } else {
                 throw new UnsupportedOperationException("No inspector factory for side-loaded " + library);
             }
