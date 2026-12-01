@@ -1396,6 +1396,7 @@ class WriteLinksAndModification {
     private boolean elementItselfModified(Variable element, Variable elementReal) {
         if (NO_HOLDER_IS_NOT_ELEMENT || element.equals(elementReal)) return true;
         if (!Util.virtual(element) || Util.isVirtualModification(element)) return true;
+        if (!hiddenContentOfTypeParameters(elementReal)) return true;
         return !structurallyModifiedNow.containsKey(elementReal)
                || contentObjectModified(element, elementReal, modifiedNow) != null;
     }
@@ -1442,6 +1443,49 @@ class WriteLinksAndModification {
 
     private static final boolean NO_HOLDER_IS_NOT_ELEMENT = Gate.isSet("NOHOLDERISNOTELEMENT");
 
+    /*
+     #181: 'root ≻ n.data.§$s' is derived through the spine when root contains n.data itself (field of a field): then
+     n.data's modification reaches root whatever face the link names (TestSelfReferentialReassignment
+     .walkAndModify). Only a primary that does not contain the owner ('c ≈ d', 'c ≻ d.§$' from 'd.set(c.get().text)')
+     gets the hidden-content exemption.
+     */
+    private boolean containsOwner(Variable primary, Variable owner) {
+        if (NO_HOLDER_IS_NOT_ELEMENT) return true;
+        List<Variable> vertices = new ArrayList<>(2);
+        vertices.add(primary);
+        Variable rep = followGraph.graph().translateForward(primary);
+        if (rep != null && !rep.equals(primary)) vertices.add(rep);
+        for (Variable vertex : vertices) {
+            for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(vertex)) {
+                LinkNature n = e.getValue();
+                if (n != CONTAINS_AS_FIELD && n != OBJECT_GRAPH_CONTAINS && !n.isIdenticalToOrAssignedFromTo()) continue;
+                // the owner itself, or what it is a field of ('n ≻ m', owner m.data); v may be a group's rep
+                Set<Variable> ownerAndScopes = new HashSet<>(Util.scopeVariables(owner));
+                ownerAndScopes.add(owner);
+                Variable v = e.getKey();
+                if (ownerAndScopes.contains(v)
+                    || followGraph.graph().expandRepToMembers(v).anyMatch(ownerAndScopes::contains)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /*
+     #181: the principle holds for hidden content that comes from type parameters (or an array's elements): the
+     container's own code cannot modify a T. A type without type parameters may modify what it holds itself: 'e ->
+     e.getValue().variableInfo()', the value an interface whose unannotated method counts as modifying, linked to e only
+     as 'e ≻ $__rv0.§$' (TestConsumers, test2).
+     */
+    private static boolean hiddenContentOfTypeParameters(Variable owner) {
+        ParameterizedType pt = owner.parameterizedType();
+        if (pt == null) return false;
+        if (pt.arrays() > 0) return true;
+        TypeInfo ti = pt.typeInfo();
+        return ti != null && !ti.typeParameters().isEmpty();
+    }
+
     // a hidden-content face of primary itself: 'ts.§$', not 'ts.§m', not 'ts.f.§$'
     private static boolean hiddenContentFaceOf(Variable face, Variable primary) {
         return face instanceof FieldReference fr && primary.equals(fr.scopeVariable()) && Util.virtual(face)
@@ -1454,6 +1498,7 @@ class WriteLinksAndModification {
      a link to a real field of other, a deeper face or a §m says something else is shared. A link to other itself (the derived 'c ≈ d') says nothing about what, and is skipped.
      */
     private boolean sharesOnlyHiddenContentOf(Links.Builder builder, Variable other) {
+        if (!hiddenContentOfTypeParameters(other)) return false;
         boolean any = false;
         for (Link l : builder) {
             Variable to = l.to();
@@ -1625,7 +1670,7 @@ class WriteLinksAndModification {
                     // itself: what y holds is not touched
                     continue;
                 }
-                if (ln == CONTAINS_AS_FIELD && elementItselfModified(link.to(), toReal)
+                if (ln == CONTAINS_AS_FIELD && (elementItselfModified(link.to(), toReal) || containsOwner(builder.primary(), toReal))
                     || ln == SHARES_FIELDS // see impl/TestInstanceOf,2
                     || ln == CONTAINS_AS_MEMBER && !structural && elementItselfModified(link.to(), toReal)
                     // CodeLaser/maddi-mod#152: '∋?', a tentative element ('lst.§$s ∋? e', e an element of a copy of
