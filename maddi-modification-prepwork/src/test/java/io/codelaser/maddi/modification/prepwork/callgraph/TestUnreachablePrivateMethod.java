@@ -109,6 +109,17 @@ public class TestUnreachablePrivateMethod extends CommonTest {
                     @SuppressWarnings("unused") private void unused(String name) { this.name = name; }
                 }
 
+                static class StaticBlock {
+                    private static final java.util.Map<Double, String> NAMES = new java.util.HashMap<>();
+                    private static String last;
+                    static {
+                        NAMES.put(Math.PI, "PI");
+                        remember("PI");
+                    }
+                    private static void remember(String s) { last = s; }
+                    public static String name(double d) { return NAMES.get(d) + last; }
+                }
+
                 static class Serial implements java.io.Serializable {
                     private transient String cache;
                     private String written;
@@ -135,6 +146,7 @@ public class TestUnreachablePrivateMethod extends CommonTest {
             FromPublic: unreachable [] construction [] final [name=false]
             Person: unreachable [setAge, setName] construction [] final [age=true, name=true]
             Serial: unreachable [] construction [readObject] final [cache=true, written=false]
+            StaticBlock: unreachable [] construction [] final [NAMES=true, last=false]
             """;
 
     @Test

@@ -36,7 +36,7 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * CodeLaser/maddi-mod#83: writes in a private method that nothing calls are no modifications. {@code Person}'s two
  * setters are never called: its fields are effectively final, and the type is immutable (with hidden content: it is
  * not final). {@code Holder}'s {@code add} is never called: its list is unmodified. The controls call the same
- * methods from a public one.
+ * methods from a public one. A static initializer is run by the JVM: {@code HolderStatic}'s list is modified.
  */
 public class TestUnreachablePrivateMethod extends CommonTest {
 
@@ -67,6 +67,11 @@ public class TestUnreachablePrivateMethod extends CommonTest {
                     public int size() { return list.size(); }
                     private void add(String s) { list.add(s); }
                 }
+                static class HolderStatic {
+                    private static final List<String> list = new ArrayList<>();
+                    static { list.add("x"); }
+                    public static int size() { return list.size(); }
+                }
                 static class HolderControl {
                     private final List<String> list = new ArrayList<>();
                     public int size() { return list.size(); }
@@ -79,6 +84,7 @@ public class TestUnreachablePrivateMethod extends CommonTest {
     private static final String EXPECTED = """
             Holder: list unmodified=true
             HolderControl: list unmodified=false
+            HolderStatic: list unmodified=false
             Person: age final=true, name final=true; @Immutable(hc=true) @Container @Independent
             PersonControl: name final=false; @Container @Independent
             """;

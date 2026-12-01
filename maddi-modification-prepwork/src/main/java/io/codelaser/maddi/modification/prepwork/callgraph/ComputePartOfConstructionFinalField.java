@@ -61,6 +61,7 @@ public class ComputePartOfConstructionFinalField {
      * <ul>
      *     <li>it carries an annotation from outside {@code java.lang} ({@code @Subscribe}, {@code @JsonSetter},
      *     {@code @PostLoad}, ...), or a method that does reaches it;</li>
+     *     <li>it is a static initializer, run by the JVM; its writes count, as they did before this lane;</li>
      *     <li>it is a serialization hook run on a live object: {@code writeObject}, {@code writeReplace},
      *     {@code readResolve}. ({@code readObject} and {@code readObjectNoData} rebuild the object: they count as
      *     construction.)</li>
@@ -343,8 +344,12 @@ public class ComputePartOfConstructionFinalField {
                || "readObjectNoData".equals(mi.name()) && mi.parameters().isEmpty();
     }
 
-    // #83: a private method a framework may call at any time: annotated, or a serialization hook on a live object
+    // #83: a private method a framework may call at any time: annotated, or a serialization hook on a live object; and
+    // a static initializer, which the JVM runs and nothing in the code calls (fernflower's ConstExprent fills its
+    // static PI_DOUBLES map in one: read as unreachable, the map came out unmodified and the C# printer made it an
+    // IReadOnlyDictionary)
     private static boolean calledByFramework(MethodInfo mi) {
+        if (mi.isStaticInitializer()) return true;
         if (mi.isConstructor() || mi.access() == null || !mi.access().isPrivate()) return false;
         if (mi.annotations().stream().anyMatch(ae -> ae.typeInfo() == null
                                                      || !"java.lang".equals(ae.typeInfo().packageName()))) {
