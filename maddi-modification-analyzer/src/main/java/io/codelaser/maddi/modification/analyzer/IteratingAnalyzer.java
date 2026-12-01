@@ -171,6 +171,11 @@ public interface IteratingAnalyzer {
         public static final NearMissPolicy STRICT = new NearMissPolicy(7, 1, 3, 1, 3);
     }
 
+    /**
+     * The analysis in the given order, without a dependency graph. As many passes as the configuration's
+     * {@code maxIterations}, which defaults to one: a single pass gives provisional verdicts
+     * ({@code IteratingAnalyzerImpl.ConfigurationBuilder}).
+     */
     void analyze(List<Info> analysisOrder);
 
     /**
