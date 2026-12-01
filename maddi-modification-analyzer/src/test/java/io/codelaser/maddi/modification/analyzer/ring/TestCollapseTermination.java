@@ -39,7 +39,7 @@ import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
  * export): the termination status, a record of primitives, is stored in a field and must stay unmodified. It does
  * not: {@code Status.regular(scope.nextIndex())} copies an int of the scope into the record, the engine links
  * {@code status.stepCount ← scope.next} and derives {@code scope ≈ status}, and {@code scope.end()} modifies the
- * status over it. With or without collapse at the export (NOCOLLAPSEEXPORT). Fixed under PRIMITIVESHARES (CodeLaser/maddi-mod#174).
+ * status over it. With or without collapse at the export (NOCOLLAPSEEXPORT). Fixed by the default rule of CodeLaser/maddi-mod#174 (NOPRIMITIVESHARES turns it off).
  */
 public class TestCollapseTermination extends CommonTest {
 
@@ -74,7 +74,7 @@ public class TestCollapseTermination extends CommonTest {
 
     @AfterEach
     public void restore() {
-        LinkComputerImpl.PRIMITIVE_SHARES = System.getenv("PRIMITIVESHARES") != null;
+        LinkComputerImpl.PRIMITIVE_SHARES = System.getenv("NOPRIMITIVESHARES") == null;
         io.codelaser.maddi.modification.common.util.Culprits.ENABLED = System.getenv("CULPRITS") != null;
     }
 
