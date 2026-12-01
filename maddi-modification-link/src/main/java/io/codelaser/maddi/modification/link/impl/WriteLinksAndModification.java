@@ -1386,6 +1386,21 @@ class WriteLinksAndModification {
 
     private static final boolean NO_HOLDS_ELEMENT_FACE = Gate.isSet("NOHOLDSELEMENTFACE");
 
+    /*
+     CodeLaser/maddi-mod#181: 'c.§$s ∋ d.§$', the element is d's hidden content (d = new AtomicReference, d.set(c.get(0));
+     a container whose only accessor hands back one T has multiplicity 1, §$, not §$s). The element is not d: a
+     modification of d itself ('set', structural) leaves the objects d holds alone, and must not reach c. Only a
+     modification of d's hidden content (deep-only: 'd.get().append(..)') is one of the element. When the element is
+     the variable itself ('list.§xs ∋ x'), any modification of it counts, as before. Gate NOHOLDERISNOTELEMENT.
+     */
+    private boolean elementItselfModified(Variable element, Variable elementReal) {
+        if (NO_HOLDER_IS_NOT_ELEMENT || element.equals(elementReal)) return true;
+        if (!Util.virtual(element) || Util.isVirtualModification(element)) return true;
+        return !structurallyModifiedNow.containsKey(elementReal);
+    }
+
+    private static final boolean NO_HOLDER_IS_NOT_ELEMENT = Gate.isSet("NOHOLDERISNOTELEMENT");
+
 
     private boolean sharesModificationGroup(Variable modified, Variable container) {
         return followGraph.graph().eqGroups(modified).anyMatch(group -> group.members().stream()
@@ -1518,14 +1533,16 @@ class WriteLinksAndModification {
                 }
                 if (ln == CONTAINS_AS_FIELD
                     || ln == SHARES_FIELDS // see impl/TestInstanceOf,2
-                    || ln == CONTAINS_AS_MEMBER && !structural
+                    || ln == CONTAINS_AS_MEMBER && !structural && elementItselfModified(link.to(), toReal)
                     // CodeLaser/maddi-mod#152: '∋?', a tentative element ('lst.§$s ∋? e', e an element of a copy of
                     // lst's elements filled in a loop, 'ret.§$s ~ lst.§$s'): e may be one of lst's elements, so
                     // modifying it modifies lst deeply, as '∋' does. Gate NOTENTATIVEELEMENTMOD
                     || ln == COULD_CONTAIN_AS_MEMBER && !structural && !NO_TENTATIVE_ELEMENT_MOD
+                       && elementItselfModified(link.to(), toReal)
                     // #117: structurally too, when the element may be the object of an accessible field of the
                     // container's owner ('sequence.stats.§$s ∋ current', and St.first points to stats.get(0))
                     || ln == CONTAINS_AS_MEMBER && structural
+                       && elementItselfModified(link.to(), toReal)
                        && mayAliasAccessibleField(builder.primary(), link.from(), toReal)
                     // #112: 'x.map.§$$s[-2] ≥ e', e from inside the object graph of the field's hidden content (an
                     // element of a copy of one of its values): modifying it modifies x deeply, as ∋ does
