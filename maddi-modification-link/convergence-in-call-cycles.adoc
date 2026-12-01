@@ -146,7 +146,7 @@ In each, a larger input gives a smaller output.
 | Export by deletion
 | The export removes a fact with an end that goes round a field cycle (`goesRoundAFieldCycle`), and a fact with an end that is a face of an object created in the method (`oc:N.f`, CodeLaser/maddi#91).
 | A fact one field longer than the bound is deleted together with what was derived through it. A call that wraps its argument makes every path one field longer.
-| Jenkins `LabelExpressionParser`: period 30.
+| Jenkins `LabelExpressionParser`: period 30. Replaced by collapse (<<collapse>>) for links; the modified and assigned sets keep the deletion.
 |===
 
 A fifth case is the same bound, missing: the set of assigned variables of a summary had no field-cycle bound, and grew by one lap per round on two types whose fields point at each other (ActiveMQ).
@@ -224,7 +224,7 @@ Rewriting the path onto a coarser name that stays keeps the fact as an over-appr
 
 The set of names stays as small as with deletion.
 This is the classical k-limiting of access paths (<<jones79>>).
-It has not been implemented or measured.
+It is the default for the export since 2026-12-01 (<<collapse>>).
 
 === Slimming is presentation, not state
 
@@ -503,7 +503,7 @@ The growth sits in the ring members: Jenkins' `LabelExpressionParser.term1` to `
 
 === The rule
 
-Gate `COLLAPSEEXPORT` (`ExportCollapse`, off by default).
+`ExportCollapse`, on by default since 2026-12-01; the opt-out `NOCOLLAPSEEXPORT` restores the deletion (it was the experiment gate `COLLAPSEEXPORT`).
 The offending end is rewritten onto its marker or its bounded prefix, and the link becomes `≤` (`≥` the other way round) when the other end was that object or a part of it, `∩` otherwise.
 A pair the summary already links keeps its link; a `§m` link, which cannot be spelled on a marker, is dropped as before; the modified and assigned sets keep their bound.
 
@@ -531,6 +531,8 @@ Corpora, one run per configuration, off and on in one script (first round on the
 |===
 
 Dogfood (`TestEventualRatchet`, three runs each): the ratchet holds; 84 to 88 passes against 85 to 87; analysis about 6% to 8% slower, on a shared machine.
+
+vavr (two runs each, the Mac): phases 30* 46 51 59 off and on, 960 s and 926 s off, 800 s and 807 s on, no method abandoned. Verdicts identical within each configuration; 12 differ between them: 8 up (`Seq.leftPadTo`, `Vector.leftPadTo`, `Stream.insertAll`, two methods of `PriorityQueueBase.Node`), 4 down (`Map.apply` independence, `LinkedHashMap.replace` parameter independence, `API.LinkedMap(Tuple2...)` non-modifying), not traced.
 
 Verdicts: properties in the verdict dump (`FPDUMP`) that differ between off and on while the two runs without the gate agree, so that the difference is not the run-to-run variance (CodeLaser/maddi-mod#173):
 
@@ -645,8 +647,8 @@ All are environment variables; unless stated otherwise they are read by presence
 | `MONOTABLE=<list>`
 | The cells of the table of compositions of <<records>>: a comma-separated list of `sib`, `sim`, `mem`, `may`, or `all`.
 
-| `COLLAPSEEXPORT`
-| The export collapses what it deleted (<<collapse>>).
+| `NOCOLLAPSEEXPORT`
+| Opt-out: the export deletes instead of collapsing (the behaviour before <<collapse>>).
 
 | `COLLAPSEPROBE`
 | Measurement: what collapse would keep, per export (<<collapse>>).
