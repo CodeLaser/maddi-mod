@@ -95,4 +95,62 @@ public class TestCollapseTermination extends CommonTest {
                 io.codelaser.maddi.cst.impl.analysis.ValueImpl.CulpritImpl.class));
         assertEquals(true, status.isUnmodified());
     }
+    @Language("java")
+    private static final String INPUT2 = """
+            package a.b;
+            class Y {
+                record Status(boolean terminated, boolean early, int stepCount) {
+                    static Status NOT = new Status(false, false, -1);
+                    static Status early(int n) { return new Status(true, true, n); }
+                    static Status regular(int n) { return new Status(true, false, n); }
+                }
+                static class Step { final Phase phase; int stepIndex; Step(Phase p) { phase = p; } int getStepIndex() { return stepIndex; } }
+                static class Phase {
+                    Step lastCompleted; int count;
+                    int getNextStepIndex() { return lastCompleted.getStepIndex() + 1; }
+                    void setLastCompleted(Step s) { lastCompleted = s; }
+                    void ended() { count++; }
+                }
+                static abstract class Base {
+                    protected static Status translate(Phase phase, Status early, boolean more) {
+                        if (early == null || !more) return Status.regular(phase.getNextStepIndex());
+                        return early;
+                    }
+                }
+                static class Impl extends Base {
+                    private Status status = Status.NOT;
+                    void phaseEnded(Phase phase) { phase.ended(); }
+                    void solve(Phase phase, int max) {
+                        Status early = null;
+                        for (int i = 0; i < max; i++) {
+                            Step step = new Step(phase);
+                            if (i > 5) { early = Status.early(phase.getNextStepIndex()); break; }
+                            phase.setLastCompleted(step);
+                            if (i > 3) { early = Status.regular(phase.getNextStepIndex()); break; }
+                        }
+                        status = translate(phase, early, max > 2);
+                        phaseEnded(phase);
+                    }
+                    Status getStatus() { return status; }
+                }
+            }
+            """;
+
+    @Test
+    public void timefoldShape() {
+        LinkComputerImpl.PRIMITIVE_SHARES = true;
+        io.codelaser.maddi.modification.common.util.Culprits.ENABLED = true;
+        TypeInfo Y = javaInspector.parse("a.b.Y", INPUT2);
+        List<Info> ao = prepWork(Y);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+        TypeInfo impl = Y.findSubType("Impl");
+        MethodInfo solve = impl.findUniqueMethod("solve", 2);
+        FieldInfo status = impl.getFieldByName("status", true);
+        System.out.println("SOLVE2 " + solve.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class));
+        System.out.println("CULPRIT2 " + status.analysis().getOrNull(io.codelaser.maddi.cst.impl.analysis.PropertyImpl.MODIFIED_CULPRIT,
+                io.codelaser.maddi.cst.impl.analysis.ValueImpl.CulpritImpl.class));
+        assertEquals(true, status.isUnmodified());
+    }
 }
