@@ -600,6 +600,16 @@ Two runs of each configuration, consistent rows against collapse with #173:
 
 With the first rule alone, Guava's first phase certified in both runs (at 30 and 28) and the verdicts were the same; the runs differed by 14 rows.
 
+[[primitives-and-constants]]
+== A copied primitive and a modified constant, 2026-12-01 (#174)
+
+`DefaultConstructionHeuristicPhase.terminationStatus` (Timefold), a record of primitives stored in a field, came out modified. Two rules are behind it, both on by default since 2026-12-01:
+
+* *A copied primitive.* `Status.regular(scope.nextIndex())` links `status.stepCount ← scope.next` and derives `scope ≈ status`. The rule that a modification does not travel over `x ≈ y` when every link behind it carries an immutable value did not count a primitive, and did not judge a field as primary (`this.status`, whose fields have the base `this`). Opt-out `NOPRIMITIVESHARES`; `TestCollapseTermination`. Timefold 11 rows, Guava 1, all better.
+* *A modified constant.* `MODTRACE` showed the field modified directly at `phaseEnded(phaseScope)`. `phaseEnded` exported its own literal `$_ce1`, handed to a modifying call, as modified; in `solve` that name is the `true` of `TerminationStatus.early` (constants are numbered per method, #180), which `this.terminationStatus ≥ $_ce1` holds after collapse. A method's own constants are no longer exported as modified (opt-out `KEEPCONSTMODIFIED`). Timefold 4 rows better, `terminationStatus` among them; Jenkins and Guava unchanged (Guava five runs each way: one run of each configuration took three more MODREACH rounds and differs by about 50 rows from the others).
+
+The name collision itself (#180) stays open.
+
 [[measurements]]
 == Measurements, 2026-11-26
 
@@ -685,6 +695,12 @@ All are environment variables; unless stated otherwise they are read by presence
 
 | `KEEPOCFACES`
 | The export keeps the faces of created objects (the behaviour before CodeLaser/maddi#91).
+
+| `NOPRIMITIVESHARES`, `KEEPCONSTMODIFIED`
+| Opt-outs of the two rules of <<primitives-and-constants>>.
+
+| `MODTRACE=<substring>`
+| Diagnostic: at every statement where a matching variable is or stays modified, the link that carried it; for a result's modified set, the code path that put it there.
 
 | `MAXITER=<n>`
 | Diagnostic: the pass budget of the first round; every later round adds it again (default 30, from the driver).

@@ -98,7 +98,7 @@ public class TestKotlinLinkTypes extends CommonKotlinLinkTest {
         // a constant takes no fields (#158, KEEPCONSTFACES restores the two '§m≡$_ce0*.§m' links)
         assertEquals("[-, 1:a*.§m≡0:d*.a.§m,1:a*→0:d*.a] --> "
                      + "copyD.a.§m≡0:d*.a.§m,copyD.a.§m≡1:a*.§m,copyD.b.§m≡0:d*.b.§m,"
-                     + "copyD.a←0:d*.a,copyD.a←1:a*,copyD.b→$_ce0*,copyD.b←0:d*.b",
+                     + "copyD.a←0:d*.a,copyD.a←1:a*,copyD.b→$_ce0,copyD.b←0:d*.b",
                 p.kotlinLinks("copyD"));
     }
 
