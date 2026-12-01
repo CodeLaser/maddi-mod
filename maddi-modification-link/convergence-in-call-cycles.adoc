@@ -696,6 +696,9 @@ All are environment variables; unless stated otherwise they are read by presence
 | `KEEPOCFACES`
 | The export keeps the faces of created objects (the behaviour before CodeLaser/maddi#91).
 
+| `NOCALLEECONSTANTS`, `NOOCORIGIN`
+| Opt-outs of the two name fixes of 2026-12-01: a callee's constant keeps its per-method name at a call site (#180), and a created-object marker is named by position and type only, without the file of its `new` (#182).
+
 | `NOPRIMITIVESHARES`, `KEEPCONSTMODIFIED`
 | Opt-outs of the two rules of <<primitives-and-constants>>.
 

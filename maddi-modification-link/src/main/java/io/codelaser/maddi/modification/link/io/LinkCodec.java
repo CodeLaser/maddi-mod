@@ -234,9 +234,12 @@ public class LinkCodec {
             if (variable instanceof ObjectCreationVariableImpl oc) {
                 // the object a 'new' made: equal by its position and type, as the analysis made it; left out, every
                 // link naming one was missing from a stored analysis (fernflower: 719 values, 2026-11-12)
-                return encodeList(context, List.of(encodeString(context, "O"), encodeCreationMethod(context, oc),
-                        encodeString(context, oc.index),
+                List<EncodedValue> list = new ArrayList<>(List.of(encodeString(context, "O"),
+                        encodeCreationMethod(context, oc), encodeString(context, oc.index),
                         encodeType(context, oc.parameterizedType())));
+                // #182: the origin, when it is part of the identity; an older encoding has four elements
+                if (oc.origin != null) list.add(encodeString(context, oc.origin));
+                return encodeList(context, list);
             }
             if (variable instanceof MarkerVariable mv) {
                 // because they may contain an extensive definition, we cache these marker variables
@@ -394,7 +397,7 @@ public class LinkCodec {
                 MethodInfo methodInfo = decodeList(context, list.get(1)).isEmpty() ? null
                         : decodeMethodInfo(context, list.get(1));
                 return new ObjectCreationVariableImpl(methodInfo, decodeString(context, list.get(2)),
-                        decodeType(context, list.get(3)));
+                        decodeType(context, list.get(3)), list.size() > 4 ? decodeString(context, list.get(4)) : null);
             }
             if ("I".equals(s)) {
                 return IntermediateVariable.named(runtime, decodeString(context, list.get(1)),
