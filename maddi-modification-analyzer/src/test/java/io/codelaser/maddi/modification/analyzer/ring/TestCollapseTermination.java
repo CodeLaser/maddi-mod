@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.FieldInfo;
@@ -31,6 +31,7 @@ import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
+import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 
 /**
@@ -38,7 +39,7 @@ import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
  * export): the termination status, a record of primitives, is stored in a field and must stay unmodified. It does
  * not: {@code Status.regular(scope.nextIndex())} copies an int of the scope into the record, the engine links
  * {@code status.stepCount ← scope.next} and derives {@code scope ≈ status}, and {@code scope.end()} modifies the
- * status over it. With or without collapse at the export (NOCOLLAPSEEXPORT). Disabled until a link through a primitive is fixed (CodeLaser/maddi-mod#174).
+ * status over it. With or without collapse at the export (NOCOLLAPSEEXPORT). Fixed under PRIMITIVESHARES (CodeLaser/maddi-mod#174).
  */
 public class TestCollapseTermination extends CommonTest {
 
@@ -71,9 +72,16 @@ public class TestCollapseTermination extends CommonTest {
             }
             """;
 
-    @Disabled("#174: a copied primitive links its holders: scope ≈ status")
+    @AfterEach
+    public void restore() {
+        LinkComputerImpl.PRIMITIVE_SHARES = System.getenv("PRIMITIVESHARES") != null;
+        io.codelaser.maddi.modification.common.util.Culprits.ENABLED = System.getenv("CULPRITS") != null;
+    }
+
     @Test
     public void test() {
+        LinkComputerImpl.PRIMITIVE_SHARES = true;
+        io.codelaser.maddi.modification.common.util.Culprits.ENABLED = true;
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
@@ -83,6 +91,8 @@ public class TestCollapseTermination extends CommonTest {
         // today: [0:scope*.next→this.status*.stepCount,0:scope*≈this.status*,0:scope*≈oc:5-45,0:scope*≈oc:6-47, -] --> -
         System.out.println("SOLVE " + solve.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                 MethodLinkedVariablesImpl.class));
+        System.out.println("CULPRIT " + status.analysis().getOrNull(io.codelaser.maddi.cst.impl.analysis.PropertyImpl.MODIFIED_CULPRIT,
+                io.codelaser.maddi.cst.impl.analysis.ValueImpl.CulpritImpl.class));
         assertEquals(true, status.isUnmodified());
     }
 }

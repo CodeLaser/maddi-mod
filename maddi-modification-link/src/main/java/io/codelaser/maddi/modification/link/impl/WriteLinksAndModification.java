@@ -1279,7 +1279,7 @@ class WriteLinksAndModification {
     /**
      * True when {@code primary ≈ other} is explained by field-level links of the builder -- {@code primary.f} linked
      * by identity or assignment to {@code other.g} -- and every one of them carries a value of a concrete, fully
-     * immutable type (an enum, a String, a record of such). Then nothing the two share can
+     * immutable type (an enum, a String, a record of such; under PRIMITIVESHARES a primitive). Then nothing the two share can
      * change, and a modification of {@code other} (a setter writing its own field, say) does not reach
      * {@code primary}. When no field-level link explains the ≈, nothing is known about what is shared: false, and
      * the over-approximation stays. ⛔ {@code instance.setKind(command.getKind())}, an enum: {@code command ≈ instance},
@@ -1292,7 +1292,11 @@ class WriteLinksAndModification {
             if (!(l.from() instanceof FieldReference from) || !(l.to() instanceof FieldReference to)) continue;
             // any link between something under primary and something under other counts: a deeper one
             // (primary.a.§es ~ other.b.§es) is sharing this method cannot judge, and keeps the over-approximation
-            if (!primary.equals(from.fieldReferenceBase()) || !other.equals(to.fieldReferenceBase())) continue;
+            // #174 (PRIMITIVESHARES): 'under' along the scope chain, so that a field as primary ('this.status',
+            // whose fields have 'this' as their base) is judged too
+            if (LinkComputerImpl.PRIMITIVE_SHARES
+                ? !Util.scopeVariables(from).contains(primary) || !Util.scopeVariables(to).contains(other)
+                : !primary.equals(from.fieldReferenceBase()) || !other.equals(to.fieldReferenceBase())) continue;
             if (!primary.equals(from.scopeVariable()) || !other.equals(to.scopeVariable())) return false;
             if (Util.isVirtualModificationField(from.fieldInfo()) || Util.isVirtualModificationField(to.fieldInfo())) {
                 return false;
@@ -1301,6 +1305,11 @@ class WriteLinksAndModification {
             // the declared type must say what the runtime object is: not a type parameter, not an abstract type
             // (unlike the assigned-to rule, a concrete library type such as String is fine: its verdict is annotated)
             ParameterizedType pt = from.parameterizedType();
+            // #174 (PRIMITIVESHARES): a primitive is a value, copied; the two objects share nothing through it
+            if (LinkComputerImpl.PRIMITIVE_SHARES && pt.isPrimitiveExcludingVoid()) {
+                any = true;
+                continue;
+            }
             TypeInfo best = pt.bestTypeInfo();
             if (pt.typeParameter() != null || pt.arrays() > 0 || best == null || best.isAbstract()) return false;
             // fully immutable: with hidden content, the other side may still change what hides in it

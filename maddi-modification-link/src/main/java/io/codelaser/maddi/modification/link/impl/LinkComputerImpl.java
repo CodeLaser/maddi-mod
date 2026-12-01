@@ -689,6 +689,15 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      */
     private static final boolean DROP_CONSTANT_FACES = !Gate.isSet("EXPORTCONSTFACES");
 
+    /*
+     EXPERIMENT (CodeLaser/maddi-mod#174), gate PRIMITIVESHARES (presence): in the rule that a modification does not
+     travel over 'x ≈ y' when every field-level link behind it carries a fully immutable value
+     (WriteLinksAndModification.sharesOnlyImmutable), a primitive counts as such a value. 'status.stepCount ←
+     scope.next' copies an int; the two objects share nothing, and 'scope.end()' does not modify the status.
+     */
+    // settable for tests
+    public static boolean PRIMITIVE_SHARES = Gate.isSet("PRIMITIVESHARES");
+
     static boolean isFaceOfConstant(Variable v) {
         Variable primary = Util.primary(v);
         return primary instanceof MarkerVariable mv && mv.isConstant() && !primary.equals(v);
