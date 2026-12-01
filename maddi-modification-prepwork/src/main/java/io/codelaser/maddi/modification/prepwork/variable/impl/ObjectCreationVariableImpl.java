@@ -50,11 +50,36 @@ public class ObjectCreationVariableImpl implements ObjectCreationVariable {
     @IgnoreModifications
     private boolean hashIsZero;
 
+    /*
+     EXPERIMENT (CodeLaser/maddi-mod#182), gate OCORIGIN (presence): the primary type in which the 'new' is written takes
+     part in the identity (the full name, equals, hashCode), not in the printed name. Without it two objects created at
+     the same line and column of two files, of one type, are one marker in a graph that meets both, as constants of a
+     callee and of the caller were (#180).
+     */
+    // settable for tests
+    public static boolean ORIGIN = System.getenv("OCORIGIN") != null;
+
+    public final String origin;
+
     public ObjectCreationVariableImpl(MethodInfo methodInfo, String index, ParameterizedType parameterizedType) {
+        this(methodInfo, index, parameterizedType, null);
+    }
+
+    /**
+     * @param origin the fully qualified name of the primary type in which the 'new' is written; null when not known
+     */
+    public ObjectCreationVariableImpl(MethodInfo methodInfo, String index, ParameterizedType parameterizedType,
+                                      String origin) {
         this.returnType = parameterizedType;
         this.index = index;
-        fqn = "oc:" + index + ":" + parameterizedType.detailedString();
+        this.origin = ORIGIN ? origin : null;
+        fqn = "oc:" + index + ":" + parameterizedType.detailedString() + (this.origin == null ? "" : "@" + this.origin);
         this.methodInfo = methodInfo;
+    }
+
+    /** the origin of an object created in {@code method}: its primary type */
+    public static String originOf(MethodInfo method) {
+        return method == null ? null : method.typeInfo().primaryType().fullyQualifiedName();
     }
 
     @Override
@@ -167,6 +192,6 @@ public class ObjectCreationVariableImpl implements ObjectCreationVariable {
     @Override
     public Variable rewire(InfoMapView infoMap) {
         return new ObjectCreationVariableImpl(infoMap.methodInfo(methodInfo),
-                index, parameterizedType().rewire(infoMap));
+                index, parameterizedType().rewire(infoMap), origin);
     }
 }
