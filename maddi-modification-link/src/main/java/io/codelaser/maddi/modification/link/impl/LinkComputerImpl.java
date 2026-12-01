@@ -677,7 +677,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     }
 
     /*
-     EXPERIMENT (CodeLaser/maddi-mod#158), gate DROPCONSTFACES (presence). '$_ce2.ownerType', '$_ce2.§$': a face of a
+     CodeLaser/maddi-mod#158, on by default since 2026-12-01 (opt-out EXPORTCONSTFACES; it was the experiment gate
+     DROPCONSTFACES). '$_ce2.ownerType', '$_ce2.§$': a face of a
      constant marker. A constant has no fields, and one marker stands for the constant at every place it reaches, so
      its faces tie together the fields of everything that was ever assigned it. The rules that keep the marker itself
      out of compositions (see the engine's composite predicate) do not see a field reference scoped on it. In guava's
@@ -686,7 +687,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      summaries of 22 methods alternate between two states for good. As for created objects (isFaceOfObjectCreation),
      the summary does not export them; the bare marker ('return ← $_ce2', a returned null) stays.
      */
-    private static final boolean DROP_CONSTANT_FACES = Gate.isSet("DROPCONSTFACES");
+    private static final boolean DROP_CONSTANT_FACES = !Gate.isSet("EXPORTCONSTFACES");
 
     static boolean isFaceOfConstant(Variable v) {
         Variable primary = Util.primary(v);

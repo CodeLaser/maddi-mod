@@ -1049,7 +1049,8 @@ public class Graph {
     private static final boolean NO_ALT_FRESH = Gate.isSet("NOALTFRESH");
 
     /*
-     EXPERIMENT (CodeLaser/maddi-mod#158), gate CONSTNOFACES (presence): no edge with an end that is a face of a
+     CodeLaser/maddi-mod#158, on by default since 2026-12-01 (opt-out KEEPCONSTFACES; it was the experiment gate
+     CONSTNOFACES): no edge with an end that is a face of a
      constant marker ('$_ce0.§$s', '$_ce2.names') enters the graph. A constant (null, a string, a number) has no fields
      the analysis tracks, and one marker stands for the constant at every place it reaches. Such faces are made where
      a callee's summary is applied with a literal argument ('copyInto(dst, null)' gives 'dst.§$s ~ $_ce0.§$s') and
@@ -1058,7 +1059,7 @@ public class Graph {
      over the work ceiling). The edge to the bare marker stays.
      */
     // settable for tests
-    public static boolean CONST_NO_FACES = Gate.isSet("CONSTNOFACES");
+    public static boolean CONST_NO_FACES = !Gate.isSet("KEEPCONSTFACES");
 
     public static boolean isFaceOfConstant(Variable v) {
         Variable primary = Util.primary(v);

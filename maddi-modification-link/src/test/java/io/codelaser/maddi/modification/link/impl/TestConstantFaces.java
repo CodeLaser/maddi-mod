@@ -40,7 +40,7 @@ import io.codelaser.maddi.modification.prepwork.variable.VariableInfo;
 import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
 
 /**
- * CONSTNOFACES (#158, Graph.CONST_NO_FACES): no face of a constant marker enters a method's link graph. The shape
+ * Constant faces (#158, Graph.CONST_NO_FACES, default; KEEPCONSTFACES turns it off): no face of a constant marker enters a method's link graph. The shape
  * of guava's SubtypeTester.isSubtype: a callee's summary applied with a literal argument ('null', a format string)
  * puts the callee's links on that parameter's fields onto the constant ('$_ce0.§$s', '$_ce2.names').
  */
@@ -89,7 +89,7 @@ public class TestConstantFaces extends CommonTest {
 
     @AfterEach
     public void restore() {
-        Graph.CONST_NO_FACES = Gate.isSet("CONSTNOFACES");
+        Graph.CONST_NO_FACES = !Gate.isSet("KEEPCONSTFACES");
     }
 
     @Test
