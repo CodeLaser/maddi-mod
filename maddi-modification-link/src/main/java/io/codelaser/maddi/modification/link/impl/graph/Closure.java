@@ -11,9 +11,9 @@ import java.util.stream.Stream;
 // not symmetric by design!
 
 public class Closure<V, L> {
-    // INSERTIONORDER (opt-in, maddi-mod#173): rows keep insertion order, so that iterating them does not depend on the
-    // vertices' hash codes
-    static final boolean INSERTION_ORDER = io.codelaser.maddi.modification.link.impl.Gate.isSet("INSERTIONORDER");
+    // INSERTIONORDER (maddi-mod#173, on by default since 2026-12-01, opt-out NOINSERTIONORDER): rows keep insertion
+    // order, so that iterating them does not depend on the vertices' hash codes
+    static final boolean INSERTION_ORDER = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOINSERTIONORDER");
     private final Map<V, Map<V, L>> reachable = newMap();
 
     private static <K, W> Map<K, W> newMap() {

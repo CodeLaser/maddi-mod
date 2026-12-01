@@ -424,7 +424,8 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         String links = System.getenv("FPDUMP_LINKS") == null ? ""
                                 : " links=" + info.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                                 MethodLinkedVariablesImpl.class);
-                        v = "method nonModifying=" + b + structMethod + getset + evNonMod + evMethod + indMethod + links;
+                        v = "method nonModifying=" + b + structMethod + getset + evNonMod + evMethod + indMethod + links
+                            + dumpCulprit(info);
                     } else if (info instanceof FieldInfo) {
                         var b = info.analysis().getOrNull(PropertyImpl.UNMODIFIED_FIELD,
                                 ValueImpl.BoolImpl.class);
@@ -432,7 +433,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                                 ValueImpl.IndependentImpl.class);
                         var igm = info.analysis().getOrNull(PropertyImpl.IGNORE_MODIFICATIONS_FIELD,
                                 ValueImpl.BoolImpl.class);
-                        v = "field unmodified=" + b + " independent=" + ind + " ignoreMod=" + igm;
+                        v = "field unmodified=" + b + " independent=" + ind + " ignoreMod=" + igm + dumpCulprit(info);
                     } else if (info instanceof TypeInfo) {
                         var b = info.analysis().getOrNull(PropertyImpl.IMMUTABLE_TYPE,
                                 ValueImpl.ImmutableImpl.class);
@@ -462,7 +463,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                                     : " sUnmodified=" + pi.analysis().getOrNull(
                                     PropertyImpl.STRUCTURALLY_UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
                             pw.println("param unmodified=" + um + structParam + " independent=" + ind + evUnmod
-                                       + " " + pi.fullyQualifiedName());
+                                       + dumpCulprit(pi) + " " + pi.fullyQualifiedName());
                         }
                     }
                 }
@@ -566,6 +567,9 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         if (io.codelaser.maddi.modification.link.impl.DispatchProbe.ON) {
             io.codelaser.maddi.modification.link.impl.DispatchProbe.reset();
         }
+        if (io.codelaser.maddi.modification.link.impl.CollapseProbe.ON) {
+            io.codelaser.maddi.modification.link.impl.CollapseProbe.reset();
+        }
         long probeStart = System.nanoTime();
         boolean frozenBefore = TolerantWrite.modificationPropertiesFrozen();
         TolerantWrite.insideAnalyze(true);
@@ -603,6 +607,10 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                 System.out.println("DISPATCHPROBE analyze() of " + analysisOrder.size() + " element(s): "
                                    + (System.nanoTime() - probeStart) / 1_000_000 + " ms\n"
                                    + io.codelaser.maddi.modification.link.impl.DispatchProbe.report());
+            }
+            if (io.codelaser.maddi.modification.link.impl.CollapseProbe.ON) {
+                System.out.println("COLLAPSEPROBE analyze() of " + analysisOrder.size() + " element(s)\n"
+                                   + io.codelaser.maddi.modification.link.impl.CollapseProbe.report());
             }
         }
         if (io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataCensus.ON) {
@@ -1611,5 +1619,18 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             c = t == null ? null : t.enclosingMethod();
         }
         return c != null && orderSet.contains(c) ? c : null;
+    }
+
+    /*
+     FPDUMP_CULPRIT (with CULPRITS): the cause chain MODREACH recorded for a modified element, its steps as
+     'file:line text' separated by ' | ', so that two runs can be compared on why, not only on what.
+     */
+    private static String dumpCulprit(Info info) {
+        if (System.getenv("FPDUMP_CULPRIT") == null) return "";
+        var culprit = info.analysis().getOrNull(PropertyImpl.MODIFIED_CULPRIT, ValueImpl.CulpritImpl.class);
+        if (culprit == null || culprit.steps().isEmpty()) return "";
+        return " culprit=[" + culprit.steps().stream()
+                .map(st -> st.uri().substring(st.uri().lastIndexOf('/') + 1) + ':' + st.line() + ' ' + st.text())
+                .collect(java.util.stream.Collectors.joining(" | ")) + "]";
     }
 }

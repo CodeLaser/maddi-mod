@@ -939,13 +939,19 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             // virtual ones cost timefold two extra MODREACH re-derivation rounds (56 -> 101 iterations). A consumer
             // that needs where a returned object's elements came from reads the callee's RETURN STATEMENT, where
             // the face links are intact; the summary is not the place. Gate KEEPOCFACES restores the old export.
-            if (!KEEP_OC_FACES && ofReturnValue.primary() != null) {
-                ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfObjectCreation);
-            }
+            // COLLAPSEPROBE (measurement only): the summary before the export's deletions, see CollapseProbe
+            CollapseProbe.Export probe = CollapseProbe.ON ? CollapseProbe.export(methodInfo.fullyQualifiedName()) : null;
+            Links fullReturnValue = ofReturnValue;
             if (DROP_CONSTANT_FACES && ofReturnValue.primary() != null) {
                 ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfConstant);
             }
+            // collapse at the export (#158, default; NOCOLLAPSEEXPORT) collapses from the complete return value, after the parameters are known
+            Links uncollapsedReturnValue = ofReturnValue;
+            if (!KEEP_OC_FACES && ofReturnValue.primary() != null) {
+                ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfObjectCreation);
+            }
             ofReturnValue = withoutFieldCycles(ofReturnValue);
+            if (probe != null && fullReturnValue.primary() == null) probe.links(null, ofReturnValue);
             Set<ParameterInfo> paramsInOfReturnValue = ofReturnValue.stream()
                     .flatMap(Link::parameterStream)
                     .collect(Collectors.toUnmodifiableSet());
@@ -953,8 +959,35 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     : vd.variableInfoStream()
                     .filter(VariableInfo::isVariableInClosure)
                     .map(VariableInfo::variable).collect(Collectors.toUnmodifiableSet());
-            List<Links> ofParameters = methodInfo.parameters().stream()
-                    .map(pi -> withoutFieldCycles(filteredPi(pi, paramsInOfReturnValue, vd, inClosure))).toList();
+            List<Links> ofParameters;
+            if (ExportCollapse.ON) {
+                // collapse at the export (#158, default; NOCOLLAPSEEXPORT): the faces and the paths round a field cycle collapse instead of going.
+                // The markers a caller can reach are read off every place; a parameter the collapsed return value
+                // links to leaves that link to the return value, as for any other return link (filteredPi)
+                Set<Variable> nameable = ExportCollapse.nameableMarkers(Stream.concat(
+                        methodInfo.parameters().stream().map(pi -> filteredPi(pi, paramsInOfReturnValue, vd,
+                                inClosure, true)), Stream.of(uncollapsedReturnValue)).toList(),
+                        !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES);
+                ofReturnValue = ExportCollapse.collapse(uncollapsedReturnValue, !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES,
+                        nameable);
+                Set<ParameterInfo> paramsInCollapsed = ofReturnValue.stream().flatMap(Link::parameterStream)
+                        .collect(Collectors.toUnmodifiableSet());
+                ofParameters = methodInfo.parameters().stream()
+                        .map(pi -> ExportCollapse.collapse(filteredPi(pi, paramsInCollapsed, vd, inClosure, true),
+                                !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES, nameable))
+                        .toList();
+            } else {
+                ofParameters = methodInfo.parameters().stream()
+                        .map(pi -> withoutFieldCycles(filteredPi(pi, paramsInOfReturnValue, vd, inClosure,
+                                KEEP_OC_FACES))).toList();
+            }
+            if (probe != null) {
+                if (fullReturnValue.primary() != null) probe.links(fullReturnValue, ofReturnValue);
+                for (int i = 0; i < ofParameters.size(); i++) {
+                    probe.links(filteredPi(methodInfo.parameters().get(i), paramsInOfReturnValue, vd, inClosure,
+                            true), ofParameters.get(i));
+                }
+            }
             Set<Variable> modified = vd == null ? Set.of()
                     : vd.variableInfoStream()
                     .filter(vi -> !vi.variable().equals(returnVariable)
@@ -987,13 +1020,18 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     .filter(v -> !(Util.primary(v) instanceof IntermediateVariable))
                     .filter(v -> EXPORT_FIELD_CYCLES || !goesRoundAFieldCycle(v))
                     .collect(Collectors.toUnmodifiableSet());
+            if (probe != null) {
+                probe.variables(true, allModified.stream()
+                        .filter(v -> !(Util.primary(v) instanceof IntermediateVariable))
+                        .collect(Collectors.toUnmodifiableSet()), summaryModified);
+            }
             Set<Variable> summaryDeepOnly = summaryModified.stream().filter(allDeepOnly::contains)
                     .collect(Collectors.toUnmodifiableSet());
             // own-field SLOT writes, orthogonal to the object-modification set above: prepwork's
             // per-variable assignment record is the source of truth for this method's body; callee
             // assignments on 'this'/own-field receivers arrive via assignedInCallees. The
             // @IgnoreModifications opt-out mirrors ExpressionVisitor.assignment's modified handling.
-            Set<Variable> assignedOwnFields = Stream.concat(
+            Set<Variable> assignedOwnFieldsFull = Stream.concat(
                             vd == null ? Stream.of() : vd.variableInfoStream()
                                     .filter(vi -> vi.variable() instanceof FieldReference fr
                                                   && fr.scopeIsRecursivelyThis()
@@ -1001,12 +1039,18 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                                   && !vi.assignments().isEmpty())
                                     .map(VariableInfo::variable),
                             assignedInCallees.stream())
+                    .collect(Collectors.toUnmodifiableSet());
+            Set<Variable> assignedOwnFields = assignedOwnFieldsFull.stream()
                     // the bound of the modified set and of the links, see goesRoundAFieldCycle: without it two
                     // types whose fields point at each other (ActiveMQ's TransportConnection.duplexBridge and
                     // DemandForwardingBridgeSupport.duplexInitiatingConnection) hand each other's assigned slots
                     // round, one lap deeper per round, and the summaries never stop changing (#158)
                     .filter(v -> EXPORT_FIELD_CYCLES || !goesRoundAFieldCycle(v))
                     .collect(Collectors.toUnmodifiableSet());
+            if (probe != null) {
+                probe.variables(false, assignedOwnFieldsFull, assignedOwnFields);
+                probe.commit();
+            }
             MethodLinkedVariables mlv = new MethodLinkedVariablesImpl(ofReturnValue, ofParameters, summaryModified,
                     assignedOwnFields, summaryDeepOnly);
             if (Gate.isSet("BTRACE") && methodInfo.name().contains(Gate.get("BTRACE"))) {
@@ -1261,7 +1305,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         private Links filteredPi(ParameterInfo pi, Set<ParameterInfo> ignoreReturnValue, VariableData vd,
-                                 Set<Variable> inClosure) {
+                                 Set<Variable> inClosure, boolean keepOcFaces) {
             if (vd == null) return LinksImpl.EMPTY;
             VariableInfoContainer vic = vd.variableInfoContainerOrNull(pi.fullyQualifiedName());
             if (vic == null) return LinksImpl.EMPTY;
@@ -1275,7 +1319,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             Links links = viLinks.removeIfFromTo(v -> !(LinkVariable.acceptForLinkedVariables(v)
                                                         || isInClosure(v, inClosure))
                                                       || isParameterOfSiblingMethod(v)
-                                                      || !KEEP_OC_FACES && isFaceOfObjectCreation(v)
+                                                      || !keepOcFaces && isFaceOfObjectCreation(v)
                                                       || DROP_CONSTANT_FACES && isFaceOfConstant(v));
             if (ignoreReturnValue.contains(pi)) {
                 // the parameter's link to this method's own return variable is the return's link, read there, and
