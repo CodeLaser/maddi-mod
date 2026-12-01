@@ -118,7 +118,7 @@ public class TestParseAnalyzeWrite extends CommonTest {
         // + JavaUtilLogging, OrgHamcrest, OrgJunitJupiterParamsProvider and OrgMockito (2026-10-12): the last three name
         // their types in full, as OrgAssertjCoreApi does
         // + OrgMockitoStubbing, OrgApacheCommonsIo and the three Jackson units (2026-10-13), the same
-        assertEquals(43 + kotlinUnits, types.size() - sideLoadedUnits); // 28 + JavaMath + JavaTimeFormat + OrgE2immuSupport + JavaLangRef + JavaUtilJar + OrgAssertjCoreApi + JavaUtilLogging + OrgHamcrest + OrgJunitJupiterParamsProvider + OrgMockito + OrgMockitoStubbing + OrgApacheCommonsIo + 3 x ComFasterxmlJacksonDatabind*
+        assertEquals(46 + kotlinUnits, types.size() - sideLoadedUnits); // 28 + JavaMath + JavaTimeFormat + OrgE2immuSupport + JavaLangRef + JavaUtilJar + OrgAssertjCoreApi + JavaUtilLogging + OrgHamcrest + OrgJunitJupiterParamsProvider + OrgMockito + OrgMockitoStubbing + OrgApacheCommonsIo + 3 x ComFasterxmlJacksonDatabind* + JavaNio + JavaSql + JavaText (#56)
         for (TypeInfo typeInfo : types) {
             if ("JavaLang".equals(typeInfo.fullyQualifiedName())) {
                 TypeInfo charSeq = typeInfo.findSubType("CharSequence$");

@@ -176,9 +176,9 @@ public class CompileAnalysisHints {
     /** As {@link #compileAll(Path)}; {@code includeJdk} false leaves the {@code jdk} library out (see {@link #JDK_RELEASE_FILE}). */
     public static void compileAll(Path resultsBase, boolean includeJdk) throws IOException {
         DROPPED_HINTS.clear();
-        // the archive covers java.desktop (swing/awt), java.net.http and java.logging, which the lean default omits
+        // the archive covers java.desktop (swing/awt), java.net.http, java.logging and java.sql, which the lean default omits
         AnalysisHintsCompiler compiler = new AnalysisHintsCompiler(
-                javaInspectorFactory("java.desktop", "java.net.http", "java.logging"));
+                javaInspectorFactory("java.desktop", "java.net.http", "java.logging", "java.sql"));
         // Every library but the jdk itself is compiled with the committed jdk results preloaded (CodeLaser/maddi-mod#7): the
         // defaults the compiler writes for an UNCONTRACTED member of a shadowed type -- stamped defaultsAnalyzer,
         // never recomputed at run time -- otherwise see String, CharSequence and the collections as mutable, and a
@@ -187,7 +187,7 @@ public class CompileAnalysisHints {
         // path until 2026-10-09.
         List<String> jdkPreload = List.of(RESULTS_BASE_DIR.resolve(JDK_LIBRARY).toString());
         AnalysisHintsCompiler compilerWithJdk = new AnalysisHintsCompiler(
-                javaInspectorFactory("java.desktop", "java.net.http", "java.logging"), null, jdkPreload);
+                javaInspectorFactory("java.desktop", "java.net.http", "java.logging", "java.sql"), null, jdkPreload);
         for (String library : LIBRARIES) {
             if (!includeJdk && JDK_LIBRARY.equals(library)) continue;
             if (KOTLIN_LIBRARY.equals(library)) {
