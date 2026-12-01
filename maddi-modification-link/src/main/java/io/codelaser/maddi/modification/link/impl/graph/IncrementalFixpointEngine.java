@@ -56,6 +56,8 @@ public final class IncrementalFixpointEngine<V, L> {
     // a derived fact must also be acceptable as a whole (source, target, label); see LinkComputerImpl: no
     // identity, assignment or sharing derived between a variable and its own field path
     private final BiPredicate<Fact<V, L>, V> acceptComposite;
+    // EngineTap: an optional observer of the mutations below, null unless EngineTap.Install has a factory
+    private EngineTap<V, L> tap;
 
     // Per-method effort ceiling. The engine lives for ONE method (created in SourceMethodComputer);
     // one pathological method must not consume minutes of CPU and gigabytes of closure (elasticsearch
@@ -68,6 +70,39 @@ public final class IncrementalFixpointEngine<V, L> {
     // complete), whereas LinkGraph's round limit is structural, and a degraded corpus needs to tell them apart.
     private static final long WORK_CEILING = Long.getLong("maddi.workCeiling", 10_000_000L);
     private static final boolean NO_WORK_CEILING = Gate.isSet("NOWORKCEILING");
+    /*
+     LABELWITNESS (opt-in, maddi-mod#173): a derivation of a pair that the closure already holds with a better label is
+     dropped: it neither replaces the pair's witness nor is queued. Without it, the witness index (keyed on the pair,
+     not the label) takes the weaker derivation's witness when it is cheaper, and the weaker fact is propagated although
+     the closure keeps the stronger label; whether that happens depends on the order of the work (#173: 'messages.§$s ⊇
+     rv6.§$s' re-derived as '~' through the seed's own mirror, then 'message ∈ messages.§$s ∘ ~' = '∈? rv6.§$s').
+     */
+    private static final boolean LABEL_WITNESS = Gate.isSet("LABELWITNESS");
+    /*
+     SORTEDSUCC (opt-in, experiment for maddi-mod#173): propagation visits a vertex's successors in the order of their
+     printed names instead of hash-map order, as the seeds already are (incrementalUpdate); likewise the orphans of
+     materializeWitnessOrphans.
+     */
+    private static final boolean SORTED_SUCC = Gate.isSet("SORTEDSUCC");
+    // INSERTIONORDER: the closure's rows keep insertion order (Closure), so the successors need no sort; the seeds
+    // and the orphans still get their canonical order
+    private static final boolean CANONICAL = SORTED_SUCC || Closure.INSERTION_ORDER;
+
+    private Iterable<Map.Entry<V, L>> ordered(Iterable<Map.Entry<V, L>> successors) {
+        if (!SORTED_SUCC) return successors;
+        List<Map.Entry<V, L>> list = new ArrayList<>();
+        successors.forEach(e -> list.add(Map.entry(e.getKey(), e.getValue())));
+        list.sort(Comparator.comparing((Map.Entry<V, L> e) -> vertexPrinter.apply(e.getKey()))
+                .thenComparing(Map.Entry::getKey, vertexComparator));
+        return list;
+    }
+
+    // LABELWITNESS: the closure already holds the pair with a strictly better label than this derivation's
+    private boolean weakerThanStored(Fact<V, L> next) {
+        if (!LABEL_WITNESS) return false;
+        L stored = closure.label(next.source(), next.target());
+        return stored != null && !stored.equals(next.label()) && best.apply(stored, next.label()).equals(stored);
+    }
     private long work;
 
     // LINKTRACE forensics (set by LinkComputerImpl for the matching method): print every seed,
@@ -113,6 +148,7 @@ public final class IncrementalFixpointEngine<V, L> {
     private List<List<V>> frozenGroups = new ArrayList<>();
 
     public void setImplicitLabel(L label, Predicate<V> middleOk, BiPredicate<V, V> pairOk) {
+        if (tap != null) tap.setImplicitLabel(label, middleOk, pairOk);
         this.implicit = label;
         this.implicitMiddleOk = middleOk;
         this.implicitPairOk = pairOk;
@@ -148,6 +184,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public void refreshImplicit() {
+        if (tap != null) tap.refreshImplicit();
         if (implicit == null) return;
         // nothing changed since the last refresh
         if (currentOverlap != null && refreshedAt == closure.modCount() && ghostRows.isEmpty()
@@ -264,6 +301,11 @@ public final class IncrementalFixpointEngine<V, L> {
         this(new LabeledGraph<>(), new Closure<>(best), new WitnessIndex<>(scoreFunction, vertexComparator),
                 combine, best, valid, reverse, vertexPrinter, vertexComparator, acceptForComposite,
                 acceptComposite);
+        EngineTap.Factory factory = EngineTap.Install.factory();
+        if (factory != null) {
+            tap = factory.created(this, combine, best, valid, scoreFunction, reverse, vertexPrinter,
+                    vertexComparator, acceptForComposite, acceptComposite);
+        }
     }
 
     private IncrementalFixpointEngine(LabeledGraph<V, L> graph,
@@ -309,6 +351,7 @@ public final class IncrementalFixpointEngine<V, L> {
         copy.refreshedAt = refreshedAt;
         copy.pendingDead = new HashSet<>(pendingDead);
         ghostRows.forEach((v, row) -> copy.ghostRows.put(v, new HashMap<>(row)));
+        if (tap != null) copy.tap = tap.copied(copy);
         return copy;
     }
 
@@ -321,6 +364,7 @@ public final class IncrementalFixpointEngine<V, L> {
      another (TestImplicitSnapshotJoin, test5; measured on four corpora, one verdict depends on it).
      */
     public void unionWith(IncrementalFixpointEngine<V, L> other) {
+        if (tap != null) tap.unionWith(other);
         graph.unionWith(other.graph, best);
         closure.unionWith(other.closure);
         witnessIndex.unionWith(other.witnessIndex);
@@ -425,6 +469,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public boolean addVertex(V v) {
+        if (tap != null) tap.addVertex(v);
         return graph.addVertex(v);
     }
 
@@ -435,6 +480,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public boolean removeVertices(Set<V> vertices) {
+        if (tap != null) tap.removeVertices(vertices);
         if (!Gate.isSet("NOMAT")) {
             if (implicit != null) {
                 touchImplicitPartners(vertices);
@@ -470,6 +516,13 @@ public final class IncrementalFixpointEngine<V, L> {
                     dead.contains(f.source()) || dead.contains(f.target()));
             if (orphaned) orphans.add(fact);
         });
+        // SORTEDSUCC: each orphan reads the reverse label an earlier one may have upgraded; a canonical order
+        if (CANONICAL) {
+            orphans.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
+                    .thenComparing(f -> vertexPrinter.apply(f.target()))
+                    .thenComparing(Fact::source, vertexComparator)
+                    .thenComparing(Fact::target, vertexComparator));
+        }
         for (Fact<V, L> fact : orphans) {
             // The closure's two directions derive independently (feature #1: rev(combined) != combine(reversed))
             // and may hold different-strength labels (∩ one way, ~ the other). The consistency invariant demands
@@ -594,6 +647,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public int addSymmetricEdge(V from, V to, L label, String statementIndex) {
+        if (tap != null) tap.addSymmetricEdge(from, to, label, statementIndex);
         assert valid.test(label) : "invalid label " + label + " on edge " + from + " -> " + to
                                    + " at statement " + statementIndex;
         L reverseLabel = reverse.apply(label);
@@ -618,6 +672,15 @@ public final class IncrementalFixpointEngine<V, L> {
                 .comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
                 .thenComparing(f -> vertexPrinter.apply(f.target()))
                 .thenComparing(f -> String.valueOf(f.label())));
+        // SORTEDSUCC: two distinct vertices can print the same name ('oc:112-35.§$$s[-2]'); break that tie too
+        if (CANONICAL && vertexComparator != null) {
+            sortedSeeds.sort(Comparator
+                    .comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
+                    .thenComparing(f -> vertexPrinter.apply(f.target()))
+                    .thenComparing(Fact::source, vertexComparator)
+                    .thenComparing(Fact::target, vertexComparator)
+                    .thenComparing(f -> String.valueOf(f.label())));
+        }
         int newFacts = 0;
         Deque<Fact<V, L>> queue = new ArrayDeque<>();
         for (Fact<V, L> fact : sortedSeeds) {
@@ -666,9 +729,9 @@ public final class IncrementalFixpointEngine<V, L> {
 
     private void propagateForward(Fact<V, L> fact, Deque<Fact<V, L>> queue, boolean optimize, Set<Fact<V, L>> history) {
         if (isImplicit(fact.label())) return;
-        Iterable<Map.Entry<V, L>> successors = optimize
+        Iterable<Map.Entry<V, L>> successors = ordered(optimize
                 ? closure.successors(fact.target())
-                : graph.successors(fact.target());
+                : graph.successors(fact.target()));
         for (Map.Entry<V, L> edge : successors) {
             if (isImplicit(edge.getValue())) continue;
             countWork();
@@ -683,6 +746,7 @@ public final class IncrementalFixpointEngine<V, L> {
                     Witness<V, L> leftW = witnessIndex.get(fact);
                     Witness<V, L> rightW = witnessIndex.get(newFact);
                     if (leftW != null && rightW != null && doesNotCreateCycle(next, leftW, rightW)) {
+                        if (weakerThanStored(next)) continue;
                         Witness.CompositeWitness<V, L> candidate = Witness.CompositeWitness.of(leftW, rightW, fact,
                                 newFact, !optimize);
                         boolean improved = witnessIndex.putIfBetter(next, candidate);
@@ -751,7 +815,7 @@ public final class IncrementalFixpointEngine<V, L> {
     private void propagateBackward(Fact<V, L> fact, Deque<Fact<V, L>> queue, boolean optimize, Set<Fact<V, L>> history) {
         if (isImplicit(fact.label())) return;
         V source = fact.source();
-        for (Map.Entry<V, L> edge : closure.successors(source)) {
+        for (Map.Entry<V, L> edge : ordered(closure.successors(source))) {
             if (isImplicit(edge.getValue())) continue;
             countWork();
             V p = edge.getKey();
@@ -768,6 +832,7 @@ public final class IncrementalFixpointEngine<V, L> {
                         Witness<V, L> leftW = witnessIndex.get(newFact);
                         Witness<V, L> rightW = witnessIndex.get(fact);
                         if (leftW != null && rightW != null && doesNotCreateCycle(next, leftW, rightW)) {
+                            if (weakerThanStored(next)) continue;
                             Witness.CompositeWitness<V, L> candidate = Witness.CompositeWitness.of(leftW, rightW, newFact,
                                     fact, !optimize);
                             // (the doesNotCreateCycle check above IS 'candidate.support() does not contain next';
@@ -841,6 +906,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public Set<V> replaceReturnAffected(V from, V to, L currentLabel, L newLabel, String skipStatementIndex,
                                         Predicate<Fact<V, L>> acceptRaw) {
+        if (tap != null) tap.replaceReturnAffected(from, to, currentLabel, newLabel, skipStatementIndex, acceptRaw);
         return replaceReturnAffected(new Fact<>(from, to, currentLabel), newLabel, reverse.apply(newLabel),
                 skipStatementIndex, acceptRaw, new HashSet<>());
     }
@@ -876,6 +942,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public void recompute(Set<V> affected, String statementIndex, Predicate<Fact<V, L>> acceptRemoval) {
+        if (tap != null) tap.recompute(affected, statementIndex, acceptRemoval);
         if (TRACE) lt("recompute@" + statementIndex + " affected="
                       + affected.stream().map(vertexPrinter).sorted().collect(Collectors.joining(",")));
         // remove affected region
