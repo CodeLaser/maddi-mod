@@ -889,13 +889,22 @@ public class SharedVariables {
     }
 
     private SharedVariable create(Variable referenceVariable, Variable firstAssignedTo) {
-        String newName = makeName(SharedVariable.PREFIX + referenceVariable.simpleName());
+        String newName = makeName(SharedVariable.PREFIX + repNamePart(referenceVariable.simpleName()));
         SharedVariable sv = new SharedVariable(newName, referenceVariable.parameterizedType(),
                 runtime);
         sharedVariablesByName.put(sv.fullyQualifiedName(), sv);
         add(sv, referenceVariable);
         add(sv, firstAssignedTo);
         return sv;
+    }
+
+    // gate SVNAMES: a rep made for an array element ('entries[0]') is named '$__sv_entries‹0›', not '$__sv_entries[0]',
+    // which is also how element 0 of the rep '$__sv_entries' is spelled; variables are equal by name, so the two were
+    // one vertex whose structure depended on the instance at hand (CodeLaser/maddi-mod#175)
+    private static final boolean SVNAMES = Gate.isSet("SVNAMES");
+
+    static String repNamePart(String simpleName) {
+        return SVNAMES ? simpleName.replace('[', '‹').replace(']', '›') : simpleName;
     }
 
     private String makeName(String s) {
