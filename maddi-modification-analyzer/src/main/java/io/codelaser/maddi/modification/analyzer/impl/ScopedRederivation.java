@@ -92,7 +92,8 @@ final class ScopedRederivation {
         return n[0];
     }
 
-    private static Map<String, String> snapshot(Info info) {
+    /** every element-level value of the element (and of its parameters), as text: the came-back comparison */
+    static Map<String, String> snapshot(Info info) {
         Map<String, String> map = new TreeMap<>();
         info.analysis().propertyValueStream().forEach(pv -> map.put(pv.property().key(), String.valueOf(pv.value())));
         if (info instanceof MethodInfo mi) {

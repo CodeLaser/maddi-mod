@@ -100,6 +100,16 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
     // is the sole starting-state-dependent step, so if it never fired the framework is confluent. See
     // ModificationAnalysisResource#incrementalAnalyze.
     private boolean certifiedWithoutFrozenValues;
+    /*
+     CodeLaser/maddi-mod#187, opt-out gate NOSEEDEDCAMEBACK: in a seeded analysis, an element the worklist reaches for
+     the first time is cleared before its recompute, so writing its summary back always counts as a change, and wakes
+     its neighbours, whose first visit does the same: the wave covered the whole connected component (Fineract: 97% of
+     the order for a local-variable rename). An element that comes back to the values its dependents last saw wakes
+     nobody (see quiet), as in MODREACH's scoped re-derivation (ScopedRederivation.cameBack). The verification pass
+     over the scope stays: it certifies what the quiet elements' dependents did not re-read.
+     */
+    static final boolean SEEDED_CAMEBACK = !Gate.isSet("NOSEEDEDCAMEBACK");
+
     /* the scope of the last seeded analysis, see lastScope(); null after a cold one */
     private Set<Info> lastScope;
     // how many reachability rounds threw and were skipped: the run goes on with the fixpoint's verdicts, so without
@@ -714,6 +724,10 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         Set<Info> modReachSettled = new HashSet<>();
         ModReachReachLog reachLog = null; // MODREACH_REACHLOG: the pending re-derivation's measurement
         ScopedRederivation scoped = null; // MODREACH_SCOPED: the running scoped re-derivation
+        // seeded analysis (#187): per element, the values its dependents last saw; at first, those before its clear
+        Map<Info, Map<String, String>> announced = new HashMap<>();
+        Set<Info> incomplete = new HashSet<>(); // announced elements with values still absent after their clear
+        int cameBackUnchanged = 0;
         int cutoffModReachRounds = 0; // the early cutoff's own rounds, over the seed: see cutoffModReach
         modReachFailures = 0;
         int eventualDeferralRounds = 0; // terminal-phase re-derivation of the eventual family, once
@@ -879,6 +893,8 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                 for (Info info : subset) {
                     if (everAnalyzed.add(info)) {
                         firstVisits.add(info);
+                        // before the clear: what the element held, for the came-back test after the pass (#187)
+                        if (SEEDED_CAMEBACK) announced.put(info, ScopedRederivation.snapshot(info));
                         if (beforeFirstRecompute != null) beforeFirstRecompute.accept(info);
                     }
                 }
@@ -1440,7 +1456,36 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                             .collect(java.util.stream.Collectors.toUnmodifiableSet());
                     scoped.afterPass();
                 }
+                // #187: an element whose values are those it last announced to its dependents, or a part of them (the
+                // rest still undecided after its clear), wakes nobody; an incomplete one runs again itself
+                Set<Info> settling = new HashSet<>();
                 Set<Info> next = new HashSet<>();
+                if (!announced.isEmpty()) {
+                    Map<Info, Boolean> quiet = new HashMap<>();
+                    Set<Info> completed = new HashSet<>();
+                    Set<Info> all = changed;
+                    changed = all.stream()
+                            .filter(c -> !quiet.computeIfAbsent(mapToOrderElement(c, orderSet),
+                                    mc -> quiet(mc, announced, settling, incomplete, completed)))
+                            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+                    cameBackUnchanged += all.size() - changed.size();
+                    next.addAll(settling);
+                    // a member's values may be the type's to decide (a parameter at the type step, #179): the
+                    // owning type of an incomplete member runs as well
+                    for (Info e : settling) {
+                        if (!(e instanceof TypeInfo) && e.typeInfo() != null) {
+                            Info owner = mapToOrderElement(e.typeInfo(), orderSet);
+                            if (owner != null) next.add(owner);
+                        }
+                    }
+                    for (Info c : all) {
+                        if (!completed.contains(mapToOrderElement(c, orderSet))) continue;
+                        for (Info d : dependersOf.getOrDefault(c, Set.of())) {
+                            Info md = mapToOrderElement(d, orderSet);
+                            if (md != null && everAnalyzed.contains(md)) next.add(md);
+                        }
+                    }
+                }
                 for (Info c : changed) {
                     // an anonymous-class/lambda method is a graph vertex but NOT an analysis-order element:
                     // it only recomputes when its ENCLOSING method re-runs. Unmapped, such dirty elements
@@ -1496,7 +1541,8 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         // of the cold result was never reached (TestWarmAnalysisAfterPartialReparse).
                         List<Info> scope = scopePass(everAnalyzed, analysisOrder);
                         LOGGER.info("Incremental worklist dry after {} iterations; verification pass over the {} "
-                                    + "element(s) of this run's scope", iterations, scope.size());
+                                    + "element(s) of this run's scope ({} first visit(s) came back unchanged)",
+                                iterations, scope.size(), cameBackUnchanged);
                         dirty = new HashSet<>(scope);
                         verifying = true;
                         nextPassKind = "incremental verification";
@@ -1601,6 +1647,35 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         .filter(unit -> !unit.isEmpty()).toList())
                 .filter(wave -> !wave.isEmpty())
                 .toList();
+    }
+
+    /*
+     #187, seeded analysis: true when the element's dependents need not run. Its values are those it last announced
+     (at first, those it held before its clear), or a part of them, the rest still undecided: absent is no value a
+     dependent can read differently. Such an element that is incomplete goes into 'settling', to run again itself.
+     When it is complete again, it goes into 'completed': the dependents this run analysed meanwhile may have read the
+     absence, and run again; the others still hold the values it announced.
+     Otherwise its current values are announced, and the caller wakes its dependents. An element without an
+     announcement (never cleared in this run) is not quiet.
+     */
+    private static boolean quiet(Info orderElement, Map<Info, Map<String, String>> announced, Set<Info> settling,
+                                 Set<Info> incomplete, Set<Info> completed) {
+        Map<String, String> last = orderElement == null ? null : announced.get(orderElement);
+        if (last == null) return false;
+        Map<String, String> now = ScopedRederivation.snapshot(orderElement);
+        if (now.equals(last)) {
+            // complete again: a dependent analysed in the meantime may have read the absent values
+            if (incomplete.remove(orderElement)) completed.add(orderElement);
+            return true;
+        }
+        if (now.entrySet().stream().allMatch(e -> e.getValue().equals(last.get(e.getKey())))) {
+            settling.add(orderElement);
+            incomplete.add(orderElement);
+            return true;
+        }
+        incomplete.remove(orderElement);
+        announced.put(orderElement, now);
+        return false;
     }
 
     /*
