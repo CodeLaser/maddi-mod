@@ -58,6 +58,11 @@ public final class CanonicalVirtuals {
      * the fields that print alike and mean one thing are one object. Containers keep their origin.
      */
     public static final boolean UNIFIED = System.getenv("VFCANON") != null;
+    // VFCANON parts, for bisecting: a comma-separated list of rules left out (origin, wildcard, root, nullable)
+    private static final String VFCANON_OFF = System.getenv("VFCANON_OFF") == null ? "" : System.getenv("VFCANON_OFF");
+    private static final boolean KEEP_ORIGIN = VFCANON_OFF.contains("origin");
+    private static final boolean KEEP_WILDCARD = VFCANON_OFF.contains("wildcard");
+    private static final boolean KEEP_TP = VFCANON_OFF.contains("root");
 
     private record Id(Object o) {
         @Override
@@ -183,7 +188,7 @@ public final class CanonicalVirtuals {
     private static FieldInfo field(char kind, TypeInfo owner, String name, ParameterizedType type,
                                    Supplier<FieldInfo> make) {
         if (!active()) return make.get();
-        Object key = UNIFIED ? new UnifiedFieldKey(new Id(owner), name, token(type))
+        Object key = UNIFIED ? new UnifiedFieldKey(new Id(owner), (KEEP_ORIGIN ? kind + ":" : "") + name, token(type))
                 : new FieldKey(kind, new Id(owner), name, TypeKey.of(type));
         FieldInfo r = get(key, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
@@ -230,8 +235,9 @@ public final class CanonicalVirtuals {
 
     private static void append(StringBuilder sb, ParameterizedType pt) {
         TypeParameter tp = pt.typeParameter();
+        if (KEEP_WILDCARD && pt.wildcard() != null) sb.append(pt.wildcard()).append(' ');
         if (tp != null) {
-            TypeParameter root = root(tp);
+            TypeParameter root = KEEP_TP ? tp : root(tp);
             if (root.getOwner().isLeft()) {
                 appendTypeInfo(sb, root.getOwner().getLeft());
             } else {
@@ -239,7 +245,7 @@ public final class CanonicalVirtuals {
             }
             sb.append(':').append(root.getIndex());
         } else if (pt.typeInfo() == null) {
-            sb.append("java.lang.Object");
+            sb.append(KEEP_WILDCARD ? "?" : "java.lang.Object");
         } else {
             appendTypeInfo(sb, pt.typeInfo());
             List<ParameterizedType> parameters = pt.parameters();
