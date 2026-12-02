@@ -133,6 +133,9 @@ public final class CanonicalVirtuals {
     private static final java.util.concurrent.atomic.AtomicInteger SYNTHETIC_COUNTER =
             new java.util.concurrent.atomic.AtomicInteger();
 
+    // VFCANON: a re-owned real field, to the declaration it was made from
+    private static final Map<Id, FieldInfo> DECLARATIONS = new ConcurrentHashMap<>();
+
     private static final java.util.concurrent.atomic.AtomicInteger ANALYSES = new java.util.concurrent.atomic.AtomicInteger();
 
     private CanonicalVirtuals() {
@@ -150,6 +153,7 @@ public final class CanonicalVirtuals {
             VirtualNameCensus.report();
             CACHE.clear();
             SYNTHETIC_IDS.clear();
+            DECLARATIONS.clear();
             while (QUEUE.poll() != null) {
                 // drained: the entries they belonged to are gone
             }
@@ -200,8 +204,8 @@ public final class CanonicalVirtuals {
      * <p>
      * VFCANON: a virtual field re-owned is the virtual field of that name and type on its new owner, made as a
      * computation makes it ({@link VirtualFieldComputer#newFieldKeepName}), so that the object does not depend on
-     * which came first. A real field stays keyed by its declaration: two declarations of one name and type (one hiding
-     * the other) are two fields on any owner.
+     * which came first. A real field stays keyed by its declaration (a copy re-owned again by the declaration it was
+     * made from): two declarations of one name and type (one hiding the other) are two fields on any owner.
      */
     public static FieldInfo reowned(Runtime runtime, FieldInfo field, TypeInfo newOwner) {
         if (!active() || field.owner() == newOwner) return field.withOwner(newOwner);
@@ -211,6 +215,15 @@ public final class CanonicalVirtuals {
             ParameterizedType type = field.type();
             r = get(new UnifiedFieldKey(new Id(newOwner), name, token(type), type),
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, newOwner));
+        } else if (UNIFIED && !KEEP_REOWNED) {
+            // a copy re-owned again is its declaration re-owned: one object per declaration and owner
+            FieldInfo declaration = DECLARATIONS.getOrDefault(new Id(field), field);
+            if (declaration.owner() == newOwner) return declaration;
+            r = get(new ReownedKey(new Id(declaration), new Id(newOwner)), () -> {
+                FieldInfo copy = declaration.withOwner(newOwner);
+                DECLARATIONS.put(new Id(copy), declaration);
+                return copy;
+            });
         } else {
             r = get(new ReownedKey(new Id(field), new Id(newOwner)), () -> field.withOwner(newOwner));
         }

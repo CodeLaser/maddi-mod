@@ -75,6 +75,12 @@ public class TestCanonicalVirtuals extends CommonTest {
             assertNotSame(psOnD, csOnD);
             assertSame(psOnD, CanonicalVirtuals.reowned(runtime, ps, d));
             assertSame(d, psOnD.owner());
+            if (CanonicalVirtuals.UNIFIED) {
+                // gated: a copy re-owned again is its declaration re-owned
+                FieldInfo psOnC = CanonicalVirtuals.reowned(runtime, ps, c);
+                assertSame(psOnD, CanonicalVirtuals.reowned(runtime, psOnC, d));
+                assertSame(ps, CanonicalVirtuals.reowned(runtime, psOnC, p));
+            }
         } finally {
             CanonicalVirtuals.endAnalysis();
         }
