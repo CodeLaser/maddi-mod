@@ -124,6 +124,7 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
                                         ln = linkNature;
                                     }
                                     newLinks.add(new Edge(s, ln, sub));
+                                    traceMirror(s, ln, sub, vFrom, linkNature, vTo);
                                     if (direct) directMirrors.add(new Edge(s, ln, sub));
                                 }
                             }
@@ -143,6 +144,7 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
                                         ln = linkNature;
                                     }
                                     newLinks.add(new Edge(sub, ln, s));
+                                    traceMirror(sub, ln, s, vFrom, linkNature, vTo);
                                     if (direct) directMirrors.add(new Edge(sub, ln, s));
                                 }
                             }
@@ -166,5 +168,15 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
             change |= graph.simpleAddToGraph(edge.from(), edge.linkNature(), edge.to(), statementIndex);
         }
         return change;
+    }
+
+    // TRACEVAR: a mirror the expansion makes, and the edge it mirrors
+    private static void traceMirror(Variable f, LinkNature ln, Variable t, Variable vFrom, LinkNature l0, Variable vTo) {
+        String tv = io.codelaser.maddi.modification.link.impl.Gate.get("TRACEVAR");
+        if (tv != null && (f.toString().contains(tv) || t.toString().contains(tv))) {
+            var m = io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
+            System.out.println("TRACE mirror " + f + " " + ln + " " + t + " <- " + vFrom + " " + l0 + " " + vTo
+                               + "   in " + (m == null ? "?" : m.fullyQualifiedName()));
+        }
     }
 }
