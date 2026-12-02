@@ -373,9 +373,13 @@ public class ShadowModificationPass {
             boolean contracted = explicitlyContractedModified(mi);
             Value.Bool nm = mi.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
             boolean nmFalse = nm != null && nm.isFalse();
+            // CodeLaser/maddi-mod#168, a measurement: IMPLLESSMODIFIED takes a source abstract method no class
+            // implements as modifying (the book's §030), unless it carries an authored contract
+            boolean implLess = IMPL_LESS_MODIFIED && !anyImpl && !implLessExempt(mi);
             if (contracted && nmFalse
                 || outOfOrderImpl && (nm == null || nmFalse)
-                || !anyImpl && nmFalse) {
+                || !anyImpl && nmFalse
+                || implLess && !authored(mi.annotations())) {
                 seedWithOrigin(mi, mi, "abstract non-modifying " + (nm == null ? "undecided" : "FALSE"),
                         !twinTrue(mi.analysis(), PropertyImpl.STRUCTURALLY_NON_MODIFYING_METHOD));
             }
@@ -384,7 +388,8 @@ public class ShadowModificationPass {
                 boolean umFalse = um != null && um.isFalse();
                 if (contracted && umFalse
                     || outOfOrderImpl && (um == null || umFalse)
-                    || !anyImpl && umFalse) {
+                    || !anyImpl && umFalse
+                    || implLess && !authored(pi.annotations()) && !immutableForModification(pi.parameterizedType())) {
                     seedWithOrigin(pi, mi, "abstract unmodified " + (um == null ? "undecided" : "FALSE"),
                             !twinTrue(pi.analysis(), PropertyImpl.STRUCTURALLY_UNMODIFIED_PARAMETER));
                 }
@@ -599,6 +604,20 @@ public class ShadowModificationPass {
     }
 
     private static final String MODIFIED_FQN = "io.codelaser.maddi.annotation.Modified";
+
+    private static final boolean IMPL_LESS_MODIFIED = Gate.isSet("IMPLLESSMODIFIED");
+
+    // #168: annotation members and the Object query re-declarations are decided non-modifying elsewhere
+    private static boolean implLessExempt(MethodInfo mi) {
+        return mi.typeInfo().isAnnotation()
+               || io.codelaser.maddi.modification.analyzer.impl.AbstractMethodAnalyzerImpl.isObjectQueryRedeclaration(mi);
+    }
+
+    // #168: any maddi annotation on the element counts as an authored contract
+    private static boolean authored(List<AnnotationExpression> annotations) {
+        return annotations.stream().anyMatch(ae -> ae.typeInfo() != null
+                                                   && ae.typeInfo().fullyQualifiedName().startsWith("io.codelaser.maddi.annotation."));
+    }
 
     private static boolean explicitlyContractedModified(MethodInfo mi) {
         return mi.annotations().stream().anyMatch(ShadowModificationPass::isModifiedAnnotation)
