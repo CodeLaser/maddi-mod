@@ -382,7 +382,10 @@ public class Graph {
     CPU of a six-call method went to these rebuilds, outside the work ceiling. Now every level is memoized,
     for as long as SharedVariables' membership version holds (a check that does not depend on every mutation
     site remembering to clear). A level reached while a rep's faces are being expanded depends on which reps
-    are (SharedVariables.expandFaces): its key carries them. Gate NOREPMEMO: the drain-only memo of before.
+    are (SharedVariables.expandFaces): its key carries them. The key holds the variable by IDENTITY: two equal
+    variables can differ in type ('leaf2.kids.§$s'), the expansion keeps the type it is given, and an equal-keyed
+    memo handed the extraction the other one's (TestRecursiveCaseOne lost 'leaf2.kids.§$s∋0:n'). Gate NOREPMEMO:
+    the drain-only memo of before.
      */
     private static final boolean NO_REP_MEMO = io.codelaser.maddi.modification.link.impl.Gate.isSet("NOREPMEMO");
     private final Map<Object, List<Variable>> repExpansionCache = new HashMap<>();
@@ -392,14 +395,27 @@ public class Graph {
         repExpansionCache.clear();
     }
 
+    // the variable by identity: two equal variables can differ in type, and the expansion keeps the type
+    private record RepExpansionKey(Variable variable, Set<SharedVariable> busy) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof RepExpansionKey k && k.variable == variable && k.busy.equals(busy);
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(variable) * 31 + busy.hashCode();
+        }
+    }
+
     private List<Variable> cachedRepExpansion(Variable variable) {
-        long version = sharedVariables.membershipVersion();
+        long version = SharedVariables.membershipVersion();
         if (version != repExpansionVersion) {
             repExpansionCache.clear();
             repExpansionVersion = version;
         }
         Set<SharedVariable> busy = SharedVariables.expandingFaces();
-        Object key = busy.isEmpty() ? variable : List.of(variable, Set.copyOf(busy));
+        Object key = new RepExpansionKey(variable, busy.isEmpty() ? Set.of() : Set.copyOf(busy));
         List<Variable> cached = repExpansionCache.get(key);
         if (cached != null) return cached;
         // not computeIfAbsent: the computation recurses into this map

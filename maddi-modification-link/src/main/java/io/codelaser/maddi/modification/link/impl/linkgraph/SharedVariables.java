@@ -44,14 +44,21 @@ public class SharedVariables {
     private VariableTranslationMap variableTranslationMap;
 
     /*
-     Bumped whenever a member joins or leaves a group, or another state is installed: what a rep expands to
+     Bumped whenever a member joins or leaves a group, or a state is installed: what a rep expands to
      (expandFaces, Graph.expandRepToMembers) depends on the memberships only, so a memo of expansions is valid
-     while this does not move (CodeLaser/maddi-mod#188). Every membership change goes through this class.
+     while this does not move (CodeLaser/maddi-mod#188). Every membership change goes through this class. One
+     counter per THREAD, not per object: the reps are shared by every copy of a graph (a branch, the state before
+     a statement), and installing another copy's state re-points them at that copy's members (restore). The
+     copies of one method's graph are all on the thread that links the method.
      */
-    private long membershipVersion;
+    private static final ThreadLocal<long[]> MEMBERSHIP_VERSION = ThreadLocal.withInitial(() -> new long[1]);
 
-    public long membershipVersion() {
-        return membershipVersion;
+    public static long membershipVersion() {
+        return MEMBERSHIP_VERSION.get()[0];
+    }
+
+    private static void bumpMembershipVersion() {
+        MEMBERSHIP_VERSION.get()[0]++;
     }
 
     public SharedVariables(Runtime runtime) {
@@ -105,7 +112,7 @@ public class SharedVariables {
     /** Install a state; it is owned by this object from now on (pass a copy to keep using it). */
     public void restore(State state) {
         assert lastMergedAway == null;
-        membershipVersion++;
+        bumpMembershipVersion();
         sharedVariablesByName = state.sharedVariablesByName();
         memberToGroup = state.memberToGroup();
         variableTranslationMap = state.variableTranslationMap();
@@ -862,7 +869,7 @@ public class SharedVariables {
         dropDetached(variable);
         SharedVariable sv = memberToGroup.remove(variable);
         if (sv != null) {
-            membershipVersion++;
+            bumpMembershipVersion();
             unindexMember(variable);
             sv.removeMemberKeepSourceRecords(variable);
             boolean removed = variableTranslationMap.remove(variable);
@@ -883,7 +890,7 @@ public class SharedVariables {
     public void remove(Variable variable) {
         dropDetached(variable);
         if (memberToGroup.remove(variable) != null) {
-            membershipVersion++;
+            bumpMembershipVersion();
             unindexMember(variable);
             sharedVariablesByName.values().forEach(g -> g.remove(variable));
             boolean removed = variableTranslationMap.remove(variable);
@@ -1047,7 +1054,7 @@ public class SharedVariables {
     }
 
     private void add(SharedVariable sharedVariable, Variable variable) {
-        membershipVersion++;
+        bumpMembershipVersion();
         sharedVariable.add(variable);
         if (memberToGroup.put(variable, sharedVariable) == null) {
             indexMember(variable); // first-time membership; a member's prefixes never change
@@ -1080,7 +1087,7 @@ public class SharedVariables {
         Variable face = new VariableTranslationMap(runtime).put(element.arrayVariable(), arrayGroup)
                 .translateVariableRecursively(element);
         if (face.equals(element) || memberToGroup.containsKey(face)) return;
-        membershipVersion++;
+        bumpMembershipVersion();
         group.add(face);
         memberToGroup.put(face, group);
         indexMember(face);
@@ -1098,7 +1105,7 @@ public class SharedVariables {
         for (SharedVariable group : List.of(sv1, sv2)) {
             for (Variable v : List.copyOf(group.variables())) {
                 if (v instanceof DependentVariable dv && (sv1.equals(dv.arrayVariable()) || sv2.equals(dv.arrayVariable()))) {
-                    membershipVersion++;
+                    bumpMembershipVersion();
                     group.removeMemberKeepSourceRecords(v);
                     if (memberToGroup.remove(v) != null) unindexMember(v);
                     variableTranslationMap.remove(v);
@@ -1111,7 +1118,7 @@ public class SharedVariables {
     // member->group/translation entries move; the bridging assignment is recorded on the survivor. sv2's rep is
     // remembered in lastMergedAway so the caller can re-key its graph vertices onto sv1.
     private void merge(SharedVariable sv1, SharedVariable sv2, Variable from, Variable to, String statementIndex) {
-        membershipVersion++;
+        bumpMembershipVersion();
         for (Variable v : sv2.variables()) {
             sv1.add(v);
             memberToGroup.put(v, sv1);
