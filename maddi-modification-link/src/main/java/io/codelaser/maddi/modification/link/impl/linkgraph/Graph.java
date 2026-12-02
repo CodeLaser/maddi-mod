@@ -935,6 +935,19 @@ public class Graph {
      */
     private static final boolean NO_ALT_SOURCES = Gate.isSet("NOALTSOURCES");
     private static final boolean ALT_CHAIN = Gate.isSet("ALTCHAIN");
+
+    // a whole variable (not a call result), or a path from 'this' or a static field
+    private static boolean anchoredSource(Variable v) {
+        Variable primary = Util.primary(v);
+        if (primary == null || primary instanceof IntermediateVariable) return false;
+        if (v.equals(primary) || primary instanceof This) return true;
+        Variable w = v;
+        while (w instanceof FieldReference fr && fr.scopeVariable() != null) {
+            if (fr.fieldInfo().isStatic()) return true;
+            w = fr.scopeVariable();
+        }
+        return w instanceof FieldReference fr && fr.fieldInfo().isStatic();
+    }
     private final Set<Variable> multiValued = new HashSet<>();
 
     /*
@@ -975,13 +988,28 @@ public class Graph {
         // FluentIterableTest.testFrom), shapes the group absorbs and plain edges expand path by path without end.
         // An element of an array without a variable ('requireElements()[i] = value') has no primary: not whole either.
         Map<Variable, Set<Variable>> sources = new LinkedHashMap<>();
+        Set<Variable> fieldRecipients = new HashSet<>();
         for (Link link : statementLinks) {
             if (link.linkNature().isAssignedFrom() && !(link.to() instanceof MarkerVariable)
-                && link.from().equals(Util.primary(link.from()))
                 && !Util.virtual(link.from()) && !Util.virtual(link.to()) && !Util.isPartOf(link.from(), link.to())) {
-                sources.computeIfAbsent(link.from(), _ -> new LinkedHashSet<>()).add(link.to());
+                boolean whole = link.from().equals(Util.primary(link.from()));
+                if (whole || ALT_CHAIN && link.from() instanceof FieldReference) {
+                    sources.computeIfAbsent(link.from(), _ -> new LinkedHashSet<>()).add(link.to());
+                    if (!whole) fieldRecipients.add(link.from());
+                }
             }
         }
+        /*
+         ALTCHAIN, fields (#158): a callee summary composes alternatives onto a field of its result too
+         ('ret.delegate ← ACL.SYSTEM, ret.delegate ← ACL.SYSTEM.delegate.delegate', Jenkins' authenticate2), and the
+         caller's 'a.delegate' then grouped them: 'ACL.SYSTEM ≡ ACL.SYSTEM.delegate.delegate'. A field is a recipient of
+         alternatives only when every source is anchored outside the statement's call results: a whole variable, or a
+         path from 'this' or a static field. A source on a call result ('$rv9.array', guava's FluentIterableTest) keeps
+         the group, as before: those shapes compose path by path without end as plain edges.
+         */
+        fieldRecipients.forEach(r -> {
+            if (!sources.get(r).stream().allMatch(Graph::anchoredSource)) sources.remove(r);
+        });
         // two sources are one value when they are already grouped ('r.i ← $_ce1, r.i ← b.j' after 'b.setJ(3)'), or
         // when this statement's own single-source assignments connect them ('copyD.a ← 1:a, copyD.a ← 0:d.a' with
         // the default '1:a ← 0:d.a'): union-find over the reps, along the single-source assignments
