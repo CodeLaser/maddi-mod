@@ -1,0 +1,143 @@
+# Identity of virtual fields and containers: execution plan
+
+Written 2026-12-02. Status: stages 0-6 not started; the gate `VFCANON` exists and is off by default.
+
+## The problem
+
+A virtual field or container is equal to another when their fully qualified names are equal
+(`FieldInfoImpl.equals`, `TypeInfoImpl.equals`), and a field reference when its name string is
+(`VariableImpl.equals`). The name of a virtual field is its owner's name plus `§...`, which leaves out what
+distinguishes two of them: the payload type, and whose type parameter it is (a method's `K` or a class's `K`).
+Different things are therefore equal. Guava, per method, ungated (census `VFNAMECHECK`):
+
+| names with more than one object | count | what they are                              |
+|---------------------------------|-------|--------------------------------------------|
+| pure duplicates                 | 125k  | one thing made many times                  |
+| different types                 | 20k   | different things, one name: the root cause |
+| different type parameters       | 3k    | the root cause                             |
+| duplicate containers            | 2.8k  | one thing made many times                  |
+
+`VFCANON` removes the duplicates (one object per definition). It does not touch the root cause. This plan does.
+
+## The target
+
+- Every virtual field and container is one object per definition, made through one table that is always on.
+- Two of them are equal when they are the same definition: equality and hash on an interned identity, no string.
+- A field reference with a virtual field is equal on (field identity, scope identity).
+- Names are for printing. No order, key or stored form depends on a name being unique.
+- Real fields, parameters and locals stay as they are.
+
+## Rules for every stage
+
+- Behind a gate until stage 6. One commit per rule, so that each can be bisected.
+- An object merge may only drop what no code reads. A looser rule (wildcard as its bound, a subclass's type
+  parameter as the supertype's) goes into the equality key, never into the object.
+- A number given in creation order never reaches output, a stored form or a sort: creation order differs between
+  threads. Order comes from the canonical token.
+- Checks: tier 1 after every commit (gated link and analyzer suites, langchain4j census, langchain4j A/B, both
+  arms in one run). Tier 2 at the end of a stage (Guava census, A/B and shadow; vavr A/B; fernflower shadow bench
+  and census). Tier 3 before the default changes (the six proving corpora, time and memory).
+- Known noise is listed and filtered, never explained away afterwards: a moved verdict outside the list is a
+  finding.
+
+## Stage 0: repair the gate
+
+The review of 2026-12-02 found hazards that are harmless while equality is the name and wrong answers once it is
+not. They come first.
+
+1. Re-owned real fields: key on the declaration again. Two declarations of one name and type (a field hiding its
+   superclass's) must not become one object.
+2. Re-owned virtual fields: made by the same maker as the directly made field, so that the object does not depend
+   on who came first.
+3. Check who reads nullability and annotations of a virtual field's type. If anything does, they join the key.
+4. Remove the dead switches (`VFCANON_OFF=wildcard`, `=root`), correct the stale javadoc, use
+   `computedComponentName` inside `makeComputedContainer`.
+5. A test class that runs with the gate: one object per definition, across a computation, a translation and a
+   re-owning.
+
+Exit: tier 1 clean, and three gated langchain4j runs give identical output (order dependence).
+
+## Stage 1: one container form
+
+Three makers give three forms: computed (fields of its own, no type parameters), translated (adopts the
+components, type parameters added), decoded from a stored summary (fields of its own, type parameters added).
+
+1. Decide the single form (decision D1) and make all three makers produce it.
+2. Two components of one container never share a name: `Map.Entry.§$$` has two fields named `§$`. This changes
+   printed names in test expectations, so it is a commit of its own (decision D2).
+3. The container key and the container agree: today the key keeps a component's wildcard and the container drops
+   it.
+
+Exit: tier 1 clean; the census shows no container name with two objects of equal components.
+
+## Stage 2: the table is complete
+
+1. Containers and fields decoded from stored summaries (`LinkCodec`) go through the table.
+2. Decide what the table does outside a running analysis (decision D3). Today every call makes a new object there,
+   which identity equality cannot live with.
+3. Find every remaining maker: a search for `newFieldInfo` and `newTypeInfo` in the link module, each either
+   routed through the table or shown not to make a virtual.
+
+Exit, measured by the census on Guava and fernflower under the gate: no pure duplicates left. Every name with
+more than one object is then a true conflation, and that list is the worklist for stage 4.
+
+## Stage 3: interned identity
+
+1. Types get an interned id: the canonical token is built once per type object, not once per lookup. Table keys
+   become (owner, name, type id).
+2. Each definition gets its identity object, holding the exact key and the equality key. The equality key applies
+   the two looser rules (wildcard as its bound, subclass type parameter as the supertype's).
+3. A neutral seam in `maddi`: a field or type can carry an identity that its `equals` and `hashCode` use when it is
+   present (decision D4). Nothing sets it yet.
+
+Exit: tier 1 and tier 2 neutral; time and memory on Guava and fernflower no worse than ungated.
+
+## Stage 4: equality changes (gate `VFIDENT`)
+
+This is the stage that moves verdicts. Each rule is a commit; after each, every moved verdict is classified as a
+fix, a regression or noise.
+
+1. Virtual fields and containers are equal by identity (exact key).
+2. Then the equality key: the wildcard rule, then the type-parameter rule.
+3. A field reference with a virtual field is equal on (field identity, scope), with a hash from the two. A scope
+   that is not a variable keeps the name.
+
+Exit: suites clean under the gate with expectations explained one by one; the stage 2 worklist is empty in the
+census; Guava shadow divergence on `§kv` no larger than before, and the difference accounted for.
+
+## Stage 5: what followed the name
+
+1. Sorts by name (six sites in the link module, among them `Graph`, `FollowGraph`, `WitnessIndex`): a tie-break on
+   the canonical token where two different things share a name.
+2. Stored summaries: the decoder's maps keyed by name (`virtualTypes`) take the definition as key, and a written
+   reference carries enough to rebuild the identity.
+3. Representative names (#175): a representative is chosen and compared by identity.
+4. Any consumer in another repository that keys vertices on names follows there.
+
+Exit: three gated runs of Guava agree with each other apart from the listed noise; a summary written and read
+back gives the same objects.
+
+## Stage 6: default
+
+1. Tier 3, with time and memory.
+2. The gate becomes the default; the old keys, the origin kinds and the opt-in switches go.
+3. The census stays as a regression check: a new name with two definitions fails a test.
+
+## Decisions needed
+
+| id | question                                                                          | needed by | proposal                                              |
+|----|-----------------------------------------------------------------------------------|-----------|-------------------------------------------------------|
+| D1 | The single container form: own fields or adopted ones, type parameters or not     | stage 1   | own fields, with type parameters                      |
+| D2 | May printed virtual names change (the second `§$` of a container)                 | stage 1   | yes, a suffix on the second and later ones            |
+| D3 | The table outside an analysis                                                     | stage 2   | a table per model, living as long as the model        |
+| D4 | The seam in `maddi`: an optional identity on a field and a type                   | stage 3   | yes; without it equality cannot change                |
+
+## Risks
+
+- **Verdicts move in stage 4, in both directions.** Conflation today both invents links and merges ones that
+  should be apart; removing it can lose a link that was right by accident.
+- **Memory.** Identities live as long as the table. Stage 2's lifetime decision bounds it; measure at stage 3.
+- **Stored summaries.** A summary written before stage 5 has no identity. Either it is still read by name, or the
+  stored results are regenerated; decide at stage 5.
+- **Order dependence.** Every first-wins choice is a source of it. Stage 0 removes the known ones; the repeated
+  runs at stages 0 and 5 are the check.

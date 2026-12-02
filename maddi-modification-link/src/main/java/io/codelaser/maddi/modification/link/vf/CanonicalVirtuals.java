@@ -60,11 +60,14 @@ public final class CanonicalVirtuals {
      */
     public static final boolean UNIFIED = System.getenv("VFCANON") != null;
     // VFCANON parts, for bisecting: a comma-separated list of rules left out (origin, wildcard, root, nullable)
-    private static final String VFCANON_OFF = System.getenv("VFCANON_OFF") == null ? "" : System.getenv("VFCANON_OFF");
+    private static final java.util.Set<String> VFCANON_OFF = System.getenv("VFCANON_OFF") == null ? java.util.Set.of()
+            : java.util.Set.of(System.getenv("VFCANON_OFF").split(","));
     private static final boolean KEEP_ORIGIN = VFCANON_OFF.contains("origin");
     // containers: computed ones keyed without their components' owners, translated ones made as computed ones when
     // their components are named alike
     private static final boolean KEEP_CONTAINER_ORIGIN = VFCANON_OFF.contains("container");
+    // only the second half: translated containers keep their own form
+    private static final boolean KEEP_TRANSLATED_CONTAINER = VFCANON_OFF.contains("tcontainer");
     // (a) a wildcard as its bound: opt-in, VFCANON_WILDCARD. Merged objects then hand a caller a field typed '?' where
     // it expects a type (an NPE in ShallowMethodLinkComputer.arraysAligned, langchain4j 2026-12-02). Like (b), it
     // belongs to equality, not to the objects.
@@ -183,7 +186,7 @@ public final class CanonicalVirtuals {
      */
     public static TypeInfo translatedContainer(TypeInfo enclosing, String name, List<FieldInfo> components,
                                                Supplier<TypeInfo> make, Supplier<TypeInfo> makeAsComputed) {
-        if (UNIFIED && !KEEP_CONTAINER_ORIGIN && components.stream()
+        if (UNIFIED && !KEEP_CONTAINER_ORIGIN && !KEEP_TRANSLATED_CONTAINER && components.stream()
                 .allMatch(fi -> fi.name().equals(VirtualFieldComputer.computedComponentName(fi)))) {
             return container('C', enclosing, name, components, makeAsComputed);
         }
@@ -200,7 +203,7 @@ public final class CanonicalVirtuals {
         if (!active() || field.owner() == newOwner) return field.withOwner(newOwner);
         // VFCANON: a field re-owned is the field of that name and type on its new owner, however often and from
         // wherever it was re-owned; a virtual one is the one made there directly, a real one a key of its own
-        Object key = UNIFIED
+        Object key = UNIFIED && !VFCANON_OFF.contains("reowned")
                 ? (field.name().startsWith(VirtualFieldComputer.VF_CHAR)
                 ? new UnifiedFieldKey(new Id(newOwner), field.name(), token(field.type()))
                 : new UnifiedFieldKey(new Id(newOwner), "real " + field.name(), token(field.type())))
