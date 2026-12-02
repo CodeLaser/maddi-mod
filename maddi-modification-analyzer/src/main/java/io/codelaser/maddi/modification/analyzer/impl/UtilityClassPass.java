@@ -245,9 +245,11 @@ public class UtilityClassPass {
     }
 
     private static TypeInfo created(ConstructorCall cc) {
-        if (cc.constructor() == null) return null;
-        return cc.anonymousClass() != null ? cc.anonymousClass().parentClass().typeInfo()
-                : cc.constructor().typeInfo();
+        if (cc.anonymousClass() != null) {
+            ParameterizedType parent = cc.anonymousClass().parentClass();
+            return parent == null ? null : parent.typeInfo();
+        }
+        return cc.constructor() == null ? null : cc.constructor().typeInfo();
     }
 
     private static Predicate<Element> visitor(Map<TypeInfo, Usage> candidates) {
