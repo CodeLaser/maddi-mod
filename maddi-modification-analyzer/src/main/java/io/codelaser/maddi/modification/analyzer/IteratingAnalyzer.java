@@ -143,6 +143,25 @@ public interface IteratingAnalyzer {
         }
 
         /**
+         * The world of the modification analysis (CodeLaser/maddi-mod#168): closed when the analysed sources are an
+         * application, so that an abstract method no analysed class implements never runs and modifies nothing. Open
+         * (the default) for a library, where such a method is modifying, as the book's §030 has it. The same switch
+         * as {@link #ownershipClosedWorld()}: one world per run.
+         */
+        default boolean closedWorld() {
+            return ownershipClosedWorld();
+        }
+
+        /**
+         * CodeLaser/maddi-mod#168: in an open world ({@link #closedWorld()} off), a source abstract method no analysed
+         * class implements is modifying, unless no implementation can be added (a sealed or effectively private type).
+         * Off by default until the corpus gates have measured it; the environment's {@code IMPLLESSMODIFIED} turns it on.
+         */
+        default boolean implLessModified() {
+            return false;
+        }
+
+        /**
          * The wall-clock budget of one {@link #analyze} call; {@code null} (the default) is unlimited. When the run
          * outlives it, the analyzer throws {@link AnalysisBudgetExceededException} naming the pass and the element
          * count it reached. Checked before every element of every pass, not at pass boundaries only, because a pass

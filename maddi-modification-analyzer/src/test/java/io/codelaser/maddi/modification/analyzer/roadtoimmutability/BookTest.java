@@ -64,6 +64,11 @@ public abstract class BookTest extends CommonTest {
     }
 
     protected Map<String, String> verdicts(String fqn, String input, boolean closedWorld) throws IOException {
+        return verdicts(fqn, input, closedWorld, new IteratingAnalyzerImpl.ConfigurationBuilder().build().implLessModified());
+    }
+
+    protected Map<String, String> verdicts(String fqn, String input, boolean closedWorld, boolean implLessModified)
+            throws IOException {
         AnalyzerBundle bundle = buildAnalyzerBundle();
         TypeInfo primary = bundle.javaInspector().parse(fqn, input);
         List<TypeInfo> primaryTypes = primary.compilationUnit().types();
@@ -71,7 +76,7 @@ public abstract class BookTest extends CommonTest {
                 : bundle.prepAnalyzer().doPrimaryTypes(Set.copyOf(primaryTypes));
         new IteratingAnalyzerImpl(bundle.javaInspector(), new IteratingAnalyzerImpl.ConfigurationBuilder()
                 .setMaxIterations(10).setModificationViaReachability(true).setOwnership(true)
-                .setOwnershipClosedWorld(closedWorld).build())
+                .setOwnershipClosedWorld(closedWorld).setImplLessModified(implLessModified).build())
                 .analyze(analysisOrder);
         Map<String, String> map = new TreeMap<>();
         primaryTypes.stream().flatMap(TypeInfo::recursiveSubTypeStream).forEach(t -> {
