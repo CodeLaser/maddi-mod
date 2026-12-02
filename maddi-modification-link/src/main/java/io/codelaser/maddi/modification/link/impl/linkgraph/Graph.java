@@ -935,6 +935,7 @@ public class Graph {
      */
     private static final boolean NO_ALT_SOURCES = Gate.isSet("NOALTSOURCES");
     private static final boolean ALT_CHAIN = Gate.isSet("ALTCHAIN");
+    private static final boolean IMPORT_NO_GROUP = Gate.isSet("IMPORTNOGROUP");
 
     // a whole variable (not a call result), or a path from 'this' or a static field
     private static boolean anchoredSource(Variable v) {
@@ -977,7 +978,7 @@ public class Graph {
         ALT_SOURCES_USED.set(used);
     }
 
-    void markMultiValuedRecipients(List<Link> statementLinks) {
+    void markMultiValuedRecipients(List<Link> statementLinks, Set<Variable> assigned) {
         multiValued.clear();
         if (NO_ALT_SOURCES || ALT_SOURCES_OFF.get()) return;
         // the whole-object sources of each recipient in this statement, as the collapse sees them. A source that is
@@ -1074,6 +1075,28 @@ public class Graph {
         candidates.forEach((recipient, values) -> {
             if (values.stream().allMatch(v -> uses.get(v) == 1)) multiValued.add(recipient);
         });
+        /*
+         Experiment IMPORTNOGROUP (#158): a callee summary's '←' says what MAY be assigned, the union over the callee's
+         branches; an alias group says what MUST be the same object. A recipient the statement does not assign itself
+         (a call result '$rv', a path from it, or a field the statement's code does not write -- 'a.delegate' after
+         'a = authenticate2(..)') received its sources from a summary or a composition, so it takes them as plain edges
+         and joins no group. Jenkins' authenticate2 exported 'ret.delegate ← ACL.SYSTEM' with its other alternative on
+         another path; the caller grouped 'a.delegate ≡ ACL.SYSTEM', and the BasicHeaderAuthenticator and
+         QueueItemAuthenticator call cycles rang under LATESTWINSCOUNTS. Whole locals, the return value and the targets
+         of the statement's own assignments keep their groups. Retried with alternatives off over the work ceiling.
+         */
+        if (IMPORT_NO_GROUP) {
+            for (Link link : statementLinks) {
+                Variable r = link.from();
+                if (link.linkNature().isAssignedFrom() && !(link.to() instanceof MarkerVariable)
+                    && !Util.virtual(r) && !Util.virtual(link.to()) && !Util.isPartOf(r, link.to())) {
+                    Variable primary = Util.primary(r);
+                    boolean imported = primary instanceof IntermediateVariable
+                                       || !r.equals(primary) && !assigned.contains(r);
+                    if (imported) multiValued.add(r);
+                }
+            }
+        }
         // LINKTRACE (#158): every recipient of several sources, and what the guard decided for it
         if (IncrementalFixpointEngine.TRACE) {
             sources.forEach((recipient, set) -> {
