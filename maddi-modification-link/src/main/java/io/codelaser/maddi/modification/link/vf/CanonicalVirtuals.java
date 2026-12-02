@@ -54,15 +54,18 @@ public final class CanonicalVirtuals {
     /**
      * Gate {@code VFCANON}: one virtual field per owner, name and canonical type, whoever makes it (a computation or a
      * translation). The canonical type ({@link #token}) ignores nullability and annotations, reads a wildcard as its
-     * bound, and names a type's type parameter by the topmost supertype parameter it is passed to unchanged, so that
-     * the fields that print alike and mean one thing are one object. Containers keep their origin.
+     * bound, so that the fields that print alike and mean one thing are one object. Containers keep their origin. A type
+     * parameter stays itself (VFCANON_ROOT: the topmost supertype parameter it is handed to unchanged).
      */
     public static final boolean UNIFIED = System.getenv("VFCANON") != null;
     // VFCANON parts, for bisecting: a comma-separated list of rules left out (origin, wildcard, root, nullable)
     private static final String VFCANON_OFF = System.getenv("VFCANON_OFF") == null ? "" : System.getenv("VFCANON_OFF");
     private static final boolean KEEP_ORIGIN = VFCANON_OFF.contains("origin");
     private static final boolean KEEP_WILDCARD = VFCANON_OFF.contains("wildcard");
-    private static final boolean KEEP_TP = VFCANON_OFF.contains("root");
+    // (b) a type parameter as its topmost supertype parameter: opt-in, VFCANON_ROOT. Merging objects that way hands a
+    // subtype a field typed with the supertype's parameter, which the translation maps (keyed by the subtype's own
+    // parameter) do not translate: 8 analyzer classes lost links (2026-12-02). It belongs to equality, not to objects.
+    private static final boolean KEEP_TP = System.getenv("VFCANON_ROOT") == null || VFCANON_OFF.contains("root");
 
     private record Id(Object o) {
         @Override
