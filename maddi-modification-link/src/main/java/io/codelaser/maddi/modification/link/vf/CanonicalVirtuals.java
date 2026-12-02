@@ -44,6 +44,8 @@ import io.codelaser.maddi.cst.api.type.ParameterizedType;
  * server had dropped alive (8.6 GB, 2026-11-13). Weak keys would not do: a type compared by anything but its equals
  * moved verdicts on four of the six proving corpora.
  * <p>
+ * Gate {@code VFNAMECHECK=<file>}: a census of names shared by distinct objects ({@link VirtualNameCensus}).
+ * <p>
  * Gate {@code NOCANONICALVF} (presence): every call makes a new object, the behaviour before 2026-11-13.
  */
 public final class CanonicalVirtuals {
@@ -98,13 +100,14 @@ public final class CanonicalVirtuals {
 
     /** an analysis starts: from now on, until it ends, virtual fields and containers are shared */
     public static void beginAnalysis() {
-        ANALYSES.incrementAndGet();
+        if (ANALYSES.incrementAndGet() == 1) VirtualNameCensus.begin();
     }
 
     /** an analysis ends; when no other one runs, nothing of any model stays in the cache */
     public static void endAnalysis() {
         if (ANALYSES.decrementAndGet() <= 0) {
             ANALYSES.set(0);
+            VirtualNameCensus.report();
             CACHE.clear();
             while (QUEUE.poll() != null) {
                 // drained: the entries they belonged to are gone
@@ -149,13 +152,17 @@ public final class CanonicalVirtuals {
      */
     public static FieldInfo reowned(FieldInfo field, TypeInfo newOwner) {
         if (!active() || field.owner() == newOwner) return field.withOwner(newOwner);
-        return get(new ReownedKey(new Id(field), new Id(newOwner)), () -> field.withOwner(newOwner));
+        FieldInfo r = get(new ReownedKey(new Id(field), new Id(newOwner)), () -> field.withOwner(newOwner));
+        if (VirtualNameCensus.ON) VirtualNameCensus.field('R', r);
+        return r;
     }
 
     private static FieldInfo field(char kind, TypeInfo owner, String name, ParameterizedType type,
                                    Supplier<FieldInfo> make) {
         if (!active()) return make.get();
-        return get(new FieldKey(kind, new Id(owner), name, TypeKey.of(type)), make);
+        FieldInfo r = get(new FieldKey(kind, new Id(owner), name, TypeKey.of(type)), make);
+        if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
+        return r;
     }
 
     private static TypeInfo container(char kind, TypeInfo enclosing, String name, List<FieldInfo> components,
@@ -164,7 +171,9 @@ public final class CanonicalVirtuals {
         List<FieldKey> parts = components.stream()
                 .map(fi -> new FieldKey('F', new Id(fi.owner()), fi.name(), TypeKey.of(fi.type())))
                 .toList();
-        return get(new ContainerKey(kind, new Id(enclosing), name, parts), make);
+        TypeInfo r = get(new ContainerKey(kind, new Id(enclosing), name, parts), make);
+        if (VirtualNameCensus.ON) VirtualNameCensus.container(kind, r);
+        return r;
     }
 
     @SuppressWarnings("unchecked")
