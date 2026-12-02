@@ -1422,11 +1422,10 @@ public record ExpressionVisitor(Runtime runtime,
                     // Recompute and let canonical retention decide — the slot rule (LinkComputerImpl.
                     // doType) extended to non-order methods; the stored value is yielded, so caller
                     // and store agree when retention keeps a richer existing value.
-                    TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), METHOD_LINKS,
-                            linkComputer.doMethod(methodInfo), methodInfo);
+                    linkComputer.writeSummary(methodInfo, linkComputer.doMethod(methodInfo));
                     yield methodInfo.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
                 }
-                yield methodInfo.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(methodInfo));
+                yield linkComputer.getOrCreateSummary(methodInfo);
             }
         };
     }

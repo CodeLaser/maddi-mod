@@ -35,4 +35,15 @@ interface LinkComputerRecursion {
     MethodLinkedVariables recurseMethod(MethodInfo methodInfo);
 
     MethodLinkedVariables doMethodShallowDoNotWrite(MethodInfo methodInfo);
+
+    /** a callee's summary computed and stored, recorded for LinkComputer#clearWritten (CodeLaser/maddi-mod#171) */
+    default boolean writeSummary(MethodInfo methodInfo, MethodLinkedVariables mlv) {
+        return io.codelaser.maddi.modification.common.util.TolerantWrite.setAllowControlledOverwrite(
+                methodInfo.analysis(), MethodLinkedVariablesImpl.METHOD_LINKS, mlv, methodInfo);
+    }
+
+    /** a callee's stored summary, else computed, stored and recorded (CodeLaser/maddi-mod#171) */
+    default MethodLinkedVariables getOrCreateSummary(MethodInfo methodInfo) {
+        return methodInfo.analysis().getOrCreate(MethodLinkedVariablesImpl.METHOD_LINKS, () -> doMethod(methodInfo));
+    }
 }

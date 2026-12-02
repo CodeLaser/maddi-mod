@@ -62,6 +62,21 @@ public interface LinkComputer {
         return false;
     }
 
+    /**
+     * CodeLaser/maddi-mod#171: undo the summaries this link computer wrote, for a consumer that links before it hands
+     * the same model to an {@code IteratingAnalyzer}. The link computer summarises every callee it meets, so it writes
+     * {@code METHOD_LINKS} onto methods outside the consumer's analysis order: source methods of other types, and
+     * library methods beyond the direct callees. {@code ClearDerived} over the order does not reach those, the analysis
+     * then takes them as computed, and its verdicts differ from a cold analysis (Mifos, 360 of 2,717 element lines
+     * with {@code Options.PRODUCTION}). A source method is cleared as {@code ClearDerived} clears an element of the
+     * order; a library method loses its summary only, so that what the annotated API gave it stays.
+     *
+     * @return the number of methods cleared
+     */
+    default int clearWritten() {
+        return 0;
+    }
+
     int propertiesChanged();
 
     void reset();

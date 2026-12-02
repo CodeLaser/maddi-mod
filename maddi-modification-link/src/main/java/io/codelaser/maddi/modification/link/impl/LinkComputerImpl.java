@@ -261,12 +261,45 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private void doType(TypeInfo typeInfo) {
         typeInfo.subTypes().forEach(this::doType);
         typeInfo.constructorAndMethodStream().forEach(mi ->
-                TolerantWrite.setAllowControlledOverwrite(mi.analysis(), METHOD_LINKS, doMethod(mi), mi));
+                writeSummary(mi, doMethod(mi)));
     }
 
     @Override
     public void doAnonymousType(TypeInfo typeInfo) {
         doType(typeInfo);
+    }
+
+    // every method this link computer wrote a summary onto (clearWritten, CodeLaser/maddi-mod#171)
+    private final Set<MethodInfo> written = ConcurrentHashMap.newKeySet();
+
+    @Override
+    public boolean writeSummary(MethodInfo methodInfo, MethodLinkedVariables mlv) {
+        written.add(methodInfo);
+        return TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), METHOD_LINKS, mlv, methodInfo);
+    }
+
+    // a callee's summary as ExpressionVisitor takes it: the stored one, else computed and stored (and recorded)
+    @Override
+    public MethodLinkedVariables getOrCreateSummary(MethodInfo methodInfo) {
+        return methodInfo.analysis().getOrCreate(METHOD_LINKS, () -> {
+            written.add(methodInfo);
+            return doMethod(methodInfo);
+        });
+    }
+
+    @Override
+    public int clearWritten() {
+        int n = 0;
+        for (MethodInfo methodInfo : written) {
+            if (methodInfo.typeInfo().compilationUnit().externalLibrary()) {
+                methodInfo.analysis().removeIf(p -> p == METHOD_LINKS);
+            } else {
+                io.codelaser.maddi.modification.prepwork.ClearDerived.element(methodInfo);
+            }
+            n++;
+        }
+        written.clear();
+        return n;
     }
 
     // MLVDUMP=<fqn substring> in the environment: print every computed summary of the matching methods (diagnostic)
@@ -337,7 +370,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                    + mlv.modified() + " provisional=" + (fallbacks[0] != before));
             }
             if (fallbacks[0] == before) {
-                if (TolerantWrite.setAllowControlledOverwrite(method.analysis(), METHOD_LINKS, mlv, method)) {
+                if (writeSummary(method, mlv)) {
                     propertiesChanged.incrementAndGet();
                 }
             } else {
@@ -497,7 +530,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             MethodLinkedVariables mlv = shallowMethodLinkComputer.go(methodInfo);
             if (write) {
-                if (TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), METHOD_LINKS, mlv, methodInfo)) {
+                if (writeSummary(methodInfo, mlv)) {
                     propertiesChanged.incrementAndGet();
                 }
             }
@@ -553,7 +586,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     printStatementLinks(methodInfo);
                     boolean changed = false;
                     if (write) {
-                        if (TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), METHOD_LINKS, tlv, methodInfo)) {
+                        if (writeSummary(methodInfo, tlv)) {
                             propertiesChanged.incrementAndGet();
                             changed = true;
                         }
