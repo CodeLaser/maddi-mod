@@ -1016,6 +1016,18 @@ public class Graph {
         candidates.forEach((recipient, values) -> {
             if (values.stream().allMatch(v -> uses.get(v) == 1)) multiValued.add(recipient);
         });
+        // LINKTRACE (#158): every recipient of several sources, and what the guard decided for it
+        if (IncrementalFixpointEngine.TRACE) {
+            sources.forEach((recipient, set) -> {
+                if (set.size() < 2) return;
+                Set<Variable> values = set.stream().map(find).collect(Collectors.toCollection(LinkedHashSet::new));
+                String verdict = multiValued.contains(recipient) ? "alternatives"
+                        : values.size() < 2 ? "one value " + values
+                        : !candidates.containsKey(recipient) ? "moot"
+                        : "shared alternative " + values.stream().filter(v -> uses.get(v) > 1).toList();
+                IncrementalFixpointEngine.lt("altsources " + recipient + " ← " + set + " : " + verdict);
+            });
+        }
         if (!multiValued.isEmpty()) {
             ALT_MARKS.addAndGet(multiValued.size());
             ALT_SOURCES_USED.set(true);
