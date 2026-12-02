@@ -368,16 +368,44 @@ public class Graph {
     private static final long REUSE_BUDGET = Long.getLong("maddi.reuseBudget", 200_000L);
 
     /*
-    Memo for expandRepToMembers along the drain BFS: rebuilding the member spellings allocates fresh
-    FieldReferences per member per node, and dense methods re-walk the same component EVERY statement —
-    66% of the remaining drain CPU after the prefix-table fix (asprof 2026-08-05, round 2). An
-    expansion depends only on the vertex's structure and the rep memberships in its chain, so the memo
-    is invalidated wholesale at every shared-group mutation (rare) — see clearRepExpansionCache callers.
+    Memo for expandRepToMembers: rebuilding the member spellings allocates fresh FieldReferences and
+    DependentVariables per member per node, and dense methods re-walk the same component EVERY statement —
+    66% of the remaining drain CPU after the prefix-table fix (asprof 2026-08-05, round 2). An expansion
+    depends only on the vertex's structure and the rep memberships in its chain, so the memo is invalidated
+    wholesale at every shared-group mutation (rare) — see clearRepExpansionCache callers, and the membership
+    version below.
+
+    CodeLaser/maddi-mod#188: it served the drain's top-level call only, while the extraction (FollowGraph,
+    WriteLinksAndModification) expanded the same vertices again, and every level of a nested access was
+    rebuilt each time. A container that sets its item's back-link ('children[count++] = item; item.parent =
+    this') nests one level deeper per call ('$__sv_children[$__sv_children[..].parent.count++]'): 64% of the
+    CPU of a six-call method went to these rebuilds, outside the work ceiling. Now every level is memoized,
+    for as long as SharedVariables' membership version holds (a check that does not depend on every mutation
+    site remembering to clear). A level reached while a rep's faces are being expanded depends on which reps
+    are (SharedVariables.expandFaces): its key carries them. Gate NOREPMEMO: the drain-only memo of before.
      */
-    private final Map<Variable, List<Variable>> repExpansionCache = new HashMap<>();
+    private static final boolean NO_REP_MEMO = io.codelaser.maddi.modification.link.impl.Gate.isSet("NOREPMEMO");
+    private final Map<Object, List<Variable>> repExpansionCache = new HashMap<>();
+    private long repExpansionVersion = -1;
 
     private void clearRepExpansionCache() {
         repExpansionCache.clear();
+    }
+
+    private List<Variable> cachedRepExpansion(Variable variable) {
+        long version = sharedVariables.membershipVersion();
+        if (version != repExpansionVersion) {
+            repExpansionCache.clear();
+            repExpansionVersion = version;
+        }
+        Set<SharedVariable> busy = SharedVariables.expandingFaces();
+        Object key = busy.isEmpty() ? variable : List.of(variable, Set.copyOf(busy));
+        List<Variable> cached = repExpansionCache.get(key);
+        if (cached != null) return cached;
+        // not computeIfAbsent: the computation recurses into this map
+        List<Variable> computed = computeRepExpansion(variable).toList();
+        repExpansionCache.put(key, computed);
+        return computed;
     }
 
     private void touchVariable(Variable v) {
@@ -446,7 +474,8 @@ public class Graph {
             // rebuild machinery, run unconditionally, was 37% of the drain's CPU (asprof 2026-08-05);
             // the common case is a plain iterative scope walk, allocation-free
             if (hasRepInChain(d)) {
-                for (Variable m : repExpansionCache.computeIfAbsent(d, v -> expandRepToMembers(v).toList())) {
+                for (Variable m : NO_REP_MEMO ? repExpansionCache.computeIfAbsent(d, _ -> expandRepToMembers(d).toList())
+                        : cachedRepExpansion(d)) {
                     push.accept(m);
                     Util.scopeVariables(m).forEach(push);
                 }
@@ -1284,6 +1313,11 @@ public class Graph {
     // as '$__sv_list1.§$s'). Mirrors WriteLinksAndModification.iterateOverShared. A vertex with no rep maps to
     // itself.
     public Stream<Variable> expandRepToMembers(Variable variable) {
+        if (NO_REP_MEMO) return computeRepExpansion(variable);
+        return cachedRepExpansion(variable).stream();
+    }
+
+    private Stream<Variable> computeRepExpansion(Variable variable) {
         if (variable instanceof SharedVariable sv) {
             return SharedVariables.expandFaces(sv, this::expandRepToMembers);
         }
