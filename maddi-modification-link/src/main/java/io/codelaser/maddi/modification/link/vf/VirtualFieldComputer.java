@@ -559,6 +559,15 @@ public class VirtualFieldComputer {
         return newFieldKeepName(runtime, cleanName, type, owner);
     }
 
+    /**
+     * A virtual field made by a translation. Under VFCANON it is made as a computed one is (an empty initializer,
+     * committed), as one object then serves both ({@link CanonicalVirtuals#UNIFIED}); otherwise uncommitted, as before.
+     */
+    public static FieldInfo newTranslatedField(Runtime runtime, String name, ParameterizedType type, TypeInfo owner) {
+        return CanonicalVirtuals.UNIFIED ? newFieldKeepName(runtime, name, type, owner)
+                : runtime.newFieldInfo(name, false, type, owner);
+    }
+
     public static FieldInfo newFieldKeepName(Runtime runtime, String name, ParameterizedType type, TypeInfo owner) {
         FieldInfo fi = runtime.newFieldInfo(name, false, type, owner);
         fi.builder().setInitializer(runtime.newEmptyExpression()).commit();

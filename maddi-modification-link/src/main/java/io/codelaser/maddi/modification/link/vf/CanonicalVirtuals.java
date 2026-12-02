@@ -26,6 +26,7 @@ import java.util.function.Supplier;
 
 import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.api.info.TypeParameter;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 
 /**
@@ -44,10 +45,32 @@ import io.codelaser.maddi.cst.api.type.ParameterizedType;
  * server had dropped alive (8.6 GB, 2026-11-13). Weak keys would not do: a type compared by anything but its equals
  * moved verdicts on four of the six proving corpora.
  * <p>
+ * Gate {@code VFNAMECHECK=<file>}: a census of names shared by distinct objects ({@link VirtualNameCensus}).
+ * <p>
  * Gate {@code NOCANONICALVF} (presence): every call makes a new object, the behaviour before 2026-11-13.
  */
 public final class CanonicalVirtuals {
     private static final boolean OFF = System.getenv("NOCANONICALVF") != null;
+    /**
+     * Gate {@code VFCANON}: one virtual field per owner, name and canonical type, whoever makes it (a computation or a
+     * translation). The canonical type ({@link #token}) ignores nullability and annotations only: an object keeps every
+     * part of its type that code reads. Containers keep their origin. Opt-in, and wrong for objects (they belong to
+     * equality): VFCANON_WILDCARD reads a wildcard as its bound, VFCANON_ROOT a type parameter as the topmost supertype
+     * parameter it is handed to unchanged.
+     */
+    public static final boolean UNIFIED = System.getenv("VFCANON") != null;
+    // VFCANON parts, for bisecting: a comma-separated list of rules left out (origin, wildcard, root, nullable)
+    private static final String VFCANON_OFF = System.getenv("VFCANON_OFF") == null ? "" : System.getenv("VFCANON_OFF");
+    private static final boolean KEEP_ORIGIN = VFCANON_OFF.contains("origin");
+    // (a) a wildcard as its bound: opt-in, VFCANON_WILDCARD. Merged objects then hand a caller a field typed '?' where
+    // it expects a type (an NPE in ShallowMethodLinkComputer.arraysAligned, langchain4j 2026-12-02). Like (b), it
+    // belongs to equality, not to the objects.
+    private static final boolean KEEP_WILDCARD = System.getenv("VFCANON_WILDCARD") == null
+                                                 || VFCANON_OFF.contains("wildcard");
+    // (b) a type parameter as its topmost supertype parameter: opt-in, VFCANON_ROOT. Merging objects that way hands a
+    // subtype a field typed with the supertype's parameter, which the translation maps (keyed by the subtype's own
+    // parameter) do not translate: 8 analyzer classes lost links (2026-12-02). It belongs to equality, not to objects.
+    private static final boolean KEEP_TP = System.getenv("VFCANON_ROOT") == null || VFCANON_OFF.contains("root");
 
     private record Id(Object o) {
         @Override
@@ -76,6 +99,13 @@ public final class CanonicalVirtuals {
     private record ReownedKey(Id field, Id owner) {
     }
 
+    // VFCANON: no origin, the type by its canonical token
+    private record UnifiedFieldKey(Id owner, String name, String type) {
+    }
+
+    private record UnifiedContainerKey(char kind, Id enclosing, String name, List<String> components) {
+    }
+
     private record ContainerKey(char kind, Id enclosing, String name, List<FieldKey> components) {
     }
 
@@ -91,6 +121,12 @@ public final class CanonicalVirtuals {
     private static final ReferenceQueue<Object> QUEUE = new ReferenceQueue<>();
     private static final Map<Object, Ref<?>> CACHE = new ConcurrentHashMap<>();
 
+    // VFCANON: a synthetic type (a container) has no unique name; it is named by a number of its own
+    private static final Map<Id, Integer> SYNTHETIC_IDS = new ConcurrentHashMap<>();
+    private static final java.util.concurrent.atomic.AtomicInteger SYNTHETIC_COUNTER =
+            new java.util.concurrent.atomic.AtomicInteger();
+    private static final Map<Id, TypeParameter> ROOTS = new ConcurrentHashMap<>();
+
     private static final java.util.concurrent.atomic.AtomicInteger ANALYSES = new java.util.concurrent.atomic.AtomicInteger();
 
     private CanonicalVirtuals() {
@@ -98,14 +134,17 @@ public final class CanonicalVirtuals {
 
     /** an analysis starts: from now on, until it ends, virtual fields and containers are shared */
     public static void beginAnalysis() {
-        ANALYSES.incrementAndGet();
+        if (ANALYSES.incrementAndGet() == 1) VirtualNameCensus.begin();
     }
 
     /** an analysis ends; when no other one runs, nothing of any model stays in the cache */
     public static void endAnalysis() {
         if (ANALYSES.decrementAndGet() <= 0) {
             ANALYSES.set(0);
+            VirtualNameCensus.report();
             CACHE.clear();
+            SYNTHETIC_IDS.clear();
+            ROOTS.clear();
             while (QUEUE.poll() != null) {
                 // drained: the entries they belonged to are gone
             }
@@ -149,22 +188,134 @@ public final class CanonicalVirtuals {
      */
     public static FieldInfo reowned(FieldInfo field, TypeInfo newOwner) {
         if (!active() || field.owner() == newOwner) return field.withOwner(newOwner);
-        return get(new ReownedKey(new Id(field), new Id(newOwner)), () -> field.withOwner(newOwner));
+        // VFCANON: a field re-owned is the field of that name and type on its new owner, however often and from
+        // wherever it was re-owned; a virtual one is the one made there directly, a real one a key of its own
+        Object key = UNIFIED
+                ? (field.name().startsWith(VirtualFieldComputer.VF_CHAR)
+                ? new UnifiedFieldKey(new Id(newOwner), field.name(), token(field.type()))
+                : new UnifiedFieldKey(new Id(newOwner), "real " + field.name(), token(field.type())))
+                : new ReownedKey(new Id(field), new Id(newOwner));
+        FieldInfo r = get(key, () -> field.withOwner(newOwner));
+        if (VirtualNameCensus.ON) VirtualNameCensus.field('R', r);
+        return r;
     }
 
     private static FieldInfo field(char kind, TypeInfo owner, String name, ParameterizedType type,
                                    Supplier<FieldInfo> make) {
         if (!active()) return make.get();
-        return get(new FieldKey(kind, new Id(owner), name, TypeKey.of(type)), make);
+        Object key = UNIFIED ? new UnifiedFieldKey(new Id(owner), (KEEP_ORIGIN ? kind + ":" : "") + name, token(type))
+                : new FieldKey(kind, new Id(owner), name, TypeKey.of(type));
+        FieldInfo r = get(key, make);
+        if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
+        return r;
     }
 
     private static TypeInfo container(char kind, TypeInfo enclosing, String name, List<FieldInfo> components,
                                       Supplier<TypeInfo> make) {
         if (!active()) return make.get();
-        List<FieldKey> parts = components.stream()
-                .map(fi -> new FieldKey('F', new Id(fi.owner()), fi.name(), TypeKey.of(fi.type())))
-                .toList();
-        return get(new ContainerKey(kind, new Id(enclosing), name, parts), make);
+        Object key;
+        if (UNIFIED) {
+            List<String> parts = components.stream()
+                    .map(fi -> fi.name() + ":" + ownerToken(fi.owner()) + ":" + token(fi.type()))
+                    .toList();
+            key = new UnifiedContainerKey(kind, new Id(enclosing), name, parts);
+        } else {
+            List<FieldKey> parts = components.stream()
+                    .map(fi -> new FieldKey('F', new Id(fi.owner()), fi.name(), TypeKey.of(fi.type())))
+                    .toList();
+            key = new ContainerKey(kind, new Id(enclosing), name, parts);
+        }
+        TypeInfo r = get(key, make);
+        if (VirtualNameCensus.ON) VirtualNameCensus.container(kind, r);
+        return r;
+    }
+
+    private static String ownerToken(TypeInfo ti) {
+        StringBuilder sb = new StringBuilder();
+        appendTypeInfo(sb, ti);
+        return sb.toString();
+    }
+
+    /**
+     * The canonical form of a type, as a key (VFCANON): no nullability, no annotations; a wildcard is its bound
+     * ({@code ?} is Object); a type's type parameter is the topmost supertype parameter it is handed to unchanged
+     * ({@code E} of {@code RegularImmutableAsList} is {@code E} of {@code ImmutableAsList}, ...); a method's type
+     * parameter is itself; a synthetic type (a container) is a number of its own, as its name is not unique.
+     */
+    static String token(ParameterizedType pt) {
+        StringBuilder sb = new StringBuilder();
+        append(sb, pt);
+        return sb.toString();
+    }
+
+    private static void append(StringBuilder sb, ParameterizedType pt) {
+        TypeParameter tp = pt.typeParameter();
+        if (KEEP_WILDCARD && pt.wildcard() != null) sb.append(pt.wildcard()).append(' ');
+        if (tp != null) {
+            TypeParameter root = KEEP_TP ? tp : root(tp);
+            if (root.getOwner().isLeft()) {
+                appendTypeInfo(sb, root.getOwner().getLeft());
+            } else {
+                sb.append(root.getOwner().getRight().fullyQualifiedName());
+            }
+            sb.append(':').append(root.getIndex());
+        } else if (pt.typeInfo() == null) {
+            sb.append(KEEP_WILDCARD ? "?" : "java.lang.Object");
+        } else {
+            appendTypeInfo(sb, pt.typeInfo());
+            List<ParameterizedType> parameters = pt.parameters();
+            if (!parameters.isEmpty()) {
+                sb.append('<');
+                for (int i = 0; i < parameters.size(); i++) {
+                    if (i > 0) sb.append(',');
+                    append(sb, parameters.get(i));
+                }
+                sb.append('>');
+            }
+        }
+        for (int i = 0; i < pt.arrays(); i++) sb.append("[]");
+    }
+
+    private static void appendTypeInfo(StringBuilder sb, TypeInfo ti) {
+        if (ti.isSynthetic()) {
+            int n = SYNTHETIC_IDS.computeIfAbsent(new Id(ti), _ -> SYNTHETIC_COUNTER.incrementAndGet());
+            sb.append(ti.simpleName()).append('#').append(n);
+        } else {
+            sb.append(ti.fullyQualifiedName());
+        }
+    }
+
+    // a type's type parameter handed on unchanged to a supertype ('class B<E> extends A<E>') is that supertype's;
+    // the parent class first, then the interfaces in declaration order
+    private static TypeParameter root(TypeParameter tp) {
+        if (!tp.getOwner().isLeft()) return tp;
+        return ROOTS.computeIfAbsent(new Id(tp), _ -> {
+            TypeParameter current = tp;
+            java.util.Set<TypeInfo> seen = new java.util.HashSet<>();
+            outer:
+            while (current.getOwner().isLeft() && seen.add(current.getOwner().getLeft())) {
+                TypeInfo owner = current.getOwner().getLeft();
+                List<ParameterizedType> supers = new java.util.ArrayList<>();
+                if (owner.parentClass() != null) supers.add(owner.parentClass());
+                supers.addAll(owner.interfacesImplemented());
+                for (ParameterizedType st : supers) {
+                    TypeInfo sti = st.typeInfo();
+                    if (sti == null) continue;
+                    List<ParameterizedType> ps = st.parameters();
+                    List<TypeParameter> formals = sti.typeParameters();
+                    for (int i = 0; i < ps.size() && i < formals.size(); i++) {
+                        ParameterizedType p = ps.get(i);
+                        if (p.typeParameter() == current && p.arrays() == 0
+                            && p.wildcard() == null) {
+                            current = formals.get(i);
+                            continue outer;
+                        }
+                    }
+                }
+                break;
+            }
+            return current;
+        });
     }
 
     @SuppressWarnings("unchecked")
