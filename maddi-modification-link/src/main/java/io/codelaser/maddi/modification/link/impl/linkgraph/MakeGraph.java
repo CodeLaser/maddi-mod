@@ -159,12 +159,18 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
         boolean change = false;
         for (Edge edge : directMirrors) graph.markDirect(edge.from(), edge.linkNature(), edge.to());
         for (Edge edge : newLinks) {
-            change |= graph.mergeEdgeBi(edge.from(), edge.linkNature(), edge.to(), statementIndex);
+            boolean c = graph.mergeEdgeBi(edge.from(), edge.linkNature(), edge.to(), statementIndex);
+            if (c && EXPDUMP_ON.get()) System.out.println("EXPDUMP merge " + edge.from() + " " + edge.linkNature() + " " + edge.to());
+            change |= c;
         }
         List<Edge> extra = new ExpandSlice(graph).completeSliceInformation();
         for (Edge edge : extra) {
-            change |= graph.simpleAddToGraph(edge.from(), edge.linkNature(), edge.to(), statementIndex);
+            boolean c = graph.simpleAddToGraph(edge.from(), edge.linkNature(), edge.to(), statementIndex);
+            if (c && EXPDUMP_ON.get()) System.out.println("EXPDUMP slice " + edge.from() + " " + edge.linkNature() + " " + edge.to());
+            change |= c;
         }
         return change;
     }
+    // DIAGNOSTIC, temporary (EXPDUMP)
+    static final ThreadLocal<Boolean> EXPDUMP_ON = ThreadLocal.withInitial(() -> false);
 }
