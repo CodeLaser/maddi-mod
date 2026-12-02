@@ -401,7 +401,13 @@ public class TestShadowCloneBench extends CommonTest {
         //     The depth rule of LinkComputerImpl.sharesAtElementDepth (gate NOARRAYDEPTHSHARE) closes all 70. One
         //     more closed between 9a251885 and 3ec1f8af, createTreatmentToTargetSequenceIndex(HashMap values) of the
         //     OVERLAPBYTYPE pair above: 143 -> 142, divergences unchanged (41, the same lists).
-        Assertions.assertEquals(142, totalRev,
+        //   2026-12-02, maddi 25c735639 (#56, JDK hints for java.nio, java.sql, java.text): reverse 142 -> 143, +2 -1.
+        //     Closed: generateAnimationCommand(ArrayList animations), a read the new hints now see. Opened, twice (the
+        //     function in switch_fors_compiles and _selected_withunit): currentRowToString(ResultSet rs), which only
+        //     calls getters. The ResultSet getters were hinted, ResultSetMetaData was not: meta.getColumnCount() and
+        //     meta.getColumnType() read modifying, and the metadata from rs.getMetaData() carried that to rs. With
+        //     ResultSetMetaData hinted read-only (all of its methods), both close: 143 -> 141.
+        Assertions.assertEquals(141, totalRev,
                 "reverse divergences are expected since design A (110695ece) retired the "
                 + "walkable-summary seed channel; re-baseline deliberately, and reclassify");
         // Re-baselined 2026-09-22 for the RECEIVER-DISCLAIMER rule (@IgnoreModifications on a parameter now
@@ -422,10 +428,16 @@ public class TestShadowCloneBench extends CommonTest {
         // 2026-11-11: nonModifyingMethod 1 -> 0 {propagated 38 -> 37}, #100's onChange(); classified above.
         // 2026-11-21: unmodifiedField 13 -> 16, unmodifiedParameter 34 -> 25 {propagated 37 -> 33, seed 10 -> 8};
         // classified with the reverse re-baseline above (#127's ten, the 11-13 closings).
+        // 2026-12-02, maddi-mod 92a4fa42 (CodeLaser/maddi-mod#186, a field modified through a block's local is read at
+        // the end of every block): unmodifiedField 16 -> 14, unmodifiedParameter 25 -> 23 {propagated 33 -> 31, seed
+        // 8 -> 6}, 4 closed and none opened, reverse unchanged (A/B with the commit reverted: same 143 REV lines). One
+        // shape, twice (ArrayList_RetainAll and its _Copy): `testCase.other.retainAll(...)` inside the loop over the
+        // test cases modifies TestData.other (seed), and so TestData.<init>'s `other` (propagated); the fixpoint read
+        // only the method's last statement, where the loop's local is gone, and now agrees with the pass.
         Assertions.assertEquals(
-                Map.of("unmodifiedField", 16, "unmodifiedParameter", 25),
+                Map.of("unmodifiedField", 14, "unmodifiedParameter", 23),
                 byProperty);
-        Assertions.assertEquals(Map.of("propagated", 33, "seed", 8), byClass);
+        Assertions.assertEquals(Map.of("propagated", 31, "seed", 6), byClass);
     }
 
     private volatile int totalMethods, totalSeeds, totalEdges, totalMissingArgLinks, totalUnprojectedReceivers;

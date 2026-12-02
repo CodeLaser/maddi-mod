@@ -1244,7 +1244,12 @@ class WriteLinksAndModification {
         return iterateOverShared(variable).filter(m -> !followGraph.graph().isPureAssignmentSource(m));
     }
 
+    private static final boolean NO_REP_MEMO = Gate.isSet("NOREPMEMO");
+
+    // the same expansion as Graph.expandRepToMembers, which memoizes it (CodeLaser/maddi-mod#188: the issue's OOM
+    // was this copy rebuilding a nested back-link access level by level, for every link); gate NOREPMEMO: this copy
     private Stream<Variable> iterateOverShared(Variable variable) {
+        if (!NO_REP_MEMO) return followGraph.graph().expandRepToMembers(variable);
         if (variable instanceof SharedVariable sv) {
             return io.codelaser.maddi.modification.link.impl.linkgraph.SharedVariables.expandFaces(sv, this::iterateOverShared);
         }
