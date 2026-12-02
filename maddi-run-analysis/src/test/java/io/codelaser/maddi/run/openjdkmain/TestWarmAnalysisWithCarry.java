@@ -293,6 +293,32 @@ public class TestWarmAnalysisWithCarry {
         assertAsCold(warm);
     }
 
+    // the lambda's link names a virtual field of §TR, the analysis-made container of CheckedFunction's T and R
+    @Language("java")
+    private static final String CHECKED_HOLDER = """
+            package s;
+            public class Holder {
+                public Object check(CheckedFunction<Circle, Integer> f) throws Exception {
+                    Circle c = new Circle(3);
+                    return run(() -> f.apply(c));
+                }
+                private static <X> X run(java.util.concurrent.Callable<X> c) throws Exception {
+                    return c.call();
+                }
+                private interface CheckedFunction<T, R> {
+                    R apply(T t) throws Exception;
+                }
+            }
+            """;
+
+    @DisplayName("maddi#238: the carry rewires a link to a virtual field of a nested generic interface's container")
+    @Test
+    public void testCarryContainerOfNestedTypeParameters() throws IOException {
+        Warm warm = warmAfterEdit(CIRCLE, "// a comment\n" + CIRCLE, CHECKED_HOLDER, false);
+        assertFalse(warm.fellBack());
+        assertAsCold(warm);
+    }
+
     // ---- real edits of a body, where the early cutoff decides: whatever it decides, the result is a cold one
 
     @Language("java")
