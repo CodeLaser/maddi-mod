@@ -136,6 +136,18 @@ final class MethodWalker {
     // see the element-slot identity rule in the link walk
     private static final Switches.Gate SLOT_IDENTITY = Switches.gate("NOSLOTIDENTITY");
 
+    private static final Switches.Gate ARRAY_CLEARS_OFF = Switches.gate("NOARRAYCLEARS");
+
+    // 'face' is 'base' or reached from it through fields and array elements ('base.f', 'base[i].g')
+    private static boolean faceOf(Variable face, Variable base) {
+        for (Variable w = face; w != null; ) {
+            if (w.equals(base)) return true;
+            w = w instanceof FieldReference fr ? fr.scopeVariable()
+                    : w instanceof DependentVariable dv ? dv.arrayVariable() : null;
+        }
+        return false;
+    }
+
     /*
      Kotlin: type arguments are invariant, so the type-argument slots of an override's return or parameter equal the
      analysed overridden member's, where both declare the same class ('List<String>' over 'List<E>'): edges both ways
@@ -308,6 +320,7 @@ final class MethodWalker {
         nodes.reassigned.addAll(Nodes.parametersAssignedIn(mi.methodBody(), mi));
         for (ParameterInfo pi : mi.parameters()) if (nodes.reassigned.contains(pi)) nodes.shadow(pi);
         Scope body = mi.methodBody() == null ? new Scope(null) : handleBlock(mi, mi.methodBody(), null);
+        if (returnsKnownNonNull(mi)) nonNullReturning.add(mi);
         VariableData vd = VariableDataImpl.of(mi);
         if (vd != null) {
             vd.variableInfoStream().forEach(vi -> linksOf(mi, body, vi, null));
@@ -398,6 +411,17 @@ final class MethodWalker {
                     if (trace.why(mi)) {
                         trace.log("marker", mi, "from " + from + " to " + link.to() + " statement "
                                                 + (statement == null ? "-" : statement.toString().strip()));
+                    }
+                    // a null stored into an array element clears one position ('queue[size] = null'). The closure
+                    // carries it on through every value ever read from that array, each from its own position: into
+                    // the locals assigned those values, also after their last assignment, and into the slots they
+                    // fill. guava MinMaxPriorityQueue's 'toTrickle = (E) requireNonNull(queue[index])' went into a
+                    // MoveDesc, whose 'replaced' became nullable (CodeLaser/maddi-mod#88). The array's own elements
+                    // keep the null, and so does every direct read of them (an edge from the array's Content); only
+                    // a derived link to another variable is dropped. Gate NOARRAYCLEARS.
+                    if (link.derived() && !ARRAY_CLEARS_OFF.get()) {
+                        Variable array = seeds.arrayOfElementNull(((LocalVariable) link.to()).assignmentExpression());
+                        if (array != null && !faceOf(link.from(), array)) continue;
                     }
                     if (fromVar instanceof ReturnVariable) {
                         List<Object> key = List.of(mi, link.to());
@@ -1459,6 +1483,7 @@ final class MethodWalker {
             callResultArgument(unwrappedArgument, pi);
             return;
         }
+        if (nonNullCallArgument(unwrappedArgument)) return;
         if (list == null || i >= list.list().size()) {
             // no argument links ('super(attributes)', 'this(...)' carry none): each value the argument may take, its
             // own node; a null branch seeds ('this(r, text == null ? null : AiMessage.from(text), …)', langchain4j
@@ -1566,6 +1591,43 @@ final class MethodWalker {
     }
 
     private static final Switches.Gate CALLEE_RESULT_ARGS_OFF = Switches.gate("NOCALLEERESULTARGS");
+
+    // the analysed methods walked so far whose every return is known non-null where it returns (argument, #88)
+    private final Set<MethodInfo> nonNullReturning = new HashSet<>();
+
+    private static final Switches.Gate NON_NULL_RETURN_ARGS_OFF = Switches.gate("NONONNULLRETURNARGS");
+
+    private boolean returnsKnownNonNull(MethodInfo mi) {
+        if (NON_NULL_RETURN_ARGS_OFF.get() || mi.methodBody() == null || mi.isConstructor() || mi.returnType().isVoid()
+            || mi.returnType().isPrimitiveExcludingVoid() && mi.returnType().arrays() == 0) {
+            return false;
+        }
+        boolean[] seen = {false, true}; // any return, all known non-null
+        mi.methodBody().visit(e -> {
+            if (e instanceof Lambda || e instanceof ConstructorCall cc && cc.anonymousClass() != null) return false;
+            if (e instanceof ReturnStatement rs && rs.expression() != null) {
+                seen[0] = true;
+                if (!facts.nonNull(rs.expression(), facts.before(rs))) seen[1] = false;
+            }
+            return seen[1];
+        });
+        return seen[0] && seen[1];
+    }
+
+    /*
+     CodeLaser/maddi-mod#88: an analysed method whose every return is known non-null where it returns carries no null
+     as an argument, whatever its links say. guava MinMaxPriorityQueue's 'new MoveDesc<E>(toTrickle,
+     elementData(index))', with 'elementData' returning '(E) requireNonNull(queue[index])': the argument's links run
+     through the summary to the array's elements, past the check, and MoveDesc's 'replaced' took the array's
+     @Nullable elements. As M4 for a variable known non-null. Every implementation the call can reach must qualify;
+     a callee not walked yet (a cycle) keeps the links. Gate NONONNULLRETURNARGS.
+     */
+    private boolean nonNullCallArgument(Expression argument) {
+        if (!(argument instanceof MethodCall mc) || mc.methodInfo() == null) return false;
+        MethodInfo callee = mc.methodInfo();
+        return nonNullReturning.contains(callee)
+               && nonNullReturning.containsAll(index.implementations.getOrDefault(callee, List.of()));
+    }
 
     private void sourcesOf(MethodInfo mi, Scope scope, Variable primary, Links links, Object pi, Expression value) {
         for (Link link : links) {

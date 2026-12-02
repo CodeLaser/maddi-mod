@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
  * {@code return pointer < size ? values.get(pointer) : null;}, yet its result came out non-null. The control is the
  * same body in a method that overrides nothing. Under the stored-verdict policy both are nullable; the non-null came
  * from the Kotlin policy's override rule ({@code Contracts.overridesKotlinNonNullReturn}), whose facts the Rust
- * translation reads.
+ * translation read. Rust now has its own policy without that rule ({@link Policy#rust()}).
  */
 public class TestIteratorNextNull extends NullabilityFixtures {
 
@@ -67,6 +67,22 @@ public class TestIteratorNextNull extends NullabilityFixtures {
         assertEquals("E?", verdict(verdicts, "plain()"));
         assertEquals("E?", verdict(verdicts, "next()"));
         // two next() methods: both must be nullable
+        assertEquals(2, verdicts.lines().filter(l -> l.equals("next(): E?")).count(), verdicts);
+    }
+
+    // Kotlin: 'Iterator<E>.next(): E' binds the overrides, the null past the end is asserted; plain() stays nullable
+    @Test
+    public void kotlin() {
+        String verdicts = verdicts(run("a.b.X", INPUT, Policy.KOTLIN));
+        assertEquals("E?", verdict(verdicts, "plain()"), verdicts);
+        assertEquals(2, verdicts.lines().filter(l -> l.equals("next(): E!")).count(), verdicts);
+    }
+
+    // Rust: the printer gives the iterators inherent methods, no trait impl; 'next(&mut self) -> Option<&E>'
+    @Test
+    public void rust() {
+        String verdicts = verdicts(run("a.b.X", INPUT, Policy.rust()));
+        assertEquals("E?", verdict(verdicts, "plain()"), verdicts);
         assertEquals(2, verdicts.lines().filter(l -> l.equals("next(): E?")).count(), verdicts);
     }
 

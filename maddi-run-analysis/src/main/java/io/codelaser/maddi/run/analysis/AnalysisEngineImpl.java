@@ -134,6 +134,7 @@ public class AnalysisEngineImpl implements AnalysisEngine {
         // throw); Kotlin does not, where the NPE would move from the method's body to the call (CodeLaser/maddi#125)
         return switch (target) {
             case KOTLIN -> new NullabilityPass(Policy.KOTLIN).go(order);
+            case RUST -> new NullabilityPass(Policy.rust()).go(order);
             case CSHARP -> new NullabilityPass(Policy.KOTLIN.withPreconditionsNonNull()).go(order)
                     .orElse(NullabilityFacts.STORED);
         };
