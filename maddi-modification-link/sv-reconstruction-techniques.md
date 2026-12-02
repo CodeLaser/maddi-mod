@@ -355,6 +355,24 @@ type (`float[][] matrix`). Two places recomputed a DV's element type via
 (now passes `dv.parameterizedType()` through) and `VariableTranslationMap` (falls back to the
 original DV's element type when the translated array has no array dimension).
 
+## 6d. Export-time path filters — `LinkComputerImpl`
+
+A summary is re-imported by its callers, and in a recursive group by itself: a path that names no object still
+composes, one field per lap. These filters drop such paths when the summary is written; each one's comment in
+`LinkComputerImpl` says which parts of the summary it covers and holds the corpus case that forced it.
+
+| Filter | Drops | Gate (restores export) |
+|---|---|---|
+| `isFaceOfObjectCreation` (CodeLaser/maddi#91) | a face of a created object, `oc:3.§$s` | `KEEPOCFACES` |
+| `isFaceOfConstant` (maddi-mod#158) | a face of a constant marker, `$_ce2.ownerType` | `EXPORTCONSTFACES` |
+| `goesRoundAFieldCycle` | a second read of the same field on a scope of the same type | `NOFIELDCYCLE` |
+| `readsAnImpossibleField` | a field read on a final-class scope that neither it nor a supertype declares | `KEEPIMPOSSIBLEFIELDS` |
+
+The last cannot use the field's owner: a translation that changes a field reference's scope re-owns the field to the
+new scope's type (`VariableTranslationMap`), so `c.raw` on a `final class Cls` reads a synthesized `Cls.raw`.
+`TestImpossibleFieldPaths` pins what is kept (an interface, a non-final class, a holder's field) and what is dropped.
+On guava it took TypeToken.getSubtype from ~0.6M work and an oscillating summary to ~0.15M and a stable one (2026-12-01).
+
 ## 7. Open shapes, in this vocabulary
 
 > Written when 15 link tests were still red; the suite has been green since 2026-07-18, so each shape
