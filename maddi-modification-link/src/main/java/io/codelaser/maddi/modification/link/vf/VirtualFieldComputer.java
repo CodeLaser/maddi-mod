@@ -388,6 +388,9 @@ public class VirtualFieldComputer {
                     .setInitializer(runtime.newEmptyExpression())
                     .computeAccess().commit();
             newType.builder().addField(fieldInfo);
+            // VFCANON, D1: a container carries its components' type parameters, whoever makes it (a translated or
+            // decoded one always did); #181's hiddenContentOfTypeParameters reads them
+            if (tp != null && CanonicalVirtuals.CONTAINER_TYPE_PARAMETERS) newType.builder().addOrSetTypeParameter(tp);
         }
         newType.builder().commit();
         return newType;

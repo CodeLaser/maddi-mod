@@ -66,13 +66,15 @@ public final class CanonicalVirtuals {
     public static final boolean UNIFIED = System.getenv("VFCANON") != null;
     // VFCANON parts, for bisecting: a comma-separated list of rules left out: origin (fields keep their origin),
     // container (containers keyed as before), tcontainer (translated containers keep their own form), reowned
-    // (re-owned fields keyed as before)
+    // (re-owned fields keyed as before), ctp (computed containers without type parameters)
     private static final java.util.Set<String> VFCANON_OFF = System.getenv("VFCANON_OFF") == null ? java.util.Set.of()
             : java.util.Set.of(System.getenv("VFCANON_OFF").split(","));
     private static final boolean KEEP_ORIGIN = VFCANON_OFF.contains("origin");
     private static final boolean KEEP_CONTAINER_ORIGIN = VFCANON_OFF.contains("container");
     private static final boolean KEEP_TRANSLATED_CONTAINER = VFCANON_OFF.contains("tcontainer");
     private static final boolean KEEP_REOWNED = VFCANON_OFF.contains("reowned");
+    // stage 1, D1: a computed container carries its components' type parameters (VFCANON_OFF=ctp leaves it out)
+    public static final boolean CONTAINER_TYPE_PARAMETERS = UNIFIED && !VFCANON_OFF.contains("ctp");
 
     private record Id(Object o) {
         @Override

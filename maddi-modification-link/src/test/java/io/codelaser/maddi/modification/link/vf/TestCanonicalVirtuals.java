@@ -45,6 +45,7 @@ public class TestCanonicalVirtuals extends CommonTest {
                 static class P { String s; }
                 static class C extends P { String s; }
                 static class D extends C { }
+                static class G<K> { K k; }
             }
             """;
 
@@ -135,6 +136,18 @@ public class TestCanonicalVirtuals extends CommonTest {
         } finally {
             CanonicalVirtuals.endAnalysis();
         }
+    }
+
+    @DisplayName("gated: a computed container carries its components' type parameters, as a translated one does")
+    @Test
+    public void computedContainerHasTypeParameters() {
+        assumeTrue(CanonicalVirtuals.CONTAINER_TYPE_PARAMETERS);
+        TypeInfo g = type(parse(), "G");
+        FieldInfo k = g.getFieldByName("k", true);
+        TypeInfo computed = VirtualFieldComputer.makeComputedContainer(runtime, g, "K", java.util.List.of(k));
+        assertEquals(g.typeParameters(), computed.typeParameters());
+        TypeInfo translated = VirtualFieldComputer.makeContainer(runtime, g, "K", java.util.List.of(k));
+        assertEquals(translated.typeParameters(), computed.typeParameters());
     }
 
     @DisplayName("gated: virtual fields whose types differ only in nullability are two objects")
