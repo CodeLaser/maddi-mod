@@ -27,6 +27,7 @@ import java.util.function.Supplier;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.info.TypeParameter;
+import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 
 /**
@@ -52,31 +53,26 @@ import io.codelaser.maddi.cst.api.type.ParameterizedType;
 public final class CanonicalVirtuals {
     private static final boolean OFF = System.getenv("NOCANONICALVF") != null;
     /**
-     * Gate {@code VFCANON}: one virtual field per owner, name and canonical type, whoever makes it (a computation or a
-     * translation). The canonical type ({@link #token}) ignores nullability and annotations only: an object keeps every
-     * part of its type that code reads. Containers keep their origin. Opt-in, and wrong for objects (they belong to
-     * equality): VFCANON_WILDCARD reads a wildcard as its bound, VFCANON_ROOT a type parameter as the topmost supertype
-     * parameter it is handed to unchanged.
+     * Gate {@code VFCANON}: one virtual field per owner, name and type, whoever makes it (a computation, a translation,
+     * a re-owning). The type is compared exactly (its {@code equals}: nullability, annotations and wildcards included,
+     * as code compares virtual field types with {@code equals}), and by the identity of every type it names
+     * ({@link #token}: a container's name is not unique). Only the origin is dropped. A computed container is keyed
+     * by what it is made of (its components' names and types, not their owners); a translated container whose
+     * components carry the names a computed one gives them is made as the computed one.
+     * <p>
+     * Looser rules (a wildcard as its bound, a type parameter as the supertype's it is handed to) were tried here
+     * and are wrong for objects: they belong to equality (docs/design/virtual-identity-plan.md, stage 3).
      */
     public static final boolean UNIFIED = System.getenv("VFCANON") != null;
-    // VFCANON parts, for bisecting: a comma-separated list of rules left out (origin, wildcard, root, nullable)
+    // VFCANON parts, for bisecting: a comma-separated list of rules left out: origin (fields keep their origin),
+    // container (containers keyed as before), tcontainer (translated containers keep their own form), reowned
+    // (re-owned fields keyed as before)
     private static final java.util.Set<String> VFCANON_OFF = System.getenv("VFCANON_OFF") == null ? java.util.Set.of()
             : java.util.Set.of(System.getenv("VFCANON_OFF").split(","));
     private static final boolean KEEP_ORIGIN = VFCANON_OFF.contains("origin");
-    // containers: computed ones keyed without their components' owners, translated ones made as computed ones when
-    // their components are named alike
     private static final boolean KEEP_CONTAINER_ORIGIN = VFCANON_OFF.contains("container");
-    // only the second half: translated containers keep their own form
     private static final boolean KEEP_TRANSLATED_CONTAINER = VFCANON_OFF.contains("tcontainer");
-    // (a) a wildcard as its bound: opt-in, VFCANON_WILDCARD. Merged objects then hand a caller a field typed '?' where
-    // it expects a type (an NPE in ShallowMethodLinkComputer.arraysAligned, langchain4j 2026-12-02). Like (b), it
-    // belongs to equality, not to the objects.
-    private static final boolean KEEP_WILDCARD = System.getenv("VFCANON_WILDCARD") == null
-                                                 || VFCANON_OFF.contains("wildcard");
-    // (b) a type parameter as its topmost supertype parameter: opt-in, VFCANON_ROOT. Merging objects that way hands a
-    // subtype a field typed with the supertype's parameter, which the translation maps (keyed by the subtype's own
-    // parameter) do not translate: 8 analyzer classes lost links (2026-12-02). It belongs to equality, not to objects.
-    private static final boolean KEEP_TP = System.getenv("VFCANON_ROOT") == null || VFCANON_OFF.contains("root");
+    private static final boolean KEEP_REOWNED = VFCANON_OFF.contains("reowned");
 
     private record Id(Object o) {
         @Override
@@ -105,11 +101,16 @@ public final class CanonicalVirtuals {
     private record ReownedKey(Id field, Id owner) {
     }
 
-    // VFCANON: no origin, the type by its canonical token
-    private record UnifiedFieldKey(Id owner, String name, String type) {
+    // VFCANON: no origin; the type exactly (equals) and by the identity of the types it names (token)
+    private record UnifiedFieldKey(Id owner, String name, String token, ParameterizedType type) {
     }
 
-    private record UnifiedContainerKey(char kind, Id enclosing, String name, List<String> components) {
+    // a component: its name and token, and its type exactly where the container keeps it (null: a type parameter's,
+    // which the container makes anew)
+    private record Component(String nameAndToken, ParameterizedType type) {
+    }
+
+    private record UnifiedContainerKey(char kind, Id enclosing, String name, List<Component> components) {
     }
 
     private record ContainerKey(char kind, Id enclosing, String name, List<FieldKey> components) {
@@ -131,7 +132,6 @@ public final class CanonicalVirtuals {
     private static final Map<Id, Integer> SYNTHETIC_IDS = new ConcurrentHashMap<>();
     private static final java.util.concurrent.atomic.AtomicInteger SYNTHETIC_COUNTER =
             new java.util.concurrent.atomic.AtomicInteger();
-    private static final Map<Id, TypeParameter> ROOTS = new ConcurrentHashMap<>();
 
     private static final java.util.concurrent.atomic.AtomicInteger ANALYSES = new java.util.concurrent.atomic.AtomicInteger();
 
@@ -150,7 +150,6 @@ public final class CanonicalVirtuals {
             VirtualNameCensus.report();
             CACHE.clear();
             SYNTHETIC_IDS.clear();
-            ROOTS.clear();
             while (QUEUE.poll() != null) {
                 // drained: the entries they belonged to are gone
             }
@@ -198,17 +197,23 @@ public final class CanonicalVirtuals {
      * changes a field reference's scope re-owns its field to the scope's type, and withOwner makes a new field each time:
      * on fernflower 16M of them, 255k still live at the end of the analysis, each a distinct object under equal link
      * ends (2026-11-13). Every field, not only a virtual one, as every field is re-owned there.
+     * <p>
+     * VFCANON: a virtual field re-owned is the virtual field of that name and type on its new owner, made as a
+     * computation makes it ({@link VirtualFieldComputer#newFieldKeepName}), so that the object does not depend on
+     * which came first. A real field stays keyed by its declaration: two declarations of one name and type (one hiding
+     * the other) are two fields on any owner.
      */
-    public static FieldInfo reowned(FieldInfo field, TypeInfo newOwner) {
+    public static FieldInfo reowned(Runtime runtime, FieldInfo field, TypeInfo newOwner) {
         if (!active() || field.owner() == newOwner) return field.withOwner(newOwner);
-        // VFCANON: a field re-owned is the field of that name and type on its new owner, however often and from
-        // wherever it was re-owned; a virtual one is the one made there directly, a real one a key of its own
-        Object key = UNIFIED && !VFCANON_OFF.contains("reowned")
-                ? (field.name().startsWith(VirtualFieldComputer.VF_CHAR)
-                ? new UnifiedFieldKey(new Id(newOwner), field.name(), token(field.type()))
-                : new UnifiedFieldKey(new Id(newOwner), "real " + field.name(), token(field.type())))
-                : new ReownedKey(new Id(field), new Id(newOwner));
-        FieldInfo r = get(key, () -> field.withOwner(newOwner));
+        FieldInfo r;
+        if (UNIFIED && !KEEP_REOWNED && field.name().startsWith(VirtualFieldComputer.VF_CHAR)) {
+            String name = field.name();
+            ParameterizedType type = field.type();
+            r = get(new UnifiedFieldKey(new Id(newOwner), name, token(type), type),
+                    () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, newOwner));
+        } else {
+            r = get(new ReownedKey(new Id(field), new Id(newOwner)), () -> field.withOwner(newOwner));
+        }
         if (VirtualNameCensus.ON) VirtualNameCensus.field('R', r);
         return r;
     }
@@ -216,7 +221,7 @@ public final class CanonicalVirtuals {
     private static FieldInfo field(char kind, TypeInfo owner, String name, ParameterizedType type,
                                    Supplier<FieldInfo> make) {
         if (!active()) return make.get();
-        Object key = UNIFIED ? new UnifiedFieldKey(new Id(owner), (KEEP_ORIGIN ? kind + ":" : "") + name, token(type))
+        Object key = UNIFIED ? new UnifiedFieldKey(new Id(owner), (KEEP_ORIGIN ? kind + ":" : "") + name, token(type), type)
                 : new FieldKey(kind, new Id(owner), name, TypeKey.of(type));
         FieldInfo r = get(key, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
@@ -230,10 +235,12 @@ public final class CanonicalVirtuals {
         if (UNIFIED) {
             // a computed container makes its fields from the components' types alone (their names follow): the
             // components' owners are not part of it; a translated one adopts the components themselves
-            List<String> parts = components.stream()
+            List<Component> parts = components.stream()
                     .map(fi -> kind == 'C' && !KEEP_CONTAINER_ORIGIN
-                            ? VirtualFieldComputer.computedComponentName(fi) + ":" + token(fi.type())
-                            : fi.name() + ":" + ownerToken(fi.owner()) + ":" + token(fi.type()))
+                            ? new Component(VirtualFieldComputer.computedComponentName(fi) + ":" + token(fi.type()),
+                            fi.type().typeParameter() == null ? fi.type() : null)
+                            : new Component(fi.name() + ":" + ownerToken(fi.owner()) + ":" + token(fi.type()),
+                            fi.type()))
                     .toList();
             key = new UnifiedContainerKey(kind, new Id(enclosing), name, parts);
         } else {
@@ -254,10 +261,9 @@ public final class CanonicalVirtuals {
     }
 
     /**
-     * The canonical form of a type, as a key (VFCANON): no nullability, no annotations; a wildcard is its bound
-     * ({@code ?} is Object); a type's type parameter is the topmost supertype parameter it is handed to unchanged
-     * ({@code E} of {@code RegularImmutableAsList} is {@code E} of {@code ImmutableAsList}, ...); a method's type
-     * parameter is itself; a synthetic type (a container) is a number of its own, as its name is not unique.
+     * The identity of the types a type names, as a key part (VFCANON), next to the type itself: a type parameter is
+     * its owner (a type or a method) and index, a synthetic type (a container) a number of its own, as its name is
+     * not unique. Nullability and annotations are left to the type's equals.
      */
     static String token(ParameterizedType pt) {
         StringBuilder sb = new StringBuilder();
@@ -267,17 +273,16 @@ public final class CanonicalVirtuals {
 
     private static void append(StringBuilder sb, ParameterizedType pt) {
         TypeParameter tp = pt.typeParameter();
-        if (KEEP_WILDCARD && pt.wildcard() != null) sb.append(pt.wildcard()).append(' ');
+        if (pt.wildcard() != null) sb.append(pt.wildcard()).append(' ');
         if (tp != null) {
-            TypeParameter root = KEEP_TP ? tp : root(tp);
-            if (root.getOwner().isLeft()) {
-                appendTypeInfo(sb, root.getOwner().getLeft());
+            if (tp.getOwner().isLeft()) {
+                appendTypeInfo(sb, tp.getOwner().getLeft());
             } else {
-                sb.append(root.getOwner().getRight().fullyQualifiedName());
+                sb.append(tp.getOwner().getRight().fullyQualifiedName());
             }
-            sb.append(':').append(root.getIndex());
+            sb.append(':').append(tp.getIndex());
         } else if (pt.typeInfo() == null) {
-            sb.append(KEEP_WILDCARD ? "?" : "java.lang.Object");
+            sb.append('?');
         } else {
             appendTypeInfo(sb, pt.typeInfo());
             List<ParameterizedType> parameters = pt.parameters();
@@ -300,39 +305,6 @@ public final class CanonicalVirtuals {
         } else {
             sb.append(ti.fullyQualifiedName());
         }
-    }
-
-    // a type's type parameter handed on unchanged to a supertype ('class B<E> extends A<E>') is that supertype's;
-    // the parent class first, then the interfaces in declaration order
-    private static TypeParameter root(TypeParameter tp) {
-        if (!tp.getOwner().isLeft()) return tp;
-        return ROOTS.computeIfAbsent(new Id(tp), _ -> {
-            TypeParameter current = tp;
-            java.util.Set<TypeInfo> seen = new java.util.HashSet<>();
-            outer:
-            while (current.getOwner().isLeft() && seen.add(current.getOwner().getLeft())) {
-                TypeInfo owner = current.getOwner().getLeft();
-                List<ParameterizedType> supers = new java.util.ArrayList<>();
-                if (owner.parentClass() != null) supers.add(owner.parentClass());
-                supers.addAll(owner.interfacesImplemented());
-                for (ParameterizedType st : supers) {
-                    TypeInfo sti = st.typeInfo();
-                    if (sti == null) continue;
-                    List<ParameterizedType> ps = st.parameters();
-                    List<TypeParameter> formals = sti.typeParameters();
-                    for (int i = 0; i < ps.size() && i < formals.size(); i++) {
-                        ParameterizedType p = ps.get(i);
-                        if (p.typeParameter() == current && p.arrays() == 0
-                            && p.wildcard() == null) {
-                            current = formals.get(i);
-                            continue outer;
-                        }
-                    }
-                }
-                break;
-            }
-            return current;
-        });
     }
 
     @SuppressWarnings("unchecked")

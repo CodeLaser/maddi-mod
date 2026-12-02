@@ -380,8 +380,7 @@ public class VirtualFieldComputer {
         for (FieldInfo fi : hiddenContentComponents) {
             TypeParameter tp = fi.type().typeParameter();
             int arrays = fi.type().arrays();
-            FieldInfo fieldInfo = runtime.newFieldInfo(VF_CHAR + (tp == null ? "$" : hiddenContentBaseName(tp.simpleName()))
-                                                       + "s".repeat(arrays), false,
+            FieldInfo fieldInfo = runtime.newFieldInfo(computedComponentName(fi), false,
                     tp == null ? fi.type().copyWithArrays(arrays)
                             : runtime.newParameterizedType(tp, arrays, null), newType);
             fieldInfo.builder().addFieldModifier(runtime.fieldModifierFinal())

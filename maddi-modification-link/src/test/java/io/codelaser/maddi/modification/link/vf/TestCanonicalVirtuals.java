@@ -1,0 +1,152 @@
+/*
+ * maddi: a modification analyzer for duplication detection and immutability.
+ * Copyright 2020-2026, CodeLaser BV, https://github.com/CodeLaser/maddi
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.codelaser.maddi.modification.link.vf;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import io.codelaser.maddi.cst.api.info.FieldInfo;
+import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.api.type.NullableState;
+import io.codelaser.maddi.cst.api.type.ParameterizedType;
+import io.codelaser.maddi.modification.link.CommonTest;
+
+/**
+ * One object per definition (docs/design/virtual-identity-plan.md, stage 0). The tests marked gated hold only under
+ * {@code VFCANON} and are skipped without it; the others hold either way.
+ */
+public class TestCanonicalVirtuals extends CommonTest {
+
+    @Language("java")
+    private static final String INPUT = """
+            package a.b;
+            class X {
+                static class P { String s; }
+                static class C extends P { String s; }
+                static class D extends C { }
+            }
+            """;
+
+    private TypeInfo x;
+
+    // P
+    private TypeInfo parse() {
+        x = javaInspector.parse("a.b.X", INPUT);
+        return type(x, "P");
+    }
+
+    private TypeInfo type(TypeInfo any, String simpleName) {
+        return x.subTypes().stream().filter(t -> simpleName.equals(t.simpleName())).findFirst().orElseThrow();
+    }
+
+    @DisplayName("two real fields of one name and type, one hiding the other, stay two on a third owner")
+    @Test
+    public void realFieldsKeepTheirDeclaration() {
+        TypeInfo p = parse();
+        TypeInfo c = type(p, "C");
+        TypeInfo d = type(p, "D");
+        FieldInfo ps = p.getFieldByName("s", true);
+        FieldInfo cs = c.getFieldByName("s", true);
+        CanonicalVirtuals.beginAnalysis();
+        try {
+            FieldInfo psOnD = CanonicalVirtuals.reowned(runtime, ps, d);
+            FieldInfo csOnD = CanonicalVirtuals.reowned(runtime, cs, d);
+            assertNotSame(psOnD, csOnD);
+            assertSame(psOnD, CanonicalVirtuals.reowned(runtime, ps, d));
+            assertSame(d, psOnD.owner());
+        } finally {
+            CanonicalVirtuals.endAnalysis();
+        }
+    }
+
+    @DisplayName("gated: a computed and a translated virtual field of one owner, name and type are one object")
+    @Test
+    public void computedAndTranslatedAreOne() {
+        assumeTrue(CanonicalVirtuals.UNIFIED);
+        TypeInfo d = type(parse(), "D");
+        ParameterizedType string = runtime.stringParameterizedType();
+        CanonicalVirtuals.beginAnalysis();
+        try {
+            FieldInfo computed = CanonicalVirtuals.field(d, "§x", string,
+                    () -> VirtualFieldComputer.newFieldKeepName(runtime, "§x", string, d));
+            FieldInfo translated = CanonicalVirtuals.translatedField(d, "§x", string,
+                    () -> VirtualFieldComputer.newTranslatedField(runtime, "§x", string, d));
+            assertSame(computed, translated);
+        } finally {
+            CanonicalVirtuals.endAnalysis();
+        }
+    }
+
+    @DisplayName("gated: a re-owned virtual field is the one made on its new owner, whichever comes first")
+    @Test
+    public void reownedVirtualIsTheDirectOne() {
+        assumeTrue(CanonicalVirtuals.UNIFIED);
+        TypeInfo p = parse();
+        TypeInfo d = type(p, "D");
+        ParameterizedType string = runtime.stringParameterizedType();
+        CanonicalVirtuals.beginAnalysis();
+        try {
+            // re-owned first, then made directly
+            FieldInfo onP1 = CanonicalVirtuals.field(p, "§y", string,
+                    () -> VirtualFieldComputer.newFieldKeepName(runtime, "§y", string, p));
+            FieldInfo reowned1 = CanonicalVirtuals.reowned(runtime, onP1, d);
+            FieldInfo direct1 = CanonicalVirtuals.field(d, "§y", string,
+                    () -> VirtualFieldComputer.newFieldKeepName(runtime, "§y", string, d));
+            assertSame(reowned1, direct1);
+            assertSame(d, reowned1.owner());
+
+            // made directly first, then re-owned
+            FieldInfo direct2 = CanonicalVirtuals.field(d, "§z", string,
+                    () -> VirtualFieldComputer.newFieldKeepName(runtime, "§z", string, d));
+            FieldInfo onP2 = CanonicalVirtuals.field(p, "§z", string,
+                    () -> VirtualFieldComputer.newFieldKeepName(runtime, "§z", string, p));
+            assertSame(direct2, CanonicalVirtuals.reowned(runtime, onP2, d));
+
+            // either order gives a field made the same way: no modifiers taken over from the source
+            assertEquals(direct2.modifiers(), reowned1.modifiers());
+            assertEquals(direct2.isFinal(), reowned1.isFinal());
+        } finally {
+            CanonicalVirtuals.endAnalysis();
+        }
+    }
+
+    @DisplayName("gated: virtual fields whose types differ only in nullability are two objects")
+    @Test
+    public void nullabilityIsPartOfTheKey() {
+        assumeTrue(CanonicalVirtuals.UNIFIED);
+        TypeInfo d = type(parse(), "D");
+        ParameterizedType string = runtime.stringParameterizedType();
+        ParameterizedType nullableString = string.withNullable(NullableState.NULLABLE);
+        CanonicalVirtuals.beginAnalysis();
+        try {
+            FieldInfo a = CanonicalVirtuals.field(d, "§w", string,
+                    () -> VirtualFieldComputer.newFieldKeepName(runtime, "§w", string, d));
+            FieldInfo b = CanonicalVirtuals.field(d, "§w", nullableString,
+                    () -> VirtualFieldComputer.newFieldKeepName(runtime, "§w", nullableString, d));
+            assertNotSame(a, b);
+        } finally {
+            CanonicalVirtuals.endAnalysis();
+        }
+    }
+}
