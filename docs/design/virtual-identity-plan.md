@@ -1,6 +1,6 @@
 # Identity of virtual fields and containers: execution plan
 
-Written 2026-12-02. Status: stages 0-6 not started; the gate `VFCANON` exists and is off by default.
+Written 2026-12-02. Status: stage 0 done (2026-12-02); stages 1-6 not started. The gate `VFCANON` is off by default.
 
 ## The problem
 
@@ -56,6 +56,16 @@ not. They come first.
    re-owning.
 
 Exit: tier 1 clean, and three gated langchain4j runs give identical output (order dependence).
+
+Done 2026-12-02 (maddi-mod 6212b660, b418fd58). Item 3: the link module reads no type nullability or annotations
+directly, but compares virtual field types with `equals` (`LinkFunctionalInterface`, `LinkMethodCall`,
+`ExpandSlice`), so the key holds the type exactly next to the token; only the origin is dropped. The wildcard and
+root rules are gone. A re-owned copy re-owned again is traced to its declaration (keyed by the copy, a chain made a
+field per step: up to 3222 objects for one name). Tier 1: suites clean, langchain4j A/B 0 lines, three gated runs
+identical. langchain4j definition names with more than one object: ungated ~650, gate before stage 0 283, after 348.
+The rest are distinct declarations of one name re-owned to one owner (29 `Filter` implementations' `key`), and
+virtual fields whose types differ in nullability: real-field name sharing is outside this plan (real fields stay on
+names), but it is the same defect for real fields and worth an issue of its own.
 
 ## Stage 1: one container form
 
