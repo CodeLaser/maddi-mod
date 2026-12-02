@@ -324,6 +324,11 @@ certifying the `Info` family.
   not a container, since the first parameter is frequently `@Modified`.
 - **`@Singleton`**: recognized via a single static field with static construction, or a precondition on the constructor
   using a private static boolean.
+- All three are **computed** by `UtilityClassPass` after the main analysis (CodeLaser/maddi-mod#78), over the classes
+  nobody but they themselves instantiate (all constructors private and not extended, a Kotlin `object`, a Kotlin file
+  facade): one self-created instance with state or used as a value is a singleton, otherwise a utility class; no
+  instance is an extension class in the extension shape, otherwise a utility class. The precondition mechanism is not
+  detected. An authored annotation is a contract and wins; the guard reports one the computation does not uphold.
 
 ## Mapping to the code
 
@@ -386,7 +391,7 @@ Written by `AnnotationToProperty.annotationsToMap` on the contract side; compute
 is a **decided FALSE**.
 
 Also: `@ImmutableContainer` sets *two* properties (immutable + container); `@UtilityClass` sets three
-(`IMMUTABLE`, `INDEPENDENT`, `UTILITY_CLASS`); `@Modified` maps to `UNMODIFIED_* = from(isAbsent)`; `@FinalFields` maps
+(`IMMUTABLE`, `INDEPENDENT`, `UTILITY_CLASS`), `@ExtensionClass(of=E.class)` those and `EXTENSION_CLASS` = {E}; `@Modified` maps to `UNMODIFIED_* = from(isAbsent)`; `@FinalFields` maps
 to `IMMUTABLE_* = FINAL_FIELDS`; and when no independence annotation is present on a type,
 `simpleComputeIndependent(typeInfo, immutable)` derives it from the immutability value.
 

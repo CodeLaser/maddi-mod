@@ -659,6 +659,12 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             var pass = new NullabilityPass(policy);
             NullabilityPass.write(pass.go(analysisOrder));
         }
+        // @UtilityClass, @Singleton, @ExtensionClass (CodeLaser/maddi-mod#78): one-shot, over the converged
+        // immutability and nullability verdicts; adds properties nothing in the analysis reads
+        feed(f -> f.stage("utility classes"));
+        List<Message> utilityClassViolations = UtilityClassPass.write(new UtilityClassPass().go(analysisOrder),
+                analysisOrder);
+        if (configuration.guardContracts()) guardMessages.addAll(utilityClassViolations);
         if (configuration.ownership()) {
             // the feed the analysis ended with, stored for an incremental run to start from (#131)
             if (lastOwnershipFeed != null) lastOwnershipFeed.write(analysisOrder);

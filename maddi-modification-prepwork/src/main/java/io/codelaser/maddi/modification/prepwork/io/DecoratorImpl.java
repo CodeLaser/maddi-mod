@@ -33,6 +33,8 @@ import io.codelaser.maddi.annotation.rare.AllowsInterrupt;
 import io.codelaser.maddi.annotation.rare.Finalizer;
 import io.codelaser.maddi.annotation.rare.IgnoreModifications;
 import io.codelaser.maddi.annotation.rare.StaticSideEffects;
+import io.codelaser.maddi.annotation.type.ExtensionClass;
+import io.codelaser.maddi.annotation.type.Singleton;
 import io.codelaser.maddi.annotation.type.UtilityClass;
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.analysis.PropertyValueMap;
@@ -78,6 +80,8 @@ public class DecoratorImpl implements Qualification.Decorator {
     private final AnnotationExpression finalAnnotation;
     private final AnnotationExpression containerAnnotation;
     private final AnnotationExpression utilityClassAnnotation;
+    private final AnnotationExpression singletonAnnotation;
+    private final TypeInfo extensionClassTi;
     private final AnnotationExpression allowInterruptAnnotation;
     private final AnnotationExpression finalizerAnnotation;
     private final AnnotationExpression staticSideEffectsAnnotation;
@@ -135,6 +139,9 @@ public class DecoratorImpl implements Qualification.Decorator {
         this.translationMap = translationMap;
         TypeInfo utilityClassTi = runtime.getFullyQualified(UtilityClass.class, true, sourceSetOfRequest);
         utilityClassAnnotation = runtime.newAnnotationExpressionBuilder().setTypeInfo(utilityClassTi).build();
+        singletonAnnotation = runtime.newAnnotationExpressionBuilder()
+                .setTypeInfo(runtime.getFullyQualified(Singleton.class, true, sourceSetOfRequest)).build();
+        extensionClassTi = runtime.getFullyQualified(ExtensionClass.class, true, sourceSetOfRequest);
         TypeInfo ignoreModsTi = runtime.getFullyQualified(IgnoreModifications.class, true, sourceSetOfRequest);
         ignoreModifications = runtime.newAnnotationExpressionBuilder().setTypeInfo(ignoreModsTi).build();
         TypeInfo allowInterruptTi = runtime.getFullyQualified(AllowsInterrupt.class, true, sourceSetOfRequest);
@@ -201,6 +208,8 @@ public class DecoratorImpl implements Qualification.Decorator {
         Property propertyNullability = null;
         PropertyValueMap analysis = info.analysis();
         Property propertyUtilityClass = null;
+        Property propertySingleton = null;
+        TypeInfo extensionOf = null; // EXTENSION_CLASS: @ExtensionClass(of=E.class) in place of @UtilityClass
         Property propertyIgnoreModifications = null;
         Property propertyStaticSideEffects = null;
         Property propertyAllowInterrupt = null;
@@ -306,14 +315,21 @@ public class DecoratorImpl implements Qualification.Decorator {
             case TypeInfo typeInfo -> {
                 immutable = analysis.getOrDefault(IMMUTABLE_TYPE, MUTABLE);
                 independent = nonTrivialIndependentType(analysis.getOrDefault(INDEPENDENT_TYPE, DEPENDENT), immutable);
+                // only the most specific: @ExtensionClass, else @UtilityClass, else @Immutable/@Independent
+                // (CodeLaser/maddi-mod#78)
                 boolean utilityClass = analysis.getOrDefault(UTILITY_CLASS, FALSE).isTrue();
-                if (utilityClass) {
+                Set<TypeInfo> extensionClass = analysis.getOrDefault(EXTENSION_CLASS,
+                        ValueImpl.SetOfTypeInfoImpl.EMPTY).typeInfoSet();
+                if (extensionClass.size() == 1) {
+                    extensionOf = extensionClass.iterator().next();
+                } else if (utilityClass) {
                     propertyUtilityClass = UTILITY_CLASS;
                 } else {
                     propertyImmutable = IMMUTABLE_TYPE;
                     propertyIndependent = INDEPENDENT_TYPE;
                 }
                 propertyContainer = analysis.getOrDefault(CONTAINER_TYPE, FALSE).isTrue() ? CONTAINER_TYPE : null;
+                propertySingleton = analysis.getOrDefault(SINGLETON, FALSE).isTrue() ? SINGLETON : null;
                 eventuallyImmutable = analysis.getOrDefault(EVENTUALLY_IMMUTABLE_TYPE,
                         ValueImpl.EventuallyImmutableImpl.NOT_EVENTUAL);
             }
@@ -469,6 +485,17 @@ public class DecoratorImpl implements Qualification.Decorator {
         if (propertyUtilityClass != null) {
             importsNeeded.add(UtilityClass.class);
             list.add(new AnnotationProperty(utilityClassAnnotation, propertyUtilityClass));
+        }
+        if (extensionOf != null) {
+            importsNeeded.add(ExtensionClass.class);
+            AnnotationExpression ec = runtime.newAnnotationExpressionBuilder().setTypeInfo(extensionClassTi)
+                    .addKeyValuePair("of", runtime.newClassExpressionBuilder(extensionOf.asSimpleParameterizedType())
+                            .build()).build();
+            list.add(new AnnotationProperty(ec, EXTENSION_CLASS));
+        }
+        if (propertySingleton != null) {
+            importsNeeded.add(Singleton.class);
+            list.add(new AnnotationProperty(singletonAnnotation, propertySingleton));
         }
         if (propertyFinalizer != null) {
             importsNeeded.add(Finalizer.class);

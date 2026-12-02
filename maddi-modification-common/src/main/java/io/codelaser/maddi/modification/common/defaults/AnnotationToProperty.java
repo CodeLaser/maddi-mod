@@ -37,6 +37,8 @@ import io.codelaser.maddi.annotation.rare.AllowsInterrupt;
 import io.codelaser.maddi.annotation.rare.Finalizer;
 import io.codelaser.maddi.annotation.rare.IgnoreModifications;
 import io.codelaser.maddi.annotation.rare.StaticSideEffects;
+import io.codelaser.maddi.annotation.type.ExtensionClass;
+import io.codelaser.maddi.annotation.type.Singleton;
 import io.codelaser.maddi.annotation.type.UtilityClass;
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.analysis.Value;
@@ -155,6 +157,8 @@ class AnnotationToProperty {
         Value.GetSetEquivalent getSetEquivalent = null;
         Value.CommutableData commutableData = null;
         Value.Bool utilityClass = null;
+        Value.Bool singleton = null; // CodeLaser/maddi-mod#78
+        Value.SetOfTypeInfo extensionClass = null;
         Value.Bool unmodifiableView = null; // CodeLaser/maddi-mod#52
         // eventual immutability (road to immutability §060): the mark label of @Immutable(after=) etc. on a type,
         // of @Final(after=)/@NotModified(after=) on a field, and the @Mark/@Only/@TestMark family on a method
@@ -342,6 +346,16 @@ class AnnotationToProperty {
                 immutable = ValueImpl.ImmutableImpl.IMMUTABLE;
                 independent = ValueImpl.IndependentImpl.INDEPENDENT;
                 utilityClass = valueForTrue;
+            } else if (ExtensionClass.class.getCanonicalName().equals(fqn)) {
+                // an extension class is a utility class (road to immutability §120)
+                immutable = ValueImpl.ImmutableImpl.IMMUTABLE;
+                independent = ValueImpl.IndependentImpl.INDEPENDENT;
+                utilityClass = valueForTrue;
+                TypeInfo of = isAbsent ? null : ae.extractTypeInfo("of");
+                extensionClass = of == null ? ValueImpl.SetOfTypeInfoImpl.EMPTY
+                        : new ValueImpl.SetOfTypeInfoImpl(Set.of(of));
+            } else if (Singleton.class.getCanonicalName().equals(fqn)) {
+                singleton = valueForTrue;
             } else if (AllowsInterrupt.class.getCanonicalName().equals(fqn)) {
                 allowInterrupt = valueForTrue;
             } else if (Finalizer.class.getCanonicalName().equals(fqn)) {
@@ -373,6 +387,8 @@ class AnnotationToProperty {
             }
             if (container != null) map.put(PropertyImpl.CONTAINER_TYPE, container);
             if (utilityClass != null) map.put(PropertyImpl.UTILITY_CLASS, utilityClass);
+            if (singleton != null) map.put(PropertyImpl.SINGLETON, singleton);
+            if (extensionClass != null) map.put(PropertyImpl.EXTENSION_CLASS, extensionClass);
             return map;
         }
         if (info instanceof MethodInfo) {
