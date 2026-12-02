@@ -1,0 +1,91 @@
+package io.codelaser.maddi.modification.analyzer.nullability;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.Test;
+
+/**
+ * CodeLaser/maddi-mod#88: a whole object's null reaches values that are linked only to its contents. guava's
+ * MinMaxPriorityQueue.removeAndGet: 'removeAt' may return a null MoveDesc; 'value' is not that return, it shares an
+ * element of 'queue' with the MoveDesc's fields; MoveDesc's 'r' receives 'changes.replaced' only where 'changes' is
+ * not null.
+ */
+public class TestWholeObjectNull extends NullabilityFixtures {
+
+    @Language("java")
+    private static final String INPUT = """
+            package a.b;
+            import static java.util.Objects.requireNonNull;
+            class Q<E> {
+              static class MoveDesc<E> { final E toTrickle; final E replaced; MoveDesc(E t, E r) { toTrickle = t; replaced = r; } }
+              private Object[] queue;
+              private int size;
+              E elementData(int index) { return (E) requireNonNull(queue[index]); }
+              boolean isEmpty() { return size == 0; }
+              public E poll() { return isEmpty() ? null : removeAndGet(0); }
+              public E removeLast() { return removeAndGet(size - 1); }
+              private E removeAndGet(int index) {
+                E value = elementData(index);
+                removeAt(index);
+                return value;
+              }
+              private MoveDesc<E> removeAt(int index) {
+                size--;
+                if (size == index) { queue[size] = null; return null; }
+                E actualLastElement = elementData(size);
+                E toTrickle = elementData(size);
+                queue[size] = null;
+                MoveDesc<E> changes = fillHole(index, toTrickle);
+                if (index > 3) {
+                  if (changes == null) return new MoveDesc<>(actualLastElement, toTrickle);
+                  else return new MoveDesc<>(actualLastElement, changes.replaced);
+                }
+                return changes;
+              }
+              private MoveDesc<E> fillHole(int index, E toTrickle) {
+                if (index == 0) return null;
+                queue[index] = toTrickle;
+                return new MoveDesc<>(toTrickle, toTrickle);
+              }
+            }
+            """;
+
+    @Test
+    public void test() {
+        Report report = run("a.b.Q", INPUT);
+        String verdicts = verdicts(report);
+        // a type variable no null reaches prints as 'E!', the instantiation's own state
+        assertEquals("E!", verdict(verdicts, "<init>(1:r)"), verdicts + "\n" + explain(report));
+        assertEquals("E!", verdict(verdicts, "replaced"), verdicts);
+        assertEquals("MoveDesc<E!>?", verdict(verdicts, "removeAt()"), verdicts);
+        assertEquals("MoveDesc<E!>?", verdict(verdicts, "fillHole()"), verdicts);
+        assertEquals("E!", verdict(verdicts, "removeAndGet()"), verdicts);
+        assertEquals("E?", verdict(verdicts, "poll()"), verdicts);
+    }
+
+    @Language("java")
+    private static final String CONTROLS = """
+            package a.b;
+            class C<E> {
+              private Object[] data = new Object[4];
+              void clear(int i) { data[i] = null; }
+              E get(int i) { return (E) data[i]; }
+              static <T> T[] cleared(T[] a) { a[0] = null; return a; }
+            }
+            """;
+
+    // the array's own elements keep the null, and so does every read of them and the array returned
+    @Test
+    public void controls() {
+        String verdicts = verdicts(run("a.b.C", CONTROLS));
+        assertEquals("Object?[]", verdict(verdicts, "data"), verdicts);
+        assertEquals("E?", verdict(verdicts, "get()"), verdicts);
+        assertEquals("T?[]", verdict(verdicts, "cleared()"), verdicts);
+    }
+
+    private static String verdict(String verdicts, String name) {
+        return verdicts.lines().filter(l -> l.startsWith(name + ": ")).findFirst().orElseThrow()
+                .substring(name.length() + 2);
+    }
+}

@@ -140,8 +140,20 @@ final class Seeds {
         mi.methodBody().visit(e -> {
             if (e instanceof Lambda) return false;
             if (e instanceof NullConstant nc) nullOwners.put(nc, mi);
+            if (e instanceof Assignment a && a.variableTarget() instanceof DependentVariable dv
+                && NonNullFacts.unwrap(a.value()) instanceof NullConstant nc) {
+                arrayElementNulls.put(nc, dv.arrayVariable());
+            }
             return true;
         });
+    }
+
+    // null literals stored into an array element ('queue[size] = null'), with the array: MethodWalker (#88)
+    private final Map<Expression, Variable> arrayElementNulls = new IdentityHashMap<>();
+
+    // the array whose element this null literal is stored into; null when it is not such a store
+    Variable arrayOfElementNull(Expression nullConstant) {
+        return arrayElementNulls.get(nullConstant);
     }
 
     /*
