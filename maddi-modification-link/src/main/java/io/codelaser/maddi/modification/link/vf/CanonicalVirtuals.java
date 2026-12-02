@@ -53,15 +53,20 @@ public final class CanonicalVirtuals {
     private static final boolean OFF = System.getenv("NOCANONICALVF") != null;
     /**
      * Gate {@code VFCANON}: one virtual field per owner, name and canonical type, whoever makes it (a computation or a
-     * translation). The canonical type ({@link #token}) ignores nullability and annotations, reads a wildcard as its
-     * bound, so that the fields that print alike and mean one thing are one object. Containers keep their origin. A type
-     * parameter stays itself (VFCANON_ROOT: the topmost supertype parameter it is handed to unchanged).
+     * translation). The canonical type ({@link #token}) ignores nullability and annotations only: an object keeps every
+     * part of its type that code reads. Containers keep their origin. Opt-in, and wrong for objects (they belong to
+     * equality): VFCANON_WILDCARD reads a wildcard as its bound, VFCANON_ROOT a type parameter as the topmost supertype
+     * parameter it is handed to unchanged.
      */
     public static final boolean UNIFIED = System.getenv("VFCANON") != null;
     // VFCANON parts, for bisecting: a comma-separated list of rules left out (origin, wildcard, root, nullable)
     private static final String VFCANON_OFF = System.getenv("VFCANON_OFF") == null ? "" : System.getenv("VFCANON_OFF");
     private static final boolean KEEP_ORIGIN = VFCANON_OFF.contains("origin");
-    private static final boolean KEEP_WILDCARD = VFCANON_OFF.contains("wildcard");
+    // (a) a wildcard as its bound: opt-in, VFCANON_WILDCARD. Merged objects then hand a caller a field typed '?' where
+    // it expects a type (an NPE in ShallowMethodLinkComputer.arraysAligned, langchain4j 2026-12-02). Like (b), it
+    // belongs to equality, not to the objects.
+    private static final boolean KEEP_WILDCARD = System.getenv("VFCANON_WILDCARD") == null
+                                                 || VFCANON_OFF.contains("wildcard");
     // (b) a type parameter as its topmost supertype parameter: opt-in, VFCANON_ROOT. Merging objects that way hands a
     // subtype a field typed with the supertype's parameter, which the translation maps (keyed by the subtype's own
     // parameter) do not translate: 8 analyzer classes lost links (2026-12-02). It belongs to equality, not to objects.
