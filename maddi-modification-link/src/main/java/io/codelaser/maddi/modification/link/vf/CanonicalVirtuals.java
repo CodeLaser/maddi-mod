@@ -66,7 +66,8 @@ public final class CanonicalVirtuals {
     public static final boolean UNIFIED = System.getenv("VFCANON") != null;
     // VFCANON parts, for bisecting: a comma-separated list of rules left out: origin (fields keep their origin),
     // container (containers keyed as before), tcontainer (translated containers keep their own form), reowned
-    // (re-owned fields keyed as before), ctp (computed containers without type parameters)
+    // (re-owned fields keyed as before), ctp (computed containers without type parameters), own (translated
+    // containers adopt their components)
     private static final java.util.Set<String> VFCANON_OFF = System.getenv("VFCANON_OFF") == null ? java.util.Set.of()
             : java.util.Set.of(System.getenv("VFCANON_OFF").split(","));
     private static final boolean KEEP_ORIGIN = VFCANON_OFF.contains("origin");
@@ -75,6 +76,8 @@ public final class CanonicalVirtuals {
     private static final boolean KEEP_REOWNED = VFCANON_OFF.contains("reowned");
     // stage 1, D1: a computed container carries its components' type parameters (VFCANON_OFF=ctp leaves it out)
     public static final boolean CONTAINER_TYPE_PARAMETERS = UNIFIED && !VFCANON_OFF.contains("ctp");
+    // stage 1, D1: a translated container has fields of its own, not the components it is given (VFCANON_OFF=own)
+    public static final boolean OWN_CONTAINER_FIELDS = UNIFIED && !VFCANON_OFF.contains("own");
 
     private record Id(Object o) {
         @Override
@@ -254,8 +257,8 @@ public final class CanonicalVirtuals {
                     .map(fi -> kind == 'C' && !KEEP_CONTAINER_ORIGIN
                             ? new Component(VirtualFieldComputer.computedComponentName(fi) + ":" + token(fi.type()),
                             fi.type().typeParameter() == null ? fi.type() : null)
-                            : new Component(fi.name() + ":" + ownerToken(fi.owner()) + ":" + token(fi.type()),
-                            fi.type()))
+                            : new Component(fi.name() + ":" + (OWN_CONTAINER_FIELDS ? "" : ownerToken(fi.owner()))
+                                            + ":" + token(fi.type()), fi.type()))
                     .toList();
             key = new UnifiedContainerKey(kind, new Id(enclosing), name, parts);
         } else {

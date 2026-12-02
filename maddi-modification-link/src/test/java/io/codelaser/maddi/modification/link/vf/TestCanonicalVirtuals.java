@@ -150,6 +150,21 @@ public class TestCanonicalVirtuals extends CommonTest {
         assertEquals(translated.typeParameters(), computed.typeParameters());
     }
 
+    @DisplayName("gated: a translated container has fields of its own, made as a computed one's are")
+    @Test
+    public void translatedContainerOwnsItsFields() {
+        assumeTrue(CanonicalVirtuals.OWN_CONTAINER_FIELDS);
+        TypeInfo g = type(parse(), "G");
+        FieldInfo k = g.getFieldByName("k", true);
+        TypeInfo translated = VirtualFieldComputer.makeContainer(runtime, g, "K", java.util.List.of(k));
+        TypeInfo computed = VirtualFieldComputer.makeComputedContainer(runtime, g, "K", java.util.List.of(k));
+        FieldInfo own = translated.fields().getFirst();
+        assertNotSame(k, own);
+        assertSame(translated, own.owner());
+        assertEquals(k.type(), own.type());
+        assertEquals(computed.fields().getFirst().modifiers(), own.modifiers());
+    }
+
     @DisplayName("gated: virtual fields whose types differ only in nullability are two objects")
     @Test
     public void nullabilityIsPartOfTheKey() {

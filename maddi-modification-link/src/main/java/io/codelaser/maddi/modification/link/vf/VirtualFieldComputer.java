@@ -380,13 +380,9 @@ public class VirtualFieldComputer {
         for (FieldInfo fi : hiddenContentComponents) {
             TypeParameter tp = fi.type().typeParameter();
             int arrays = fi.type().arrays();
-            FieldInfo fieldInfo = runtime.newFieldInfo(computedComponentName(fi), false,
+            FieldInfo fieldInfo = newContainerComponent(runtime, computedComponentName(fi),
                     tp == null ? fi.type().copyWithArrays(arrays)
                             : runtime.newParameterizedType(tp, arrays, null), newType);
-            fieldInfo.builder().addFieldModifier(runtime.fieldModifierFinal())
-                    .addFieldModifier(runtime.fieldModifierPublic())
-                    .setInitializer(runtime.newEmptyExpression())
-                    .computeAccess().commit();
             newType.builder().addField(fieldInfo);
             // VFCANON, D1: a container carries its components' type parameters, whoever makes it (a translated or
             // decoded one always did); #181's hiddenContentOfTypeParameters reads them
@@ -399,8 +395,28 @@ public class VirtualFieldComputer {
     // called from destreaming, where the § is already present in the name
     public static TypeInfo makeContainer(Runtime runtime, TypeInfo enclosingType, String name, List<FieldInfo> newFields) {
         TypeInfo newType = runtime.newTypeInfo(enclosingType, name.startsWith("§") ? name : "§" + name);
-        completeContainer(runtime, newType, newFields);
+        // VFCANON, D1: fields of its own, owned by the container, as a computed one has: an adopted field is named by
+        // its outer owner, and may belong to another container as well (the header first: a field's access asks)
+        if (CanonicalVirtuals.OWN_CONTAINER_FIELDS) {
+            newType.builder().setTypeNature(TypeNatureEnum.CLASS).setSynthetic(true)
+                    .setParentClass(runtime.objectParameterizedType()).setAccess(runtime.accessPublic());
+        }
+        List<FieldInfo> fields = CanonicalVirtuals.OWN_CONTAINER_FIELDS
+                ? newFields.stream().map(fi -> newContainerComponent(runtime, fi.name(), fi.type(), newType)).toList()
+                : newFields;
+        completeContainer(runtime, newType, fields);
         return newType;
+    }
+
+    /** a field of a container, as a computation makes it: final, public, an empty initializer */
+    public static FieldInfo newContainerComponent(Runtime runtime, String name, ParameterizedType type,
+                                                  TypeInfo container) {
+        FieldInfo fieldInfo = runtime.newFieldInfo(name, false, type, container);
+        fieldInfo.builder().addFieldModifier(runtime.fieldModifierFinal())
+                .addFieldModifier(runtime.fieldModifierPublic())
+                .setInitializer(runtime.newEmptyExpression())
+                .computeAccess().commit();
+        return fieldInfo;
     }
 
     /**
