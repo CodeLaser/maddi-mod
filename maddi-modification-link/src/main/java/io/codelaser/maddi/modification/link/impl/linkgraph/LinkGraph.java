@@ -138,9 +138,7 @@ public class LinkGraph {
             }
             java.util.Set<String> before = cycleProtection > 27 && io.codelaser.maddi.modification.link.impl.Gate.isSet("EXPDUMP")
                     ? edgeStrings() : null;
-            MakeGraph.EXPDUMP_ON.set(before != null);
             change = makeGraph.expandGraph(statementIndex, modifiedInThisEvaluation.keySet());
-            MakeGraph.EXPDUMP_ON.set(false);
             if (before != null) {
                 java.util.Set<String> after = edgeStrings();
                 StringBuilder sb = new StringBuilder("EXPDUMP round " + cycleProtection + " stmt " + statementIndex
