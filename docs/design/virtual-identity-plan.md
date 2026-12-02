@@ -1,6 +1,6 @@
 # Identity of virtual fields and containers: execution plan
 
-Written 2026-12-02. Status: stage 0 done (2026-12-02); stages 1-6 not started. The gate `VFCANON` is off by default.
+Written 2026-12-02. Status: stage 0 done, stage 1 items 1 and 3 done (2026-12-02); item 2 waits for D2; stages 2-6 not started. The gate `VFCANON` is off by default.
 
 ## The problem
 
@@ -84,6 +84,11 @@ components, type parameters added), decoded from a stored summary (fields of its
    it.
 
 Exit: tier 1 clean; the census shows no container name with two objects of equal components.
+
+Items 1 and 3 done 2026-12-02 (maddi-mod adf99f1f, 3 commits to 8d104c6d, cce7d178, 9594fa79), each tier 1 clean
+with langchain4j 0 lines against ungated, against the gate without them, and between two gated runs. Found on the
+way: the computed container's type was `asParameterizedType()`, which copies the container's type parameters in as
+arguments (`§KV<K,V>`, where a translation makes raw `§KV`); it is raw now, neutral ungated. Item 2 waits for D2.
 
 ## Stage 2: the table is complete
 
