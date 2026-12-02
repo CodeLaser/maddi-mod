@@ -38,6 +38,7 @@ import io.codelaser.maddi.cst.api.element.Element;
 import io.codelaser.maddi.cst.api.expression.Assignment;
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
 import io.codelaser.maddi.cst.api.expression.Expression;
+import io.codelaser.maddi.cst.api.expression.InlineConditional;
 import io.codelaser.maddi.cst.api.expression.Lambda;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.expression.MethodReference;
@@ -256,19 +257,38 @@ public final class NullabilityPass {
 
     // the type parameters of the created class that give 'target' a slot its verdict holds nullable
     private void yielding(Expression value, ParameterizedType target, Set<TypeParameter> out) {
+        // either alternative: 'hasCascadingUpdates ? new LinkedIdentityHashSet<>() : Collections.emptySet()'
+        if (NonNullFacts.unwrap(value) instanceof InlineConditional ic) {
+            yielding(ic.ifTrue(), target, out);
+            yielding(ic.ifFalse(), target, out);
+            return;
+        }
         if (target == null || target.typeInfo() == null || target.arrays() > 0
             || !(NonNullFacts.unwrap(value) instanceof ConstructorCall cc) || cc.anonymousClass() != null) return;
         ParameterizedType created = cc.parameterizedType();
         if (created == null || created.typeInfo() == null || created.arrays() > 0) return;
+        // the created class's own view of the target's type: 'EquivalentToPredicate<T> implements Predicate<@Nullable
+        // T>' already says that slot is 'T?', which a T bounded by Any allows (guava Equivalence.equivalentTo)
+        ParameterizedType asTarget = created.typeInfo() == target.typeInfo() ? null : declaredAs(created.typeInfo(),
+                target.typeInfo());
         for (TypeParameter tp : created.typeInfo().typeParameters()) {
             if (!typeUses.nonNullTypeParameters.contains(tp)) continue;
             for (int j = 0; j < target.parameters().size(); j++) {
-                if (target.parameters().get(j).nullable() == NullableState.NULLABLE
-                    && slotIndex(created, target.typeInfo(), j) == tp.getIndex()) {
-                    out.add(tp);
-                }
+                if (target.parameters().get(j).nullable() != NullableState.NULLABLE
+                    || slotIndex(created, target.typeInfo(), j) != tp.getIndex()) continue;
+                if (asTarget != null && j < asTarget.parameters().size()
+                    && explicit(asTarget.parameters().get(j).annotations()) == NullableState.NULLABLE) continue;
+                out.add(tp);
             }
         }
+    }
+
+    // 'type' as 'sup', with the annotations the declaration writes: a direct supertype as declared ('implements
+    // Predicate<@Nullable T>'), else through the hierarchy, where concreteSuperType does not keep type-use annotations
+    private static ParameterizedType declaredAs(TypeInfo type, TypeInfo sup) {
+        if (type.parentClass() != null && type.parentClass().typeInfo() == sup) return type.parentClass();
+        for (ParameterizedType i : type.interfacesImplemented()) if (i.typeInfo() == sup) return i;
+        return type.asParameterizedType().concreteSuperType(sup.asParameterizedType());
     }
 
     private static final Switches.Gate YIELDING_BOUNDS_OFF = Switches.gate("NOYIELDINGBOUNDS");
