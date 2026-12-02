@@ -96,9 +96,9 @@ public class TestCanonicalVirtuals extends CommonTest {
         ParameterizedType string = runtime.stringParameterizedType();
         CanonicalVirtuals.beginAnalysis();
         try {
-            FieldInfo computed = CanonicalVirtuals.field(d, "§x", string,
+            FieldInfo computed = CanonicalVirtuals.field(runtime, d, "§x", string,
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, "§x", string, d));
-            FieldInfo translated = CanonicalVirtuals.translatedField(d, "§x", string,
+            FieldInfo translated = CanonicalVirtuals.translatedField(runtime, d, "§x", string,
                     () -> VirtualFieldComputer.newTranslatedField(runtime, "§x", string, d));
             assertSame(computed, translated);
         } finally {
@@ -116,18 +116,18 @@ public class TestCanonicalVirtuals extends CommonTest {
         CanonicalVirtuals.beginAnalysis();
         try {
             // re-owned first, then made directly
-            FieldInfo onP1 = CanonicalVirtuals.field(p, "§y", string,
+            FieldInfo onP1 = CanonicalVirtuals.field(runtime, p, "§y", string,
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, "§y", string, p));
             FieldInfo reowned1 = CanonicalVirtuals.reowned(runtime, onP1, d);
-            FieldInfo direct1 = CanonicalVirtuals.field(d, "§y", string,
+            FieldInfo direct1 = CanonicalVirtuals.field(runtime, d, "§y", string,
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, "§y", string, d));
             assertSame(reowned1, direct1);
             assertSame(d, reowned1.owner());
 
             // made directly first, then re-owned
-            FieldInfo direct2 = CanonicalVirtuals.field(d, "§z", string,
+            FieldInfo direct2 = CanonicalVirtuals.field(runtime, d, "§z", string,
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, "§z", string, d));
-            FieldInfo onP2 = CanonicalVirtuals.field(p, "§z", string,
+            FieldInfo onP2 = CanonicalVirtuals.field(runtime, p, "§z", string,
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, "§z", string, p));
             assertSame(direct2, CanonicalVirtuals.reowned(runtime, onP2, d));
 
@@ -177,9 +177,9 @@ public class TestCanonicalVirtuals extends CommonTest {
         FieldInfo kExtends = VirtualFieldComputer.newFieldKeepName(runtime, "§k", extendsK, g);
         CanonicalVirtuals.beginAnalysis();
         try {
-            TypeInfo c1 = CanonicalVirtuals.container(g, "K", java.util.List.of(k),
+            TypeInfo c1 = CanonicalVirtuals.container(runtime, g, "K", java.util.List.of(k),
                     () -> VirtualFieldComputer.makeComputedContainer(runtime, g, "K", java.util.List.of(k)));
-            TypeInfo c2 = CanonicalVirtuals.container(g, "K", java.util.List.of(kExtends),
+            TypeInfo c2 = CanonicalVirtuals.container(runtime, g, "K", java.util.List.of(kExtends),
                     () -> VirtualFieldComputer.makeComputedContainer(runtime, g, "K", java.util.List.of(kExtends)));
             assertSame(c1, c2);
         } finally {
@@ -225,20 +225,33 @@ public class TestCanonicalVirtuals extends CommonTest {
         ParameterizedType string = runtime.stringParameterizedType();
         CanonicalVirtuals.beginAnalysis();
         try {
-            TypeInfo computed = CanonicalVirtuals.container(g, "K", java.util.List.of(k),
+            TypeInfo computed = CanonicalVirtuals.container(runtime, g, "K", java.util.List.of(k),
                     () -> VirtualFieldComputer.makeComputedContainer(runtime, g, "K", java.util.List.of(k)));
             // a decoder makes its own, with fields of its own, then asks for the canonical one
             TypeInfo decoded = VirtualFieldComputer.makeContainer(runtime, g, "§K", computed.fields());
             assertNotSame(computed, decoded);
-            assertSame(computed, CanonicalVirtuals.decodedContainer(decoded));
+            assertSame(computed, CanonicalVirtuals.decodedContainer(runtime, decoded));
 
-            FieldInfo direct = CanonicalVirtuals.field(g, "§q", string,
+            FieldInfo direct = CanonicalVirtuals.field(runtime, g, "§q", string,
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, "§q", string, g));
-            assertSame(direct, CanonicalVirtuals.decodedField(g, "§q", string,
+            assertSame(direct, CanonicalVirtuals.decodedField(runtime, g, "§q", string,
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, "§q", string, g)));
         } finally {
             CanonicalVirtuals.endAnalysis();
         }
+    }
+
+    @DisplayName("gated, per model: one object per definition outside an analysis too")
+    @Test
+    public void perModelOutsideAnAnalysis() {
+        assumeTrue(CanonicalVirtuals.PER_MODEL);
+        TypeInfo d = type(parse(), "D");
+        ParameterizedType string = runtime.stringParameterizedType();
+        FieldInfo a = CanonicalVirtuals.field(runtime, d, "§v", string,
+                () -> VirtualFieldComputer.newFieldKeepName(runtime, "§v", string, d));
+        assertSame(a, CanonicalVirtuals.field(runtime, d, "§v", string,
+                () -> VirtualFieldComputer.newFieldKeepName(runtime, "§v", string, d)));
+        assertEquals(0, CanonicalVirtuals.size(), "the static table is not used");
     }
 
     @DisplayName("gated: virtual fields whose types differ only in nullability are two objects")
@@ -250,9 +263,9 @@ public class TestCanonicalVirtuals extends CommonTest {
         ParameterizedType nullableString = string.withNullable(NullableState.NULLABLE);
         CanonicalVirtuals.beginAnalysis();
         try {
-            FieldInfo a = CanonicalVirtuals.field(d, "§w", string,
+            FieldInfo a = CanonicalVirtuals.field(runtime, d, "§w", string,
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, "§w", string, d));
-            FieldInfo b = CanonicalVirtuals.field(d, "§w", nullableString,
+            FieldInfo b = CanonicalVirtuals.field(runtime, d, "§w", nullableString,
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, "§w", nullableString, d));
             assertNotSame(a, b);
         } finally {

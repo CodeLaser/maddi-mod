@@ -46,6 +46,9 @@ import io.codelaser.maddi.cst.api.type.ParameterizedType;
  * server had dropped alive (8.6 GB, 2026-11-13). Weak keys would not do: a type compared by anything but its equals
  * moved verdicts on four of the six proving corpora.
  * <p>
+ * Under VFCANON ({@link #PER_MODEL}) the table is the model's, kept by its runtime, and always on; what this
+ * paragraph says about the analysis then holds for the static table only.
+ * <p>
  * Gate {@code VFNAMECHECK=<file>}: a census of names shared by distinct objects ({@link VirtualNameCensus}).
  * <p>
  * Gate {@code NOCANONICALVF} (presence): every call makes a new object, the behaviour before 2026-11-13.
@@ -137,16 +140,66 @@ public final class CanonicalVirtuals {
         }
     }
 
-    private static final ReferenceQueue<Object> QUEUE = new ReferenceQueue<>();
-    private static final Map<Object, Ref<?>> CACHE = new ConcurrentHashMap<>();
+    /**
+     * The objects of one model (VFCANON, D3: per model, as long as the model) or of the running analyses (the static
+     * table, emptied when the last ends).
+     */
+    private static final class Table {
+        final ReferenceQueue<Object> queue = new ReferenceQueue<>();
+        final Map<Object, Ref<?>> cache = new ConcurrentHashMap<>();
+        // VFCANON: a synthetic type (a container) has no unique name; it is named by a number of its own
+        final Map<Id, Integer> syntheticIds = new ConcurrentHashMap<>();
+        final java.util.concurrent.atomic.AtomicInteger syntheticCounter = new java.util.concurrent.atomic.AtomicInteger();
+        // VFCANON: a re-owned real field, to the declaration it was made from
+        final Map<Id, FieldInfo> declarations = new ConcurrentHashMap<>();
 
-    // VFCANON: a synthetic type (a container) has no unique name; it is named by a number of its own
-    private static final Map<Id, Integer> SYNTHETIC_IDS = new ConcurrentHashMap<>();
-    private static final java.util.concurrent.atomic.AtomicInteger SYNTHETIC_COUNTER =
-            new java.util.concurrent.atomic.AtomicInteger();
+        void clear() {
+            cache.clear();
+            syntheticIds.clear();
+            declarations.clear();
+            while (queue.poll() != null) {
+                // drained: the entries they belonged to are gone
+            }
+        }
 
-    // VFCANON: a re-owned real field, to the declaration it was made from
-    private static final Map<Id, FieldInfo> DECLARATIONS = new ConcurrentHashMap<>();
+        @SuppressWarnings("unchecked")
+        <T> T get(Object key, Supplier<T> make) {
+            expunge();
+            Ref<?> ref = cache.get(key);
+            T known = ref == null ? null : (T) ref.get();
+            if (known != null) return known;
+            // made outside the map's lock: making may make other virtual fields and containers (re-entrant)
+            T made = make.get();
+            Ref<?> raced = cache.compute(key, (_, current) -> {
+                Object value = current == null ? null : current.get();
+                return value != null ? current : new Ref<>(made, key, queue);
+            });
+            T winner = (T) raced.get();
+            return winner != null ? winner : made;
+        }
+
+        private void expunge() {
+            java.lang.ref.Reference<?> r;
+            while ((r = queue.poll()) != null) {
+                if (r instanceof Ref<?> ref) cache.remove(ref.key, ref);
+            }
+        }
+    }
+
+    private static final Table STATIC = new Table();
+
+    /**
+     * VFCANON, stage 2 (D3): one table per model, kept by its runtime ({@link Runtime#modelLocal}), always on: objects
+     * made while loading stored summaries, or outside the analyzer, are canonical too, two models never share one,
+     * and the table goes when the model goes. VFCANON_OFF=permodel keeps the static table.
+     */
+    public static final boolean PER_MODEL = UNIFIED && !VFCANON_OFF.contains("permodel");
+
+    private static Table table(Runtime runtime) {
+        if (OFF) return null;
+        if (PER_MODEL) return runtime.modelLocal(CanonicalVirtuals.class, Table::new);
+        return ANALYSES.get() > 0 ? STATIC : null;
+    }
 
     private static final java.util.concurrent.atomic.AtomicInteger ANALYSES = new java.util.concurrent.atomic.AtomicInteger();
 
@@ -163,59 +216,54 @@ public final class CanonicalVirtuals {
         if (ANALYSES.decrementAndGet() <= 0) {
             ANALYSES.set(0);
             VirtualNameCensus.report();
-            CACHE.clear();
-            SYNTHETIC_IDS.clear();
-            DECLARATIONS.clear();
-            while (QUEUE.poll() != null) {
-                // drained: the entries they belonged to are gone
-            }
+            STATIC.clear();
         }
     }
 
-    /** for tests: the number of entries */
+    /** for tests: the number of entries of the static table */
     public static int size() {
-        return CACHE.size();
+        return STATIC.cache.size();
     }
 
-    private static boolean active() {
-        return !OFF && ANALYSES.get() > 0;
+    static FieldInfo field(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
+                           Supplier<FieldInfo> make) {
+        return field(table(runtime), 'C', owner, name, type, make);
     }
 
-    static FieldInfo field(TypeInfo owner, String name, ParameterizedType type, Supplier<FieldInfo> make) {
-        return field('C', owner, name, type, make);
-    }
-
-    static TypeInfo container(TypeInfo enclosing, String name, List<FieldInfo> components, Supplier<TypeInfo> make) {
-        return container('C', enclosing, name, components, make);
+    static TypeInfo container(Runtime runtime, TypeInfo enclosing, String name, List<FieldInfo> components,
+                              Supplier<TypeInfo> make) {
+        return container(table(runtime), 'C', enclosing, name, components, make);
     }
 
     /** a virtual field made by a translation (method call, varargs), one per owner, name and type */
-    public static FieldInfo translatedField(TypeInfo owner, String name, ParameterizedType type,
+    public static FieldInfo translatedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                                             Supplier<FieldInfo> make) {
-        return field('T', owner, name, type, make);
+        return field(table(runtime), 'T', owner, name, type, make);
     }
 
     /**
      * A container made by a translation, one per enclosing type, name and fields. Under VFCANON, when the components
      * carry the names a computed container gives them, it is the computed container ({@code makeAsComputed}).
      */
-    public static TypeInfo translatedContainer(TypeInfo enclosing, String name, List<FieldInfo> components,
-                                               Supplier<TypeInfo> make, Supplier<TypeInfo> makeAsComputed) {
+    public static TypeInfo translatedContainer(Runtime runtime, TypeInfo enclosing, String name,
+                                               List<FieldInfo> components, Supplier<TypeInfo> make,
+                                               Supplier<TypeInfo> makeAsComputed) {
+        Table t = table(runtime);
         if (UNIFIED && !KEEP_CONTAINER_ORIGIN && !KEEP_TRANSLATED_CONTAINER && components.stream()
                 .allMatch(fi -> VirtualFieldComputer.baseComponentName(fi.name())
                         .equals(VirtualFieldComputer.computedComponentName(fi)))) {
-            return container('C', enclosing, name, components, makeAsComputed);
+            return container(t, 'C', enclosing, name, components, makeAsComputed);
         }
-        return container('T', enclosing, name, components, make);
+        return container(t, 'T', enclosing, name, components, make);
     }
 
     /**
      * VFCANON: a virtual field decoded from a stored summary, the one of its owner, name and type, as a computation
      * makes it.
      */
-    public static FieldInfo decodedField(TypeInfo owner, String name, ParameterizedType type,
+    public static FieldInfo decodedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                                          Supplier<FieldInfo> make) {
-        return DECODED ? field('C', owner, name, type, make) : make.get();
+        return DECODED ? field(table(runtime), 'C', owner, name, type, make) : make.get();
     }
 
     /**
@@ -224,15 +272,16 @@ public final class CanonicalVirtuals {
      * itself when it is the first. It is made before it is keyed, as its fields' types may name it; such a container
      * names a type of its own in its key and so never matches another.
      */
-    public static TypeInfo decodedContainer(TypeInfo made) {
-        if (!DECODED || !active()) return made;
+    public static TypeInfo decodedContainer(Runtime runtime, TypeInfo made) {
+        Table t = DECODED ? table(runtime) : null;
+        if (t == null) return made;
         TypeInfo enclosing = made.compilationUnitOrEnclosingType().getRight();
         String simpleName = made.simpleName();
         String name = simpleName.startsWith("§") ? simpleName.substring(1) : simpleName;
         List<FieldInfo> fields = made.fields();
         boolean computed = !KEEP_CONTAINER_ORIGIN && fields.stream().allMatch(fi ->
                 VirtualFieldComputer.baseComponentName(fi.name()).equals(VirtualFieldComputer.computedComponentName(fi)));
-        return container(computed ? 'C' : 'T', enclosing, name, fields, () -> made);
+        return container(t, computed ? 'C' : 'T', enclosing, name, fields, () -> made);
     }
 
     /**
@@ -247,42 +296,44 @@ public final class CanonicalVirtuals {
      * made from): two declarations of one name and type (one hiding the other) are two fields on any owner.
      */
     public static FieldInfo reowned(Runtime runtime, FieldInfo field, TypeInfo newOwner) {
-        if (!active() || field.owner() == newOwner) return field.withOwner(newOwner);
+        Table t = table(runtime);
+        if (t == null || field.owner() == newOwner) return field.withOwner(newOwner);
         FieldInfo r;
         if (UNIFIED && !KEEP_REOWNED && field.name().startsWith(VirtualFieldComputer.VF_CHAR)) {
             String name = field.name();
             ParameterizedType type = field.type();
-            r = get(new UnifiedFieldKey(new Id(newOwner), name, token(type), type),
+            r = t.get(new UnifiedFieldKey(new Id(newOwner), name, token(t, type), type),
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, newOwner));
         } else if (UNIFIED && !KEEP_REOWNED) {
             // a copy re-owned again is its declaration re-owned: one object per declaration and owner
-            FieldInfo declaration = DECLARATIONS.getOrDefault(new Id(field), field);
+            FieldInfo declaration = t.declarations.getOrDefault(new Id(field), field);
             if (declaration.owner() == newOwner) return declaration;
-            r = get(new ReownedKey(new Id(declaration), new Id(newOwner)), () -> {
+            r = t.get(new ReownedKey(new Id(declaration), new Id(newOwner)), () -> {
                 FieldInfo copy = declaration.withOwner(newOwner);
-                DECLARATIONS.put(new Id(copy), declaration);
+                t.declarations.put(new Id(copy), declaration);
                 return copy;
             });
         } else {
-            r = get(new ReownedKey(new Id(field), new Id(newOwner)), () -> field.withOwner(newOwner));
+            r = t.get(new ReownedKey(new Id(field), new Id(newOwner)), () -> field.withOwner(newOwner));
         }
         if (VirtualNameCensus.ON) VirtualNameCensus.field('R', r);
         return r;
     }
 
-    private static FieldInfo field(char kind, TypeInfo owner, String name, ParameterizedType type,
+    private static FieldInfo field(Table t, char kind, TypeInfo owner, String name, ParameterizedType type,
                                    Supplier<FieldInfo> make) {
-        if (!active()) return make.get();
-        Object key = UNIFIED ? new UnifiedFieldKey(new Id(owner), (KEEP_ORIGIN ? kind + ":" : "") + name, token(type), type)
+        if (t == null) return make.get();
+        Object key = UNIFIED ? new UnifiedFieldKey(new Id(owner), (KEEP_ORIGIN ? kind + ":" : "") + name,
+                token(t, type), type)
                 : new FieldKey(kind, new Id(owner), name, TypeKey.of(type));
-        FieldInfo r = get(key, make);
+        FieldInfo r = t.get(key, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
         return r;
     }
 
-    private static TypeInfo container(char kind, TypeInfo enclosing, String name, List<FieldInfo> components,
+    private static TypeInfo container(Table t, char kind, TypeInfo enclosing, String name, List<FieldInfo> components,
                                       Supplier<TypeInfo> make) {
-        if (!active()) return make.get();
+        if (t == null) return make.get();
         Object key;
         if (UNIFIED) {
             // a computed container makes its fields from the components' types alone (their names follow): the
@@ -291,11 +342,11 @@ public final class CanonicalVirtuals {
                     .map(fi -> kind == 'C' && !KEEP_CONTAINER_ORIGIN
                             // a type parameter's component is made anew, without the wildcard: '? extends E' is 'E'
                             ? new Component(VirtualFieldComputer.computedComponentName(fi) + ":"
-                                            + (fi.type().typeParameter() == null ? token(fi.type())
-                                    : token(fi.type(), false)),
+                                            + (fi.type().typeParameter() == null ? token(t, fi.type())
+                                    : token(t, fi.type(), false)),
                             fi.type().typeParameter() == null ? fi.type() : null)
-                            : new Component(fi.name() + ":" + (OWN_CONTAINER_FIELDS ? "" : ownerToken(fi.owner()))
-                                            + ":" + token(fi.type()), fi.type()))
+                            : new Component(fi.name() + ":" + (OWN_CONTAINER_FIELDS ? "" : ownerToken(t, fi.owner()))
+                                            + ":" + token(t, fi.type()), fi.type()))
                     .toList();
             key = new UnifiedContainerKey(kind, new Id(enclosing), name, parts);
         } else {
@@ -304,14 +355,14 @@ public final class CanonicalVirtuals {
                     .toList();
             key = new ContainerKey(kind, new Id(enclosing), name, parts);
         }
-        TypeInfo r = get(key, make);
+        TypeInfo r = t.get(key, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.container(kind, r);
         return r;
     }
 
-    private static String ownerToken(TypeInfo ti) {
+    private static String ownerToken(Table t, TypeInfo ti) {
         StringBuilder sb = new StringBuilder();
-        appendTypeInfo(sb, ti);
+        appendTypeInfo(t, sb, ti);
         return sb.toString();
     }
 
@@ -320,27 +371,23 @@ public final class CanonicalVirtuals {
      * its owner (a type or a method) and index, a synthetic type (a container) a number of its own, as its name is
      * not unique. Nullability and annotations are left to the type's equals.
      */
-    static String token(ParameterizedType pt) {
-        return token(pt, true);
+    private static String token(Table t, ParameterizedType pt) {
+        return token(t, pt, true);
     }
 
     // wildcard: whether the outermost wildcard counts
-    private static String token(ParameterizedType pt, boolean wildcard) {
+    private static String token(Table t, ParameterizedType pt, boolean wildcard) {
         StringBuilder sb = new StringBuilder();
-        append(sb, pt, wildcard);
+        append(t, sb, pt, wildcard);
         return sb.toString();
     }
 
-    private static void append(StringBuilder sb, ParameterizedType pt) {
-        append(sb, pt, true);
-    }
-
-    private static void append(StringBuilder sb, ParameterizedType pt, boolean wildcard) {
+    private static void append(Table t, StringBuilder sb, ParameterizedType pt, boolean wildcard) {
         TypeParameter tp = pt.typeParameter();
         if (wildcard && pt.wildcard() != null) sb.append(pt.wildcard()).append(' ');
         if (tp != null) {
             if (tp.getOwner().isLeft()) {
-                appendTypeInfo(sb, tp.getOwner().getLeft());
+                appendTypeInfo(t, sb, tp.getOwner().getLeft());
             } else {
                 sb.append(tp.getOwner().getRight().fullyQualifiedName());
             }
@@ -348,13 +395,13 @@ public final class CanonicalVirtuals {
         } else if (pt.typeInfo() == null) {
             sb.append('?');
         } else {
-            appendTypeInfo(sb, pt.typeInfo());
+            appendTypeInfo(t, sb, pt.typeInfo());
             List<ParameterizedType> parameters = pt.parameters();
             if (!parameters.isEmpty()) {
                 sb.append('<');
                 for (int i = 0; i < parameters.size(); i++) {
                     if (i > 0) sb.append(',');
-                    append(sb, parameters.get(i));
+                    append(t, sb, parameters.get(i), true);
                 }
                 sb.append('>');
             }
@@ -362,35 +409,12 @@ public final class CanonicalVirtuals {
         for (int i = 0; i < pt.arrays(); i++) sb.append("[]");
     }
 
-    private static void appendTypeInfo(StringBuilder sb, TypeInfo ti) {
+    private static void appendTypeInfo(Table t, StringBuilder sb, TypeInfo ti) {
         if (ti.isSynthetic()) {
-            int n = SYNTHETIC_IDS.computeIfAbsent(new Id(ti), _ -> SYNTHETIC_COUNTER.incrementAndGet());
+            int n = t.syntheticIds.computeIfAbsent(new Id(ti), _ -> t.syntheticCounter.incrementAndGet());
             sb.append(ti.simpleName()).append('#').append(n);
         } else {
             sb.append(ti.fullyQualifiedName());
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T> T get(Object key, Supplier<T> make) {
-        expunge();
-        Ref<?> ref = CACHE.get(key);
-        T known = ref == null ? null : (T) ref.get();
-        if (known != null) return known;
-        // made outside the map's lock: making may make other virtual fields and containers (re-entrant)
-        T made = make.get();
-        Ref<?> raced = CACHE.compute(key, (_, current) -> {
-            Object value = current == null ? null : current.get();
-            return value != null ? current : new Ref<>(made, key, QUEUE);
-        });
-        T winner = (T) raced.get();
-        return winner != null ? winner : made;
-    }
-
-    private static void expunge() {
-        java.lang.ref.Reference<?> r;
-        while ((r = QUEUE.poll()) != null) {
-            if (r instanceof Ref<?> ref) CACHE.remove(ref.key, ref);
         }
     }
 }
