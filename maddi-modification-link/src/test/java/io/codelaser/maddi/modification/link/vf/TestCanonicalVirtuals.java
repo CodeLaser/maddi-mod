@@ -216,6 +216,31 @@ public class TestCanonicalVirtuals extends CommonTest {
                 runtime.newFieldReference(computed.fields().get(1), scope, string));
     }
 
+    @DisplayName("gated: a decoded container is exchanged for the one computed before, and a decoded field likewise")
+    @Test
+    public void decodedIsCanonical() {
+        assumeTrue(CanonicalVirtuals.UNIFIED);
+        TypeInfo g = type(parse(), "G");
+        FieldInfo k = g.getFieldByName("k", true);
+        ParameterizedType string = runtime.stringParameterizedType();
+        CanonicalVirtuals.beginAnalysis();
+        try {
+            TypeInfo computed = CanonicalVirtuals.container(g, "K", java.util.List.of(k),
+                    () -> VirtualFieldComputer.makeComputedContainer(runtime, g, "K", java.util.List.of(k)));
+            // a decoder makes its own, with fields of its own, then asks for the canonical one
+            TypeInfo decoded = VirtualFieldComputer.makeContainer(runtime, g, "§K", computed.fields());
+            assertNotSame(computed, decoded);
+            assertSame(computed, CanonicalVirtuals.decodedContainer(decoded));
+
+            FieldInfo direct = CanonicalVirtuals.field(g, "§q", string,
+                    () -> VirtualFieldComputer.newFieldKeepName(runtime, "§q", string, g));
+            assertSame(direct, CanonicalVirtuals.decodedField(g, "§q", string,
+                    () -> VirtualFieldComputer.newFieldKeepName(runtime, "§q", string, g)));
+        } finally {
+            CanonicalVirtuals.endAnalysis();
+        }
+    }
+
     @DisplayName("gated: virtual fields whose types differ only in nullability are two objects")
     @Test
     public void nullabilityIsPartOfTheKey() {

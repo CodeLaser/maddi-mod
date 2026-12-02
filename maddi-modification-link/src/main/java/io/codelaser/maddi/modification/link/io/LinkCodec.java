@@ -598,6 +598,13 @@ public class LinkCodec {
                                     : VirtualFieldComputer.newFieldKeepName(runtime, fieldName, fieldType, containerType));
                         }
                         VirtualFieldComputer.completeContainer(runtime, containerType, fields);
+                        // VFCANON: the container of this definition, when one was made before (stage 2)
+                        TypeInfo canonical = CanonicalVirtuals.decodedContainer(containerType);
+                        if (canonical != containerType) {
+                            containersByDefinition.put(key, canonical);
+                            virtualTypes.put(owner.fullyQualifiedName() + "." + name, canonical);
+                            containerType = canonical;
+                        }
                     }
                 } else {
                     List<FieldInfo> fields = tail.stream().skip(1).limit(numFields)
@@ -609,7 +616,8 @@ public class LinkCodec {
                     String key = definitionKey(owner, name, tail.subList(1, 1 + numFields));
                     TypeInfo known = containersByDefinition.get(key);
                     containerType = known != null ? known
-                            : VirtualFieldComputer.makeContainer(runtime, owner, typeName, fields);
+                            : CanonicalVirtuals.decodedContainer(
+                            VirtualFieldComputer.makeContainer(runtime, owner, typeName, fields));
                     containersByDefinition.put(key, containerType);
                 }
                 virtualTypes.put(containerType.fullyQualifiedName(), containerType);
@@ -627,6 +635,8 @@ public class LinkCodec {
                 FieldInfo own = 'V' == type && Util.isContainerType(owner) ? owner.fields().stream()
                         .filter(f -> f.name().equals(name)).findFirst().orElse(null) : null;
                 FieldInfo newField = own != null ? own
+                        : 'V' == type ? CanonicalVirtuals.decodedField(owner, name, fieldType,
+                        () -> VirtualFieldComputer.newFieldKeepName(runtime, name, fieldType, owner))
                         : VirtualFieldComputer.newFieldKeepName(runtime, name, fieldType, owner);
                 return new DR(newField, typeAndSorted);
             }

@@ -67,7 +67,8 @@ public final class CanonicalVirtuals {
     // VFCANON parts, for bisecting: a comma-separated list of rules left out: origin (fields keep their origin),
     // container (containers keyed as before), tcontainer (translated containers keep their own form), reowned
     // (re-owned fields keyed as before), ctp (computed containers without type parameters), own (translated
-    // containers adopt their components), dup (equally named components keep one name)
+    // containers adopt their components), dup (equally named components keep one name), decoded (decoded containers
+    // and fields stay outside the table), lfi (LinkFunctionalInterface re-owns a hidden-content field itself)
     private static final java.util.Set<String> VFCANON_OFF = System.getenv("VFCANON_OFF") == null ? java.util.Set.of()
             : java.util.Set.of(System.getenv("VFCANON_OFF").split(","));
     private static final boolean KEEP_ORIGIN = VFCANON_OFF.contains("origin");
@@ -80,6 +81,10 @@ public final class CanonicalVirtuals {
     public static final boolean OWN_CONTAINER_FIELDS = UNIFIED && !VFCANON_OFF.contains("own");
     // stage 1, D2: equally named components of one container get a repeat mark (VFCANON_OFF=dup)
     public static final boolean UNIQUE_COMPONENT_NAMES = UNIFIED && !VFCANON_OFF.contains("dup");
+    // stage 2: containers and virtual fields decoded from a stored summary, and the function-interface re-owning,
+    // go through the table (VFCANON_OFF=decoded, VFCANON_OFF=lfi)
+    private static final boolean DECODED = UNIFIED && !VFCANON_OFF.contains("decoded");
+    public static final boolean LFI_REOWNED = UNIFIED && !VFCANON_OFF.contains("lfi");
 
     private record Id(Object o) {
         @Override
@@ -202,6 +207,32 @@ public final class CanonicalVirtuals {
             return container('C', enclosing, name, components, makeAsComputed);
         }
         return container('T', enclosing, name, components, make);
+    }
+
+    /**
+     * VFCANON: a virtual field decoded from a stored summary, the one of its owner, name and type, as a computation
+     * makes it.
+     */
+    public static FieldInfo decodedField(TypeInfo owner, String name, ParameterizedType type,
+                                         Supplier<FieldInfo> make) {
+        return DECODED ? field('C', owner, name, type, make) : make.get();
+    }
+
+    /**
+     * VFCANON: a container decoded from a stored summary, exchanged for the one of its definition, keyed as a
+     * computation keys it when its components carry the names a computation gives them, else as a translation does;
+     * itself when it is the first. It is made before it is keyed, as its fields' types may name it; such a container
+     * names a type of its own in its key and so never matches another.
+     */
+    public static TypeInfo decodedContainer(TypeInfo made) {
+        if (!DECODED || !active()) return made;
+        TypeInfo enclosing = made.compilationUnitOrEnclosingType().getRight();
+        String simpleName = made.simpleName();
+        String name = simpleName.startsWith("§") ? simpleName.substring(1) : simpleName;
+        List<FieldInfo> fields = made.fields();
+        boolean computed = !KEEP_CONTAINER_ORIGIN && fields.stream().allMatch(fi ->
+                VirtualFieldComputer.baseComponentName(fi.name()).equals(VirtualFieldComputer.computedComponentName(fi)));
+        return container(computed ? 'C' : 'T', enclosing, name, fields, () -> made);
     }
 
     /**

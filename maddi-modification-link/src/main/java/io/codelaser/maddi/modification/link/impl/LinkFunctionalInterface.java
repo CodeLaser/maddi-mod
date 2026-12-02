@@ -25,6 +25,7 @@ import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
+import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.link.vf.VirtualFields;
 import io.codelaser.maddi.modification.prepwork.Util;
@@ -415,7 +416,9 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
                 // TestStream,1
                 TypeInfo owner = VariableTranslationMap.owner(runtime, frK.scope().parameterizedType());
                 VirtualFields vf = dimensionsFromMapSource ? vfMapSource : vfMapTarget;
-                FieldInfo newField = vf.hiddenContent().withOwner(owner);
+                FieldInfo newField = CanonicalVirtuals.LFI_REOWNED
+                        ? CanonicalVirtuals.reowned(runtime, vf.hiddenContent(), owner)
+                        : vf.hiddenContent().withOwner(owner);
                 upscaled = runtime.newFieldReference(newField, frK.scope(), newField.type());
             } else {
                 //TestStaticBiFunction,3
