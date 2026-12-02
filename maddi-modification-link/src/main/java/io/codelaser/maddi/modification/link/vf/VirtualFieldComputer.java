@@ -355,6 +355,22 @@ public class VirtualFieldComputer {
     }
 
     private TypeInfo makeContainerTypeNew(TypeInfo typeInfo, String typeName, List<FieldInfo> hiddenContentComponents) {
+        return makeComputedContainer(runtime, typeInfo, typeName, hiddenContentComponents);
+    }
+
+    /** the name a computed container gives its field for a component: by the type parameter, else '$' */
+    public static String computedComponentName(FieldInfo fi) {
+        TypeParameter tp = fi.type().typeParameter();
+        return VF_CHAR + (tp == null ? "$" : hiddenContentBaseName(tp.simpleName())) + "s".repeat(fi.type().arrays());
+    }
+
+    /**
+     * A container with fields of its own, one per component, named by {@link #computedComponentName}: the container a
+     * computation makes. Under VFCANON a translation whose components carry those names makes this one too, so that one
+     * object serves both.
+     */
+    public static TypeInfo makeComputedContainer(Runtime runtime, TypeInfo typeInfo, String typeName,
+                                                 List<FieldInfo> hiddenContentComponents) {
         TypeInfo newType = runtime.newTypeInfo(typeInfo, "§" + typeName);
         newType.builder()
                 .setTypeNature(TypeNatureEnum.CLASS)

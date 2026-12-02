@@ -62,6 +62,9 @@ public final class CanonicalVirtuals {
     // VFCANON parts, for bisecting: a comma-separated list of rules left out (origin, wildcard, root, nullable)
     private static final String VFCANON_OFF = System.getenv("VFCANON_OFF") == null ? "" : System.getenv("VFCANON_OFF");
     private static final boolean KEEP_ORIGIN = VFCANON_OFF.contains("origin");
+    // containers: computed ones keyed without their components' owners, translated ones made as computed ones when
+    // their components are named alike
+    private static final boolean KEEP_CONTAINER_ORIGIN = VFCANON_OFF.contains("container");
     // (a) a wildcard as its bound: opt-in, VFCANON_WILDCARD. Merged objects then hand a caller a field typed '?' where
     // it expects a type (an NPE in ShallowMethodLinkComputer.arraysAligned, langchain4j 2026-12-02). Like (b), it
     // belongs to equality, not to the objects.
@@ -174,9 +177,16 @@ public final class CanonicalVirtuals {
         return field('T', owner, name, type, make);
     }
 
-    /** a container made by a translation, one per enclosing type, name and fields */
+    /**
+     * A container made by a translation, one per enclosing type, name and fields. Under VFCANON, when the components
+     * carry the names a computed container gives them, it is the computed container ({@code makeAsComputed}).
+     */
     public static TypeInfo translatedContainer(TypeInfo enclosing, String name, List<FieldInfo> components,
-                                               Supplier<TypeInfo> make) {
+                                               Supplier<TypeInfo> make, Supplier<TypeInfo> makeAsComputed) {
+        if (UNIFIED && !KEEP_CONTAINER_ORIGIN && components.stream()
+                .allMatch(fi -> fi.name().equals(VirtualFieldComputer.computedComponentName(fi)))) {
+            return container('C', enclosing, name, components, makeAsComputed);
+        }
         return container('T', enclosing, name, components, make);
     }
 
@@ -215,8 +225,12 @@ public final class CanonicalVirtuals {
         if (!active()) return make.get();
         Object key;
         if (UNIFIED) {
+            // a computed container makes its fields from the components' types alone (their names follow): the
+            // components' owners are not part of it; a translated one adopts the components themselves
             List<String> parts = components.stream()
-                    .map(fi -> fi.name() + ":" + ownerToken(fi.owner()) + ":" + token(fi.type()))
+                    .map(fi -> kind == 'C' && !KEEP_CONTAINER_ORIGIN
+                            ? VirtualFieldComputer.computedComponentName(fi) + ":" + token(fi.type())
+                            : fi.name() + ":" + ownerToken(fi.owner()) + ":" + token(fi.type()))
                     .toList();
             key = new UnifiedContainerKey(kind, new Id(enclosing), name, parts);
         } else {

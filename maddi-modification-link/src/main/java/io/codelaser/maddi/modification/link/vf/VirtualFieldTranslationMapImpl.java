@@ -121,7 +121,9 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
                 String cleanNew = sbNew.toString().replace(VF_CHAR, "");
                 String typeName = cleanNew.toUpperCase();
                 TypeInfo container = CanonicalVirtuals.translatedContainer(fr.fieldInfo().owner(), typeName, newFields,
-                        () -> VirtualFieldComputer.makeContainer(runtime, fr.fieldInfo().owner(), typeName, newFields));
+                        () -> VirtualFieldComputer.makeContainer(runtime, fr.fieldInfo().owner(), typeName, newFields),
+                        () -> VirtualFieldComputer.makeComputedContainer(runtime, fr.fieldInfo().owner(), typeName,
+                                newFields));
                 ParameterizedType containerPt = runtime.newParameterizedType(container, fr.parameterizedType().arrays());
                 String newName = cleanNew + "s".repeat(fr.parameterizedType().arrays());
                 FieldInfo newField = CanonicalVirtuals.translatedField(owner, VF_CHAR + newName, containerPt,
