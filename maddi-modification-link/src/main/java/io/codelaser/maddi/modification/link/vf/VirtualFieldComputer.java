@@ -101,7 +101,7 @@ public class VirtualFieldComputer {
      */
     private static final boolean NO_TP_M_NAME = System.getenv("NOTPMNAME") != null;
 
-    static String hiddenContentBaseName(String typeParameterName) {
+    public static String hiddenContentBaseName(String typeParameterName) {
         String lower = typeParameterName.toLowerCase();
         return !NO_TP_M_NAME && "m".equals(lower) ? "m'" : lower;
     }
