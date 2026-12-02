@@ -130,6 +130,45 @@ public class SharedVariables {
         return sv.variables();
     }
 
+    /*
+     Gate ELEMSIB: would joining 'from' and 'to' make one group hold both an object and an element of it ('x' and
+     'x[0]', or 'x.array[0][0]', also when the element is spelled through another member or another group's rep)?
+     Such a group says the array is its own element. Every expansion round then mirrors its facts one element deeper
+     ('$__sv_a[0]...[0].§m'), until the guard degrades the method to a shallow summary (guava
+     IterablesTest.testMergeSorted_single, #175, where ImmutableList.of(ImmutableList.of(1, 2, 3)) grouped the
+     backing array with its elements). An array that really holds itself ('a[0] = a') loses only that identity:
+     the caller keeps the assignment as a plain edge.
+     */
+    public boolean wouldHoldOwnElement(Variable from, Variable to) {
+        if (!ELEMSIB) return false;
+        // the groups isAssignedFrom will find, a sibling spelling included ('iterables.element.array' is in the
+        // group of 'iterable0.array' when 'iterables.element' and 'iterable0' are one object)
+        SharedVariable g1 = groupOf(from, true);
+        SharedVariable g2 = groupOf(to, true);
+        if (g1 != null && g1 == g2) return false;
+        Set<Variable> members = new HashSet<>();
+        members.add(from);
+        members.add(to);
+        if (g1 != null) members.addAll(g1.variables());
+        if (g2 != null) members.addAll(g2.variables());
+        Set<Variable> spellings = new HashSet<>();
+        for (Variable m : members) spellings.add(translateForward(m));
+        for (Variable m : members) {
+            boolean belowElement = false;
+            for (Variable c = m; ; ) {
+                if (c instanceof DependentVariable) belowElement = true;
+                Variable next = c instanceof DependentVariable dv ? dv.arrayVariable()
+                        : c instanceof FieldReference fr ? fr.scopeVariable() : null;
+                if (next == null) break;
+                if (belowElement && (members.contains(next) || spellings.contains(translateForward(next)))) {
+                    return true;
+                }
+                c = next;
+            }
+        }
+        return false;
+    }
+
     public SharedVariable isAssignedFrom(Variable from, Variable to, String statementIndex) {
         joinedBySpelling = false;
         SharedVariable sv1 = groupOfWithSiblingSpelling(from);
@@ -199,7 +238,23 @@ public class SharedVariables {
 
     private SharedVariable groupOfWithSiblingSpelling(Variable v) {
         SharedVariable direct = memberToGroup.get(v);
-        if (direct != null || Gate.isSet("NOSIBFACE")) return direct;
+        if (direct != null) return direct;
+        SharedVariable g = groupOfSibling(v);
+        if (g != null) {
+            add(g, v);
+            joinedBySpelling = true;
+        }
+        return g;
+    }
+
+    // the lookup of groupOfWithSiblingSpelling without its join: the group 'v' would be found in
+    private SharedVariable groupOf(Variable v, boolean viaSibling) {
+        SharedVariable direct = memberToGroup.get(v);
+        return direct != null || !viaSibling ? direct : groupOfSibling(v);
+    }
+
+    private SharedVariable groupOfSibling(Variable v) {
+        if (Gate.isSet("NOSIBFACE")) return null;
         if (v instanceof FieldReference fr && fr.scopeVariable() != null) {
             SharedVariable scopeGroup = memberToGroup.get(fr.scopeVariable());
             if (scopeGroup != null) {
@@ -209,11 +264,7 @@ public class SharedVariables {
                     vtm.put(fr.scopeVariable(), sib);
                     Variable spelled = vtm.translateVariableRecursively(v);
                     SharedVariable g = memberToGroup.get(spelled);
-                    if (g != null) {
-                        add(g, v);
-                        joinedBySpelling = true;
-                        return g;
-                    }
+                    if (g != null) return g;
                 }
             }
         }
@@ -1015,6 +1066,25 @@ public class SharedVariables {
         variableTranslationMap.put(face, group);
     }
 
+    /*
+     A face of the rep of either side ('R1[i]' sitting in the element's group sv2, or 'R2[i]' in sv1) becomes, once the
+     two merge, an element of the merged group inside that group: the array identified with its own element. The
+     element's §m is then mirrored one level deeper every expansion round ('$__sv_a[0]...[0].§m'), until the guard
+     (guava IterablesTest.testMergeSorted_single, #175). Such a face adds nothing the members do not already say:
+     drop it.
+     */
+    private void dropOwnFaces(SharedVariable sv1, SharedVariable sv2) {
+        for (SharedVariable group : List.of(sv1, sv2)) {
+            for (Variable v : List.copyOf(group.variables())) {
+                if (v instanceof DependentVariable dv && (sv1.equals(dv.arrayVariable()) || sv2.equals(dv.arrayVariable()))) {
+                    group.removeMemberKeepSourceRecords(v);
+                    if (memberToGroup.remove(v) != null) unindexMember(v);
+                    variableTranslationMap.remove(v);
+                }
+            }
+        }
+    }
+
     // 'x = y; ...; x = z' style bridging of two existing groups: fold sv2 into sv1. Members, assignments and
     // member->group/translation entries move; the bridging assignment is recorded on the survivor. sv2's rep is
     // remembered in lastMergedAway so the caller can re-key its graph vertices onto sv1.
@@ -1025,6 +1095,7 @@ public class SharedVariables {
             variableTranslationMap.put(v, sv1);
         }
         if (ELEMSIB) {
+            dropOwnFaces(sv1, sv2);
             for (Variable v : List.copyOf(sv2.variables())) addElementFaces(sv1, v);
         }
         sv1.addAssignments(sv2.assignments());

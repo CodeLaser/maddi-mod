@@ -99,6 +99,13 @@ public class TestRepElementIdentity extends CommonTest {
                     b[0] = a;
                     return a2;
                 }
+                static Object[] selfHolding(Object[] a) {
+                    Object[] b = a;
+                    b[0] = a;
+                    Object[] c = (Object[]) b[0];
+                    c[1] = c[0];
+                    return c;
+                }
                 static Object chainOther(Object[] in, Object x) {
                     Object[] b = in;
                     Object[] a = b;
@@ -144,6 +151,16 @@ public class TestRepElementIdentity extends CommonTest {
         Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
         // an overflow is caught by the link computer, which then leaves the return unlinked
         assertTrue(mlv("mutual").contains("--> mutual←0:a*,"), mlv("mutual"));
+    }
+
+    // an array that holds itself: the array and its element in one group made the expansion mirror one element
+    // deeper every round (guava IterablesTest.testMergeSorted_single); the identity stays a plain edge
+    @Test
+    public void selfHolding() {
+        Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
+        assertEquals("[0:a*[0][0]∈0:a*[0],0:a*[0][1]∈0:a*[0]] --> selfHolding←0:a*,selfHolding←0:a*[0],"
+                     + "selfHolding.§m≡0:a*.§m,selfHolding.§m≡0:a*[0].§m  MOD[a.b.C.selfHolding(Object[]):0:a]",
+                mlv("selfHolding"));
     }
 
     @Test
