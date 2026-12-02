@@ -67,7 +67,7 @@ public final class CanonicalVirtuals {
     // VFCANON parts, for bisecting: a comma-separated list of rules left out: origin (fields keep their origin),
     // container (containers keyed as before), tcontainer (translated containers keep their own form), reowned
     // (re-owned fields keyed as before), ctp (computed containers without type parameters), own (translated
-    // containers adopt their components)
+    // containers adopt their components), dup (equally named components keep one name)
     private static final java.util.Set<String> VFCANON_OFF = System.getenv("VFCANON_OFF") == null ? java.util.Set.of()
             : java.util.Set.of(System.getenv("VFCANON_OFF").split(","));
     private static final boolean KEEP_ORIGIN = VFCANON_OFF.contains("origin");
@@ -78,6 +78,8 @@ public final class CanonicalVirtuals {
     public static final boolean CONTAINER_TYPE_PARAMETERS = UNIFIED && !VFCANON_OFF.contains("ctp");
     // stage 1, D1: a translated container has fields of its own, not the components it is given (VFCANON_OFF=own)
     public static final boolean OWN_CONTAINER_FIELDS = UNIFIED && !VFCANON_OFF.contains("own");
+    // stage 1, D2: equally named components of one container get a repeat mark (VFCANON_OFF=dup)
+    public static final boolean UNIQUE_COMPONENT_NAMES = UNIFIED && !VFCANON_OFF.contains("dup");
 
     private record Id(Object o) {
         @Override
@@ -195,7 +197,8 @@ public final class CanonicalVirtuals {
     public static TypeInfo translatedContainer(TypeInfo enclosing, String name, List<FieldInfo> components,
                                                Supplier<TypeInfo> make, Supplier<TypeInfo> makeAsComputed) {
         if (UNIFIED && !KEEP_CONTAINER_ORIGIN && !KEEP_TRANSLATED_CONTAINER && components.stream()
-                .allMatch(fi -> fi.name().equals(VirtualFieldComputer.computedComponentName(fi)))) {
+                .allMatch(fi -> VirtualFieldComputer.baseComponentName(fi.name())
+                        .equals(VirtualFieldComputer.computedComponentName(fi)))) {
             return container('C', enclosing, name, components, makeAsComputed);
         }
         return container('T', enclosing, name, components, make);

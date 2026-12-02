@@ -18,6 +18,7 @@
 package io.codelaser.maddi.modification.link.vf;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -184,6 +185,35 @@ public class TestCanonicalVirtuals extends CommonTest {
         } finally {
             CanonicalVirtuals.endAnalysis();
         }
+    }
+
+    @DisplayName("gated: equally named components of one container get a repeat mark, before the array 's'es")
+    @Test
+    public void repeatedComponentNames() {
+        assumeTrue(CanonicalVirtuals.UNIQUE_COMPONENT_NAMES);
+        TypeInfo g = type(parse(), "G");
+        ParameterizedType string = runtime.stringParameterizedType();
+        ParameterizedType strings = string.copyWithArrays(1);
+        java.util.List<FieldInfo> components = java.util.List.of(
+                VirtualFieldComputer.newFieldKeepName(runtime, "§x", string, g),
+                VirtualFieldComputer.newFieldKeepName(runtime, "§y", string, g),
+                VirtualFieldComputer.newFieldKeepName(runtime, "§z", strings, g),
+                VirtualFieldComputer.newFieldKeepName(runtime, "§w", strings, g));
+        TypeInfo computed = VirtualFieldComputer.makeComputedContainer(runtime, g, "$$$S$S", components);
+        assertEquals(java.util.List.of("§$", "§$~2", "§$s", "§$~2s"),
+                computed.fields().stream().map(FieldInfo::name).toList());
+        // a translated container given the computed one's fields keeps their names
+        TypeInfo translated = VirtualFieldComputer.makeContainer(runtime, g, "$$$S$S", computed.fields());
+        assertEquals(java.util.List.of("§$", "§$~2", "§$s", "§$~2s"),
+                translated.fields().stream().map(FieldInfo::name).toList());
+        assertEquals("§$s", VirtualFieldComputer.baseComponentName("§$~2s"));
+        assertEquals("§k", VirtualFieldComputer.baseComponentName("§k~12"));
+        assertEquals("§k", VirtualFieldComputer.baseComponentName("§k"));
+        // two references to the two components through one scope are two variables
+        var scope = runtime.newVariableExpression(runtime.newLocalVariable("c",
+                runtime.newParameterizedType(computed, 0)));
+        assertNotEquals(runtime.newFieldReference(computed.fields().get(0), scope, string),
+                runtime.newFieldReference(computed.fields().get(1), scope, string));
     }
 
     @DisplayName("gated: virtual fields whose types differ only in nullability are two objects")

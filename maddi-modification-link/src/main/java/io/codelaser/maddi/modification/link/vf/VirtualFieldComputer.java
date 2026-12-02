@@ -4,6 +4,7 @@ import static io.codelaser.maddi.modification.link.vf.VirtualFields.NONE;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -359,6 +360,40 @@ public class VirtualFieldComputer {
         return makeComputedContainer(runtime, typeInfo, typeName, hiddenContentComponents);
     }
 
+    /** marks the second and later of equally named components of one container (D2): no identifier holds it */
+    public static final String VF_REPEAT = "~";
+
+    /**
+     * Names for a container's components, one per component and all different (VFCANON, D2): the second and later of
+     * equal names get {@link #VF_REPEAT} and their count, before the array 's'es ('§$', '§$~2', '§$~2s'). Two
+     * components named alike were one field to a name lookup and one variable to a name's equality.
+     */
+    public static List<String> uniqueComponentNames(List<FieldInfo> components, Function<FieldInfo, String> name) {
+        Map<String, Integer> seen = new HashMap<>();
+        List<String> result = new ArrayList<>(components.size());
+        for (FieldInfo fi : components) {
+            String n = name.apply(fi);
+            int count = seen.merge(n, 1, Integer::sum);
+            if (count == 1 || !CanonicalVirtuals.UNIQUE_COMPONENT_NAMES) {
+                result.add(n);
+            } else {
+                int arrays = fi.type().arrays();
+                int cut = n.length() - arrays;
+                result.add(n.substring(0, cut) + VF_REPEAT + count + n.substring(cut));
+            }
+        }
+        return result;
+    }
+
+    /** a component's name without its repeat mark: '§$~2s' is '§$s' */
+    public static String baseComponentName(String name) {
+        int i = name.indexOf(VF_REPEAT);
+        if (i < 0) return name;
+        int j = i + 1;
+        while (j < name.length() && Character.isDigit(name.charAt(j))) ++j;
+        return name.substring(0, i) + name.substring(j);
+    }
+
     /** the name a computed container gives its field for a component: by the type parameter, else '$' */
     public static String computedComponentName(FieldInfo fi) {
         TypeParameter tp = fi.type().typeParameter();
@@ -378,10 +413,12 @@ public class VirtualFieldComputer {
                 .setSynthetic(true)
                 .setParentClass(runtime.objectParameterizedType())
                 .setAccess(runtime.accessPublic());
+        List<String> names = uniqueComponentNames(hiddenContentComponents, VirtualFieldComputer::computedComponentName);
+        int index = 0;
         for (FieldInfo fi : hiddenContentComponents) {
             TypeParameter tp = fi.type().typeParameter();
             int arrays = fi.type().arrays();
-            FieldInfo fieldInfo = newContainerComponent(runtime, computedComponentName(fi),
+            FieldInfo fieldInfo = newContainerComponent(runtime, names.get(index++),
                     tp == null ? fi.type().copyWithArrays(arrays)
                             : runtime.newParameterizedType(tp, arrays, null), newType);
             newType.builder().addField(fieldInfo);
@@ -402,9 +439,16 @@ public class VirtualFieldComputer {
             newType.builder().setTypeNature(TypeNatureEnum.CLASS).setSynthetic(true)
                     .setParentClass(runtime.objectParameterizedType()).setAccess(runtime.accessPublic());
         }
-        List<FieldInfo> fields = CanonicalVirtuals.OWN_CONTAINER_FIELDS
-                ? newFields.stream().map(fi -> newContainerComponent(runtime, fi.name(), fi.type(), newType)).toList()
-                : newFields;
+        List<FieldInfo> fields;
+        if (CanonicalVirtuals.OWN_CONTAINER_FIELDS) {
+            List<String> names = uniqueComponentNames(newFields, fi -> baseComponentName(fi.name()));
+            fields = new ArrayList<>(newFields.size());
+            for (int i = 0; i < newFields.size(); i++) {
+                fields.add(newContainerComponent(runtime, names.get(i), newFields.get(i).type(), newType));
+            }
+        } else {
+            fields = newFields;
+        }
         completeContainer(runtime, newType, fields);
         return newType;
     }

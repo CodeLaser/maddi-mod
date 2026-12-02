@@ -107,9 +107,10 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
                         sbNew.append(newField.simpleName());
                     } else {
                         newFields.add(fieldInfo);
-                        sbNew.append(fieldInfo.simpleName());
+                        sbNew.append(VirtualFieldComputer.baseComponentName(fieldInfo.simpleName()));
                     }
-                    sbOld.append(fieldInfo.simpleName());
+                    // a container's name is made of its components' names without their repeat marks (D2)
+                    sbOld.append(VirtualFieldComputer.baseComponentName(fieldInfo.simpleName()));
                 } else {
                     return variable;// does not follow the 'container' scheme
                 }
