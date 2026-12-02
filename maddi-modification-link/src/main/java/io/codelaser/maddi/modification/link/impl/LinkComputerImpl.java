@@ -452,10 +452,26 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     public static boolean ECI_LINKS = System.getenv("NOECILINKS") == null;
 
     private MethodLinkedVariables doMethod(MethodInfo methodInfo, boolean shallow, boolean write, boolean writeShallow) {
-        if (CALLEE_SCOPE_OFF) return doMethodInScope(methodInfo, shallow, write, writeShallow);
-        try (LinkEndInterner _ = LinkEndInterner.open()) {
-            return doMethodInScope(methodInfo, shallow, write, writeShallow);
+        java.util.Deque<MethodInfo> current = CURRENT_METHOD.get();
+        current.push(methodInfo);
+        try {
+            if (CALLEE_SCOPE_OFF) return doMethodInScope(methodInfo, shallow, write, writeShallow);
+            try (LinkEndInterner _ = LinkEndInterner.open()) {
+                return doMethodInScope(methodInfo, shallow, write, writeShallow);
+            }
+        } finally {
+            current.pop();
         }
+    }
+
+    // the methods whose links this thread is computing, innermost first (a callee's links are computed inside its
+    // caller's): for observers of the link graph (GraphTap, EngineTap), which see variables but not their method
+    private static final ThreadLocal<java.util.Deque<MethodInfo>> CURRENT_METHOD =
+            ThreadLocal.withInitial(java.util.ArrayDeque::new);
+
+    /** The method whose links this thread is computing now, or null. */
+    public static MethodInfo currentMethod() {
+        return CURRENT_METHOD.get().peek();
     }
 
     private MethodLinkedVariables doMethodInScope(MethodInfo methodInfo, boolean shallow, boolean write, boolean writeShallow) {
