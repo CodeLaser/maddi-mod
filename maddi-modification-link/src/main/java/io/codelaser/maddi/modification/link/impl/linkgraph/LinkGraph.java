@@ -121,6 +121,22 @@ public class LinkGraph {
                 .forEach(e -> e.getValue().translate(replaceConstants).forEach(statementLinks::add));
         // a recipient of several values in this statement forms no group with them (Graph.markMultiValuedRecipients)
         graph.markMultiValuedRecipients(statementLinks);
+        if (io.codelaser.maddi.modification.link.impl.Gate.get("TRACEVAR") != null) {
+            String tv = io.codelaser.maddi.modification.link.impl.Gate.get("TRACEVAR");
+            var m = io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
+            for (var e : newLinks.entrySet()) {
+                if (e.getValue().toString().contains(tv)) {
+                    System.out.println("TRACE input " + statementIndex + " " + e.getKey() + ": " + e.getValue()
+                                       + "   in " + (m == null ? "?" : m.fullyQualifiedName()));
+                }
+            }
+            for (Link link : statementLinks) {
+                if (link.toString().contains(tv)) {
+                    System.out.println("TRACE stmtlink " + statementIndex + " " + link.from() + " " + link.linkNature()
+                                       + " " + link.to() + "   in " + (m == null ? "?" : m.fullyQualifiedName()));
+                }
+            }
+        }
         for (Link link : statementLinks) {
             graph.addStatementLink(link.from(), link.linkNature(), link.to(), statementIndex, link.mediated());
         }
