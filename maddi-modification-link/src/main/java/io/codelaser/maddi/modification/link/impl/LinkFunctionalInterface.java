@@ -334,7 +334,8 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
         // SqmMutationStrategyHelper.forEachSelectableMapping)
         if (base == null || io.codelaser.maddi.modification.common.FunctionTypes.isStandardFunctionalInterface(base.parameterizedType())) return null;
         ParameterizedType sourcePt = sub.parameterizedType();
-        String name = sourcePt.typeParameter() != null ? sourcePt.typeParameter().simpleName().toLowerCase() : "$";
+        String name = sourcePt.typeParameter() != null
+                ? VirtualFieldComputer.hiddenContentBaseName(sourcePt.typeParameter().simpleName()) : "$";
         String names = name + "s".repeat(sourcePt.arrays());
         FieldInfo newField = virtualFieldComputer.newField(names, sourcePt,
                 VariableTranslationMap.owner(runtime, sourcePt));
@@ -361,7 +362,7 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
         if (targetTp != null) {
             if (sourceTp != null) {
                 ParameterizedType type = vfMapSource.hiddenContent().type().copyWithArrays(arrays);
-                String name = sourceTp.simpleName().toLowerCase() + "s".repeat(arrays);
+                String name = VirtualFieldComputer.hiddenContentBaseName(sourceTp.simpleName()) + "s".repeat(arrays);
                 Variable primaryOfTranslated = Util.primary(translated);
                 TypeInfo owner = VariableTranslationMap.owner(runtime, primaryOfTranslated.parameterizedType());
                 FieldInfo newField = virtualFieldComputer.newField(name, type, owner);

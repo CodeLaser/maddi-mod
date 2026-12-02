@@ -291,4 +291,21 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
         assertEquals("§m - Set §$", vfTm.virtualFields().toString());
         assertNull(vfTm.formalToConcrete());
     }
+
+    // CodeLaser/maddi-mod#176: hidden content translated onto a type parameter M is '§m'', never the modification
+    // field's name '§m' (guava-testlib MultimapTestSuiteBuilder: 'this.multimapGenerator.§m' was both)
+    @Test
+    public void translatedOntoTypeParameterM() {
+        VirtualFieldComputer vfc = new VirtualFieldComputer(javaInspector);
+        TypeInfo optional = javaInspector.compiledTypesManager().type(Optional.class);
+        TypeInfo oneM = javaInspector.parse("a.b.OneM", "package a.b; interface OneM<M> { M get(); }");
+        VirtualFields vfOptional = vfc.compute(optional);
+        assertEquals("/ - T §t", vfOptional.toString());
+
+        VirtualFieldTranslationMap ftm = new VirtualFieldTranslationMapImpl(vfc, runtime);
+        ftm.put(optional.typeParameters().getFirst(), oneM.typeParameters().getFirst().asParameterizedType());
+        Variable tFr = ftm.translateVariableRecursively(runtime.newFieldReference(vfOptional.hiddenContent()));
+        assertEquals("§m'", tFr.simpleName());
+        assertEquals("Type param M", tFr.parameterizedType().toString());
+    }
 }

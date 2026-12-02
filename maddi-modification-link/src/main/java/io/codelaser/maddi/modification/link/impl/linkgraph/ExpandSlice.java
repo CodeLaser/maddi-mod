@@ -109,6 +109,20 @@ record ExpandSlice(Graph graph) {
                 }
             }
         }
+        String tv = io.codelaser.maddi.modification.link.impl.Gate.get("TRACEVAR");
+        if (tv != null) {
+            var m = io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
+            for (var e : map.entrySet()) {
+                if (!e.getKey().from().toString().contains(tv) && !e.getKey().to().toString().contains(tv)) continue;
+                StringBuilder sb = new StringBuilder("TRACE slice " + e.getKey().from() + " " + e.getKey().linkNature()
+                                                     + " " + e.getKey().to());
+                for (List<F2> fields : e.getValue()) {
+                    sb.append(" | ").append(complete(fields) ? "complete" : "incomplete").append(' ');
+                    for (F2 f2 : fields) sb.append(f2.kv.fullyQualifiedName()).append('/').append(f2.k.fullyQualifiedName()).append(' ');
+                }
+                System.out.println(sb + "   in " + (m == null ? "?" : m.fullyQualifiedName()));
+            }
+        }
         return map.entrySet().stream()
                 .filter(e -> e.getValue().stream().allMatch(ExpandSlice::complete))
                 .map(Map.Entry::getKey).toList();

@@ -1072,7 +1072,9 @@ public class Graph {
         if (CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to))) return false;
         if (Gate.isSet("TRACEVAR")
             && (from.toString().contains(Gate.get("TRACEVAR")) || to.toString().contains(Gate.get("TRACEVAR")))) {
-            System.out.println("TRACE mergeEdgeBi " + statementIndex + ": " + from + " " + linkNature + " " + to);
+            var inMethod = io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
+            System.out.println("TRACE mergeEdgeBi " + statementIndex + ": " + from + " " + linkNature + " " + to
+                               + "   in " + (inMethod == null ? "?" : inMethod.fullyQualifiedName()));
         }
         // boundary filter for the Options.objectGraphLinks label cut: PRODUCTION excludes ∩/≤/≥ from the
         // engine entirely, but some emitters produce them unconditionally (MakeGraph's slice ≤ base edge,

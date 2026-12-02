@@ -138,10 +138,10 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
         ParameterizedType newType;
         if (out.typeParameter() != null) {
             TypeParameter newTp = out.typeParameter();
-            newName = newTp.simpleName().toLowerCase() + "s".repeat(newArrays);
+            newName = VirtualFieldComputer.hiddenContentBaseName(newTp.simpleName()) + "s".repeat(newArrays);
             newType = runtime.newParameterizedType(newTp, newArrays, wildcard);
         } else if (out.typeInfo() != null && Util.isContainerType(out.typeInfo())) {
-            newName = out.typeInfo().simpleName().toLowerCase() + "s".repeat(newArrays);
+            newName = VirtualFieldComputer.hiddenContentBaseName(out.typeInfo().simpleName()) + "s".repeat(newArrays);
             newType = out.typeInfo().asSimpleParameterizedType().copyWithArrays(newArrays);
         } else {
             // concrete type
