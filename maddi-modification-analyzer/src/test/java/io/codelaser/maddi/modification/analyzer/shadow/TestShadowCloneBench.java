@@ -422,10 +422,16 @@ public class TestShadowCloneBench extends CommonTest {
         // 2026-11-11: nonModifyingMethod 1 -> 0 {propagated 38 -> 37}, #100's onChange(); classified above.
         // 2026-11-21: unmodifiedField 13 -> 16, unmodifiedParameter 34 -> 25 {propagated 37 -> 33, seed 10 -> 8};
         // classified with the reverse re-baseline above (#127's ten, the 11-13 closings).
+        // 2026-12-02, maddi-mod 92a4fa42 (CodeLaser/maddi-mod#186, a field modified through a block's local is read at
+        // the end of every block): unmodifiedField 16 -> 14, unmodifiedParameter 25 -> 23 {propagated 33 -> 31, seed
+        // 8 -> 6}, 4 closed and none opened, reverse unchanged (A/B with the commit reverted: same 143 REV lines). One
+        // shape, twice (ArrayList_RetainAll and its _Copy): `testCase.other.retainAll(...)` inside the loop over the
+        // test cases modifies TestData.other (seed), and so TestData.<init>'s `other` (propagated); the fixpoint read
+        // only the method's last statement, where the loop's local is gone, and now agrees with the pass.
         Assertions.assertEquals(
-                Map.of("unmodifiedField", 16, "unmodifiedParameter", 25),
+                Map.of("unmodifiedField", 14, "unmodifiedParameter", 23),
                 byProperty);
-        Assertions.assertEquals(Map.of("propagated", 33, "seed", 8), byClass);
+        Assertions.assertEquals(Map.of("propagated", 31, "seed", 6), byClass);
     }
 
     private volatile int totalMethods, totalSeeds, totalEdges, totalMissingArgLinks, totalUnprojectedReceivers;
