@@ -225,6 +225,12 @@ public final class CanonicalVirtuals {
         return STATIC.cache.size();
     }
 
+    /** for tests: the number of entries of the table this model uses (its own under VFCANON, else the static one) */
+    public static int size(Runtime runtime) {
+        Table t = table(runtime);
+        return t == null ? 0 : t.cache.size();
+    }
+
     static FieldInfo field(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                            Supplier<FieldInfo> make) {
         return field(table(runtime), 'C', owner, name, type, make);
