@@ -64,6 +64,30 @@ public class TestWholeObjectNull extends NullabilityFixtures {
         assertEquals("E?", verdict(verdicts, "poll()"), verdicts);
     }
 
+    // guava's own shape: the array's elements are nullable (guava declares '@Nullable Object[]'; here created with
+    // null elements), and fillHole passes 'elementData(index)', a read through requireNonNull, as an argument
+    @Language("java")
+    private static final String ANNOTATED = """
+            package a.b;
+            import static java.util.Objects.requireNonNull;
+            class Q<E> {
+              static final class MoveDesc<E> { final E toTrickle; final E replaced; MoveDesc(E t, E r) { toTrickle = t; replaced = r; } }
+              private Object[] queue = new Object[8];
+              E elementData(int index) { return (E) requireNonNull(queue[index]); }
+              MoveDesc<E> fillHole(int index, E toTrickle) {
+                return index > 0 ? new MoveDesc<E>(toTrickle, elementData(index)) : null;
+              }
+            }
+            """;
+
+    @Test
+    public void annotated() {
+        Report report = run("a.b.Q", ANNOTATED);
+        String verdicts = verdicts(report);
+        assertEquals("E!", verdict(verdicts, "elementData()"), verdicts);
+        assertEquals("E!", verdict(verdicts, "<init>(1:r)"), verdicts + "\n" + explain(report));
+    }
+
     @Language("java")
     private static final String CONTROLS = """
             package a.b;
