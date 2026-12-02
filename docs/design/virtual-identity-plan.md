@@ -72,7 +72,12 @@ names), but it is the same defect for real fields and worth an issue of its own.
 Three makers give three forms: computed (fields of its own, no type parameters), translated (adopts the
 components, type parameters added), decoded from a stored summary (fields of its own, type parameters added).
 
-1. Decide the single form (decision D1) and make all three makers produce it.
+1. Make all three makers produce the single form (D1: fields of its own, owned by the container, named as a
+   computation names them, and the components' type parameters on the container). Why: `hiddenContentOfTypeParameters`
+   (#181) reads a container's type parameters, and answered no for a computed container, yes for the same container
+   translated or decoded; an adopted component is named by its outer owner (`T.§k`), an own one by the container
+   (`T.§KV.§k`). Three commits: type parameters on computed containers; own fields for translated ones; the computed
+   modifiers on decoded ones.
 2. Two components of one container never share a name: `Map.Entry.§$$` has two fields named `§$`. This changes
    printed names in test expectations, so it is a commit of its own (decision D2).
 3. The container key and the container agree: today the key keeps a component's wildcard and the container drops
@@ -137,7 +142,7 @@ back gives the same objects.
 
 | id | question                                                                          | needed by | proposal                                              |
 |----|-----------------------------------------------------------------------------------|-----------|-------------------------------------------------------|
-| D1 | The single container form: own fields or adopted ones, type parameters or not     | stage 1   | own fields, with type parameters                      |
+| D1 | The single container form: own fields or adopted ones, type parameters or not     | stage 1   | decided 2026-12-02 (Bart): own fields, with type parameters |
 | D2 | May printed virtual names change (the second `§$` of a container)                 | stage 1   | yes, a suffix on the second and later ones            |
 | D3 | The table outside an analysis                                                     | stage 2   | a table per model, living as long as the model        |
 | D4 | The seam in `maddi`: an optional identity on a field and a type                   | stage 3   | yes; without it equality cannot change                |
