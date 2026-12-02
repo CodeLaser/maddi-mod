@@ -53,16 +53,21 @@ import io.codelaser.maddi.cst.api.type.NullableState;
  *                  passes the literal null, nor for a method a method reference or a JUnit null source hands to
  *                  outside code. Off in every preset (CodeLaser/maddi-mod#41): for Java annotations and C# it
  *                  changes nothing at run time; for Kotlin it moves the NPE from inside the method to the call.
+ * @param kotlinCollections with {@code callResults}: Kotlin's own declarations of the collection interfaces bind
+ *                  their overrides ({@code Iterator<E>.next(): E}, Contracts.overridesKotlinNonNullReturn), so an
+ *                  override that returns null past the end is held non-null, the null asserted. Off for Rust, whose
+ *                  printer gives such a class inherent methods and no trait impl: nothing stops
+ *                  {@code next(&mut self) -> Option<&E>} (CodeLaser/maddi-mod#106).
  */
 public record Policy(NullableState unreached, boolean nullTests, boolean contracts, World world,
                      boolean assertContentWrites, boolean callResults, boolean assertAtDeclaration,
                      boolean libraryCallbacks, boolean testNulls, boolean preconditionsNonNull,
-                     boolean rejectionsNullable) {
+                     boolean rejectionsNullable, boolean kotlinCollections) {
     public Policy(NullableState unreached, boolean nullTests, boolean contracts, World world,
                   boolean assertContentWrites, boolean callResults, boolean assertAtDeclaration,
                   boolean libraryCallbacks, boolean testNulls, boolean preconditionsNonNull) {
         this(unreached, nullTests, contracts, world, assertContentWrites, callResults, assertAtDeclaration,
-                libraryCallbacks, testNulls, preconditionsNonNull, false);
+                libraryCallbacks, testNulls, preconditionsNonNull, false, true);
     }
 
     public static final Policy NULL_MARKED = new Policy(NullableState.NONNULL, true, true, World.CLOSED, false,
@@ -80,14 +85,29 @@ public record Policy(NullableState unreached, boolean nullTests, boolean contrac
     public static final Policy KOTLIN = new Policy(NullableState.NONNULL, true, true, World.CLOSED, true, true,
             true, true, true, false);
 
+    /**
+     * {@link #KOTLIN} for the Java→Rust translation: Rust has no platform type either, but Kotlin's declarations of
+     * the collection interfaces do not bind it ({@link #kotlinCollections}). Gate NORUSTPOLICY: as for Kotlin.
+     */
+    public static Policy rust() {
+        return RUST_POLICY_OFF.get() ? KOTLIN : KOTLIN.withoutKotlinCollections();
+    }
+
+    private static final Switches.Gate RUST_POLICY_OFF = Switches.gate("NORUSTPOLICY");
+
     public Policy withoutContracts() {
         return new Policy(unreached, nullTests, false, world, assertContentWrites, callResults, assertAtDeclaration,
-                libraryCallbacks, testNulls, preconditionsNonNull, rejectionsNullable);
+                libraryCallbacks, testNulls, preconditionsNonNull, rejectionsNullable, kotlinCollections);
     }
 
     public Policy withWorld(World world) {
         return new Policy(unreached, nullTests, contracts, world, assertContentWrites, callResults, assertAtDeclaration,
-                libraryCallbacks, testNulls, preconditionsNonNull, rejectionsNullable);
+                libraryCallbacks, testNulls, preconditionsNonNull, rejectionsNullable, kotlinCollections);
+    }
+
+    public Policy withoutKotlinCollections() {
+        return new Policy(unreached, nullTests, contracts, world, assertContentWrites, callResults, assertAtDeclaration,
+                libraryCallbacks, testNulls, preconditionsNonNull, rejectionsNullable, false);
     }
 
     /**
@@ -97,13 +117,13 @@ public record Policy(NullableState unreached, boolean nullTests, boolean contrac
      */
     public Policy withoutTestNulls() {
         return new Policy(unreached, nullTests, contracts, world, assertContentWrites, callResults, assertAtDeclaration,
-                libraryCallbacks, false, preconditionsNonNull, rejectionsNullable);
+                libraryCallbacks, false, preconditionsNonNull, rejectionsNullable, kotlinCollections);
     }
 
     /** The precondition parameters are declared non-null ({@link #preconditionsNonNull}). */
     public Policy withPreconditionsNonNull() {
         return new Policy(unreached, nullTests, contracts, world, assertContentWrites, callResults, assertAtDeclaration,
-                libraryCallbacks, testNulls, true, rejectionsNullable);
+                libraryCallbacks, testNulls, true, rejectionsNullable, kotlinCollections);
     }
 
     /**
@@ -113,11 +133,11 @@ public record Policy(NullableState unreached, boolean nullTests, boolean contrac
      */
     public Policy withRejectionsNullable() {
         return new Policy(unreached, nullTests, contracts, world, assertContentWrites, callResults, assertAtDeclaration,
-                libraryCallbacks, testNulls, preconditionsNonNull, true);
+                libraryCallbacks, testNulls, preconditionsNonNull, true, kotlinCollections);
     }
 
     public Policy withAssertContentWrites(boolean assertContentWrites) {
         return new Policy(unreached, nullTests, contracts, world, assertContentWrites, callResults, assertAtDeclaration,
-                libraryCallbacks, testNulls, preconditionsNonNull, rejectionsNullable);
+                libraryCallbacks, testNulls, preconditionsNonNull, rejectionsNullable, kotlinCollections);
     }
 }

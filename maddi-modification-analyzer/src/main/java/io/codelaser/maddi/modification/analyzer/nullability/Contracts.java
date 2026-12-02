@@ -119,10 +119,10 @@ final class Contracts {
      Kotlin: a member of its own collection interfaces (Iterable, Iterator, Collection, List, Set, Map, Map.Entry, ...)
      that returns its type variable returns it non-null ('Iterator<E>.next(): E'), unless Kotlin declares it nullable
      (Map.get, put, remove: the hints say so). An override may not widen it: guava's LocalCache.HashIterator<T>.next(),
-     and EntryIterator.next() below it.
+     and EntryIterator.next() below it. Not for Rust (Policy.kotlinCollections, #106).
      */
     boolean overridesKotlinNonNullReturn(MethodInfo mi) {
-        if (mi.isConstructor() || mi.returnType().isVoid()) return false;
+        if (!policy.kotlinCollections() || mi.isConstructor() || mi.returnType().isVoid()) return false;
         for (MethodInfo overridden : overrides(mi)) {
             if (!index.analysed.contains(overridden) && isTypeVariable(overridden.returnType())
                 && KOTLIN_COLLECTIONS.contains(overridden.typeInfo().fullyQualifiedName())

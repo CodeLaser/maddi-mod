@@ -390,9 +390,15 @@ public class Graph {
     private static final boolean NO_REP_MEMO = io.codelaser.maddi.modification.link.impl.Gate.isSet("NOREPMEMO");
     private final Map<Object, List<Variable>> repExpansionCache = new HashMap<>();
     private long repExpansionVersion = -1;
+    // members held by the memo: past REP_MEMO_BOUND it starts again. Keyed by identity, every fresh spelling of a
+    // vertex adds an entry, and a caller's graph keeps its memo while its callees are linked: on the C# corpus behind
+    // #188 the unbounded memo ran out of a 2 GB heap four times sooner than the plain rebuild did
+    private static final int REP_MEMO_BOUND = Integer.getInteger("maddi.repMemoBound", 200_000);
+    private int repExpansionCacheSize;
 
     private void clearRepExpansionCache() {
         repExpansionCache.clear();
+        repExpansionCacheSize = 0;
     }
 
     // the variable by identity: two equal variables can differ in type, and the expansion keeps the type
@@ -411,7 +417,7 @@ public class Graph {
     private List<Variable> cachedRepExpansion(Variable variable) {
         long version = SharedVariables.membershipVersion();
         if (version != repExpansionVersion) {
-            repExpansionCache.clear();
+            clearRepExpansionCache();
             repExpansionVersion = version;
         }
         Set<SharedVariable> busy = SharedVariables.expandingFaces();
@@ -420,7 +426,10 @@ public class Graph {
         if (cached != null) return cached;
         // not computeIfAbsent: the computation recurses into this map
         List<Variable> computed = computeRepExpansion(variable).toList();
+        int cost = 1 + computed.size();
+        if (repExpansionCacheSize + cost > REP_MEMO_BOUND) clearRepExpansionCache();
         repExpansionCache.put(key, computed);
+        repExpansionCacheSize += cost;
         return computed;
     }
 

@@ -199,6 +199,21 @@ public class ShadowModificationPass {
     private final Set<TypeInfo> orderPrimaryTypes = new HashSet<>();
     private int methods, methodsWithoutLinks, edgeCount, callSitesWithoutArgumentLinks, unprojectedReceivers;
 
+    // CodeLaser/maddi-mod#168: in a closed world a method no class implements never runs, so it modifies nothing
+    // (Configuration.closedWorld), and in an open world it is modifying (Configuration.implLessModified)
+    private final boolean closedWorld;
+    private final boolean implLessModified;
+
+    /** The pass as it was before #168: a method no class implements is not modifying. */
+    public ShadowModificationPass() {
+        this(true, false);
+    }
+
+    public ShadowModificationPass(boolean closedWorld, boolean implLessModified) {
+        this.closedWorld = closedWorld;
+        this.implLessModified = implLessModified;
+    }
+
     /*
      Culprits (Culprits.ENABLED, off by default): where each edge and seed came from, the first time it was built, so
      the cause chain of a modified element can be told as statements. 'in' is the method whose body holds 'element';
@@ -373,9 +388,13 @@ public class ShadowModificationPass {
             boolean contracted = explicitlyContractedModified(mi);
             Value.Bool nm = mi.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
             boolean nmFalse = nm != null && nm.isFalse();
+            // CodeLaser/maddi-mod#168: a source abstract method no class implements is modifying (the book's §030),
+            // unless no implementation can be added (implLessExempt) or it carries an authored contract
+            boolean implLess = implLessModified && !anyImpl && !implLessExempt(mi);
             if (contracted && nmFalse
                 || outOfOrderImpl && (nm == null || nmFalse)
-                || !anyImpl && nmFalse) {
+                || !anyImpl && nmFalse
+                || implLess && !authored(mi.annotations())) {
                 seedWithOrigin(mi, mi, "abstract non-modifying " + (nm == null ? "undecided" : "FALSE"),
                         !twinTrue(mi.analysis(), PropertyImpl.STRUCTURALLY_NON_MODIFYING_METHOD));
             }
@@ -384,7 +403,8 @@ public class ShadowModificationPass {
                 boolean umFalse = um != null && um.isFalse();
                 if (contracted && umFalse
                     || outOfOrderImpl && (um == null || umFalse)
-                    || !anyImpl && umFalse) {
+                    || !anyImpl && umFalse
+                    || implLess && !authored(pi.annotations()) && !immutableForModification(pi.parameterizedType())) {
                     seedWithOrigin(pi, mi, "abstract unmodified " + (um == null ? "undecided" : "FALSE"),
                             !twinTrue(pi.analysis(), PropertyImpl.STRUCTURALLY_UNMODIFIED_PARAMETER));
                 }
@@ -599,6 +619,33 @@ public class ShadowModificationPass {
     }
 
     private static final String MODIFIED_FQN = "io.codelaser.maddi.annotation.Modified";
+
+    /*
+     CodeLaser/maddi-mod#168, the book's §030: an abstract method without an implementation is modifying, unless no
+     implementation can be added. That is the case in a closed world, and for a type nothing outside its compilation
+     unit can implement (effectively private, or declared in a method body). A package-private type is open (anyone
+     can add a class to a package). Annotation members and the Object query re-declarations are decided
+     non-modifying elsewhere.
+     */
+    private boolean implLessExempt(MethodInfo mi) {
+        if (closedWorld) return true;
+        TypeInfo type = mi.typeInfo();
+        if (type.isAnnotation()
+            || io.codelaser.maddi.modification.analyzer.impl.AbstractMethodAnalyzerImpl.isObjectQueryRedeclaration(mi)) {
+            return true;
+        }
+        for (TypeInfo t = type; t != null; t = t.enclosingType()) {
+            if (t.enclosingMethod() != null) return true;
+        }
+        var access = type.effectiveAccess();
+        return access != null && access.isPrivate();
+    }
+
+    // #168: any maddi annotation on the element counts as an authored contract
+    private static boolean authored(List<AnnotationExpression> annotations) {
+        return annotations.stream().anyMatch(ae -> ae.typeInfo() != null
+                                                   && ae.typeInfo().fullyQualifiedName().startsWith("io.codelaser.maddi.annotation."));
+    }
 
     private static boolean explicitlyContractedModified(MethodInfo mi) {
         return mi.annotations().stream().anyMatch(ShadowModificationPass::isModifiedAnnotation)

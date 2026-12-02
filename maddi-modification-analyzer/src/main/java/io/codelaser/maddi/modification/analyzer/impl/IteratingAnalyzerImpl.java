@@ -167,7 +167,8 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                                     boolean nullability,
                                     boolean nullabilityOpenWorld,
                                     boolean ownership,
-                                    boolean ownershipClosedWorld) implements Configuration {
+                                    boolean ownershipClosedWorld,
+                                    boolean implLessModified) implements Configuration {
     }
 
     /**
@@ -195,6 +196,8 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         private boolean nullabilityOpenWorld;
         private boolean ownership;
         private boolean ownershipClosedWorld;
+        // CodeLaser/maddi-mod#168: the environment's IMPLLESSMODIFIED until the corpus gates have measured it
+        private boolean implLessModified = io.codelaser.maddi.modification.link.impl.Gate.isSet("IMPLLESSMODIFIED");
         private Duration maxDuration; // null = unlimited
         private NearMissPolicy nearMissPolicy = NearMissPolicy.STRICT;
         private CycleBreakingStrategy cycleBreakingStrategy = CycleBreakingStrategy.NONE;
@@ -272,6 +275,12 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             return this;
         }
 
+        /** See {@link Configuration#implLessModified()}. */
+        public ConfigurationBuilder setImplLessModified(boolean implLessModified) {
+            this.implLessModified = implLessModified;
+            return this;
+        }
+
         public ConfigurationBuilder setFlattenVariableData(boolean flattenVariableData) {
             this.flattenVariableData = flattenVariableData;
             return this;
@@ -287,7 +296,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             return new ConfigurationImpl(maxIterations, stopWhenCycleDetectedAndNoImprovements, cycleBreakingStrategy,
                     trackObjectCreations, guardContracts, faultTolerant, warnNearMisses, nearMissPolicy,
                     modificationViaReachability, flattenVariableData, maxDuration, nullability,
-                    nullabilityOpenWorld, ownership, ownershipClosedWorld);
+                    nullabilityOpenWorld, ownership, ownershipClosedWorld, implLessModified);
         }
     }
 
@@ -1030,7 +1039,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                 if (configuration.modificationViaReachability() && cutoffModReachRounds < MODREACH_MAX_ROUNDS) {
                     cutoffModReachRounds++;
                     Set<Info> rederive = cutoffModReach(singleIterationAnalyzer, analysisOrder, cutoffScope,
-                            orderSet, cutoffModReachRounds);
+                            orderSet, cutoffModReachRounds, configuration);
                     if (rederive == null) {
                         modReachOutside = true;
                     } else if (!rederive.isEmpty()) {
@@ -1110,7 +1119,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         feed(f -> f.stage("MODREACH round " + round));
                     }
                     try {
-                        var pass = new ShadowModificationPass();
+                        var pass = new ShadowModificationPass(configuration.closedWorld(), configuration.implLessModified());
                         var report = pass.go(analysisOrder);
                         // MODREACH_DEBUG (presence-only): dump the reverse-divergence class — fixpoint says
                         // modified, reachability finds no modifying frontier. Zero on the certified corpora;
@@ -1623,8 +1632,9 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
      when the round wrote nothing, and the comparison can go ahead.
      */
     private static Set<Info> cutoffModReach(SingleIterationAnalyzer singleIterationAnalyzer, List<Info> analysisOrder,
-                                            Set<Info> cutoffScope, Set<Info> orderSet, int round) {
-        var pass = new ShadowModificationPass();
+                                            Set<Info> cutoffScope, Set<Info> orderSet, int round,
+                                            Configuration configuration) {
+        var pass = new ShadowModificationPass(configuration.closedWorld(), configuration.implLessModified());
         var report = pass.go(analysisOrder);
         var counts = pass.writeVerdicts(analysisOrder, report, contracted(singleIterationAnalyzer));
         TolerantWrite.freezeModificationProperties();

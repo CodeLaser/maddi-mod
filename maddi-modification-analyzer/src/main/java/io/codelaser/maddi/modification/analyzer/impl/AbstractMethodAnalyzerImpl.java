@@ -122,7 +122,7 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
      * it. An implementation whose body does modify keeps that verdict on itself; the memo idiom that was the usual
      * reason ({@code if (hash == 0) hash = ...}) is no modification any more (prepwork's {@code LazyCacheField}).
      */
-    static boolean isObjectQueryRedeclaration(MethodInfo methodInfo) {
+    public static boolean isObjectQueryRedeclaration(MethodInfo methodInfo) {
         if (!methodInfo.isAbstract() || methodInfo.isStatic()) return false;
         int n = methodInfo.parameters().size();
         return switch (methodInfo.name()) {
