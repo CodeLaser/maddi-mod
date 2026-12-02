@@ -1077,7 +1077,10 @@ public class Graph {
         // LINKTRACE (#158): every recipient of several sources, and what the guard decided for it
         if (IncrementalFixpointEngine.TRACE) {
             sources.forEach((recipient, set) -> {
-                if (set.size() < 2) return;
+                if (set.size() < 2) {
+                    IncrementalFixpointEngine.lt("altsources " + recipient + " ← " + set + " : single");
+                    return;
+                }
                 Set<Variable> values = set.stream().map(find).collect(Collectors.toCollection(LinkedHashSet::new));
                 String verdict = multiValued.contains(recipient) ? "alternatives"
                         : values.size() < 2 ? "one value " + values
