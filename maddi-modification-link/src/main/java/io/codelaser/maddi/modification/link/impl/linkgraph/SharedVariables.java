@@ -130,6 +130,43 @@ public class SharedVariables {
         return sv.variables();
     }
 
+    /*
+     Gate ELEMSIB: would joining 'from' and 'to' make one group hold both an object and an element of it ('x' and
+     'x[0]', or 'x.array[0][0]', also when the element is spelled through another member or another group's rep)?
+     Such a group says the array is its own element. Every expansion round then mirrors its facts one element deeper
+     ('$__sv_a[0]...[0].§m'), until the guard degrades the method to a shallow summary (guava
+     IterablesTest.testMergeSorted_single, #175, where ImmutableList.of(ImmutableList.of(1, 2, 3)) grouped the
+     backing array with its elements). An array that really holds itself ('a[0] = a') loses only that identity:
+     the caller keeps the assignment as a plain edge.
+     */
+    public boolean wouldHoldOwnElement(Variable from, Variable to) {
+        if (!ELEMSIB) return false;
+        SharedVariable g1 = memberToGroup.get(from);
+        SharedVariable g2 = memberToGroup.get(to);
+        if (g1 != null && g1 == g2) return false;
+        Set<Variable> members = new HashSet<>();
+        members.add(from);
+        members.add(to);
+        if (g1 != null) members.addAll(g1.variables());
+        if (g2 != null) members.addAll(g2.variables());
+        Set<Variable> spellings = new HashSet<>();
+        for (Variable m : members) spellings.add(translateForward(m));
+        for (Variable m : members) {
+            boolean belowElement = false;
+            for (Variable c = m; ; ) {
+                if (c instanceof DependentVariable) belowElement = true;
+                Variable next = c instanceof DependentVariable dv ? dv.arrayVariable()
+                        : c instanceof FieldReference fr ? fr.scopeVariable() : null;
+                if (next == null) break;
+                if (belowElement && (members.contains(next) || spellings.contains(translateForward(next)))) {
+                    return true;
+                }
+                c = next;
+            }
+        }
+        return false;
+    }
+
     public SharedVariable isAssignedFrom(Variable from, Variable to, String statementIndex) {
         joinedBySpelling = false;
         SharedVariable sv1 = groupOfWithSiblingSpelling(from);
