@@ -1,6 +1,6 @@
 # Identity of virtual fields and containers: execution plan
 
-Written 2026-12-02. Status: stages 0 and 1 done (2026-12-02); stages 2-6 not started. The gate `VFCANON` is off by default.
+Written 2026-12-02. Status: stages 0, 1 and 2 done (2026-12-02); stages 3-6 not started. The gate `VFCANON` is off by default.
 
 ## The problem
 
@@ -110,6 +110,18 @@ test classes' payloads, `MapDifferenceImpl.§KV` with a method's and the class's
 Exit, measured by the census on Guava and fernflower under the gate: no pure duplicates left. Every name with
 more than one object is then a true conflation, and that list is the worklist for stage 4.
 
+Done 2026-12-02/03 (maddi-mod 27d45edc, 5b553ce9, 2dfa7e2a; maddi `Runtime.modelLocal`). Item 1: a decoded container
+is made first (its fields' types may name it), then exchanged for the canonical one; decoded virtual fields and
+`LinkFunctionalInterface`'s re-owning of a hidden-content field go through the table (`VFCANON_OFF=decoded,lfi`).
+Item 2 (D3): the table is the model's, kept by its runtime and always on (`VFCANON_OFF=permodel`);
+`TestAnalysedModelRelease` now checks, gated, that a dropped model goes with its table. Item 3, the makers left:
+`VariableTranslationAllowHierarchy:41` makes a throwaway field to look a variable up by name; harmless now, but under
+identity equality the lookup fails: stage 5. Tier 1 clean for each; tier 2 (one machine): Guava and fernflower 0 dump
+lines gated vs ungated, exceptions and time equal. Census: what still looks identical is distinct real declarations
+re-owned to one owner (Guava 13, fernflower 10 sampled), and two computed virtual fields per corpus
+(`EndpointPairIterator.Undirected.§n`, `IfStatement.§$`) whose difference the census cannot print (nullability, or a
+nested type's identity): stage 3's type ids will show it.
+
 ## Stage 3: interned identity
 
 1. Types get an interned id: the canonical token is built once per type object, not once per lookup. Table keys
@@ -158,7 +170,7 @@ back gives the same objects.
 |----|-----------------------------------------------------------------------------------|-----------|-------------------------------------------------------|
 | D1 | The single container form: own fields or adopted ones, type parameters or not     | stage 1   | decided 2026-12-02 (Bart): own fields, with type parameters |
 | D2 | May printed virtual names change (the second `§$` of a container)                 | stage 1   | decided 2026-12-02 (Bart): a mark on repeats only, `§$~2` |
-| D3 | The table outside an analysis                                                     | stage 2   | a table per model, living as long as the model        |
+| D3 | The table outside an analysis                                                     | stage 2   | decided 2026-12-02 (Bart): per model, `Runtime.modelLocal` |
 | D4 | The seam in `maddi`: an optional identity on a field and a type                   | stage 3   | yes; without it equality cannot change                |
 
 ## Risks
