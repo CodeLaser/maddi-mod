@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.text.MessageFormat;
 
 import org.junit.jupiter.api.Test;
@@ -67,6 +68,15 @@ public class TestJavaNioSqlText extends CommonTest {
         assertTrue(getStrings == 2, "both getString overloads");
         assertTrue(resultSet.findUniqueMethod("wasNull", 0).isNonModifying());
         assertFalse(resultSet.findUniqueMethod("next", 0).isNonModifying());
+    }
+
+    @Test
+    public void resultSetMetaData() {
+        // read-only, every method: through getMetaData() a modifying default made the result set modified
+        TypeInfo meta = compiledTypesManager().typeIfLoaded(ResultSetMetaData.class);
+        assertTrue(meta.findUniqueMethod("getColumnCount", 0).isNonModifying());
+        assertTrue(meta.findUniqueMethod("getColumnType", 1).isNonModifying());
+        assertTrue(meta.findUniqueMethod("getColumnName", 1).isNonModifying());
     }
 
     @Test

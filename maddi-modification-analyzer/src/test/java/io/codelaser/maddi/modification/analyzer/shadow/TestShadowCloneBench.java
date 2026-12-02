@@ -401,7 +401,13 @@ public class TestShadowCloneBench extends CommonTest {
         //     The depth rule of LinkComputerImpl.sharesAtElementDepth (gate NOARRAYDEPTHSHARE) closes all 70. One
         //     more closed between 9a251885 and 3ec1f8af, createTreatmentToTargetSequenceIndex(HashMap values) of the
         //     OVERLAPBYTYPE pair above: 143 -> 142, divergences unchanged (41, the same lists).
-        Assertions.assertEquals(142, totalRev,
+        //   2026-12-02, maddi 25c735639 (#56, JDK hints for java.nio, java.sql, java.text): reverse 142 -> 143, +2 -1.
+        //     Closed: generateAnimationCommand(ArrayList animations), a read the new hints now see. Opened, twice (the
+        //     function in switch_fors_compiles and _selected_withunit): currentRowToString(ResultSet rs), which only
+        //     calls getters. The ResultSet getters were hinted, ResultSetMetaData was not: meta.getColumnCount() and
+        //     meta.getColumnType() read modifying, and the metadata from rs.getMetaData() carried that to rs. With
+        //     ResultSetMetaData hinted read-only (all of its methods), both close: 143 -> 141.
+        Assertions.assertEquals(141, totalRev,
                 "reverse divergences are expected since design A (110695ece) retired the "
                 + "walkable-summary seed channel; re-baseline deliberately, and reclassify");
         // Re-baselined 2026-09-22 for the RECEIVER-DISCLAIMER rule (@IgnoreModifications on a parameter now
