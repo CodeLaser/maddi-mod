@@ -754,6 +754,8 @@ class WriteLinksAndModification {
                                  List<Link> toRemove) {
         modifiedNow = modifiedInThisEvaluation;
         structurallyModifiedNow = structurallyModifiedInThisEvaluation;
+        traceLink = null;
+        traceRule = null;
         // 'modified by THIS statement's evaluation' — directly, or through a link to something modified now.
         // For previouslyModified variables only the direct check runs: the notLinked* probes (and
         // notLinkedToModified's completion side effect) stay short-circuited exactly as before.
@@ -781,6 +783,15 @@ class WriteLinksAndModification {
                     || !notLinkedToModified(builder, structurallyModifiedInThisEvaluation, true));
         boolean structurallyUnmodified = unmodified
                 || !previouslyStructurallyModified.contains(variable) && !structurallyModifiedInEval;
+        if (MOD_TRACE != null && variable.fullyQualifiedName().contains(MOD_TRACE)
+            && (modifiedInEval || structurallyModifiedInEval || previouslyModified.contains(variable))) {
+            System.out.println("MODTRACE " + statement.source().compact2() + " " + variable
+                               + " modifiedInEval=" + modifiedInEval + " structural=" + structurallyModifiedInEval
+                               + " previously=" + previouslyModified.contains(variable)
+                               + " direct=" + modifiedInThisEvaluation.containsKey(variable)
+                               + " viaLink=" + traceLink + " rule=" + traceRule
+                               + " links=" + builder.build());
+        }
         builder.removeIf(WriteLinksAndModification::notInLinkedVariables);
 
         if (variable instanceof This) {
@@ -1235,7 +1246,7 @@ class WriteLinksAndModification {
 
     private Stream<Variable> iterateOverShared(Variable variable) {
         if (variable instanceof SharedVariable sv) {
-            return sv.variables().stream();
+            return io.codelaser.maddi.modification.link.impl.linkgraph.SharedVariables.expandFaces(sv, this::iterateOverShared);
         }
         if (variable instanceof FieldReference fr && fr.scopeVariable() != null) {
             return iterateOverShared(fr.scopeVariable())
@@ -1279,7 +1290,7 @@ class WriteLinksAndModification {
     /**
      * True when {@code primary ≈ other} is explained by field-level links of the builder -- {@code primary.f} linked
      * by identity or assignment to {@code other.g} -- and every one of them carries a value of a concrete, fully
-     * immutable type (an enum, a String, a record of such). Then nothing the two share can
+     * immutable type (an enum, a String, a record of such; a primitive, unless NOPRIMITIVESHARES). Then nothing the two share can
      * change, and a modification of {@code other} (a setter writing its own field, say) does not reach
      * {@code primary}. When no field-level link explains the ≈, nothing is known about what is shared: false, and
      * the over-approximation stays. ⛔ {@code instance.setKind(command.getKind())}, an enum: {@code command ≈ instance},
@@ -1292,7 +1303,11 @@ class WriteLinksAndModification {
             if (!(l.from() instanceof FieldReference from) || !(l.to() instanceof FieldReference to)) continue;
             // any link between something under primary and something under other counts: a deeper one
             // (primary.a.§es ~ other.b.§es) is sharing this method cannot judge, and keeps the over-approximation
-            if (!primary.equals(from.fieldReferenceBase()) || !other.equals(to.fieldReferenceBase())) continue;
+            // #174 (default; NOPRIMITIVESHARES): 'under' along the scope chain, so that a field as primary ('this.status',
+            // whose fields have 'this' as their base) is judged too
+            if (LinkComputerImpl.PRIMITIVE_SHARES
+                ? !Util.scopeVariables(from).contains(primary) || !Util.scopeVariables(to).contains(other)
+                : !primary.equals(from.fieldReferenceBase()) || !other.equals(to.fieldReferenceBase())) continue;
             if (!primary.equals(from.scopeVariable()) || !other.equals(to.scopeVariable())) return false;
             if (Util.isVirtualModificationField(from.fieldInfo()) || Util.isVirtualModificationField(to.fieldInfo())) {
                 return false;
@@ -1301,6 +1316,11 @@ class WriteLinksAndModification {
             // the declared type must say what the runtime object is: not a type parameter, not an abstract type
             // (unlike the assigned-to rule, a concrete library type such as String is fine: its verdict is annotated)
             ParameterizedType pt = from.parameterizedType();
+            // #174 (default; NOPRIMITIVESHARES): a primitive is a value, copied; the two objects share nothing through it
+            if (LinkComputerImpl.PRIMITIVE_SHARES && pt.isPrimitiveExcludingVoid()) {
+                any = true;
+                continue;
+            }
             TypeInfo best = pt.bestTypeInfo();
             if (pt.typeParameter() != null || pt.arrays() > 0 || best == null || best.isAbstract()) return false;
             // fully immutable: with hidden content, the other side may still change what hides in it
@@ -1366,6 +1386,133 @@ class WriteLinksAndModification {
 
     private static final boolean NO_HOLDS_ELEMENT_FACE = Gate.isSet("NOHOLDSELEMENTFACE");
 
+    /*
+     CodeLaser/maddi-mod#181: 'c.§$s ∋ d.§$', the element is d's hidden content (d = new AtomicReference, d.set(c.get(0));
+     a container whose only accessor hands back one T has multiplicity 1, §$, not §$s). The element is not d: a
+     modification of d itself ('set', structural) leaves the objects d holds alone, and must not reach c. Only a
+     modification of d's hidden content (deep-only: 'd.get().append(..)') is one of the element. When the element is
+     the variable itself ('list.§xs ∋ x'), any modification of it counts, as before. Gate NOHOLDERISNOTELEMENT.
+     */
+    private boolean elementItselfModified(Variable element, Variable elementReal) {
+        if (NO_HOLDER_IS_NOT_ELEMENT || element.equals(elementReal)) return true;
+        if (!Util.virtual(element) || Util.isVirtualModification(element)) return true;
+        if (!hiddenContentOfTypeParameters(elementReal)) return true;
+        return !structurallyModifiedNow.containsKey(elementReal)
+               || contentObjectModified(element, elementReal, modifiedNow) != null;
+    }
+
+    /*
+     #181: the object in owner's hidden-content slot is itself modified this evaluation: the face is the same object
+     (← → ≡) as a real variable, not the owner, that is modified. Owner structurally modified AND its content modified
+     in one evaluation: 'while (e.MoveNext()) { T t = e.get_Current(); t.f.add(..); }', MoveNext on e, the add on t.
+     */
+    private Set<MethodInfo> contentObjectModified(Variable face, Variable owner,
+                                                  Map<Variable, Set<MethodInfo>> modified) {
+        if (modified.isEmpty()) return null;
+        List<Variable> vertices = new ArrayList<>(2);
+        vertices.add(face);
+        // #138: a member of a shared-variable group has its facts on the group's rep ('o.§$' on '$__sv_o.§$')
+        Variable rep = followGraph.graph().translateForward(face);
+        if (rep != null && !rep.equals(face)) vertices.add(rep);
+        for (Variable vertex : vertices) {
+            // the same object: a member of the group ('t ← o.§$' collapses t into it), or reached by identity or
+            // assignment in the closure
+            for (Variable v : followGraph.graph().allShared(vertex)) {
+                Set<MethodInfo> causes = realModified(v, owner, modified);
+                if (causes != null) return causes;
+            }
+            for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(vertex)) {
+                if (!e.getValue().isIdenticalToOrAssignedFromTo()) continue;
+                Set<MethodInfo> causes = realModified(e.getKey(), owner, modified);
+                if (causes != null) return causes;
+            }
+        }
+        return null;
+    }
+
+    private Set<MethodInfo> realModified(Variable v, Variable owner, Map<Variable, Set<MethodInfo>> modified) {
+        if (Util.virtual(v) || v.equals(owner)) return null;
+        Set<MethodInfo> causes = modified.get(v);
+        if (causes != null) return causes;
+        // a rep stands for its members ('$__sv_o' for o and $__rv1)
+        for (Variable m : followGraph.graph().expandRepToMembers(v).toList()) {
+            if (!Util.virtual(m) && !m.equals(owner) && (causes = modified.get(m)) != null) return causes;
+        }
+        return null;
+    }
+
+    private static final boolean NO_HOLDER_IS_NOT_ELEMENT = Gate.isSet("NOHOLDERISNOTELEMENT");
+
+    /*
+     #181: 'root ≻ n.data.§$s' is derived through the spine when root contains n.data itself (field of a field): then
+     n.data's modification reaches root whatever face the link names (TestSelfReferentialReassignment
+     .walkAndModify). Only a primary that does not contain the owner ('c ≈ d', 'c ≻ d.§$' from 'd.set(c.get().text)')
+     gets the hidden-content exemption.
+     */
+    private boolean containsOwner(Variable primary, Variable owner) {
+        if (NO_HOLDER_IS_NOT_ELEMENT) return true;
+        List<Variable> vertices = new ArrayList<>(2);
+        vertices.add(primary);
+        Variable rep = followGraph.graph().translateForward(primary);
+        if (rep != null && !rep.equals(primary)) vertices.add(rep);
+        for (Variable vertex : vertices) {
+            for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(vertex)) {
+                LinkNature n = e.getValue();
+                if (n != CONTAINS_AS_FIELD && n != OBJECT_GRAPH_CONTAINS && !n.isIdenticalToOrAssignedFromTo()) continue;
+                // the owner itself, or what it is a field of ('n ≻ m', owner m.data); v may be a group's rep
+                Set<Variable> ownerAndScopes = new HashSet<>(Util.scopeVariables(owner));
+                ownerAndScopes.add(owner);
+                Variable v = e.getKey();
+                if (ownerAndScopes.contains(v)
+                    || followGraph.graph().expandRepToMembers(v).anyMatch(ownerAndScopes::contains)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /*
+     #181: the principle holds for hidden content that comes from type parameters (or an array's elements): the
+     container's own code cannot modify a T. A type without type parameters may modify what it holds itself: 'e ->
+     e.getValue().variableInfo()', the value an interface whose unannotated method counts as modifying, linked to e only
+     as 'e ≻ $__rv0.§$' (TestConsumers, test2).
+     */
+    private static boolean hiddenContentOfTypeParameters(Variable owner) {
+        ParameterizedType pt = owner.parameterizedType();
+        if (pt == null) return false;
+        if (pt.arrays() > 0) return true;
+        TypeInfo ti = pt.typeInfo();
+        return ti != null && !ti.typeParameters().isEmpty();
+    }
+
+    // a hidden-content face of primary itself: 'ts.§$', not 'ts.§m', not 'ts.f.§$'
+    private static boolean hiddenContentFaceOf(Variable face, Variable primary) {
+        return face instanceof FieldReference fr && primary.equals(fr.scopeVariable()) && Util.virtual(face)
+               && !Util.isVirtualModification(face);
+    }
+
+    /*
+     #181: every link of the builder that reaches into 'other' lands on one of other's own hidden-content faces
+     ('c.§$ ≻ d.§$', 'c ≻ d.§$'), whose object is not modified itself (contentObjectModified), and at least one does;
+     a link to a real field of other, a deeper face or a §m says something else is shared. A link to other itself (the derived 'c ≈ d') says nothing about what, and is skipped.
+     */
+    private boolean sharesOnlyHiddenContentOf(Links.Builder builder, Variable other) {
+        if (!hiddenContentOfTypeParameters(other)) return false;
+        boolean any = false;
+        for (Link l : builder) {
+            Variable to = l.to();
+            if (to.equals(other) || !Util.scopeVariables(to).contains(other)) continue;
+            if (to instanceof FieldReference fr && other.equals(fr.scopeVariable()) && Util.virtual(to)
+                && !Util.isVirtualModification(to) && contentObjectModified(to, other, modifiedNow) == null) {
+                any = true;
+                continue;
+            }
+            return false;
+        }
+        return any;
+    }
+
 
     private boolean sharesModificationGroup(Variable modified, Variable container) {
         return followGraph.graph().eqGroups(modified).anyMatch(group -> group.members().stream()
@@ -1408,11 +1555,27 @@ class WriteLinksAndModification {
      * @param structural the structural question (#25): a modified ELEMENT of the primary (∋) does not count, the
      *                   other natures do -- identity, assignment, a modified field of the primary (≻), shared fields (≈)
      */
+    // DIAGNOSTIC (#174): MODTRACE=<fqn substring>. At every statement where a matching variable is (or stays)
+    // modified, the link through which notLinkedToModified found the modification, and the variable's links.
+    private static final String MOD_TRACE = Gate.get("MODTRACE");
+    private Link traceLink;
+    private String traceRule;
+
     private boolean notLinkedToModified(Links.Builder builder,
                                         Map<Variable, Set<MethodInfo>> modifiedVariablesAndTheirCause,
                                         boolean structural) {
+        boolean result = notLinkedToModified0(builder, modifiedVariablesAndTheirCause, structural);
+        if (MOD_TRACE != null && result) traceLink = null;
+        if (MOD_TRACE != null && !result) traceRule = (structural ? "structural " : "") + traceLink.linkNature();
+        return result;
+    }
+
+    private boolean notLinkedToModified0(Links.Builder builder,
+                                         Map<Variable, Set<MethodInfo>> modifiedVariablesAndTheirCause,
+                                         boolean structural) {
         Map<Variable, Set<MethodInfo>> elementOf = structural ? structurallyModifiedElementOf : modifiedElementOf;
         for (Link link : builder) {
+            if (MOD_TRACE != null) traceLink = link;
             if (structural) {
                 Set<MethodInfo> causes = holderElementModified(builder.primary(), link);
                 if (causes != null) {
@@ -1442,6 +1605,27 @@ class WriteLinksAndModification {
                     // modified, deeply, as for the copy's '≥' below. A modification of rv itself does not count.
                     // #138: or rv's elements may be objects inside x's elements ('sts.§$s ∩ items.§$s', sts
                     // collected with 'items.stream().map(a -> a.statement())'): modifying one modifies x deeply.
+                    modifiedVariablesAndTheirCause.putIfAbsent(builder.primary(), causes);
+                    return false;
+                }
+            }
+            if (!structural && !NO_HOLDER_IS_NOT_ELEMENT
+                && (link.linkNature().isIdenticalToOrAssignedFromTo() || link.linkNature() == CONTAINS_AS_FIELD)
+                && hiddenContentFaceOf(link.from(), builder.primary())
+                && !Util.isVirtualModification(link.to())) {
+                /*
+                 #181: 'ts.§$ → e.§$', primary's hidden content the same object as e's, and that object modified this
+                 evaluation ('t ← e.§$', 't.dest.add(..)'): primary is modified in its hidden content. e itself need
+                 not be: its modification through 't' is decided by the assignment rule below, which completes nothing
+                 (a for-loop over a C# enumerator, 'Optional.ofNullable(ref.get()).get()'). Or 'states.§$ ≻
+                 state.arriving.§$', an element's field holding that object: the element is modified, so primary is,
+                 deeply; decided here, not by waiting for state.arriving's own verdict (the order of the variables).
+                 */
+                // the face of another holder ('e.§$'), or a real variable holding the same object ('ts.§$ → $__rv1',
+                // passed on to 'o.§$' and out to 't')
+                Variable owner = Util.virtual(link.to()) ? Util.firstRealVariable(link.to()) : link.to();
+                Set<MethodInfo> causes = contentObjectModified(link.to(), owner, modifiedVariablesAndTheirCause);
+                if (causes != null) {
                     modifiedVariablesAndTheirCause.putIfAbsent(builder.primary(), causes);
                     return false;
                 }
@@ -1480,16 +1664,24 @@ class WriteLinksAndModification {
                     // can change, so y's modification does not reach x (analyzer TestSetterArgumentNotModified)
                     continue;
                 }
-                if (ln == CONTAINS_AS_FIELD
+                if (ln == SHARES_FIELDS && !NO_HOLDER_IS_NOT_ELEMENT && structurallyModifiedNow.containsKey(toReal)
+                    && sharesOnlyHiddenContentOf(builder, toReal)) {
+                    // #181: x ≈ y only through y's hidden content ('d.set(c.get().text)': c.§$ ≻ d.§$), and y modified
+                    // itself: what y holds is not touched
+                    continue;
+                }
+                if (ln == CONTAINS_AS_FIELD && (elementItselfModified(link.to(), toReal) || containsOwner(builder.primary(), toReal))
                     || ln == SHARES_FIELDS // see impl/TestInstanceOf,2
-                    || ln == CONTAINS_AS_MEMBER && !structural
+                    || ln == CONTAINS_AS_MEMBER && !structural && elementItselfModified(link.to(), toReal)
                     // CodeLaser/maddi-mod#152: '∋?', a tentative element ('lst.§$s ∋? e', e an element of a copy of
                     // lst's elements filled in a loop, 'ret.§$s ~ lst.§$s'): e may be one of lst's elements, so
                     // modifying it modifies lst deeply, as '∋' does. Gate NOTENTATIVEELEMENTMOD
                     || ln == COULD_CONTAIN_AS_MEMBER && !structural && !NO_TENTATIVE_ELEMENT_MOD
+                       && elementItselfModified(link.to(), toReal)
                     // #117: structurally too, when the element may be the object of an accessible field of the
                     // container's owner ('sequence.stats.§$s ∋ current', and St.first points to stats.get(0))
                     || ln == CONTAINS_AS_MEMBER && structural
+                       && elementItselfModified(link.to(), toReal)
                        && mayAliasAccessibleField(builder.primary(), link.from(), toReal)
                     // #112: 'x.map.§$$s[-2] ≥ e', e from inside the object graph of the field's hidden content (an
                     // element of a copy of one of its values): modifying it modifies x deeply, as ∋ does

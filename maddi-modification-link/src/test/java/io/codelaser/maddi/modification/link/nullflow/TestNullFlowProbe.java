@@ -189,7 +189,7 @@ public class TestNullFlowProbe extends CommonTest {
         assertEquals("this.f←$_ce0", links(t, "caller", "f"));
         assertEquals("$_ce0=null", markers(t, "caller"));
 
-        assertEquals("[0:other*.f←$_ce0*] --> -", summary(t, "callerOther"));
+        assertEquals("[0:other*.f←$_ce0] --> -", summary(t, "callerOther"));
         assertEquals("$_ce0=null", markers(t, "callerOther"));
     }
 
@@ -248,7 +248,7 @@ public class TestNullFlowProbe extends CommonTest {
                 }
                 """;
         TypeInfo t = analyze("a.b.N5", src);
-        assertEquals("[0:box*.t←$_ce0*] --> -", summary(t, "reset"));
+        assertEquals("[0:box*.t←$_ce0] --> -", summary(t, "reset"));
         assertEquals("$_ce0=null", markers(t, "reset"));
 
         // GAP: both carry the null in the variable data, neither in the summary
@@ -314,8 +314,9 @@ public class TestNullFlowProbe extends CommonTest {
         assertEquals("[] --> direct←$_ce0", summary(t, "direct"));
         assertEquals("$_ce0=null", markers(t, "direct"));
         // the null now crosses the call
-        assertEquals("[] --> viaCall←$_ce0", summary(t, "viaCall"));
-        assertEquals("$_ce0=null", markers(t, "viaCall"));
+        // the callee's null, renamed at the call site (#180; NOCALLEECONSTANTS restores '$_ce0')
+        assertEquals("[] --> viaCall←$_ce0@a83b9022:10-31:10-38", summary(t, "viaCall"));
+        assertEquals("$_ce0@a83b9022:10-31:10-38=null", markers(t, "viaCall"));
         // only NULL constants are kept: a returned non-null literal still empties the summary
         assertEquals("[] --> -", summary(t, "emptyString"));
         assertEquals("[] --> listOfNull.§$s∋$_ce1", summary(t, "listOfNull"));
@@ -401,7 +402,7 @@ public class TestNullFlowProbe extends CommonTest {
                 check: [-, -] --> check←$_ce0,check←0:k
                 check: check←$_ce0,check←0:k |\s
                 identity key: 0:key→checked | 0:key→identity
-                identity checked: checked←$_ce0,checked→identity,checked←0:key |\s
+                identity checked: checked←$_ce0@a83b9023:13-52:13-67,checked→identity,checked←0:key |\s
                 viaHolder:  | viaHolder←$_ce1
                 viaHolder: [] --> viaHolder←$_ce1
                 addLocal list: 0:list.§$s∋x |\s

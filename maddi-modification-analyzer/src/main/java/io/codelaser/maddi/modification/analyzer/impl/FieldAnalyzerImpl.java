@@ -3,8 +3,7 @@ package io.codelaser.maddi.modification.analyzer.impl;
 import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.BoolImpl.FALSE;
 import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.BoolImpl.TRUE;
 import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.IndependentImpl.INDEPENDENT;
-import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.EMPTY_PART_OF_CONSTRUCTION;
-import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.PART_OF_CONSTRUCTION;
+import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.writesAreNoModification;
 
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -308,15 +307,13 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                                              boolean structural) {
             // hidden content: the field is never modified, whatever is done to the object in it
             if (Util.isHiddenContentFieldDeclaration(fieldInfo)) return TRUE;
-            Value.SetOfInfo poc = fieldInfo.owner().analysis().getOrDefault(PART_OF_CONSTRUCTION,
-                    EMPTY_PART_OF_CONSTRUCTION);
             boolean undecided = false;
             for (MethodInfo methodInfo : methodsReferringToField) {
                 Value.FieldValue fieldValue = methodInfo.analysis().getOrDefault(PropertyImpl.GET_SET_FIELD,
                         ValueImpl.GetSetValueImpl.EMPTY);
                 if (fieldInfo == fieldValue.field()) {
                     LOGGER.debug("Getters/setters cannot modify the field {}", fieldInfo);
-                } else if (!methodInfo.isConstructor() && !poc.infoSet().contains(methodInfo)) {
+                } else if (!writesAreNoModification(fieldInfo.owner(), methodInfo)) { // construction, or never called (#83)
                     // a degraded method may have modified the field: its variable data cannot tell
                     if (isDegraded(methodInfo)) return FALSE;
                     Statement lastStatement = methodInfo.methodBody().lastStatement();

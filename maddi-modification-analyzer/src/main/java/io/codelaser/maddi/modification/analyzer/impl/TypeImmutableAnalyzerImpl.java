@@ -17,6 +17,7 @@
 
 package io.codelaser.maddi.modification.analyzer.impl;
 
+import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.neverCalled;
 import static io.codelaser.maddi.cst.impl.analysis.PropertyImpl.*;
 import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.ImmutableImpl.*;
 import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.IndependentImpl.DEPENDENT;
@@ -163,8 +164,9 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
             return MUTABLE;
         }
         // sometimes, we have annotated setters on synthetic fields, which do not have the "final" property
+        // (a private setter nothing calls sets nothing, #83)
         boolean haveSetters = typeInfo.methodStream()
-                .anyMatch(fi -> fi.getSetField() != null && fi.getSetField().setter());
+                .anyMatch(fi -> fi.getSetField() != null && fi.getSetField().setter() && !neverCalled(typeInfo, fi));
         if (haveSetters) {
             if (dbg) System.out.println("ECTYPE " + typeInfo.fullyQualifiedName() + " MUTABLE: setters "
                                         + typeInfo.methodStream().filter(fi -> fi.getSetField() != null
@@ -489,7 +491,10 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
         if (immutable != null && immutable.isAtLeastImmutableHC()) return true;
         // rule 0: an assignable field, or a setter on a synthetic one
         if (typeInfo.fields().stream().anyMatch(fi -> !fi.isPropertyFinal())) return false;
-        if (typeInfo.methodStream().anyMatch(mi -> mi.getSetField() != null && mi.getSetField().setter())) return false;
+        if (typeInfo.methodStream().anyMatch(mi -> mi.getSetField() != null && mi.getSetField().setter()
+                                                   && !neverCalled(typeInfo, mi))) {
+            return false;
+        }
         Boolean result = true;
         // a supertype's content is this instance's content too: it must hold the property, or be immutable-HC. A
         // library supertype without either (java.util.AbstractList) decides against; its verdicts never arrive

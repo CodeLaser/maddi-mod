@@ -44,6 +44,7 @@ import io.codelaser.maddi.cst.api.element.SourceSet;
 import io.codelaser.maddi.cst.api.info.*;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.io.CodecImpl;
+import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.prepwork.MethodAnalyzer;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 import io.codelaser.maddi.util.Trie;
@@ -84,10 +85,12 @@ public class WriteAnalysisResults {
      * {@code VariableData}, which is the very failure the marker exists to prevent.
      * {@code MethodAnalyzer.VARIABLES_OF_ENCLOSING_METHOD}, on an anonymous or lambda type, is prepwork's view of
      * the enclosing method's variables for this run: it holds a {@code VariableData} and has no encoding. It reaches
-     * the writer since format version 2 writes local types.
+     * the writer since format version 2 writes local types. {@code InheritedModification.HINTED_BELOW} is the loader's
+     * mark, set again from the types' {@code inheritedModifying} each time they are loaded.
      */
     private static final Predicate<Property> NEVER_SERIALISED = p -> p != PrepAnalyzer.PREPPED
-                                                                     && p != MethodAnalyzer.VARIABLES_OF_ENCLOSING_METHOD;
+                                                                     && p != MethodAnalyzer.VARIABLES_OF_ENCLOSING_METHOD
+                                                                     && p != InheritedModification.HINTED_BELOW;
 
     public WriteAnalysisResults(Runtime runtime) {
         this(runtime, ti -> true);

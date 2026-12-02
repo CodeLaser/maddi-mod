@@ -47,6 +47,7 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.io.CodecImpl;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
+import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 
 /**
  * Loads analysis-result ("annotated API") archives, applying each stored hint to the corresponding {@link Info}.
@@ -527,6 +528,8 @@ public class LoadAnalysisResults {
         context.push(info);
         try {
             processData(codec, context, info, dataJo, propertyKeyFilter);
+            // a hint for a method the type only inherits: mark that method, so a call of it looks at its receiver
+            if (info instanceof TypeInfo typeInfo) InheritedModification.markListedMethods(typeInfo);
             if (jo.size() > 5) {
                 if (!(jo.get(5) instanceof KeyValuePair subs)) {
                     throw new AnalysisResultsFormatException("expected \"sub\" or \"subs\" as entry 3 of element "

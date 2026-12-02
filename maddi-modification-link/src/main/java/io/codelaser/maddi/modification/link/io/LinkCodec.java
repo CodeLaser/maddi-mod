@@ -2,6 +2,7 @@ package io.codelaser.maddi.modification.link.io;
 
 import static io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl.METHOD_LINKS;
 import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.PART_OF_CONSTRUCTION;
+import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.UNREACHABLE;
 
 import io.codelaser.maddi.modification.prepwork.callgraph.LazyCacheField;
 
@@ -29,6 +30,7 @@ import io.codelaser.maddi.cst.impl.analysis.PropertyProviderImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.cst.io.CodecImpl;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
+import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.link.impl.LinkedVariablesImpl;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 import io.codelaser.maddi.modification.link.impl.Result;
@@ -232,9 +234,12 @@ public class LinkCodec {
             if (variable instanceof ObjectCreationVariableImpl oc) {
                 // the object a 'new' made: equal by its position and type, as the analysis made it; left out, every
                 // link naming one was missing from a stored analysis (fernflower: 719 values, 2026-11-12)
-                return encodeList(context, List.of(encodeString(context, "O"), encodeCreationMethod(context, oc),
-                        encodeString(context, oc.index),
+                List<EncodedValue> list = new ArrayList<>(List.of(encodeString(context, "O"),
+                        encodeCreationMethod(context, oc), encodeString(context, oc.index),
                         encodeType(context, oc.parameterizedType())));
+                // #182: the origin, when it is part of the identity; an older encoding has four elements
+                if (oc.origin != null) list.add(encodeString(context, oc.origin));
+                return encodeList(context, list);
             }
             if (variable instanceof MarkerVariable mv) {
                 // because they may contain an extensive definition, we cache these marker variables
@@ -392,7 +397,7 @@ public class LinkCodec {
                 MethodInfo methodInfo = decodeList(context, list.get(1)).isEmpty() ? null
                         : decodeMethodInfo(context, list.get(1));
                 return new ObjectCreationVariableImpl(methodInfo, decodeString(context, list.get(2)),
-                        decodeType(context, list.get(3)));
+                        decodeType(context, list.get(3)), list.size() > 4 ? decodeString(context, list.get(4)) : null);
             }
             if ("I".equals(s)) {
                 return IntermediateVariable.named(runtime, decodeString(context, list.get(1)),
@@ -672,9 +677,11 @@ public class LinkCodec {
     // lazyCacheField (#136) was missing: "Have no property object for key lazyCacheField", and the whole file was lost
     private static final Map<String, Property> PROPERTY_MAP = Map.of(
             PART_OF_CONSTRUCTION.key(), PART_OF_CONSTRUCTION,
+            UNREACHABLE.key(), UNREACHABLE,
             LazyCacheField.LAZY_CACHE_FIELD.key(), LazyCacheField.LAZY_CACHE_FIELD,
             METHOD_LINKS.key(), METHOD_LINKS,
-            LinksImpl.LINKS.key(), LinksImpl.LINKS);
+            LinksImpl.LINKS.key(), LinksImpl.LINKS,
+            InheritedModification.INHERITED_MODIFYING.key(), InheritedModification.INHERITED_MODIFYING);
     // recursiveMethod (the call graph's, present on checkpointed methods, task #34) is decoded by the
     // fallback below: it is declared in PropertyImpl and registered in PropertyProviderImpl since 2026-09-30.
 

@@ -103,7 +103,7 @@ preloads them; the verification pass is the soundness net of a resumed run.
 
 | knob | default | meaning |
 |---|---|---|
-| `maxIterations` | 1 | passes before giving up; extended by each MODREACH or deferral round |
+| `maxIterations` | 1 | passes before giving up; extended by each MODREACH or deferral round. ⚠ The default is one pass, no fixpoint: see below |
 | `cycleBreakingStrategy` | `NONE` | how an undecided input is read while cycle breaking is active |
 | `stopWhenCycleDetectedAndNoImprovements` | false | the plateau exit |
 | `trackObjectCreations` | false | per-call argument links (`LINKED_VARIABLES_ARGUMENTS`); implied by the reachability pass and by nullability |
@@ -114,6 +114,14 @@ preloads them; the verification pass is the soundness net of a resumed run.
 | `flattenVariableData` | false | evict the intermediate statements' variable data after linking (`DESIGN-vardata-flatten.md`); not compatible with the reachability pass; set by no production runner |
 | `nullability`, `nullabilityOpenWorld` | false | step 10; `OPEN`: outside-callable parameters stay unspecified unless a precondition |
 | `maxDuration` | unlimited | the wall-clock budget |
+
+**One pass is not the analysis.** With the default `maxIterations` of 1 the verdicts are provisional, and some are
+wrong in the safe direction: an element can be analysed before a verdict it depends on is decided, and an undecided
+callee parameter counts as modifying. A parameter handed to `super(..)` comes out modified when the super constructor
+stores it through a setter, because that parameter is decided only at its type's step, later in the order
+(CodeLaser/maddi-mod#179, `TestSuperConstructorSetter`). Set `maxIterations`: the CLI's `RunAnalyzer` passes 10, the
+tests 10 to 30. A converging run stops early, so a generous limit costs nothing; one that hits the limit is not
+certified, and logs it.
 
 `linkComputerOptions()` derives the link engine's options from these: recursion on, `trackObjectCreations`,
 `nullConstantReturns` with nullability.

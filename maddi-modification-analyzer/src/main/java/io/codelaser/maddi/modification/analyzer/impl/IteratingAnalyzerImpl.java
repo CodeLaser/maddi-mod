@@ -160,8 +160,20 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                                     boolean ownershipClosedWorld) implements Configuration {
     }
 
+    /**
+     * Builds the analyzer's configuration.
+     * <p>
+     * ⚠ {@code maxIterations} defaults to <b>1</b>: one pass over the analysis order, no fixpoint. Its verdicts are
+     * provisional, and some are wrong in the safe direction. Within one pass an element can be analysed before a
+     * verdict it depends on is decided, and an undecided callee parameter counts as modifying. For example, a
+     * parameter handed to {@code super(..)} comes out modified when the super constructor stores it through a setter,
+     * because that constructor's parameter is decided only at its type's step, later in the order
+     * (CodeLaser/maddi-mod#179, {@code TestSuperConstructorSetter}). A caller that wants the analysis' verdicts sets
+     * {@link #setMaxIterations}: the CLI's {@code RunAnalyzer} passes 10, the tests 10 to 30. A run that stops at the
+     * limit before converging is not certified, and says so in the log.
+     */
     public static class ConfigurationBuilder {
-        private int maxIterations = 1;
+        private int maxIterations = 1; // one pass: see the class note
         private boolean stopWhenCycleDetectedAndNoImprovements;
         private boolean trackObjectCreations;
         private boolean guardContracts = true;
@@ -187,6 +199,11 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             return this;
         }
 
+        /**
+         * The number of passes before the analysis gives up; each MODREACH or deferral round extends it. The default, 1,
+         * gives provisional verdicts (class note). A converging analysis stops before the limit, so a generous value
+         * costs nothing.
+         */
         public ConfigurationBuilder setMaxIterations(int maxIterations) {
             this.maxIterations = maxIterations;
             return this;

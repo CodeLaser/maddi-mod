@@ -71,7 +71,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
             // LEAF (option on) — additionally record that the temporary object primary was assigned a fresh object,
             // so later modification analysis can tell freshly-created (unaliased) objects apart.
             ObjectCreationVariable oc = new ObjectCreationVariableImpl(methodInfo, cc.source().compact(),
-                    cc.parameterizedType());
+                    cc.parameterizedType(), ObjectCreationVariableImpl.originOf(currentMethod));
             Variable objectPrimary = object.links().primary();
             assert objectPrimary != null;
             Links toObjectCreation = new LinksImpl.Builder(objectPrimary)

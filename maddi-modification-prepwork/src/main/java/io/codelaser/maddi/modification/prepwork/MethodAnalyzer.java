@@ -1122,7 +1122,7 @@ public class MethodAnalyzer {
                 }
                 if (prepAnalyzer.trackObjectCreations()) {
                     ObjectCreationVariable ocv = new ObjectCreationVariableImpl(currentMethod, cc.source().compact(),
-                            cc.parameterizedType());
+                            cc.parameterizedType(), ObjectCreationVariableImpl.originOf(currentMethod));
                     assignedAdd(ocv);
                 }
             }

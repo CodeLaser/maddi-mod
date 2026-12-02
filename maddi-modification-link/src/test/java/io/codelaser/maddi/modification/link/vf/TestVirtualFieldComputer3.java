@@ -59,6 +59,24 @@ public class TestVirtualFieldComputer3 extends CommonTest {
         assertEquals(VirtualFields.NONE, vfc.compute(math));
     }
 
+    // ===== a type parameter named M: its hidden content is not the modification field (#176) =====
+    @Language("java")
+    private static final String ONE_M = "package a.b; interface OneM<M> { M get(); void set(M m); }";
+    @Language("java")
+    private static final String TWO_M = "package a.b; interface TwoM<K, M> { K k(); M m(); void set(M m); }";
+
+    @DisplayName("type parameter M: hidden content §m' next to the modification field §m")
+    @Test
+    public void typeParameterNamedM() {
+        VirtualFieldComputer vfc = new VirtualFieldComputer(javaInspector);
+        VirtualFields one = vfc.compute(javaInspector.parse("a.b.OneM", ONE_M));
+        assertEquals("§m - M §m'", one.toString());
+        VirtualFields two = vfc.compute(javaInspector.parse("a.b.TwoM", TWO_M));
+        assertEquals("§m - §KM §km'", two.toString());
+        assertEquals(List.of("§k", "§m'"), two.hiddenContent().type().typeInfo().fields().stream()
+                .map(FieldInfo::name).toList());
+    }
+
     // ===== three type parameters: FLAT container, not the pairwise-combination container =====
 
     @Language("java")

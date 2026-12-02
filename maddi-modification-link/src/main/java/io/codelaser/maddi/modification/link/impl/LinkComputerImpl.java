@@ -677,7 +677,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     }
 
     /*
-     EXPERIMENT (CodeLaser/maddi-mod#158), gate DROPCONSTFACES (presence). '$_ce2.ownerType', '$_ce2.§$': a face of a
+     CodeLaser/maddi-mod#158, on by default since 2026-12-01 (opt-out EXPORTCONSTFACES; it was the experiment gate
+     DROPCONSTFACES). '$_ce2.ownerType', '$_ce2.§$': a face of a
      constant marker. A constant has no fields, and one marker stands for the constant at every place it reaches, so
      its faces tie together the fields of everything that was ever assigned it. The rules that keep the marker itself
      out of compositions (see the engine's composite predicate) do not see a field reference scoped on it. In guava's
@@ -686,7 +687,22 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      summaries of 22 methods alternate between two states for good. As for created objects (isFaceOfObjectCreation),
      the summary does not export them; the bare marker ('return ← $_ce2', a returned null) stays.
      */
-    private static final boolean DROP_CONSTANT_FACES = Gate.isSet("DROPCONSTFACES");
+    private static final boolean DROP_CONSTANT_FACES = !Gate.isSet("EXPORTCONSTFACES");
+
+    /*
+     CodeLaser/maddi-mod#174, on by default since 2026-12-01 (opt-out NOPRIMITIVESHARES; it was the experiment gate
+     PRIMITIVESHARES): in the rule that a modification does not
+     travel over 'x ≈ y' when every field-level link behind it carries a fully immutable value
+     (WriteLinksAndModification.sharesOnlyImmutable), a primitive counts as such a value. 'status.stepCount ←
+     scope.next' copies an int; the two objects share nothing, and 'scope.end()' does not modify the status.
+     */
+    // settable for tests
+    public static boolean PRIMITIVE_SHARES = !Gate.isSet("NOPRIMITIVESHARES");
+
+    // CodeLaser/maddi-mod#174, on by default since 2026-12-01 (opt-out KEEPCONSTMODIFIED; it was the experiment gate
+    // DROPCONSTMODIFIED): see the summary's modified set in go()
+    // settable for tests
+    public static boolean DROP_CONST_MODIFIED = !Gate.isSet("KEEPCONSTMODIFIED");
 
     static boolean isFaceOfConstant(Variable v) {
         Variable primary = Util.primary(v);
@@ -765,10 +781,15 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             LOGGER.info("LINKDUMP method={} work={} variables={}\n{}", methodInfo.fullyQualifiedName(), work,
                     graph.size(), graph.engine().printClosure());
         }
+        if (IncrementalFixpointEngine.WORK_OPS && methodInfo.fullyQualifiedName().contains(System.getenv("WORKOPS"))) {
+            LOGGER.info("WORKOPS {} work={} perOp={}", methodInfo.fullyQualifiedName(), work,
+                    graph.engine().workPerOp());
+        }
         if (tripped || work >= WORK_REPORT) {
-            LOGGER.info("LINKWORK {} work={} ceilingPct={} graph={} closure={} witnesses={} method={}",
+            LOGGER.info("LINKWORK {} work={} ceilingPct={} extractPct={} graph={} closure={} witnesses={} method={}",
                     tripped ? "TRIPPED" : "ok", work,
                     100 * work / Math.max(1, IncrementalFixpointEngine.workCeiling()),
+                    100 * graph.engine().extractionWork() / Math.max(1, work),
                     graph.size(), graph.sizeOfClosure(), graph.sizeOfWitnesses(),
                     methodInfo.fullyQualifiedName());
         } else if (LOGGER.isDebugEnabled()) {
@@ -1016,8 +1037,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             // names made recomputed summaries spuriously unequal. MarkerVariables ($_fiN, $_ceN) STAY: their
             // modified-ness deliberately crosses the boundary (a functional-interface marker's star tells the
             // call site the SAM modifies, TestStaticValuesRecord 'interface in between').
+            // #174 (default; KEEPCONSTMODIFIED restores): a constant of THIS method ('$_ce1', a literal it hands to a modifying
+            // call) is not exported as modified: a literal cannot be modified, and under the per-method numbering of
+            // constants (#180) the caller reads the name as one of its own constants (Timefold's solve: phaseEnded's
+            // '$_ce1' became the 'true' that 'this.terminationStatus ≥ $_ce1' holds, and the field was modified)
             Set<Variable> summaryModified = allModified.stream()
                     .filter(v -> !(Util.primary(v) instanceof IntermediateVariable))
+                    .filter(v -> !DROP_CONST_MODIFIED || !(v instanceof MarkerVariable mv && mv.isConstant()))
                     .filter(v -> EXPORT_FIELD_CYCLES || !goesRoundAFieldCycle(v))
                     .collect(Collectors.toUnmodifiableSet());
             if (probe != null) {

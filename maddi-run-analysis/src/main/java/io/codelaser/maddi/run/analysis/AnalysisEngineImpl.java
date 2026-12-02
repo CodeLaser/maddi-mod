@@ -187,6 +187,10 @@ public class AnalysisEngineImpl implements AnalysisEngine {
 
         IteratingAnalyzerImpl.ConfigurationBuilder builder = new IteratingAnalyzerImpl.ConfigurationBuilder();
         if (o.maxIterations() != null) builder.setMaxIterations(o.maxIterations());
+        // DIAGNOSTIC (#158): MAXITER=<n> replaces the pass budget of the first round; every later round (a MODREACH
+        // re-derivation) adds the same budget again (convergence-in-call-cycles.adoc, open question 3)
+        String maxIter = System.getenv("MAXITER");
+        if (maxIter != null) builder.setMaxIterations(Integer.parseInt(maxIter.trim()));
         if (o.stopWhenCycleDetectedAndNoImprovements() != null) {
             builder.setStopWhenCycleDetectedAndNoImprovements(o.stopWhenCycleDetectedAndNoImprovements());
         }

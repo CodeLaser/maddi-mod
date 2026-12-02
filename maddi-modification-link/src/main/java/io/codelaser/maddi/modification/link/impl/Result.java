@@ -53,6 +53,27 @@ public class Result {
         this.casts = casts;
         this.erase = erase;
         this.variablesRepresentingConstants = variablesRepresentingConstants;
+        if (MOD_TRACE != null) traceModified(modified);
+    }
+
+    // DIAGNOSTIC (#174): MODTRACE=<fqn substring>. A result whose modified set holds a matching variable prints the
+    // code path that built it, once per distinct path
+    private static final String MOD_TRACE = Gate.get("MODTRACE");
+    private static final java.util.Set<String> MOD_TRACE_SEEN = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static void traceModified(Map<Variable, Set<MethodInfo>> modified) {
+        if (modified == null) return;
+        for (Variable v : modified.keySet()) {
+            if (!v.fullyQualifiedName().contains(MOD_TRACE)) continue;
+            StringBuilder sb = new StringBuilder();
+            StackTraceElement[] st = new Throwable().getStackTrace();
+            for (int i = 2; i < Math.min(st.length, 12); i++) {
+                sb.append("\n    ").append(st[i].getClassName().replaceAll(".*\\.", "")).append('.')
+                        .append(st[i].getMethodName()).append(':').append(st[i].getLineNumber());
+            }
+            String path = sb.toString();
+            if (MOD_TRACE_SEEN.add(v + path)) System.out.println("MODTRACE-RESULT " + v + " causes=" + modified.get(v) + path);
+        }
     }
 
     public Result(Links links, LinkedVariables extra) {
@@ -136,6 +157,7 @@ public class Result {
                 this.deepOnlyModified.remove(variable);
             }
         }
+        if (MOD_TRACE != null) traceModified(this.modified);
         return this;
     }
 

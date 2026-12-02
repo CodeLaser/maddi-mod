@@ -84,7 +84,8 @@ public class TestTrack1 extends CommonTest {
             VariableData vdMethod = VariableDataImpl.of(makeList);
             assertNotNull(vdMethod);
             // both parsers now infer the diamond type argument (openjdk via the resolved new-expression type)
-            String expect = "a.b.X.makeList(), oc:10-16:java.util.LinkedList<T>";
+            // the full name ends in the origin, the primary type of the 'new' (#182; NOOCORIGIN drops it)
+            String expect = "a.b.X.makeList(), oc:10-16:java.util.LinkedList<T>@a.b.X";
             assertEquals(expect, vdMethod.knownVariableNamesToString());
         }
         {
@@ -94,7 +95,7 @@ public class TestTrack1 extends CommonTest {
             assertNotNull(vdMethod);
             String expect = """
                     a.b.X.LOGGER, a.b.X.makeList4(boolean), a.b.X.makeList4(boolean):0:b, \
-                    oc:27-28:java.util.LinkedList<T>, oc:31-16:java.util.ArrayList<T>\
+                    oc:27-28:java.util.LinkedList<T>@a.b.X, oc:31-16:java.util.ArrayList<T>@a.b.X\
                     """;
             assertEquals(expect, vdMethod.knownVariableNamesToString());
         }

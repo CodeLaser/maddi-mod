@@ -1048,7 +1048,28 @@ public class Graph {
     private static final boolean NO_ALT_PRIMITIVE = Gate.isSet("NOALTPRIMITIVE");
     private static final boolean NO_ALT_FRESH = Gate.isSet("NOALTFRESH");
 
+    /*
+     CodeLaser/maddi-mod#158, on by default since 2026-12-01 (opt-out KEEPCONSTFACES; it was the experiment gate
+     CONSTNOFACES): no edge with an end that is a face of a
+     constant marker ('$_ce0.§$s', '$_ce2.names') enters the graph. A constant (null, a string, a number) has no fields
+     the analysis tracks, and one marker stands for the constant at every place it reaches. Such faces are made where
+     a callee's summary is applied with a literal argument ('copyInto(dst, null)' gives 'dst.§$s ~ $_ce0.§$s') and
+     by the expansion mirroring a variable's fields onto the constant it was assigned; every variable that touched the
+     constant then links to them (guava SubtypeTester.isSubtype: 571 of the 1,254 links of 'returnType', the method
+     over the work ceiling). The edge to the bare marker stays.
+     */
+    // settable for tests
+    public static boolean CONST_NO_FACES = !Gate.isSet("KEEPCONSTFACES");
+
+    public static boolean isFaceOfConstant(Variable v) {
+        Variable primary = Util.primary(v);
+        return primary instanceof MarkerVariable mv && mv.isConstant() && !primary.equals(v);
+    }
+
+    private static final boolean NO_SELF_REKEY = Gate.isSet("NOSELFREKEY");
+
     boolean mergeEdgeBi(Variable from, LinkNature linkNature, Variable to, String statementIndex) {
+        if (CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to))) return false;
         if (Gate.isSet("TRACEVAR")
             && (from.toString().contains(Gate.get("TRACEVAR")) || to.toString().contains(Gate.get("TRACEVAR")))) {
             System.out.println("TRACE mergeEdgeBi " + statementIndex + ": " + from + " " + linkNature + " " + to);
@@ -1127,6 +1148,13 @@ public class Graph {
                 if (tFromR.equals(tToR)) return engine.addVertex(tFromR);
                 return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
             }
+            if (sharedVariables.wouldHoldOwnElement(from, to)) {
+                // an object and its own element in one group: a plain edge onto the reps, no group (see there)
+                Variable tFromR = sharedVariables.translateForward(from);
+                Variable tToR = sharedVariables.translateForward(to);
+                if (tFromR.equals(tToR)) return engine.addVertex(tFromR);
+                return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
+            }
             SharedVariable sv = sharedVariables.isAssignedFrom(from, to, statementIndex);
             SharedVariable mergedAway = sharedVariables.consumeLastMergedAway();
             if (sv != null) {
@@ -1158,12 +1186,16 @@ public class Graph {
                         ? sharedVariables.groupOf(from) : sharedVariables.groupOf(to);
                 if (group == null) return false;
                 boolean change = false;
-                if (!fromInGraph.isEmpty()) {
+                // a side that IS the rep ('$__sv_a[0]', the rep made for 'a[0]', is also element 0 of the rep of
+                // 'a': a member of its own group) is no residue: re-keying it onto itself changes nothing, and
+                // reporting a change made the expansion mirror the same edge every round until its guard
+                // (Guava ImmutableList.copyOf, Maps.indexMap; #175). Gate NOSELFREKEY: the change of before.
+                if (!fromInGraph.isEmpty() && (NO_SELF_REKEY || !from.equals(group))) {
                     transformToSharedVariable(from, fromInGraph, group, statementIndex);
                     change = true;
                 }
                 Set<Variable> toResidue = isKnownInGraph(to);
-                if (!toResidue.isEmpty()) {
+                if (!toResidue.isEmpty() && (NO_SELF_REKEY || !to.equals(group))) {
                     transformToSharedVariable(to, toResidue, group, statementIndex);
                     change = true;
                 }
@@ -1253,7 +1285,7 @@ public class Graph {
     // itself.
     public Stream<Variable> expandRepToMembers(Variable variable) {
         if (variable instanceof SharedVariable sv) {
-            return sv.variables().stream();
+            return SharedVariables.expandFaces(sv, this::expandRepToMembers);
         }
         if (variable instanceof FieldReference fr && fr.scopeVariable() != null) {
             return expandRepToMembers(fr.scopeVariable())
@@ -1352,6 +1384,7 @@ public class Graph {
 
     boolean simpleAddToGraph(Variable from, LinkNature linkNature, Variable to, String statementIndex,
                              boolean mediated) {
+        if (CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to))) return false;
         if (mediated) markMediated(from, to);
         boolean change = mergeEdgeBi(from, linkNature, to, statementIndex);
         change |= addField(from, Util.primary(from), statementIndex);

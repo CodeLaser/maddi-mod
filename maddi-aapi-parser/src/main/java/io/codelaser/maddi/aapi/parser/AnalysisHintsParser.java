@@ -220,7 +220,7 @@ public class AnalysisHintsParser implements AnnotationProvider {
                     declarations.put(targetMethod, sourceMethod);
                     doParameters(sourceMethod, targetMethod);
                 } else {
-                    dropped("Ignoring method '{}', not found in target type '{}'", sourceMethod, targetType);
+                    inheritedMethod(targetType, sourceMethod);
                 }
             }
         }
@@ -299,6 +299,58 @@ public class AnalysisHintsParser implements AnnotationProvider {
         }
         // cannot find the method: we'll NOT be looking at a supertype, since we cannot add a copy
         return choose(candidates, sourceMethod, tagged, targetType);
+    }
+
+    /*
+    CodeLaser/maddi-mod#178: a method the target type does not declare, but inherits. A library type cannot take an
+    extra method, so such a hint can only say that the inherited method modifies a receiver of the target type (a
+    one-shot DirectoryStream's forEach, a vavr Iterator's count): @Modified, and nothing else, on the method, none on
+    its parameters. That is kept on the target type (InheritedModification.INHERITED_MODIFYING); every other hint for
+    an inherited method is dropped, and reported as such.
+    */
+    private static final String MODIFIED = "io.codelaser.maddi.annotation.Modified";
+
+    private final Map<TypeInfo, List<MethodInfo>> inheritedModifying = new LinkedHashMap<>();
+
+    private void inheritedMethod(TypeInfo targetType, MethodInfo sourceMethod) {
+        MethodInfo inherited = findInheritedMethod(targetType, sourceMethod);
+        if (inherited == null) {
+            dropped("Ignoring method '{}', not found in target type '{}'", sourceMethod, targetType);
+            return;
+        }
+        boolean onlyModified = sourceMethod.annotations().size() == 1
+                               && MODIFIED.equals(sourceMethod.annotations().getFirst().typeInfo().fullyQualifiedName())
+                               && sourceMethod.annotations().getFirst().keyValuePairs().isEmpty()
+                               && sourceMethod.parameters().stream().allMatch(pi -> pi.annotations().isEmpty());
+        if (!onlyModified) {
+            dropped("Ignoring method '{}': '{}' only inherits it from '{}', and a hint for an inherited method can only"
+                    + " be a plain @Modified on the method", sourceMethod, targetType, inherited.typeInfo());
+            return;
+        }
+        annotations++;
+        inheritedModifying.computeIfAbsent(targetType, _ -> new ArrayList<>()).add(inherited);
+    }
+
+    /*
+    The method the target type inherits, matched as findTargetMethod matches a declared one, among its supertypes'.
+    Several supertypes can declare it (an override on the way down): the one no other candidate overrides is the
+    method a call on the target type resolves to.
+    */
+    private MethodInfo findInheritedMethod(TypeInfo targetType, MethodInfo sourceMethod) {
+        List<MethodInfo> candidates = new ArrayList<>();
+        for (TypeInfo superType : targetType.superTypesExcludingJavaLangObject()) {
+            MethodInfo candidate = findTargetMethod(superType, sourceMethod);
+            if (candidate != null && !candidate.isStatic()) candidates.add(candidate);
+        }
+        List<MethodInfo> lowest = candidates.stream()
+                .filter(c -> candidates.stream().noneMatch(o -> o != c && o.overrides().contains(c)))
+                .toList();
+        return lowest.size() == 1 ? lowest.getFirst() : null;
+    }
+
+    /** The inherited methods the hints say modify a receiver of the target type (CodeLaser/maddi-mod#178). */
+    public Map<TypeInfo, List<MethodInfo>> inheritedModifying() {
+        return inheritedModifying;
     }
 
     /*
