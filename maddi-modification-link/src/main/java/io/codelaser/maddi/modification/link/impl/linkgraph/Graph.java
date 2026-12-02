@@ -934,6 +934,7 @@ public class Graph {
      LinkGraph.compute, from the statement's own links. Gate NOALTSOURCES.
      */
     private static final boolean NO_ALT_SOURCES = Gate.isSet("NOALTSOURCES");
+    private static final boolean ALT_CHAIN = Gate.isSet("ALTCHAIN");
     private final Set<Variable> multiValued = new HashSet<>();
 
     /*
@@ -1012,7 +1013,36 @@ public class Graph {
         // guava's ImmutableMapTest.testEquals); as plain edges every pair of results connects through them, and the
         // closure grows past the work ceiling. The group aliases those results, as before.
         Map<Variable, Integer> uses = new HashMap<>();
-        candidates.values().forEach(values -> values.forEach(v -> uses.merge(v, 1, Integer::sum)));
+        if (ALT_CHAIN) {
+            /*
+             Experiment ALTCHAIN (#158): recipients that are assigned from each other in this statement are one
+             recipient. 'return a != null ? fromSpring(a) : null' links 'ret ← $rv3' and both to fromSpring's
+             alternatives ('← ACL.SYSTEM', '← a.delegate'): a chain of one value, not two results that happen to share
+             an alternative. Counted twice, the shared-alternative exception kept the group and claimed
+             'ACL.SYSTEM ≡ a.delegate ≡ ret'; that identity went round Jenkins' BasicHeaderAuthenticator and
+             QueueItemAuthenticator call cycles and switched the guard back the next lap (a ring under LATESTWINSCOUNTS).
+             */
+            Map<Variable, Variable> chainRoot = new HashMap<>();
+            Function<Variable, Variable> root = r -> {
+                Variable p = r;
+                while (chainRoot.containsKey(p)) p = chainRoot.get(p);
+                return p;
+            };
+            candidates.forEach((recipient, values) -> {
+                for (Variable source : sources.get(recipient)) {
+                    if (!source.equals(recipient) && candidates.containsKey(source)) {
+                        Variable a = root.apply(recipient), b = root.apply(source);
+                        if (!a.equals(b)) chainRoot.put(a, b);
+                    }
+                }
+            });
+            Map<Variable, Set<Variable>> perChain = new LinkedHashMap<>();
+            candidates.forEach((recipient, values) -> perChain.computeIfAbsent(root.apply(recipient),
+                    _ -> new HashSet<>()).addAll(values));
+            perChain.values().forEach(values -> values.forEach(v -> uses.merge(v, 1, Integer::sum)));
+        } else {
+            candidates.values().forEach(values -> values.forEach(v -> uses.merge(v, 1, Integer::sum)));
+        }
         candidates.forEach((recipient, values) -> {
             if (values.stream().allMatch(v -> uses.get(v) == 1)) multiValued.add(recipient);
         });
