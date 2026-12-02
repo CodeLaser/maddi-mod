@@ -1034,35 +1034,6 @@ public class SharedVariables {
         }
         variableTranslationMap.put(variable, sharedVariable);
         if (ELEMSIB) addElementFaces(sharedVariable, variable);
-        diagOwnElement(sharedVariable, "add " + variable);
-    }
-
-    // DIAGNOSTIC, temporary (OWNELEMDUMP)
-    private static final java.util.Set<String> DIAG_SEEN = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    private void diagOwnElement(SharedVariable g, String what) {
-        if (!Gate.isSet("OWNELEMDUMP")) return;
-        Set<Variable> members = g.variables();
-        for (Variable m : members) {
-            boolean below = false;
-            for (Variable c = m; ; ) {
-                if (c instanceof DependentVariable) below = true;
-                Variable next = c instanceof DependentVariable dv ? dv.arrayVariable()
-                        : c instanceof FieldReference fr ? fr.scopeVariable() : null;
-                if (next == null) break;
-                if (below && members.contains(next)) {
-                    StackTraceElement[] st = new Throwable().getStackTrace();
-                    StringBuilder key = new StringBuilder();
-                    for (int i = 1; i < Math.min(st.length, 14); i++) key.append("\n    at ").append(st[i]);
-                    if (DIAG_SEEN.add(key.toString())) {
-                        System.out.println("OWNELEMDUMP " + what + ": " + m + " below " + next + " in " + g + " = "
-                                           + members + key);
-                    }
-                    return;
-                }
-                c = next;
-            }
-        }
     }
 
     /*
@@ -1131,7 +1102,6 @@ public class SharedVariables {
         sv1.addAssignment(from, to, statementIndex);
         sharedVariablesByName.remove(sv2.fullyQualifiedName());
         lastMergedAway = sv2;
-        diagOwnElement(sv1, "merge " + sv2 + " into " + sv1 + " by " + from + " <- " + to);
     }
 
 }
