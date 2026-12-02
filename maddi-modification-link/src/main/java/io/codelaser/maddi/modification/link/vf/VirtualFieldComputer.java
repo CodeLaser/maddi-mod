@@ -192,7 +192,8 @@ public class VirtualFieldComputer {
             ++j;
         }
         TypeInfo containerType = makeContainerType(typeInfo, typeName.toString(), hiddenContentComponents);
-        ParameterizedType baseType = containerType.asParameterizedType();
+        // raw, as a translation makes it: a container's type parameters (D1) are not arguments of its type
+        ParameterizedType baseType = runtime.newParameterizedType(containerType, 0);
         hiddenContent = newField(baseName + "s".repeat(extraMultiplicity),
                 baseType.copyWithArrays(extraMultiplicity), typeInfo);
 
