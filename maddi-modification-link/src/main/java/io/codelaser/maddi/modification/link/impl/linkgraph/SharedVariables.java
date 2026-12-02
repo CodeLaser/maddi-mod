@@ -141,8 +141,10 @@ public class SharedVariables {
      */
     public boolean wouldHoldOwnElement(Variable from, Variable to) {
         if (!ELEMSIB) return false;
-        SharedVariable g1 = memberToGroup.get(from);
-        SharedVariable g2 = memberToGroup.get(to);
+        // the groups isAssignedFrom will find, a sibling spelling included ('iterables.element.array' is in the
+        // group of 'iterable0.array' when 'iterables.element' and 'iterable0' are one object)
+        SharedVariable g1 = groupOf(from, true);
+        SharedVariable g2 = groupOf(to, true);
         if (g1 != null && g1 == g2) return false;
         Set<Variable> members = new HashSet<>();
         members.add(from);
@@ -236,7 +238,23 @@ public class SharedVariables {
 
     private SharedVariable groupOfWithSiblingSpelling(Variable v) {
         SharedVariable direct = memberToGroup.get(v);
-        if (direct != null || Gate.isSet("NOSIBFACE")) return direct;
+        if (direct != null) return direct;
+        SharedVariable g = groupOfSibling(v);
+        if (g != null) {
+            add(g, v);
+            joinedBySpelling = true;
+        }
+        return g;
+    }
+
+    // the lookup of groupOfWithSiblingSpelling without its join: the group 'v' would be found in
+    private SharedVariable groupOf(Variable v, boolean viaSibling) {
+        SharedVariable direct = memberToGroup.get(v);
+        return direct != null || !viaSibling ? direct : groupOfSibling(v);
+    }
+
+    private SharedVariable groupOfSibling(Variable v) {
+        if (Gate.isSet("NOSIBFACE")) return null;
         if (v instanceof FieldReference fr && fr.scopeVariable() != null) {
             SharedVariable scopeGroup = memberToGroup.get(fr.scopeVariable());
             if (scopeGroup != null) {
@@ -246,11 +264,7 @@ public class SharedVariables {
                     vtm.put(fr.scopeVariable(), sib);
                     Variable spelled = vtm.translateVariableRecursively(v);
                     SharedVariable g = memberToGroup.get(spelled);
-                    if (g != null) {
-                        add(g, v);
-                        joinedBySpelling = true;
-                        return g;
-                    }
+                    if (g != null) return g;
                 }
             }
         }
