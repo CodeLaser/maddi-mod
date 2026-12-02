@@ -102,7 +102,7 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
                         C c = newTypeNewName(out, fieldInfo.type().arrays(), fieldInfo.type().wildcard());
                         change = true;
                         FieldInfo newField = CanonicalVirtuals.translatedField(owner, VF_CHAR + c.newName, c.newType,
-                                () -> runtime.newFieldInfo(VF_CHAR + c.newName, false, c.newType, owner));
+                                () -> VirtualFieldComputer.newTranslatedField(runtime, VF_CHAR + c.newName, c.newType, owner));
                         newFields.add(newField);
                         sbNew.append(newField.simpleName());
                     } else {
@@ -125,7 +125,7 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
                 ParameterizedType containerPt = runtime.newParameterizedType(container, fr.parameterizedType().arrays());
                 String newName = cleanNew + "s".repeat(fr.parameterizedType().arrays());
                 FieldInfo newField = CanonicalVirtuals.translatedField(owner, VF_CHAR + newName, containerPt,
-                        () -> runtime.newFieldInfo(VF_CHAR + newName, false, containerPt, owner));
+                        () -> VirtualFieldComputer.newTranslatedField(runtime, VF_CHAR + newName, containerPt, owner));
                 return runtime.newFieldReference(newField, fr.scope(), newField.type());
             }
         }
@@ -159,7 +159,7 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
         TypeInfo owner = owner(fr.scope().parameterizedType());
         String cleanName = newName.replace(VF_CHAR, "");
         FieldInfo newFieldInfo = CanonicalVirtuals.translatedField(owner, VF_CHAR + cleanName, newType,
-                () -> runtime.newFieldInfo(VF_CHAR + cleanName, false, newType, owner));
+                () -> VirtualFieldComputer.newTranslatedField(runtime, VF_CHAR + cleanName, newType, owner));
         Expression tScope = fr.scope().translate(this);
         return runtime.newFieldReference(newFieldInfo, tScope, newType);
     }

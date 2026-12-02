@@ -26,6 +26,7 @@ import java.util.function.Supplier;
 
 import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.api.info.TypeParameter;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 
 /**
@@ -50,6 +51,13 @@ import io.codelaser.maddi.cst.api.type.ParameterizedType;
  */
 public final class CanonicalVirtuals {
     private static final boolean OFF = System.getenv("NOCANONICALVF") != null;
+    /**
+     * Gate {@code VFCANON}: one virtual field per owner, name and canonical type, whoever makes it (a computation or a
+     * translation). The canonical type ({@link #token}) ignores nullability and annotations, reads a wildcard as its
+     * bound, and names a type's type parameter by the topmost supertype parameter it is passed to unchanged, so that
+     * the fields that print alike and mean one thing are one object. Containers keep their origin.
+     */
+    public static final boolean UNIFIED = System.getenv("VFCANON") != null;
 
     private record Id(Object o) {
         @Override
@@ -78,6 +86,13 @@ public final class CanonicalVirtuals {
     private record ReownedKey(Id field, Id owner) {
     }
 
+    // VFCANON: no origin, the type by its canonical token
+    private record UnifiedFieldKey(Id owner, String name, String type) {
+    }
+
+    private record UnifiedContainerKey(char kind, Id enclosing, String name, List<String> components) {
+    }
+
     private record ContainerKey(char kind, Id enclosing, String name, List<FieldKey> components) {
     }
 
@@ -92,6 +107,12 @@ public final class CanonicalVirtuals {
 
     private static final ReferenceQueue<Object> QUEUE = new ReferenceQueue<>();
     private static final Map<Object, Ref<?>> CACHE = new ConcurrentHashMap<>();
+
+    // VFCANON: a synthetic type (a container) has no unique name; it is named by a number of its own
+    private static final Map<Id, Integer> SYNTHETIC_IDS = new ConcurrentHashMap<>();
+    private static final java.util.concurrent.atomic.AtomicInteger SYNTHETIC_COUNTER =
+            new java.util.concurrent.atomic.AtomicInteger();
+    private static final Map<Id, TypeParameter> ROOTS = new ConcurrentHashMap<>();
 
     private static final java.util.concurrent.atomic.AtomicInteger ANALYSES = new java.util.concurrent.atomic.AtomicInteger();
 
@@ -109,6 +130,8 @@ public final class CanonicalVirtuals {
             ANALYSES.set(0);
             VirtualNameCensus.report();
             CACHE.clear();
+            SYNTHETIC_IDS.clear();
+            ROOTS.clear();
             while (QUEUE.poll() != null) {
                 // drained: the entries they belonged to are gone
             }
@@ -160,7 +183,9 @@ public final class CanonicalVirtuals {
     private static FieldInfo field(char kind, TypeInfo owner, String name, ParameterizedType type,
                                    Supplier<FieldInfo> make) {
         if (!active()) return make.get();
-        FieldInfo r = get(new FieldKey(kind, new Id(owner), name, TypeKey.of(type)), make);
+        Object key = UNIFIED ? new UnifiedFieldKey(new Id(owner), name, token(type))
+                : new FieldKey(kind, new Id(owner), name, TypeKey.of(type));
+        FieldInfo r = get(key, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
         return r;
     }
@@ -168,12 +193,108 @@ public final class CanonicalVirtuals {
     private static TypeInfo container(char kind, TypeInfo enclosing, String name, List<FieldInfo> components,
                                       Supplier<TypeInfo> make) {
         if (!active()) return make.get();
-        List<FieldKey> parts = components.stream()
-                .map(fi -> new FieldKey('F', new Id(fi.owner()), fi.name(), TypeKey.of(fi.type())))
-                .toList();
-        TypeInfo r = get(new ContainerKey(kind, new Id(enclosing), name, parts), make);
+        Object key;
+        if (UNIFIED) {
+            List<String> parts = components.stream()
+                    .map(fi -> fi.name() + ":" + ownerToken(fi.owner()) + ":" + token(fi.type()))
+                    .toList();
+            key = new UnifiedContainerKey(kind, new Id(enclosing), name, parts);
+        } else {
+            List<FieldKey> parts = components.stream()
+                    .map(fi -> new FieldKey('F', new Id(fi.owner()), fi.name(), TypeKey.of(fi.type())))
+                    .toList();
+            key = new ContainerKey(kind, new Id(enclosing), name, parts);
+        }
+        TypeInfo r = get(key, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.container(kind, r);
         return r;
+    }
+
+    private static String ownerToken(TypeInfo ti) {
+        StringBuilder sb = new StringBuilder();
+        appendTypeInfo(sb, ti);
+        return sb.toString();
+    }
+
+    /**
+     * The canonical form of a type, as a key (VFCANON): no nullability, no annotations; a wildcard is its bound
+     * ({@code ?} is Object); a type's type parameter is the topmost supertype parameter it is handed to unchanged
+     * ({@code E} of {@code RegularImmutableAsList} is {@code E} of {@code ImmutableAsList}, ...); a method's type
+     * parameter is itself; a synthetic type (a container) is a number of its own, as its name is not unique.
+     */
+    static String token(ParameterizedType pt) {
+        StringBuilder sb = new StringBuilder();
+        append(sb, pt);
+        return sb.toString();
+    }
+
+    private static void append(StringBuilder sb, ParameterizedType pt) {
+        TypeParameter tp = pt.typeParameter();
+        if (tp != null) {
+            TypeParameter root = root(tp);
+            if (root.getOwner().isLeft()) {
+                appendTypeInfo(sb, root.getOwner().getLeft());
+            } else {
+                sb.append(root.getOwner().getRight().fullyQualifiedName());
+            }
+            sb.append(':').append(root.getIndex());
+        } else if (pt.typeInfo() == null) {
+            sb.append("java.lang.Object");
+        } else {
+            appendTypeInfo(sb, pt.typeInfo());
+            List<ParameterizedType> parameters = pt.parameters();
+            if (!parameters.isEmpty()) {
+                sb.append('<');
+                for (int i = 0; i < parameters.size(); i++) {
+                    if (i > 0) sb.append(',');
+                    append(sb, parameters.get(i));
+                }
+                sb.append('>');
+            }
+        }
+        for (int i = 0; i < pt.arrays(); i++) sb.append("[]");
+    }
+
+    private static void appendTypeInfo(StringBuilder sb, TypeInfo ti) {
+        if (ti.isSynthetic()) {
+            int n = SYNTHETIC_IDS.computeIfAbsent(new Id(ti), _ -> SYNTHETIC_COUNTER.incrementAndGet());
+            sb.append(ti.simpleName()).append('#').append(n);
+        } else {
+            sb.append(ti.fullyQualifiedName());
+        }
+    }
+
+    // a type's type parameter handed on unchanged to a supertype ('class B<E> extends A<E>') is that supertype's;
+    // the parent class first, then the interfaces in declaration order
+    private static TypeParameter root(TypeParameter tp) {
+        if (!tp.getOwner().isLeft()) return tp;
+        return ROOTS.computeIfAbsent(new Id(tp), _ -> {
+            TypeParameter current = tp;
+            java.util.Set<TypeInfo> seen = new java.util.HashSet<>();
+            outer:
+            while (current.getOwner().isLeft() && seen.add(current.getOwner().getLeft())) {
+                TypeInfo owner = current.getOwner().getLeft();
+                List<ParameterizedType> supers = new java.util.ArrayList<>();
+                if (owner.parentClass() != null) supers.add(owner.parentClass());
+                supers.addAll(owner.interfacesImplemented());
+                for (ParameterizedType st : supers) {
+                    TypeInfo sti = st.typeInfo();
+                    if (sti == null) continue;
+                    List<ParameterizedType> ps = st.parameters();
+                    List<TypeParameter> formals = sti.typeParameters();
+                    for (int i = 0; i < ps.size() && i < formals.size(); i++) {
+                        ParameterizedType p = ps.get(i);
+                        if (p.typeParameter() == current && p.arrays() == 0
+                            && p.wildcard() == null) {
+                            current = formals.get(i);
+                            continue outer;
+                        }
+                    }
+                }
+                break;
+            }
+            return current;
+        });
     }
 
     @SuppressWarnings("unchecked")
