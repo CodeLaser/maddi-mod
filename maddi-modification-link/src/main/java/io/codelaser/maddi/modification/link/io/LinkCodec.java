@@ -28,6 +28,7 @@ import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.PropertyProviderImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
+import io.codelaser.maddi.cst.impl.info.TypeNatureEnum;
 import io.codelaser.maddi.cst.io.CodecImpl;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
 import io.codelaser.maddi.modification.common.defaults.InheritedModification;
@@ -39,6 +40,7 @@ import io.codelaser.maddi.modification.link.impl.localvar.FunctionalInterfaceVar
 import io.codelaser.maddi.modification.link.impl.localvar.IntermediateVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.MarkerVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.SharedVariable;
+import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
@@ -580,10 +582,20 @@ public class LinkCodec {
                         virtualTypes.put(owner.fullyQualifiedName() + "." + name, containerType);
                         virtualTypes.put(containerType.fullyQualifiedName(), containerType);
                         List<FieldInfo> fields = new ArrayList<>(numFields);
+                        // VFCANON, D1: fields as a computed container makes them (the header first: their access asks)
+                        boolean own = CanonicalVirtuals.OWN_CONTAINER_FIELDS;
+                        if (own) {
+                            containerType.builder().setTypeNature(TypeNatureEnum.CLASS).setSynthetic(true)
+                                    .setParentClass(runtime.objectParameterizedType())
+                                    .setAccess(runtime.accessPublic());
+                        }
                         for (EncodedValue spec : tail.subList(1, 1 + numFields)) {
                             List<EncodedValue> parts = decodeList(context, spec);
-                            fields.add(VirtualFieldComputer.newFieldKeepName(runtime, decodeString(context, parts.get(1)),
-                                    decodeType(context, parts.get(2)), containerType));
+                            String fieldName = decodeString(context, parts.get(1));
+                            ParameterizedType fieldType = decodeType(context, parts.get(2));
+                            fields.add(own
+                                    ? VirtualFieldComputer.newContainerComponent(runtime, fieldName, fieldType, containerType)
+                                    : VirtualFieldComputer.newFieldKeepName(runtime, fieldName, fieldType, containerType));
                         }
                         VirtualFieldComputer.completeContainer(runtime, containerType, fields);
                     }
