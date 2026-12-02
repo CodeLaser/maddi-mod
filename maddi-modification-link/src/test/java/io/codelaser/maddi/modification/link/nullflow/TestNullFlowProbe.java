@@ -315,8 +315,8 @@ public class TestNullFlowProbe extends CommonTest {
         assertEquals("$_ce0=null", markers(t, "direct"));
         // the null now crosses the call
         // the callee's null, renamed at the call site (#180; NOCALLEECONSTANTS restores '$_ce0')
-        assertEquals("[] --> viaCall←$_ce0@a83b9022:10-31:10-38", summary(t, "viaCall"));
-        assertEquals("$_ce0@a83b9022:10-31:10-38=null", markers(t, "viaCall"));
+        assertEquals("[] --> viaCall←$_ce0@a09af2c1:0-31:0-38", summary(t, "viaCall"));
+        assertEquals("$_ce0@a09af2c1:0-31:0-38=null", markers(t, "viaCall"));
         // only NULL constants are kept: a returned non-null literal still empties the summary
         assertEquals("[] --> -", summary(t, "emptyString"));
         assertEquals("[] --> listOfNull.§$s∋$_ce1", summary(t, "listOfNull"));
@@ -402,7 +402,7 @@ public class TestNullFlowProbe extends CommonTest {
                 check: [-, -] --> check←$_ce0,check←0:k
                 check: check←$_ce0,check←0:k |\s
                 identity key: 0:key→checked | 0:key→identity
-                identity checked: checked←$_ce0@a83b9023:13-52:13-67,checked→identity,checked←0:key |\s
+                identity checked: checked←$_ce0@9c4f4e19:0-52:0-67,checked→identity,checked←0:key |\s
                 viaHolder:  | viaHolder←$_ce1
                 viaHolder: [] --> viaHolder←$_ce1
                 addLocal list: 0:list.§$s∋x |\s

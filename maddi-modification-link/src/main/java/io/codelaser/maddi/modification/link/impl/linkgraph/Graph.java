@@ -979,6 +979,21 @@ public class Graph {
      LinkGraph.compute, from the statement's own links. Gate NOALTSOURCES.
      */
     private static final boolean NO_ALT_SOURCES = Gate.isSet("NOALTSOURCES");
+    private static final boolean ALT_CHAIN = Gate.isSet("ALTCHAIN");
+    private static final boolean IMPORT_NO_GROUP = Gate.isSet("IMPORTNOGROUP");
+
+    // a whole variable (not a call result), or a path from 'this' or a static field
+    private static boolean anchoredSource(Variable v) {
+        Variable primary = Util.primary(v);
+        if (primary == null || primary instanceof IntermediateVariable) return false;
+        if (v.equals(primary) || primary instanceof This) return true;
+        Variable w = v;
+        while (w instanceof FieldReference fr && fr.scopeVariable() != null) {
+            if (fr.fieldInfo().isStatic()) return true;
+            w = fr.scopeVariable();
+        }
+        return w instanceof FieldReference fr && fr.fieldInfo().isStatic();
+    }
     private final Set<Variable> multiValued = new HashSet<>();
 
     /*
@@ -1008,7 +1023,7 @@ public class Graph {
         ALT_SOURCES_USED.set(used);
     }
 
-    void markMultiValuedRecipients(List<Link> statementLinks) {
+    void markMultiValuedRecipients(List<Link> statementLinks, Set<Variable> assigned) {
         multiValued.clear();
         if (NO_ALT_SOURCES || ALT_SOURCES_OFF.get()) return;
         // the whole-object sources of each recipient in this statement, as the collapse sees them. A source that is
@@ -1019,13 +1034,28 @@ public class Graph {
         // FluentIterableTest.testFrom), shapes the group absorbs and plain edges expand path by path without end.
         // An element of an array without a variable ('requireElements()[i] = value') has no primary: not whole either.
         Map<Variable, Set<Variable>> sources = new LinkedHashMap<>();
+        Set<Variable> fieldRecipients = new HashSet<>();
         for (Link link : statementLinks) {
             if (link.linkNature().isAssignedFrom() && !(link.to() instanceof MarkerVariable)
-                && link.from().equals(Util.primary(link.from()))
                 && !Util.virtual(link.from()) && !Util.virtual(link.to()) && !Util.isPartOf(link.from(), link.to())) {
-                sources.computeIfAbsent(link.from(), _ -> new LinkedHashSet<>()).add(link.to());
+                boolean whole = link.from().equals(Util.primary(link.from()));
+                if (whole || ALT_CHAIN && link.from() instanceof FieldReference) {
+                    sources.computeIfAbsent(link.from(), _ -> new LinkedHashSet<>()).add(link.to());
+                    if (!whole) fieldRecipients.add(link.from());
+                }
             }
         }
+        /*
+         ALTCHAIN, fields (#158): a callee summary composes alternatives onto a field of its result too
+         ('ret.delegate ← ACL.SYSTEM, ret.delegate ← ACL.SYSTEM.delegate.delegate', Jenkins' authenticate2), and the
+         caller's 'a.delegate' then grouped them: 'ACL.SYSTEM ≡ ACL.SYSTEM.delegate.delegate'. A field is a recipient of
+         alternatives only when every source is anchored outside the statement's call results: a whole variable, or a
+         path from 'this' or a static field. A source on a call result ('$rv9.array', guava's FluentIterableTest) keeps
+         the group, as before: those shapes compose path by path without end as plain edges.
+         */
+        fieldRecipients.forEach(r -> {
+            if (!sources.get(r).stream().allMatch(Graph::anchoredSource)) sources.remove(r);
+        });
         // two sources are one value when they are already grouped ('r.i ← $_ce1, r.i ← b.j' after 'b.setJ(3)'), or
         // when this statement's own single-source assignments connect them ('copyD.a ← 1:a, copyD.a ← 0:d.a' with
         // the default '1:a ← 0:d.a'): union-find over the reps, along the single-source assignments
@@ -1057,10 +1087,76 @@ public class Graph {
         // guava's ImmutableMapTest.testEquals); as plain edges every pair of results connects through them, and the
         // closure grows past the work ceiling. The group aliases those results, as before.
         Map<Variable, Integer> uses = new HashMap<>();
-        candidates.values().forEach(values -> values.forEach(v -> uses.merge(v, 1, Integer::sum)));
+        if (ALT_CHAIN) {
+            /*
+             Experiment ALTCHAIN (#158): recipients that are assigned from each other in this statement are one
+             recipient. 'return a != null ? fromSpring(a) : null' links 'ret ← $rv3' and both to fromSpring's
+             alternatives ('← ACL.SYSTEM', '← a.delegate'): a chain of one value, not two results that happen to share
+             an alternative. Counted twice, the shared-alternative exception kept the group and claimed
+             'ACL.SYSTEM ≡ a.delegate ≡ ret'; that identity went round Jenkins' BasicHeaderAuthenticator and
+             QueueItemAuthenticator call cycles and switched the guard back the next lap (a ring under LATESTWINSCOUNTS).
+             */
+            Map<Variable, Variable> chainRoot = new HashMap<>();
+            Function<Variable, Variable> root = r -> {
+                Variable p = r;
+                while (chainRoot.containsKey(p)) p = chainRoot.get(p);
+                return p;
+            };
+            candidates.forEach((recipient, values) -> {
+                for (Variable source : sources.get(recipient)) {
+                    if (!source.equals(recipient) && candidates.containsKey(source)) {
+                        Variable a = root.apply(recipient), b = root.apply(source);
+                        if (!a.equals(b)) chainRoot.put(a, b);
+                    }
+                }
+            });
+            Map<Variable, Set<Variable>> perChain = new LinkedHashMap<>();
+            candidates.forEach((recipient, values) -> perChain.computeIfAbsent(root.apply(recipient),
+                    _ -> new HashSet<>()).addAll(values));
+            perChain.values().forEach(values -> values.forEach(v -> uses.merge(v, 1, Integer::sum)));
+        } else {
+            candidates.values().forEach(values -> values.forEach(v -> uses.merge(v, 1, Integer::sum)));
+        }
         candidates.forEach((recipient, values) -> {
             if (values.stream().allMatch(v -> uses.get(v) == 1)) multiValued.add(recipient);
         });
+        /*
+         Experiment IMPORTNOGROUP (#158): a callee summary's '←' says what MAY be assigned, the union over the callee's
+         branches; an alias group says what MUST be the same object. A recipient the statement does not assign itself
+         (a call result '$rv', a path from it, or a field the statement's code does not write -- 'a.delegate' after
+         'a = authenticate2(..)') received its sources from a summary or a composition, so it takes them as plain edges
+         and joins no group. Jenkins' authenticate2 exported 'ret.delegate ← ACL.SYSTEM' with its other alternative on
+         another path; the caller grouped 'a.delegate ≡ ACL.SYSTEM', and the BasicHeaderAuthenticator and
+         QueueItemAuthenticator call cycles rang under LATESTWINSCOUNTS. Whole locals, the return value and the targets
+         of the statement's own assignments keep their groups. Retried with alternatives off over the work ceiling.
+         */
+        if (IMPORT_NO_GROUP) {
+            for (Link link : statementLinks) {
+                Variable r = link.from();
+                if (link.linkNature().isAssignedFrom() && !(link.to() instanceof MarkerVariable)
+                    && !Util.virtual(r) && !Util.virtual(link.to()) && !Util.isPartOf(r, link.to())) {
+                    Variable primary = Util.primary(r);
+                    boolean imported = primary instanceof IntermediateVariable
+                                       || !r.equals(primary) && !assigned.contains(r);
+                    if (imported) multiValued.add(r);
+                }
+            }
+        }
+        // LINKTRACE (#158): every recipient of several sources, and what the guard decided for it
+        if (IncrementalFixpointEngine.TRACE) {
+            sources.forEach((recipient, set) -> {
+                if (set.size() < 2) {
+                    IncrementalFixpointEngine.lt("altsources " + recipient + " ← " + set + " : single");
+                    return;
+                }
+                Set<Variable> values = set.stream().map(find).collect(Collectors.toCollection(LinkedHashSet::new));
+                String verdict = multiValued.contains(recipient) ? "alternatives"
+                        : values.size() < 2 ? "one value " + values
+                        : !candidates.containsKey(recipient) ? "moot"
+                        : "shared alternative " + values.stream().filter(v -> uses.get(v) > 1).toList();
+                IncrementalFixpointEngine.lt("altsources " + recipient + " ← " + set + " : " + verdict);
+            });
+        }
         if (!multiValued.isEmpty()) {
             ALT_MARKS.addAndGet(multiValued.size());
             ALT_SOURCES_USED.set(true);

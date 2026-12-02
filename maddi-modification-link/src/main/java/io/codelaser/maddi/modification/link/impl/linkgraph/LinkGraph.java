@@ -120,7 +120,7 @@ public class LinkGraph {
                 .sorted(Map.Entry.comparingByKey(Variable::compareTo))
                 .forEach(e -> e.getValue().translate(replaceConstants).forEach(statementLinks::add));
         // a recipient of several values in this statement forms no group with them (Graph.markMultiValuedRecipients)
-        graph.markMultiValuedRecipients(statementLinks);
+        graph.markMultiValuedRecipients(statementLinks, toRemove);
         if (io.codelaser.maddi.modification.link.impl.Gate.get("TRACEVAR") != null) {
             String tv = io.codelaser.maddi.modification.link.impl.Gate.get("TRACEVAR");
             var m = io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();

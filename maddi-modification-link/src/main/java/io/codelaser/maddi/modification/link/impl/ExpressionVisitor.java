@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import io.codelaser.maddi.cst.api.analysis.PropertyValueMap;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.element.Element;
+import io.codelaser.maddi.cst.api.element.Source;
 import io.codelaser.maddi.cst.api.element.RecordPattern;
 import io.codelaser.maddi.cst.api.expression.*;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
@@ -222,8 +223,9 @@ public record ExpressionVisitor(Runtime runtime,
      CALLEECONSTANTS). Constants are numbered per method
      ('$_ce1'), and a variable's identity is its name: a callee's constant applied at a call site was the same vertex as
      the caller's constant of the same number, two different literals (Timefold's solve: its '-1' and the 'true' of
-     TerminationStatus.early). The callee's constants are renamed at the call site to '$_ceN@<file>:<position of the
-     call>': still constants, stable from pass to pass, never one of the caller's, one per call site.
+     TerminationStatus.early). The callee's constants are renamed at the call site to '$_ceN@<calling method>:<position of
+     the call in it>' (callSite): still constants, stable from pass to pass and under edits elsewhere in the file, never
+     one of the caller's, one per call site.
      */
     private static final boolean CALLEE_CONSTANTS = !Gate.isSet("NOCALLEECONSTANTS");
 
@@ -239,16 +241,29 @@ public record ExpressionVisitor(Runtime runtime,
                 .flatMap(Variable::variableStreamDescend)
                 .forEach(v -> addConstant(v, constants));
         if (constants.isEmpty()) return mlv;
-        // the file (the caller's primary type, hashed to keep the name short) and the position of the call in it
-        String file = currentMethod == null ? "" : Integer.toHexString(
-                currentMethod.typeInfo().primaryType().fullyQualifiedName().hashCode()) + ":";
-        String suffix = "@" + file + call.source().compact2();
+        String suffix = "@" + callSite(call.source());
         VariableTranslationMap tm = new VariableTranslationMap(runtime);
         for (MarkerVariable c : constants) {
             if (c.simpleName().contains("@")) continue; // already a call site's, inside a summary passed through
             tm.put(c, new MarkerVariable(c.simpleName() + suffix, c.parameterizedType(), c.assignmentExpression()));
         }
         return tm.isEmpty() ? mlv : mlv.translate(tm);
+    }
+
+    /*
+     The call site in the name: the calling method (its fully qualified name, hashed to keep the name short) and the
+     call's position relative to the method's first line. Not the position in the file: an edit elsewhere in the file
+     shifted every later call, renamed constants in summaries whose methods had not changed, and the incremental
+     analysis' early cutoff saw a changed summary (fernflower's Statement.id, TestIncrementalFernflower, 2026-12-02).
+     */
+    private String callSite(Source call) {
+        if (currentMethod == null || currentMethod.source() == null || currentMethod.source().isNoSource()) {
+            return call.compact2();
+        }
+        int first = currentMethod.source().beginLine();
+        return Integer.toHexString(currentMethod.fullyQualifiedName().hashCode()) + ":"
+               + (call.beginLine() - first) + "-" + call.beginPos() + ":"
+               + (call.endLine() - first) + "-" + call.endPos();
     }
 
     private static void addConstant(Variable v, Set<MarkerVariable> constants) {
