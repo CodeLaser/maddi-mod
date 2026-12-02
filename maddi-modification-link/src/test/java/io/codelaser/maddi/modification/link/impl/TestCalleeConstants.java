@@ -77,7 +77,7 @@ public class TestCalleeConstants extends CommonTest {
         }
         System.out.println("CE " + ends);
         boolean gate = !Gate.isSet("NOCALLEECONSTANTS");
-        // the caller's "b" is '$_ce1'; the callee's 'true' is '$_ce1' too without the gate, '$_ce1@<file>:11-..' with it
+        // the caller's "b" is '$_ce1'; the callee's 'true' is '$_ce1' too without the gate, '$_ce1@<method>:<line in it>-..' with it
         assertEquals(gate, ends.stream().anyMatch(s -> s.contains("$_ce1@")));
     }
 }
