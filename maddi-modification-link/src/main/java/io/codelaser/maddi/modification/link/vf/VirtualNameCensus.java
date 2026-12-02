@@ -31,9 +31,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
 
 import io.codelaser.maddi.cst.api.info.FieldInfo;
+import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.impl.variable.FieldReferenceImpl;
+import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 
 /**
  * A census of names that stand for more than one thing: distinct field objects with one fully qualified name, and the
@@ -62,9 +64,17 @@ public final class VirtualNameCensus {
         int distinct;
     }
 
-    private static final Map<String, Entry> DEFINITIONS = new ConcurrentHashMap<>();
-    private static final Map<String, Entry> REFERENCES = new ConcurrentHashMap<>();
+    private static final Map<Object, Entry> DEFINITIONS = new ConcurrentHashMap<>();
+    private static final Map<Object, Entry> REFERENCES = new ConcurrentHashMap<>();
     private static final LongAdder[] LENGTH_USES = newAdders();
+
+    // a field reference's name within the method being linked (null outside one): only there can two references meet
+    private record InMethod(MethodInfo method, String name) {
+        @Override
+        public String toString() {
+            return name + "   in " + (method == null ? "-" : method.fullyQualifiedName());
+        }
+    }
 
     private VirtualNameCensus() {
     }
@@ -98,7 +108,7 @@ public final class VirtualNameCensus {
                 ti == null ? "-" : id(ti), "" + fi.isStatic(), typeParameter, Integer.toHexString(fi.type().hashCode())};
     }
 
-    private static void record(Map<String, Entry> map, String name, Object o, String[] attributes) {
+    private static void record(Map<Object, Entry> map, Object name, Object o, String[] attributes) {
         Entry e = map.computeIfAbsent(name, _ -> new Entry());
         synchronized (e) {
             e.uses++;
@@ -128,7 +138,8 @@ public final class VirtualNameCensus {
         String name = fr.fullyQualifiedName();
         LENGTH_USES[bucket(name.length())].increment();
         FieldInfo fi = fr.fieldInfo();
-        Entry e = REFERENCES.get(name);
+        InMethod key = new InMethod(LinkComputerImpl.currentMethod(), name);
+        Entry e = REFERENCES.get(key);
         if (e != null) {
             synchronized (e) {
                 if (e.objects.containsKey(fi)) {
@@ -137,7 +148,7 @@ public final class VirtualNameCensus {
                 }
             }
         }
-        record(REFERENCES, name, fi, fieldAttributes("ref", fi));
+        record(REFERENCES, key, fi, fieldAttributes("ref", fi));
     }
 
     /** the last analysis ended: append the report and forget */
@@ -151,13 +162,15 @@ public final class VirtualNameCensus {
         long[] distinctByLength = new long[BUCKETS.length + 1];
         long totalLength = 0;
         int longest = 0;
-        for (String name : REFERENCES.keySet()) {
+        java.util.Set<String> distinctNames = new java.util.HashSet<>();
+        for (Object k : REFERENCES.keySet()) distinctNames.add(((InMethod) k).name());
+        for (String name : distinctNames) {
             distinctByLength[bucket(name.length())]++;
             totalLength += name.length();
             longest = Math.max(longest, name.length());
         }
         lines.add("reference name length (constructions / distinct names), mean distinct "
-                  + (REFERENCES.isEmpty() ? 0 : totalLength / REFERENCES.size()) + ", longest " + longest);
+                  + (distinctNames.isEmpty() ? 0 : totalLength / distinctNames.size()) + ", longest " + longest);
         for (int i = 0; i <= BUCKETS.length; i++) {
             String label = i < BUCKETS.length ? "<" + BUCKETS[i] : ">=" + BUCKETS[BUCKETS.length - 1];
             lines.add("  " + label + "\t" + LENGTH_USES[i].sum() + "\t" + distinctByLength[i]);
@@ -172,18 +185,18 @@ public final class VirtualNameCensus {
         }
     }
 
-    private static void section(List<String> lines, String title, Map<String, Entry> map) {
+    private static void section(List<String> lines, String title, Map<Object, Entry> map) {
         // class (which attributes differ) -> [names, uses, sample lines]
         Map<String, long[]> counts = new TreeMap<>();
         Map<String, List<String>> samples = new TreeMap<>();
         int shared = 0;
-        for (Map.Entry<String, Entry> me : map.entrySet()) {
+        for (Map.Entry<Object, Entry> me : map.entrySet()) {
             Entry e = me.getValue();
             if (e.distinct < 2) continue;
             shared++;
             List<String[]> objects = new ArrayList<>(e.objects.values());
             String[] first = objects.getFirst();
-            String[] names = first.length == CONTAINER_ATTRIBUTES.length && me.getKey().startsWith("container ")
+            String[] names = first.length == CONTAINER_ATTRIBUTES.length && me.getKey().toString().startsWith("container ")
                     ? CONTAINER_ATTRIBUTES : FIELD_ATTRIBUTES;
             java.util.TreeSet<String> differ = new java.util.TreeSet<>();
             for (String[] other : objects.subList(1, objects.size())) {
