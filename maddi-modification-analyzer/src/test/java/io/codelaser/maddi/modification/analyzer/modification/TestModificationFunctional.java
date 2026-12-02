@@ -17,6 +17,7 @@
 
 package io.codelaser.maddi.modification.analyzer.modification;
 
+import io.codelaser.maddi.modification.link.impl.Gate;
 import static io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl.METHOD_LINKS;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -37,6 +38,14 @@ import io.codelaser.maddi.modification.prepwork.variable.VariableInfo;
 import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
 
 public class TestModificationFunctional extends CommonTest {
+
+    /*
+     Gate ELEMSIB (CodeLaser/maddi-mod#175): the element's §m is no longer identified with the array's §m, a link
+     that came from the rep names coinciding.
+     */
+    private static String elemsib(String expected) {
+        return Gate.isSet("ELEMSIB") ? expected.replace(",td.variables[0].§m≡td.variables.§m", "") : expected;
+    }
 
     @Language("java")
     private static final String INPUT1 = """
@@ -647,10 +656,10 @@ public class TestModificationFunctional extends CommonTest {
         VariableInfo viTd = vd0.variableInfo("td");
         // important intermediary step: we know that the lambda is present as a field of 'td'
         // moreover, modifications to td.variables[0] will propagate into this.someSet
-        assertEquals("""
+        assertEquals(elemsib("""
                 td.throwingFunction←Λ$_fi3,td.variables∋this.someSet,td.variables[0]∈td.variables,\
                 td.variables[0]←this.someSet,td.variables[0].§m≡td.variables.§m,td.variables[0].§m≡this.someSet.§m\
-                """, viTd.linkedVariables().toString());
+                """), viTd.linkedVariables().toString());
 
         MethodInfo run = X.findUniqueMethod("run", 1);
         // second step: we must acknowledge that a functional interface is being called by "run"
@@ -775,10 +784,10 @@ public class TestModificationFunctional extends CommonTest {
         VariableInfo viTd = vd0.variableInfo("td");
         // important intermediary step: we know that the lambda is present as a field of 'td'
         // moreover, modifications to td.variables[0] will propagate into this.someSet
-        assertEquals("""
+        assertEquals(elemsib("""
                 td.throwingFunction←Λ$_fi3,td.variables∋this.someSet,td.variables[0]∈td.variables,\
                 td.variables[0]←this.someSet,td.variables[0].§m≡td.variables.§m,td.variables[0].§m≡this.someSet.§m\
-                """, viTd.linkedVariables().toString());
+                """), viTd.linkedVariables().toString());
 
         MethodInfo run = X.findUniqueMethod("run", 1);
         ParameterInfo run0 = run.parameters().getFirst();
@@ -909,10 +918,10 @@ public class TestModificationFunctional extends CommonTest {
         VariableInfo viTd = vd0.variableInfo("td");
         // important intermediary step: we know that the lambda is present as a field of 'td'
         // moreover, modifications to td.variables[0] will propagate into this.someSet
-        assertEquals("""
+        assertEquals(elemsib("""
                 td.throwingFunction←Λ$_fi3,td.variables∋this.someSet,td.variables[0]∈td.variables,\
                 td.variables[0]←this.someSet,td.variables[0].§m≡td.variables.§m,td.variables[0].§m≡this.someSet.§m\
-                """, viTd.linkedVariables().toString());
+                """), viTd.linkedVariables().toString());
 
         MethodInfo run = X.findUniqueMethod("run", 2);
 

@@ -1190,6 +1190,13 @@ public class Graph {
                 if (tFromR.equals(tToR)) return engine.addVertex(tFromR);
                 return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
             }
+            if (sharedVariables.wouldHoldOwnElement(from, to)) {
+                // an object and its own element in one group: a plain edge onto the reps, no group (see there)
+                Variable tFromR = sharedVariables.translateForward(from);
+                Variable tToR = sharedVariables.translateForward(to);
+                if (tFromR.equals(tToR)) return engine.addVertex(tFromR);
+                return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
+            }
             SharedVariable sv = sharedVariables.isAssignedFrom(from, to, statementIndex);
             SharedVariable mergedAway = sharedVariables.consumeLastMergedAway();
             if (sv != null) {

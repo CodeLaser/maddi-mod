@@ -4,7 +4,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.jetbrains.annotations.NotNull;
@@ -13,7 +12,6 @@ import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.translate.TranslationMap;
 import io.codelaser.maddi.cst.api.variable.Variable;
-import io.codelaser.maddi.modification.prepwork.Util;
 
 /*
 Links from one variable (primary) and its constituent parts ("fields") to other variables.
@@ -101,10 +99,6 @@ public interface Links extends Iterable<Link>, Value {
     default boolean overwriteAllowed(Links linkedVariables) {
         // the primary changes to/from null
         return isEmpty() && linkedVariables.isEmpty();
-    }
-
-    default Set<Variable> toPrimaries() {
-        return stream().map(l -> Util.primary(l.to())).collect(Collectors.toUnmodifiableSet());
     }
 
     List<Variable> primaryAssigned();

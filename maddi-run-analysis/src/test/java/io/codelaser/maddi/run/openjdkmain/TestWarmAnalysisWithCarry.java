@@ -293,6 +293,32 @@ public class TestWarmAnalysisWithCarry {
         assertAsCold(warm);
     }
 
+    // the lambda's link names a virtual field of §TR, the analysis-made container of CheckedFunction's T and R
+    @Language("java")
+    private static final String CHECKED_HOLDER = """
+            package s;
+            public class Holder {
+                public Object check(CheckedFunction<Circle, Integer> f) throws Exception {
+                    Circle c = new Circle(3);
+                    return run(() -> f.apply(c));
+                }
+                private static <X> X run(java.util.concurrent.Callable<X> c) throws Exception {
+                    return c.call();
+                }
+                private interface CheckedFunction<T, R> {
+                    R apply(T t) throws Exception;
+                }
+            }
+            """;
+
+    @DisplayName("maddi#238: the carry rewires a link to a virtual field of a nested generic interface's container")
+    @Test
+    public void testCarryContainerOfNestedTypeParameters() throws IOException {
+        Warm warm = warmAfterEdit(CIRCLE, "// a comment\n" + CIRCLE, CHECKED_HOLDER, false);
+        assertFalse(warm.fellBack());
+        assertAsCold(warm);
+    }
+
     // ---- real edits of a body, where the early cutoff decides: whatever it decides, the result is a cold one
 
     @Language("java")
@@ -395,6 +421,80 @@ public class TestWarmAnalysisWithCarry {
             assertFalse(TolerantWrite.modificationPropertiesFrozen(), "fell back: " + warm.fellBack());
             assertAsCold(warm);
         }
+    }
+
+    // a chain: Far uses User, User uses Holder, Holder uses Circle; only Holder reaches Circle
+    @Language("java")
+    private static final String USER = """
+            package s;
+            public class User {
+                private final Holder holder = new Holder();
+                public double total() { return holder.total(); }
+            }
+            """;
+
+    @Language("java")
+    private static final String FAR = """
+            package s;
+            public class Far {
+                private final User user = new User();
+                public double run() { return user.total(); }
+            }
+            """;
+
+    /*
+     CodeLaser/maddi-mod#187: a first visit is cleared before its recompute, so its summary always "changed" and woke its
+     neighbours, which did the same: the scope was the whole connected component. A comment in Circle changes no value:
+     the scope stays with the seed and what the worklist must look at, and never reaches Far.
+     */
+    @DisplayName("maddi-mod#187: a seeded analysis's scope does not spread through elements that come back unchanged")
+    @Test
+    public void testScopeStaysNearTheSeed() throws IOException {
+        Path src = root.resolve("src");
+        write(src, "s/Circle.java", CIRCLE);
+        write(src, "s/Holder.java", HOLDER);
+        write(src, "s/User.java", USER);
+        write(src, "s/Far.java", FAR);
+        SourceSet set = new SourceSetImpl.Builder().setName("main").setSourceDirectories(List.of(src))
+                .setUri(src.toUri()).build();
+        JavaInspector inspector = inspector(set);
+        ParseResult pr0 = inspector.parse(Map.of(), JavaInspectorImpl.DETAILED_SOURCES).parseResult();
+        CallGraphContributions contributions = new CallGraphContributions();
+        ComputeCallGraph ccg = prep(inspector, pr0, contributions, _ -> false);
+        new IteratingAnalyzerImpl(inspector, configuration())
+                .analyze(new ComputeAnalysisOrder().go(ccg.graph(), false), ccg.graph());
+        TypeInfo circle0 = pr0.findType("s.Circle");
+        List<TypeInfo> cone = List.of(pr0.findType("s.Holder"), pr0.findType("s.User"), pr0.findType("s.Far"));
+
+        write(src, "s/Circle.java", "// a comment\n" + CIRCLE);
+        JavaInspector.ParseOptions options = new JavaInspector.ParseOptions.Builder()
+                .setDetailedSources(true).setFailFast(true)
+                .setInvalidated(ti -> ti == circle0 ? INVALID : cone.contains(ti) ? REWIRE : UNCHANGED)
+                .build();
+        ParseResult pr = inspector.parse(Map.of(), options).parseResult();
+        ccg = prep(inspector, pr, contributions, _ -> false);
+        InfoMapView view = inspector.lastRewireInfoMap();
+        cone.forEach(t -> CarryDerived.primaryType(t, view));
+        List<Info> order = new ComputeAnalysisOrder().go(ccg.graph(), false);
+        TypeInfo circle = pr.findType("s.Circle");
+        Set<Info> seed = new HashSet<>();
+        for (Info info : order) {
+            TypeInfo type = info instanceof TypeInfo ti ? ti : info.typeInfo();
+            if (type != null && type.primaryType() == circle) seed.add(info);
+        }
+        // no prior summaries: without the early cutoff, as the engine runs a request that names no previous seed
+        IteratingAnalyzerImpl analyzer = new IteratingAnalyzerImpl(inspector, configuration());
+        analyzer.analyze(order, ccg.graph(), seed, ClearDerived::element);
+
+        Set<String> scopeTypes = new TreeSet<>();
+        for (Info info : analyzer.lastScope()) {
+            TypeInfo type = info instanceof TypeInfo ti ? ti : info.typeInfo();
+            if (type != null) scopeTypes.add(type.primaryType().simpleName());
+        }
+        assertFalse(scopeTypes.contains("Far") || scopeTypes.contains("User"), "scope: " + scopeTypes);
+        assertSameAnalysis(dumpAll(coldAnalysis(set), inspector), dumpAll(pr, inspector),
+                "warm with the carry as a cold analysis (scope: " + analyzer.lastScope().stream()
+                        .map(Info::fullyQualifiedName).sorted().toList() + ")");
     }
 
     /* per type, the element lines that differ: "-" cold only, "+" warm only */

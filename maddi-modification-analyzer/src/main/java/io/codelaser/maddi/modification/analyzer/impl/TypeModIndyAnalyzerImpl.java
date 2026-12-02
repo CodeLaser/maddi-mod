@@ -72,6 +72,7 @@ import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
 import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
+import java.util.Objects;
 
 /*
 Phase 3.
@@ -751,7 +752,7 @@ normal methods: does a modification to the return value imply any modification i
     // judgement of a getter or setter; dependent when it says nothing
     private Independent fromType(ParameterizedType type) {
         Independent v = type == null ? null : analysisHelper.typeIndependentFromImmutableOrNull(type);
-        return v == null ? DEPENDENT : v;
+        return Objects.requireNonNullElse(v, DEPENDENT);
     }
 
     /*

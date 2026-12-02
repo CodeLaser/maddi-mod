@@ -5,6 +5,7 @@ import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.BoolImpl.TRUE;
 import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.IndependentImpl.INDEPENDENT;
 import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.writesAreNoModification;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -21,6 +22,7 @@ import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
+import io.codelaser.maddi.cst.api.statement.Block;
 import io.codelaser.maddi.cst.api.statement.Statement;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
@@ -186,12 +188,15 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
 
         private boolean notEmptyOrSyntheticAccessorAndReferringTo(MethodInfo mi, FieldInfo fieldInfo) {
             if (!mi.methodBody().isEmpty()) {
-                VariableData vd = VariableDataImpl.of(mi.methodBody().lastStatement());
-                // null when the last statement carries no variable data, e.g. a constructor whose only
-                // statement is the synthetic super() (openjdk keeps it; it has no variable data): no field refs
-                if (vd == null) return false;
-                return vd.variableInfoStream().anyMatch(vi ->
-                        vi.variable() instanceof FieldReference fr && fr.fieldInfo() == fieldInfo);
+                // the end of every block, not only the method's: a field reached through a block's local is gone
+                // from the statement holding the block (#186)
+                return endsOfBlocks(mi).stream().anyMatch(statement -> {
+                    VariableData vd = VariableDataImpl.of(statement);
+                    // null when the statement carries no variable data, e.g. a constructor whose only
+                    // statement is the synthetic super() (openjdk keeps it; it has no variable data): no field refs
+                    return vd != null && vd.variableInfoStream().anyMatch(vi ->
+                            vi.variable() instanceof FieldReference fr && fr.fieldInfo() == fieldInfo);
+                });
             }
             Value.FieldValue fieldValue = mi.analysis().getOrDefault(PropertyImpl.GET_SET_FIELD,
                     ValueImpl.GetSetValueImpl.EMPTY);
@@ -316,16 +321,17 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                 } else if (!writesAreNoModification(fieldInfo.owner(), methodInfo)) { // construction, or never called (#83)
                     // a degraded method may have modified the field: its variable data cannot tell
                     if (isDegraded(methodInfo)) return FALSE;
-                    Statement lastStatement = methodInfo.methodBody().lastStatement();
-                    assert lastStatement != null;
-                    VariableData vd = VariableDataImpl.of(lastStatement);
-                    for (VariableInfo vi : vd.variableInfoIterable()) {
-                        if (vi.variable() instanceof FieldReference fr && fr.fieldInfo() == fieldInfo) {
-                            Value.Bool v = unmodifiedVariable(vi, structural);
-                            if (v == null) {
-                                undecided = true;
-                            } else if (v.isFalse()) {
-                                return FALSE;
+                    for (Statement statement : endsOfBlocks(methodInfo)) {
+                        VariableData vd = VariableDataImpl.of(statement);
+                        if (vd == null) continue; // a nested statement's data may have been flattened away
+                        for (VariableInfo vi : vd.variableInfoIterable()) {
+                            if (vi.variable() instanceof FieldReference fr && fr.fieldInfo() == fieldInfo) {
+                                Value.Bool v = unmodifiedVariable(vi, structural);
+                                if (v == null) {
+                                    undecided = true;
+                                } else if (v.isFalse()) {
+                                    return FALSE;
+                                }
                             }
                         }
                     }
@@ -335,6 +341,38 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
             if (viaInheritedDefault == null) undecided = true;
             else if (viaInheritedDefault.isFalse()) return FALSE;
             return undecided ? null : TRUE;
+        }
+
+        /*
+         The method's last statement, and the last statement of every nested block. A field reached through a local
+         declared in a block, 'H item = blocks[i]; item.container.end();' in a loop body, is known up to the end of that
+         block only: the statement holding the block keeps neither the local nor the field references scoped on it, so
+         the method's last statement does not see the modification (CodeLaser/maddi-mod#186). A block's last statement
+         does, its variable data cumulative over the block.
+         */
+        private static List<Statement> endsOfBlocks(MethodInfo methodInfo) {
+            List<Statement> ends = new ArrayList<>();
+            Statement last = methodInfo.methodBody().lastStatement();
+            assert last != null;
+            ends.add(last);
+            nestedEnds(methodInfo.methodBody(), ends);
+            return ends;
+        }
+
+        private static void nestedEnds(Block block, List<Statement> ends) {
+            for (Statement statement : block.statements()) {
+                if (statement instanceof Block nested) {
+                    addEnd(nested, ends);
+                } else {
+                    statement.subBlockStream().forEach(sub -> addEnd(sub, ends));
+                }
+            }
+        }
+
+        private static void addEnd(Block block, List<Statement> ends) {
+            if (block.isEmpty()) return;
+            ends.add(block.lastStatement());
+            nestedEnds(block, ends);
         }
 
         private static Value.Bool unmodifiedVariable(VariableInfo vi, boolean structural) {

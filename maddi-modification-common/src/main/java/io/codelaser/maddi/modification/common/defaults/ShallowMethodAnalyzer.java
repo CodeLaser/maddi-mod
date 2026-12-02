@@ -194,13 +194,9 @@ public class ShallowMethodAnalyzer extends AnnotationToProperty {
 
     private void methodPropertiesAfterParameters(MethodInfo methodInfo, Map<Property, ValueOrigin> map) {
         ValueOrigin c = map.get(CONTAINER_METHOD);
-        if (c == null) {
-            map.put(CONTAINER_METHOD, computeMethodContainer(methodInfo));
-        }
+        map.computeIfAbsent(CONTAINER_METHOD, _ -> computeMethodContainer(methodInfo));
         ValueOrigin imm = map.get(IMMUTABLE_METHOD);
-        if (imm == null) {
-            map.put(IMMUTABLE_METHOD, computeMethodImmutable(methodInfo));
-        }
+        map.computeIfAbsent(IMMUTABLE_METHOD, _ -> computeMethodImmutable(methodInfo));
         ValueOrigin ind = map.get(INDEPENDENT_METHOD);
         if (ind == null) {
             map.put(INDEPENDENT_METHOD, computeMethodIndependent(methodInfo, map));
@@ -512,13 +508,9 @@ public class ShallowMethodAnalyzer extends AnnotationToProperty {
                 map.put(UNMODIFIED_PARAMETER, computeParameterUnmodified(parameterInfo, ignComputed));
             }
             ValueOrigin nn = map.get(NULLABILITY_PARAMETER);
-            if (nn == null) {
-                map.put(NULLABILITY_PARAMETER, computeParameterNullability(parameterInfo));
-            }
+            map.computeIfAbsent(NULLABILITY_PARAMETER, _ -> computeParameterNullability(parameterInfo));
             ValueOrigin c = map.get(CONTAINER_PARAMETER);
-            if (c == null) {
-                map.put(CONTAINER_PARAMETER, computeParameterContainer(parameterInfo));
-            }
+            map.computeIfAbsent(CONTAINER_PARAMETER, _ -> computeParameterContainer(parameterInfo));
         }
         return map;
     }

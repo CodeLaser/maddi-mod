@@ -209,12 +209,12 @@ public class VirtualModificationIdenticals {
     }
 
     private void join(Variable v, int groupId) {
-        Set<Integer> set = memberToGroup.get(v);
-        if (set == null) {
-            set = new LinkedHashSet<>();
-            memberToGroup.put(v, set);
-            indexMember(v); // first-time member
-        }
+        // first-time member
+        Set<Integer> set = memberToGroup.computeIfAbsent(v, _ -> {
+            Set<Integer> newSet = new LinkedHashSet<>();
+            indexMember(v);
+            return newSet;
+        });
         set.add(groupId);
     }
 
