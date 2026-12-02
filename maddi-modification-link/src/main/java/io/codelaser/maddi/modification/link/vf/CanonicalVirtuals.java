@@ -203,7 +203,7 @@ public final class CanonicalVirtuals {
         if (!active() || field.owner() == newOwner) return field.withOwner(newOwner);
         // VFCANON: a field re-owned is the field of that name and type on its new owner, however often and from
         // wherever it was re-owned; a virtual one is the one made there directly, a real one a key of its own
-        Object key = UNIFIED
+        Object key = UNIFIED && !VFCANON_OFF.contains("reowned")
                 ? (field.name().startsWith(VirtualFieldComputer.VF_CHAR)
                 ? new UnifiedFieldKey(new Id(newOwner), field.name(), token(field.type()))
                 : new UnifiedFieldKey(new Id(newOwner), "real " + field.name(), token(field.type())))
