@@ -35,7 +35,10 @@ import java.util.stream.Collectors;
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.element.Element;
+import io.codelaser.maddi.cst.api.expression.Assignment;
+import io.codelaser.maddi.cst.api.expression.ConstructorCall;
 import io.codelaser.maddi.cst.api.expression.Expression;
+import io.codelaser.maddi.cst.api.expression.Lambda;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.expression.MethodReference;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
@@ -43,8 +46,12 @@ import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.api.info.TypeParameter;
+import io.codelaser.maddi.cst.api.statement.LocalVariableCreation;
+import io.codelaser.maddi.cst.api.statement.ReturnStatement;
 import io.codelaser.maddi.cst.api.type.NullableState;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
+import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.LocalVariable;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.NullAnnotations;
@@ -140,16 +147,17 @@ public final class NullabilityPass {
     private static final int CULPRIT_STEPS = 12;
 
     public NullabilityPass(Policy policy) {
-        this(policy, Trace.NULL_WHY, Set.of(), Set.of(), NarrowedReads.NONE, Map.of(), Set.of());
+        this(policy, Trace.NULL_WHY, Set.of(), Set.of(), NarrowedReads.NONE, Map.of(), Set.of(), Set.of());
     }
 
     private NullabilityPass(Policy policy, Trace trace, Set<MethodInfo> trustedReturns,
                             Set<ParameterInfo> preconditions, NarrowedReads narrowed,
-                            Map<MethodInfo, Set<Variable>> fieldsAtEntry, Set<Expression> presentLookups) {
+                            Map<MethodInfo, Set<Variable>> fieldsAtEntry, Set<Expression> presentLookups,
+                            Set<TypeParameter> yielding) {
         this.policy = policy;
         this.trace = trace;
         this.index = new Index(policy);
-        this.typeUses = new TypeUses(policy, index);
+        this.typeUses = new TypeUses(policy, index, yielding);
         this.seeds = new Seeds(trace, index, site);
         this.contracts = new Contracts(policy, trace, index, seeds, trustedReturns, preconditions, presentLookups);
         this.graph = new NullGraph(policy, trace, site, index, typeUses, seeds, contracts);
@@ -177,16 +185,21 @@ public final class NullabilityPass {
         NarrowedReads narrowedReads = NarrowedReads.NONE;
         Map<MethodInfo, Set<Variable>> atEntry = Map.of();
         Set<Expression> present = Set.of();
+        Set<TypeParameter> yielding = Set.of();
         for (int round = 1; ; round++) {
-            NullabilityPass pass = new NullabilityPass(policy, trace, trusted, nonNullAtExit, narrowedReads, atEntry, present);
+            NullabilityPass pass = new NullabilityPass(policy, trace, trusted, nonNullAtExit, narrowedReads, atEntry,
+                    present, yielding);
             Report report = pass.once(analysisOrder);
             Set<MethodInfo> next = pass.unreachedReturns();
             Set<ParameterInfo> nextPreconditions = pass.preconditionChecks.preconditions();
             NarrowedReads nextNarrowed = pass.narrowing.next(pass.reached, pass.external, pass.facts);
             Map<MethodInfo, Set<Variable>> nextAtEntry = pass.nextFieldsAtEntry;
             Set<Expression> nextPresent = pass.nextPresentLookups;
+            Set<TypeParameter> nextYielding = new HashSet<>(yielding);
+            nextYielding.addAll(pass.yieldingBounds(analysisOrder, report));
             if (next.equals(trusted) && nextPreconditions.equals(nonNullAtExit) && nextNarrowed.equals(narrowedReads)
-                && nextAtEntry.equals(atEntry) && nextPresent.equals(present) || round == MAX_ROUNDS) {
+                && nextAtEntry.equals(atEntry) && nextPresent.equals(present) && nextYielding.equals(yielding)
+                || round == MAX_ROUNDS) {
                 if (Culprits.ENABLED) pass.writeCulprits(report);
                 return report;
             }
@@ -195,8 +208,70 @@ public final class NullabilityPass {
             narrowedReads = nextNarrowed;
             atEntry = nextAtEntry;
             present = nextPresent;
+            yielding = Set.copyOf(nextYielding);
         }
     }
+
+    /*
+     CodeLaser/maddi-mod#57, Kotlin: a null-marked class's type parameter is bounded by Any before the closure runs
+     (TypeUses.nonNullBounds). A creation 'new C<>()' whose value goes where the closure then made a slot nullable
+     needs 'C<X?>', which that bound refuses: timefold VariableListenerSupport's 'Set<Object>
+     unassignedValueWithEmptyInverseEntitySet = new LinkedIdentityHashSet<>()', given a '@CheckForNull movedValue'
+     (VariableListenerSupport.kt:65). That type parameter yields: the next round leaves it unbounded, as a conflict
+     does. The value goes into a field (its initializer, an assignment), a local (its initializer, an assignment) or
+     a return. Only ever more parameters, so the rounds end. Gate NOYIELDINGBOUNDS.
+     */
+    private Set<TypeParameter> yieldingBounds(List<Info> analysisOrder, Report report) {
+        if (YIELDING_BOUNDS_OFF.get() || typeUses.nonNullTypeParameters.isEmpty()) return Set.of();
+        Set<TypeParameter> out = new HashSet<>();
+        Map<Element, ParameterizedType> localVerdicts = new IdentityHashMap<>();
+        report.locals().forEach((local, pt) -> {
+            if (local.declaration() != null) localVerdicts.put(local.declaration(), pt);
+        });
+        for (Info info : analysisOrder) {
+            if (info instanceof FieldInfo fi && fi.initializer() != null) {
+                yielding(fi.initializer(), report.verdicts().get(fi), out);
+            }
+            if (!(info instanceof MethodInfo mi) || mi.methodBody() == null) continue;
+            mi.methodBody().visit(e -> {
+                if (e instanceof Lambda || e instanceof ConstructorCall cc && cc.anonymousClass() != null) return false;
+                switch (e) {
+                    case ReturnStatement rs when rs.expression() != null ->
+                            yielding(rs.expression(), report.verdicts().get(mi), out);
+                    case LocalVariableCreation lvc -> lvc.localVariableStream().forEach(lv -> {
+                        if (lv.assignmentExpression() != null) {
+                            yielding(lv.assignmentExpression(), localVerdicts.get(lvc), out);
+                        }
+                    });
+                    case Assignment a when a.variableTarget() instanceof FieldReference fr ->
+                            yielding(a.value(), report.verdicts().get(fr.fieldInfo()), out);
+                    default -> {
+                    }
+                }
+                return true;
+            });
+        }
+        return out;
+    }
+
+    // the type parameters of the created class that give 'target' a slot its verdict holds nullable
+    private void yielding(Expression value, ParameterizedType target, Set<TypeParameter> out) {
+        if (target == null || target.typeInfo() == null || target.arrays() > 0
+            || !(NonNullFacts.unwrap(value) instanceof ConstructorCall cc) || cc.anonymousClass() != null) return;
+        ParameterizedType created = cc.parameterizedType();
+        if (created == null || created.typeInfo() == null || created.arrays() > 0) return;
+        for (TypeParameter tp : created.typeInfo().typeParameters()) {
+            if (!typeUses.nonNullTypeParameters.contains(tp)) continue;
+            for (int j = 0; j < target.parameters().size(); j++) {
+                if (target.parameters().get(j).nullable() == NullableState.NULLABLE
+                    && slotIndex(created, target.typeInfo(), j) == tp.getIndex()) {
+                    out.add(tp);
+                }
+            }
+        }
+    }
+
+    private static final Switches.Gate YIELDING_BOUNDS_OFF = Switches.gate("NOYIELDINGBOUNDS");
 
     /*
      CodeLaser/maddi-mod#48 A5, nacos CredentialWatcher: 'loadPropertyPath(init); InputStream is =

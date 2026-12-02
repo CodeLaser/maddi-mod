@@ -55,10 +55,13 @@ import io.codelaser.maddi.cst.api.type.ParameterizedType;
 final class TypeUses {
     private final Policy policy;
     private final Index index;
+    // the type parameters an earlier round found yielding to a nullable slot (NullabilityPass.yieldingBounds, #57)
+    private final Set<TypeParameter> yielding;
 
-    TypeUses(Policy policy, Index index) {
+    TypeUses(Policy policy, Index index, Set<TypeParameter> yielding) {
         this.policy = policy;
         this.index = index;
+        this.yielding = yielding;
     }
 
     /*
@@ -132,7 +135,7 @@ final class TypeUses {
          Where it cannot be (a @Nullable use, a library's type variable), the position is left unbounded,
          and everything is worked out again without it.
          */
-        Set<TypeParameter> blocked = new HashSet<>();
+        Set<TypeParameter> blocked = new HashSet<>(yielding);
         while (true) {
             nonNullTypeParameters.clear();
             for (TypeInfo t : types) {
