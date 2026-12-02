@@ -255,7 +255,10 @@ public final class CanonicalVirtuals {
             // components' owners are not part of it; a translated one adopts the components themselves
             List<Component> parts = components.stream()
                     .map(fi -> kind == 'C' && !KEEP_CONTAINER_ORIGIN
-                            ? new Component(VirtualFieldComputer.computedComponentName(fi) + ":" + token(fi.type()),
+                            // a type parameter's component is made anew, without the wildcard: '? extends E' is 'E'
+                            ? new Component(VirtualFieldComputer.computedComponentName(fi) + ":"
+                                            + (fi.type().typeParameter() == null ? token(fi.type())
+                                    : token(fi.type(), false)),
                             fi.type().typeParameter() == null ? fi.type() : null)
                             : new Component(fi.name() + ":" + (OWN_CONTAINER_FIELDS ? "" : ownerToken(fi.owner()))
                                             + ":" + token(fi.type()), fi.type()))
@@ -284,14 +287,23 @@ public final class CanonicalVirtuals {
      * not unique. Nullability and annotations are left to the type's equals.
      */
     static String token(ParameterizedType pt) {
+        return token(pt, true);
+    }
+
+    // wildcard: whether the outermost wildcard counts
+    private static String token(ParameterizedType pt, boolean wildcard) {
         StringBuilder sb = new StringBuilder();
-        append(sb, pt);
+        append(sb, pt, wildcard);
         return sb.toString();
     }
 
     private static void append(StringBuilder sb, ParameterizedType pt) {
+        append(sb, pt, true);
+    }
+
+    private static void append(StringBuilder sb, ParameterizedType pt, boolean wildcard) {
         TypeParameter tp = pt.typeParameter();
-        if (pt.wildcard() != null) sb.append(pt.wildcard()).append(' ');
+        if (wildcard && pt.wildcard() != null) sb.append(pt.wildcard()).append(' ');
         if (tp != null) {
             if (tp.getOwner().isLeft()) {
                 appendTypeInfo(sb, tp.getOwner().getLeft());

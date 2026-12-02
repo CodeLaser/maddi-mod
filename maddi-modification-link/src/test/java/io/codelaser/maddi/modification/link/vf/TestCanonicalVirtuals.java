@@ -165,6 +165,27 @@ public class TestCanonicalVirtuals extends CommonTest {
         assertEquals(computed.fields().getFirst().modifiers(), own.modifiers());
     }
 
+    @DisplayName("gated: computed containers of 'E' and of '? extends E' are one, as they are made alike")
+    @Test
+    public void computedContainerIgnoresComponentWildcard() {
+        assumeTrue(CanonicalVirtuals.UNIFIED);
+        TypeInfo g = type(parse(), "G");
+        FieldInfo k = g.getFieldByName("k", true);
+        ParameterizedType kType = k.type();
+        ParameterizedType extendsK = runtime.newParameterizedType(kType.typeParameter(), 0, runtime.wildcardExtends());
+        FieldInfo kExtends = VirtualFieldComputer.newFieldKeepName(runtime, "§k", extendsK, g);
+        CanonicalVirtuals.beginAnalysis();
+        try {
+            TypeInfo c1 = CanonicalVirtuals.container(g, "K", java.util.List.of(k),
+                    () -> VirtualFieldComputer.makeComputedContainer(runtime, g, "K", java.util.List.of(k)));
+            TypeInfo c2 = CanonicalVirtuals.container(g, "K", java.util.List.of(kExtends),
+                    () -> VirtualFieldComputer.makeComputedContainer(runtime, g, "K", java.util.List.of(kExtends)));
+            assertSame(c1, c2);
+        } finally {
+            CanonicalVirtuals.endAnalysis();
+        }
+    }
+
     @DisplayName("gated: virtual fields whose types differ only in nullability are two objects")
     @Test
     public void nullabilityIsPartOfTheKey() {
