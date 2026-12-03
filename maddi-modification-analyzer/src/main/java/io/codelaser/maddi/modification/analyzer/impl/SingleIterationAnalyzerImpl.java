@@ -97,6 +97,55 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     }
 
     private Map<MethodInfo, Integer> callCycles = Map.of();
+
+    /*
+     CodeLaser/maddi-mod#195, gate CYCLERESTART (experiment). A call cycle can have more than one self-consistent set
+     of summaries: guava's TypeResolver.resolveType/resolveTypes/resolveWildcardType/... certified with
+     'resolveTypes∋?oc:154-12' in one pass order and 'resolveTypes∋oc:154-12' in another, each written once and
+     reproduced unchanged by every later pass (MLTRACE: no rewrite in either). Which one is reached depends on which
+     member stood in shallow for which while the cycle was first computed: the order of the parallel passes. At the
+     certification point the cycle's summaries are cleared and recomputed here from that common start: on one
+     thread, members in name order, rounds until no member changes (bounded). The passes that follow then start
+     from a fixpoint that does not depend on the order before.
+     */
+    static final boolean CYCLE_RESTART = System.getenv("CYCLERESTART") != null;
+    private static final int CYCLE_RESTART_ROUNDS = 8;
+
+    /** @return the number of methods whose summary was recomputed */
+    int restartCallCycles() {
+        Map<Integer, List<MethodInfo>> byCycle = new java.util.TreeMap<>();
+        callCycles.forEach((m, c) -> byCycle.computeIfAbsent(c, _ -> new java.util.ArrayList<>()).add(m));
+        List<List<MethodInfo>> cycles = byCycle.values().stream()
+                .map(ms -> ms.stream().filter(m -> !linkComputer.settledShallow(m))
+                        .sorted(java.util.Comparator.comparing(MethodInfo::fullyQualifiedName)).toList())
+                .filter(ms -> !ms.isEmpty())
+                .sorted(java.util.Comparator.comparing((List<MethodInfo> ms) -> ms.getFirst().fullyQualifiedName()))
+                .toList();
+        int recomputed = 0;
+        int unsettled = 0;
+        for (List<MethodInfo> members : cycles) {
+            for (MethodInfo m : members) {
+                m.analysis().removeIf(p -> p == METHOD_LINKS);
+                linkRecordings.remove(m);
+                summaryHistory.remove(m);
+            }
+            boolean changed = true;
+            for (int round = 0; changed && round < CYCLE_RESTART_ROUNDS; round++) {
+                changed = false;
+                for (MethodInfo m : members) {
+                    MethodLinkedVariables mlv = linkComputer.doMethod(m);
+                    recomputed++;
+                    if (TolerantWrite.setLatestWins(m.analysis(), METHOD_LINKS, mlv, m)) changed = true;
+                    changedInfos.add(m);
+                    summaryChangedInfos.add(m);
+                }
+            }
+            if (changed) unsettled++;
+        }
+        LOGGER.info("CYCLERESTART: {} call cycle(s), {} summary computation(s), {} cycle(s) not settled in {} rounds",
+                cycles.size(), recomputed, unsettled, CYCLE_RESTART_ROUNDS);
+        return recomputed;
+    }
     private final TypeImmutableAnalyzer typeImmutableAnalyzer;
     private final TypeIndependentAnalyzer typeIndependentAnalyzer;
     private final ShallowTypeAnalyzer shallowTypeAnalyzer;
