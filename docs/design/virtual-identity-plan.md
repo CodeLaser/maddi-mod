@@ -214,6 +214,15 @@ Left: 15 Guava elements where the two ungated runs agree and `shape` differs (87
 subset/≥ links weakened to overlap, e.g. RegularImmutableMap.makeImmutable `entry.§kv ≺` -> `∩`, several reordering
 only); one gated run cannot tell these from noise. Next: two gated runs against two ungated, and classify what
 moves in neither pair.
+Two and two (Mac, one script): noise 9 elements ungated, 1 gated; 46 elements differ stably between the arms. Nearly
+all in one cluster, com.google.common.reflect (TypeToken, TypeResolver, NullPointerTester through them): precise
+links to `oc:243-21` (`Type[] result = new Type[types.length]` in TypeResolver.resolveTypes) weaken: the resolved
+type `∈` the array becomes `∈?`, `rawType.§$ ≤` becomes `∩`. Plus: five testing generators lose `create.§m☷create.§m`;
+RegularImmutableMap.makeImmutable `entry.§kv ≺` -> `∩`; ClassToInstanceMapTesting.samples loses constant links. No
+verdict moves. Two reductions of resolveTypes/resolveParameterizedType (own interface; java.lang.reflect Type,
+ParameterizedType, Class<?>) give identical summaries under both: the effect needs more of Guava's context
+(TypeVariable resolution through TypeTable, Types.newParameterizedTypeWithOwner, wildcard types). Next: LINKDUMP of
+resolveParameterizedType and resolveTypes in Guava itself, both arms, to find the first edge that differs.
 
 Side finding 2026-12-03 (ws/maddi-all bisection): maddi's `FieldReferenceImpl.onCreate` (589b7dc36), a public static
 hook on a dogfooded CST class, sank TestEventualRatchet (LOST 191, all keystones). Removed; VFNAMECHECK now records
