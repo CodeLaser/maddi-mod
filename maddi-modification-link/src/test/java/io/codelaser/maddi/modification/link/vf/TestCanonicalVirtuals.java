@@ -260,7 +260,8 @@ public class TestCanonicalVirtuals extends CommonTest {
         assumeTrue(CanonicalVirtuals.IDENT);
         TypeInfo d = type(parse(), "D");
         ParameterizedType string = runtime.stringParameterizedType();
-        ParameterizedType integer = runtime.intParameterizedType();
+        // a type parameter's field and a concrete one: two under every rule ('slot' makes concrete types one slot)
+        ParameterizedType integer = type(d, "G").getFieldByName("k", true).type();
         FieldInfo s1 = CanonicalVirtuals.field(runtime, d, "§u", string,
                 () -> VirtualFieldComputer.newFieldKeepName(runtime, "§u", string, d));
         FieldInfo i1 = CanonicalVirtuals.field(runtime, d, "§u", integer,

@@ -519,7 +519,8 @@ public final class CanonicalVirtuals {
      the argument's, 2026-12-03). Only the arrays count.
      */
     private static int equalityTypeId(Table t, ParameterizedType pt) {
-        if (IDENT_SLOT && pt.typeParameter() == null && pt.typeInfo() != null && !pt.typeInfo().isSynthetic()) {
+        // '?' (no type named) is a slot too: requireStringList's 'List<?>' elements are its result's String ones
+        if (IDENT_SLOT && pt.typeParameter() == null && (pt.typeInfo() == null || !pt.typeInfo().isSynthetic())) {
             return t.typeId(new TypeShape(5, 0, 0, null, List.of(), pt.arrays()));
         }
         return looseTypeId(t, pt);
