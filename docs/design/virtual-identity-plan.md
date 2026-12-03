@@ -247,6 +247,24 @@ references from the link graphs (LinkGraph, after the graph is built). The Field
 Exit: three gated runs of Guava agree with each other apart from the listed noise; a summary written and read
 back gives the same objects.
 
+Results (2026-12-03, VFIDENT=shape):
+1. Done (3c4985fb). An identity's number was its hash, and creation order reached hash-iteration order. An
+   identity now carries a token, its equality key written with names (`Table#token`): equal by number, hashed by
+   token. The sorts by name (the engine's vertex order, Graph, FollowGraph) break ties on the tokens along a
+   variable's chain (`CanonicalVirtuals.TIE_BREAK`). Three gated Guava runs: two identical, one differing in 4
+   elements, all `common.reflect` (#195).
+2. Nothing to change. Containers are always written in full and decoded through the table; virtual fields
+   decode through the table with their type. The name lookups (`virtualTypes`) only serve the short forms of
+   older files. The round-trip tests pass gated.
+3. #175: renaming reps so that no `[`/`.` can occur was tried (cca791eb) and reverted (b07b347f). Code reads those
+   characters in a rep's name: two link classes failed and langchain4j and Guava lost links. The rename also left
+   the Same/Other asymmetry of TestRepElementIdentity unchanged, so the collision is not its cause. Open.
+- LinkGraph's duplicate-name check counts two of one name with different identities as two (9e0edb84).
+- VariableTranslationAllowHierarchy's lookup goes through `CanonicalVirtuals.reowned` since stage 4.
+
+Checks at b07b347f (Mac): gated suites 0 failures; langchain4j gated = ungated; Guava ungated vs gated 25
+elements (9 reflect), gated vs gated 18 (16 reflect, #195).
+
 ## Stage 6: default
 
 1. Tier 3, with time and memory.
