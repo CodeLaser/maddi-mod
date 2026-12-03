@@ -223,6 +223,12 @@ verdict moves. Two reductions of resolveTypes/resolveParameterizedType (own inte
 ParameterizedType, Class<?>) give identical summaries under both: the effect needs more of Guava's context
 (TypeVariable resolution through TypeTable, Types.newParameterizedTypeWithOwner, wildcard types). Next: LINKDUMP of
 resolveParameterizedType and resolveTypes in Guava itself, both arms, to find the first edge that differs.
+LINKDUMP (both arms): the same 46 summaries are computed, but the order of the recursive cycle (resolveType ↔
+resolveTypes ↔ resolveWildcardType ↔ resolveParameterizedType ↔ resolveGenericArrayType ↔ resolveTypesInPlace)
+differs from about the 13th on. Shuffle check (Mac, one script, ungated with PARSHUFFLE=1 and 2 against plain):
+the shuffles alone move 42 and 44 `common.reflect` elements, with the same weakening (`∋` -> `∋?` on `oc:243-21`);
+38 of shape's 40 are among them. **The cluster is order dependence in the cycle's fixpoint, not an identity
+flaw** (#195); identity only changes the hash order. Shape stands as the stage 4 rule; #195 is a separate fix.
 
 Side finding 2026-12-03 (ws/maddi-all bisection): maddi's `FieldReferenceImpl.onCreate` (589b7dc36), a public static
 hook on a dogfooded CST class, sank TestEventualRatchet (LOST 191, all keystones). Removed; VFNAMECHECK now records
