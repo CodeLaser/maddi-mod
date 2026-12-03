@@ -134,6 +134,17 @@ public final class CanonicalVirtuals {
     private record TypeShape(int kind, int base, int index, String wildcard, List<Integer> parameters, int arrays) {
     }
 
+    /*
+     VFCANON, stage 3: the key a definition is compared by, next to the one it is made by. The type with the looser
+     rules (looseTypeId): a wildcard '? extends X' is X and '?' Object, a type's type parameter the topmost supertype
+     parameter it is handed to unchanged; no nullability or annotations. Two definitions made apart may be equal.
+     */
+    private record EqualityFieldKey(int owner, String name, int typeId) {
+    }
+
+    private record EqualityContainerKey(int enclosing, String name, List<String> names, List<Integer> typeIds) {
+    }
+
     private record UnifiedContainerKey(char kind, Id enclosing, String name, List<Component> components) {
     }
 
@@ -174,6 +185,12 @@ public final class CanonicalVirtuals {
         int typeId(TypeShape shape) {
             return typeIds.computeIfAbsent(shape, _ -> counter.incrementAndGet());
         }
+
+        // VFCANON, stage 3: a type parameter to the topmost supertype parameter it is handed to unchanged
+        final Map<Id, TypeParameter> roots = new ConcurrentHashMap<>();
+        // VFCANON, stage 3: the identity of a definition, by the key it is made by and by the key it is compared by
+        final Map<Object, Integer> exactIds = new ConcurrentHashMap<>();
+        final Map<Object, Integer> equalityIds = new ConcurrentHashMap<>();
         // VFCANON: a re-owned real field, to the declaration it was made from
         final Map<Id, FieldInfo> declarations = new ConcurrentHashMap<>();
 
@@ -181,20 +198,39 @@ public final class CanonicalVirtuals {
             cache.clear();
             infoIds.clear();
             typeIds.clear();
+            roots.clear();
+            exactIds.clear();
+            equalityIds.clear();
             declarations.clear();
             while (queue.poll() != null) {
                 // drained: the entries they belonged to are gone
             }
         }
 
-        @SuppressWarnings("unchecked")
         <T> T get(Object key, Supplier<T> make) {
+            return get(key, null, make);
+        }
+
+        @SuppressWarnings("unchecked")
+        <T> T get(Object key, Supplier<Object> equalityKey, Supplier<T> make) {
             expunge();
             Ref<?> ref = cache.get(key);
             T known = ref == null ? null : (T) ref.get();
             if (known != null) return known;
             // made outside the map's lock: making may make other virtual fields and containers (re-entrant)
             T made = make.get();
+            if (equalityKey != null) {
+                // its identity, before it is published (stage 4 gives it to the object here); a racing maker of the
+                // same key gets the same numbers
+                exactIds.computeIfAbsent(key, _ -> counter.incrementAndGet());
+                Object eq = equalityKey.get();
+                boolean[] fresh = new boolean[1];
+                equalityIds.computeIfAbsent(eq, _ -> {
+                    fresh[0] = true;
+                    return counter.incrementAndGet();
+                });
+                if (VirtualNameCensus.ON) VirtualNameCensus.identity(!fresh[0], made);
+            }
             Ref<?> raced = cache.compute(key, (_, current) -> {
                 Object value = current == null ? null : current.get();
                 return value != null ? current : new Ref<>(made, key, queue);
@@ -337,6 +373,7 @@ public final class CanonicalVirtuals {
             String name = field.name();
             ParameterizedType type = field.type();
             r = t.get(new UnifiedFieldKey(new Id(newOwner), name, typeId(t, type, true), type),
+                    () -> new EqualityFieldKey(t.infoId(newOwner), name, looseTypeId(t, type)),
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, newOwner));
         } else if (UNIFIED && !KEEP_REOWNED) {
             // a copy re-owned again is its declaration re-owned: one object per declaration and owner
@@ -360,7 +397,8 @@ public final class CanonicalVirtuals {
         Object key = UNIFIED ? new UnifiedFieldKey(new Id(owner), (KEEP_ORIGIN ? kind + ":" : "") + name,
                 typeId(t, type, true), type)
                 : new FieldKey(kind, new Id(owner), name, TypeKey.of(type));
-        FieldInfo r = t.get(key, make);
+        FieldInfo r = t.get(key, UNIFIED ? () -> new EqualityFieldKey(t.infoId(owner), name, looseTypeId(t, type))
+                : null, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
         return r;
     }
@@ -388,7 +426,9 @@ public final class CanonicalVirtuals {
                     .toList();
             key = new ContainerKey(kind, new Id(enclosing), name, parts);
         }
-        TypeInfo r = t.get(key, make);
+        TypeInfo r = t.get(key, UNIFIED ? () -> new EqualityContainerKey(t.infoId(enclosing), name,
+                components.stream().map(fi -> VirtualFieldComputer.baseComponentName(fi.name())).toList(),
+                components.stream().map(fi -> looseTypeId(t, fi.type())).toList()) : null, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.container(kind, r);
         return r;
     }
@@ -423,5 +463,69 @@ public final class CanonicalVirtuals {
             shape = new TypeShape(0, t.infoId(pt.typeInfo()), 0, w, parameters, pt.arrays());
         }
         return t.typeId(shape);
+    }
+
+    /**
+     * VFCANON, stage 3: a type as equality sees it: a wildcard '? extends X' is X and '?' Object ('? super X' stays),
+     * a type's type parameter is the topmost supertype parameter it is handed to unchanged; nullability and annotations
+     * do not count.
+     */
+    private static int looseTypeId(Table t, ParameterizedType pt) {
+        TypeParameter tp = pt.typeParameter();
+        String w = pt.wildcard() != null && pt.wildcard().isSuper() ? pt.wildcard().toString() : null;
+        TypeShape shape;
+        if (tp != null) {
+            TypeParameter root = root(t, tp);
+            int owner = root.getOwner().isLeft() ? t.infoId(root.getOwner().getLeft())
+                    : t.methodId(root.getOwner().getRight().fullyQualifiedName());
+            shape = new TypeShape(1, owner, root.getIndex(), w, List.of(), pt.arrays());
+        } else if (pt.typeInfo() == null) {
+            int object = t.infoIds.computeIfAbsent("java.lang.Object", _ -> t.counter.incrementAndGet());
+            shape = new TypeShape(0, object, 0, w, List.of(), pt.arrays());
+        } else {
+            List<ParameterizedType> ps = pt.parameters();
+            List<Integer> parameters;
+            if (ps.isEmpty()) {
+                parameters = List.of();
+            } else {
+                Integer[] ids = new Integer[ps.size()];
+                for (int i = 0; i < ids.length; i++) ids[i] = looseTypeId(t, ps.get(i));
+                parameters = List.of(ids);
+            }
+            shape = new TypeShape(0, t.infoId(pt.typeInfo()), 0, w, parameters, pt.arrays());
+        }
+        return t.typeId(shape);
+    }
+
+    // a type's type parameter handed on unchanged to a supertype ('class B<E> extends A<E>') is that supertype's;
+    // the parent class first, then the interfaces in declaration order
+    private static TypeParameter root(Table t, TypeParameter tp) {
+        if (!tp.getOwner().isLeft()) return tp;
+        return t.roots.computeIfAbsent(new Id(tp), _ -> {
+            TypeParameter current = tp;
+            java.util.Set<TypeInfo> seen = new java.util.HashSet<>();
+            outer:
+            while (current.getOwner().isLeft() && seen.add(current.getOwner().getLeft())) {
+                TypeInfo owner = current.getOwner().getLeft();
+                List<ParameterizedType> supers = new java.util.ArrayList<>();
+                if (owner.parentClass() != null) supers.add(owner.parentClass());
+                supers.addAll(owner.interfacesImplemented());
+                for (ParameterizedType st : supers) {
+                    TypeInfo sti = st.typeInfo();
+                    if (sti == null) continue;
+                    List<ParameterizedType> ps = st.parameters();
+                    List<TypeParameter> formals = sti.typeParameters();
+                    for (int i = 0; i < ps.size() && i < formals.size(); i++) {
+                        ParameterizedType p = ps.get(i);
+                        if (p.typeParameter() == current && p.arrays() == 0 && p.wildcard() == null) {
+                            current = formals.get(i);
+                            continue outer;
+                        }
+                    }
+                }
+                break;
+            }
+            return current;
+        });
     }
 }

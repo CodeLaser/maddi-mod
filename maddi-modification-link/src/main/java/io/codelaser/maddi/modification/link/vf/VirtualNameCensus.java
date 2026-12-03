@@ -119,6 +119,22 @@ public final class VirtualNameCensus {
         }
     }
 
+    // stage 3: definitions made, and those the looser equality rules put with an earlier one
+    private static final java.util.concurrent.atomic.LongAdder IDENTITIES = new java.util.concurrent.atomic.LongAdder();
+    private static final java.util.concurrent.atomic.LongAdder MERGED = new java.util.concurrent.atomic.LongAdder();
+    private static final java.util.Map<String, Integer> MERGED_NAMES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** a definition made by {@link CanonicalVirtuals}: merged, whether equality puts it with one made before */
+    static void identity(boolean merged, Object made) {
+        IDENTITIES.increment();
+        if (merged) {
+            MERGED.increment();
+            String name = made instanceof FieldInfo fi ? fi.fullyQualifiedName()
+                    : made instanceof TypeInfo ti ? "container " + ti.fullyQualifiedName() : String.valueOf(made);
+            MERGED_NAMES.merge(name, 1, Integer::sum);
+        }
+    }
+
     /** a virtual field (or a re-owned field) given out by {@link CanonicalVirtuals} */
     static void field(char origin, FieldInfo made) {
         record(DEFINITIONS, made.fullyQualifiedName(), made, fieldAttributes("" + origin, made));
@@ -159,6 +175,14 @@ public final class VirtualNameCensus {
         lines.add("=== VFNAMECHECK " + java.time.Instant.now());
         section(lines, "definitions", DEFINITIONS);
         section(lines, "references", REFERENCES);
+        lines.add("identities: " + IDENTITIES.sum() + " definitions made, " + MERGED.sum()
+                  + " equal under the looser rules to one made before, " + MERGED_NAMES.size() + " names");
+        MERGED_NAMES.entrySet().stream().sorted(java.util.Map.Entry.<String, Integer>comparingByValue().reversed()
+                .thenComparing(java.util.Map.Entry.comparingByKey())).limit(20)
+                .forEach(e -> lines.add("  " + e.getValue() + "\t" + e.getKey()));
+        IDENTITIES.reset();
+        MERGED.reset();
+        MERGED_NAMES.clear();
         long[] distinctByLength = new long[BUCKETS.length + 1];
         long totalLength = 0;
         int longest = 0;
