@@ -738,7 +738,10 @@ public class Util {
             }
         }
         if (variable instanceof DependentVariable dv) {
-            return primary(dv.arrayVariable());
+            // 'f()[i]': the array is no variable (arrayVariable() is null); the element is then the outermost
+            // variable there is (TestPrimaryOfElementOfCallResult)
+            Variable array = dv.arrayVariable();
+            return array == null ? dv : primary(array);
         }
         return variable;
     }
