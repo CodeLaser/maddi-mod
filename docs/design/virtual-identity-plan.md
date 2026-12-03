@@ -1,6 +1,6 @@
 # Identity of virtual fields and containers: execution plan
 
-Written 2026-12-02. Status: stages 0, 1 and 2 done (2026-12-02); stages 3-6 not started. The gate `VFCANON` is off by default.
+Written 2026-12-02. Status: stages 0-3 done (2026-12-03); stages 4-6 not started. The gate `VFCANON` is off by default.
 
 ## The problem
 
@@ -133,6 +133,16 @@ nested type's identity): stage 3's type ids will show it.
 
 Exit: tier 1 and tier 2 neutral; time and memory on Guava and fernflower no worse than ungated.
 
+Done 2026-12-03 (maddi-mod 6e49d493, c3ec9311, 3f367e58; maddi: `FieldInfo`/`TypeInfo.identity()`, D4). Item 1: a type
+in a key is a `TypeShape` of small numbers interned per table, no string built per lookup. Item 2: each definition
+gets an exact and an equality number in the table, computed after it is made and before it is published (where stage
+4 sets the identity); the census counts definitions whose equality number an earlier one has. Item 3: the seam in
+maddi, plain field (equals and hashCode are hot), neutral as nothing sets it. Checks: suites clean; langchain4j,
+Guava, fernflower 0 dump lines gated vs ungated. Memory on fernflower without the census (laser3, one script): heap
+after GC at most 757 MB gated vs 784/755 MB ungated, resident 7.3-7.9 GB all arms, time 185 s vs 184-192 s; the per-
+model table costs nothing measurable. The census itself costs up to 7 GB resident on fernflower: never measure memory
+with VFNAMECHECK on.
+
 ## Stage 4: equality changes (gate `VFIDENT`)
 
 This is the stage that moves verdicts. Each rule is a commit; after each, every moved verdict is classified as a
@@ -171,7 +181,7 @@ back gives the same objects.
 | D1 | The single container form: own fields or adopted ones, type parameters or not     | stage 1   | decided 2026-12-02 (Bart): own fields, with type parameters |
 | D2 | May printed virtual names change (the second `§$` of a container)                 | stage 1   | decided 2026-12-02 (Bart): a mark on repeats only, `§$~2` |
 | D3 | The table outside an analysis                                                     | stage 2   | decided 2026-12-02 (Bart): per model, `Runtime.modelLocal` |
-| D4 | The seam in `maddi`: an optional identity on a field and a type                   | stage 3   | yes; without it equality cannot change                |
+| D4 | The seam in `maddi`: an optional identity on a field and a type                   | stage 3   | decided 2026-12-03 (Bart): yes                        |
 
 ## Risks
 
