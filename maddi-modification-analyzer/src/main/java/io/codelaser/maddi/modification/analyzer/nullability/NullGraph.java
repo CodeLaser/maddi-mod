@@ -52,6 +52,7 @@ import io.codelaser.maddi.cst.api.type.NullableState;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.LocalVariable;
+import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.common.util.Culprits;
 
 /**
@@ -131,7 +132,7 @@ final class NullGraph {
 
     Map<Object, Set<Object>> predecessors;
     int predecessorsOf = -1;
-    final Map<MethodInfo, Set<ParameterInfo>> passThroughMemo = new HashMap<>();
+    final Map<MethodInfo, Set<Object>> passThroughMemo = new HashMap<>();
 
     Map<Object, Set<Object>> predecessors() {
         int size = flows.size() + gatedSites.size();
@@ -147,18 +148,22 @@ final class NullGraph {
         return predecessors;
     }
 
-    /* the callee's own (non-varargs) parameters from which the graph reaches its return value */
-    Set<ParameterInfo> passThrough(MethodInfo callee) {
+    /*
+     The callee's own (non-varargs) parameters from which the graph reaches its return value, and its key conditions
+     (KeyOutside, #194 part 2): the conditions on its arguments under which its return gets a null
+     */
+    Set<Object> passThrough(MethodInfo callee) {
         Map<Object, Set<Object>> pred = predecessors();
         return passThroughMemo.computeIfAbsent(callee, m -> {
-            Set<ParameterInfo> out = new HashSet<>();
+            Set<Object> out = new HashSet<>();
             Set<Object> seen = new HashSet<>();
             Deque<Object> todo = new ArrayDeque<>(List.of(m));
             while (!todo.isEmpty()) {
                 Object n = todo.removeFirst();
                 if (!seen.add(n)) continue;
-                if (n instanceof ParameterInfo pi && pi.methodInfo() == m && !pi.isVarArgs()) {
-                    out.add(pi);
+                if (n instanceof ParameterInfo pi && pi.methodInfo() == m && !pi.isVarArgs()
+                    || n instanceof KeyOutside ko && ko.parameter().methodInfo() == m) {
+                    out.add(n);
                     continue;
                 }
                 todo.addAll(pred.getOrDefault(n, Set.of()));
@@ -471,13 +476,35 @@ final class NullGraph {
                                Predicate<Object> isReached,
                                Map<MethodInfo, Boolean> intrinsicMemo) {
         if (GAP9_OFF.get() || !argumentsSeen.contains(call)) return true;
-        Set<ParameterInfo> through = passThrough(callee);
+        Set<Object> through = passThrough(callee);
         if (through.isEmpty()) return true;
         if (intrinsicMemo.computeIfAbsent(callee, m -> reachedWithout(m, through, reached))) return true;
-        for (ParameterInfo pi : through) {
-            if (isReached.test(new SiteArg(call, pi.index()))) return true;
+        for (Object t : through) {
+            if (t instanceof ParameterInfo pi && isReached.test(new SiteArg(call, pi.index()))) return true;
+            if (t instanceof KeyOutside ko && !argumentIsOneOf(call, ko)) return true;
         }
         return false;
+    }
+
+    // #194 part 2: is the argument at this call for the condition's parameter a constant among its keys
+    private boolean argumentIsOneOf(int call, KeyOutside ko) {
+        Expression e = callExpressions().get(call);
+        List<Expression> arguments = e instanceof MethodCall mc ? mc.parameterExpressions()
+                : e instanceof ConstructorCall cc ? cc.parameterExpressions() : List.of();
+        int i = ko.parameter().index();
+        if (i >= arguments.size()) return false;
+        Variable key = NonNullFacts.constantKey(arguments.get(i));
+        return key != null && ko.keys().contains(key);
+    }
+
+    private Map<Integer, Expression> callExpressions;
+
+    private Map<Integer, Expression> callExpressions() {
+        if (callExpressions == null || callExpressions.size() != callIds.size()) {
+            callExpressions = new HashMap<>();
+            callIds.forEach((e, id) -> callExpressions.put(id, e));
+        }
+        return callExpressions;
     }
 
     /*
@@ -487,15 +514,19 @@ final class NullGraph {
      */
     Set<ParameterInfo> onlyThrough(MethodInfo m, Set<Object> reached, Map<MethodInfo, Boolean> intrinsicMemo) {
         if (GAP9_OFF.get() || !reached.contains(m)) return Set.of();
-        Set<ParameterInfo> through = passThrough(m);
-        if (through.isEmpty() || intrinsicMemo.computeIfAbsent(m, x -> reachedWithout(x, through, reached))) {
+        Set<Object> through = passThrough(m);
+        // a key condition is null for a non-null argument too: not 'only if null'
+        if (through.isEmpty() || through.stream().anyMatch(t -> !(t instanceof ParameterInfo))
+            || intrinsicMemo.computeIfAbsent(m, x -> reachedWithout(x, through, reached))) {
             return Set.of();
         }
-        return through;
+        Set<ParameterInfo> out = new HashSet<>();
+        through.forEach(t -> out.add((ParameterInfo) t));
+        return out;
     }
 
     /* whether null reaches 'callee' backwards from a seed, without passing through one of 'through' */
-    private boolean reachedWithout(MethodInfo callee, Set<ParameterInfo> through, Set<Object> reached) {
+    private boolean reachedWithout(MethodInfo callee, Set<Object> through, Set<Object> reached) {
         Map<Object, Set<Object>> pred = predecessors();
         Set<Object> seen = new HashSet<>();
         Deque<Object> todo = new ArrayDeque<>(List.of(callee));

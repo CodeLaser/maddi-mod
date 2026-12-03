@@ -57,6 +57,7 @@ import io.codelaser.maddi.cst.api.type.NullableState;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.This;
+import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.NullAnnotations;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
@@ -778,6 +779,50 @@ final class Contracts {
     }
 
     private static final Switches.Gate ONLY_IF_NULL_OFF = Switches.gate("NOONLYIFNULL");
+
+    /*
+     CodeLaser/maddi-mod#194 part 2: 'map.get(p)', p a parameter the method never assigns, on a map known to hold some
+     constant keys at the lookup ('m.put("a", x); m.put("b", y); return m.get(p);'): its null is the condition 'p is
+     none of them', a node gap 9 checks per call against the argument. Null when the lookup is not such, or when its
+     result is no library null anyway. Gate NOKEYCONDITIONS.
+     */
+    KeyOutside keyCondition(Expression e) {
+        if (KEY_CONDITIONS_OFF.get() || !(NonNullFacts.unwrap(e) instanceof MethodCall mc) || mc.methodInfo() == null
+            || !"get".equals(mc.methodInfo().name()) || mc.parameterExpressions().size() != 1
+            || !(NonNullFacts.unwrap(mc.parameterExpressions().getFirst()) instanceof VariableExpression ve)
+            || !(ve.variable() instanceof ParameterInfo pi) || assignedParameter(pi)) return null;
+        Set<Variable> keys = facts.constantKeysPresentWhenCalled(mc);
+        return keys.isEmpty() ? null : new KeyOutside(pi, Set.copyOf(keys));
+    }
+
+    private static final Switches.Gate KEY_CONDITIONS_OFF = Switches.gate("NOKEYCONDITIONS");
+    private final Map<MethodInfo, Set<ParameterInfo>> assignedParameters = new HashMap<>();
+
+    private boolean assignedParameter(ParameterInfo pi) {
+        MethodInfo mi = pi.methodInfo();
+        return mi.methodBody() == null || assignedParameters.computeIfAbsent(mi, m -> {
+            Set<ParameterInfo> set = new HashSet<>();
+            m.methodBody().visit(x -> {
+                if (x instanceof Assignment a && a.variableTarget() instanceof ParameterInfo p) set.add(p);
+                return true;
+            });
+            return set;
+        }).contains(pi);
+    }
+
+    /*
+     Seeds a library call's null into 'target', or, when it is a key condition (keyCondition), seeds the condition and
+     links it to 'target': the target is still reached in the method itself, and gap 9 can close it per call.
+     */
+    void seedLibraryNull(Seeds seeds, NullGraph graph, Object target, String origin, Expression call, TypeInfo writer) {
+        KeyOutside condition = keyCondition(call);
+        if (condition == null) {
+            seeds.seedIndirect(target, origin, writer);
+        } else {
+            seeds.seedIndirect(condition, origin, writer);
+            graph.addEdge(condition, target);
+        }
+    }
 
     String libraryNullableCall(MethodCall mc) {
         if (mc.methodInfo() != null && !index.analysed.contains(mc.methodInfo())) lookups.add(mc);

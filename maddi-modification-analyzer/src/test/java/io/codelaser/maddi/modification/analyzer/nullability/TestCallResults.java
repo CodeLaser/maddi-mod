@@ -933,6 +933,51 @@ public class TestCallResults extends NullabilityFixtures {
         return s;
     }
 
+    // #194 part 2: a return null only when a parameter is not one of the constant keys the map holds: per call, a
+    // constant among them gives a non-null result. Not 'only if null' (a non-null "c" still finds nothing).
+    @DisplayName("#194: a lookup by a parameter on a map with known constant keys is non-null for such a constant")
+    @Test
+    public void keyConditionPerCall() {
+        Report report = run("a.b.K", """
+                package a.b;
+                import java.util.HashMap;
+                import java.util.Map;
+                class K {
+                    static final String B = "b";
+                    static String pick(String p) {
+                        Map<String, String> m = new HashMap<>();
+                        m.put("a", "x");
+                        m.put(B, "y");
+                        return m.get(p);
+                    }
+                    static String reassigned(String p) {
+                        Map<String, String> m = new HashMap<>();
+                        m.put("a", "x");
+                        if (p.isEmpty()) p = "z";
+                        return m.get(p);
+                    }
+                    static void use(String q) {
+                        String s1 = pick("a");
+                        String s2 = pick(B);
+                        String s3 = pick("c");
+                        String s4 = pick(q);
+                        String s5 = reassigned("a");
+                    }
+                }
+                """);
+        Map<String, Boolean> nonNull = new TreeMap<>();
+        for (String m : List.of("pick", "reassigned")) {
+            List<MethodCall> cs = calls("use", m);
+            for (int i = 0; i < cs.size(); i++) nonNull.put(m + i, report.callResultNonNull(cs.get(i)));
+        }
+        assertEquals("{pick0=true, pick1=true, pick2=false, pick3=false, reassigned0=false}", nonNull.toString());
+        Map<String, String> s = new TreeMap<>();
+        report.verdicts().forEach((info, pt) -> s.put(label(info), k(pt)));
+        assertEquals("String?", s.get("pick()"), "the declaration stays nullable: " + s);
+        assertTrue(report.nullableOnlyIfNull().keySet().stream().noneMatch(mi -> mi.name().equals("pick")),
+                "a key condition is no 'only if null'");
+    }
+
     @DisplayName("gap 9, Kotlin: a return assigned a call passing a non-null default is non-null")
     @Test
     public void returnThroughParameterPerCallKotlin() {

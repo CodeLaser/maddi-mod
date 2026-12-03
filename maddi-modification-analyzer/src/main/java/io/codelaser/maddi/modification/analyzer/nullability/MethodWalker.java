@@ -1346,7 +1346,8 @@ final class MethodWalker {
         }
         String lib = contracts.nullableLibraryCall(argument);
         if (lib != null) {
-            seeds.seedIndirect(site, "argument " + lib + " in " + mi.fullyQualifiedName());
+            contracts.seedLibraryNull(seeds, graph, site, "argument " + lib + " in " + mi.fullyQualifiedName(),
+                    argument, null);
             return;
         }
         if (unwrapped instanceof MethodCall amc && amc.methodInfo() != null && index.analysed.contains(amc.methodInfo())
@@ -1480,7 +1481,8 @@ final class MethodWalker {
         }
         String lib = contracts.nullableLibraryCall(arguments.get(i));
         if (lib != null) {
-            seeds.seedIndirect(pi, "argument " + lib + " in " + mi.fullyQualifiedName(), mi.typeInfo());
+            contracts.seedLibraryNull(seeds, graph, pi, "argument " + lib + " in " + mi.fullyQualifiedName(),
+                    arguments.get(i), mi.typeInfo());
             return;
         }
         if (calleeResultDecides(unwrappedArgument)) {

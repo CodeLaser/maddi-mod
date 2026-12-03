@@ -829,7 +829,7 @@ final class CallResults {
             if (!(target instanceof Local && seedStatement != null && deadNullAssignments.contains(seedStatement)
                   && Stream.concat(Stream.of(callee), overrides(callee).stream())
                           .noneMatch(m -> Contracts.KOTLIN_COLLECTIONS.contains(m.typeInfo().fullyQualifiedName())))) {
-                seeds.seedIndirect(target, "assigned " + lib);
+                contracts.seedLibraryNull(seeds, graph, target, "assigned " + lib, mc, null);
             } else if (!GUARDED_LOCALS_OFF.get()) {
                 guardedLocals.add(target);
             }
@@ -930,7 +930,7 @@ final class CallResults {
             Object node = nodes.argumentNode(ct.mi(), ct.scope(), inner);
             if (node != null) graph.addEdge(node, target);
             String lib = contracts.libraryNullableCall(inner);
-            if (lib != null) seeds.seedIndirect(target, "assigned " + lib);
+            if (lib != null) contracts.seedLibraryNull(seeds, graph, target, "assigned " + lib, inner, null);
         }
     }
 

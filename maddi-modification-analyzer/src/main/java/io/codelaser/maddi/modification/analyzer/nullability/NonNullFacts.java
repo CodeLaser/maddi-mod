@@ -799,8 +799,55 @@ public final class NonNullFacts {
             && ve.variable() instanceof FieldReference fr && fr.fieldInfo().isStatic() && fr.fieldInfo().isFinal()) {
             return fr;
         }
+        // a literal: 'namingPublisher.put("v2", ...)' (#194 part 2)
+        if (!CONSTANT_KEYS_OFF.get()) {
+            ConstantKey ck = literalKey(key);
+            if (ck != null) return ck;
+        }
         Variable v = trackableVariable(key);
         return v == null || isEntry(v.parameterizedType()) ? null : v;
+    }
+
+    // gate NOCONSTANTKEYS: no key presence for a literal key (A/B for #194 part 2)
+    private static final Switches.Gate CONSTANT_KEYS_OFF = Switches.gate("NOCONSTANTKEYS");
+
+    private static ConstantKey literalKey(Expression key) {
+        Expression e = unwrap(key);
+        if (e instanceof StringConstant sc) return new ConstantKey(sc.constant(), sc.parameterizedType());
+        if (e instanceof IntConstant ic) return new ConstantKey(ic.constant(), ic.parameterizedType());
+        return null;
+    }
+
+    /*
+     The key fact of a constant argument, as keyVariable gives it: a literal, or a static final field (an enum
+     constant). Null for anything else. #194 part 2: an argument checked against the keys a callee's lookup by its
+     parameter is known to find.
+     */
+    static Variable constantKey(Expression argument) {
+        ConstantKey ck = CONSTANT_KEYS_OFF.get() ? null : literalKey(argument);
+        if (ck != null) return ck;
+        if (unwrap(argument) instanceof VariableExpression ve && ve.variable() instanceof FieldReference fr
+            && fr.fieldInfo().isStatic() && fr.fieldInfo().isFinal()) return fr;
+        return null;
+    }
+
+    /*
+     #194 part 2: the constant keys known present in the map of 'map.get(k)' when the lookup is made; empty when the
+     receiver is no tracked map.
+     */
+    public Set<Variable> constantKeysPresentWhenCalled(MethodCall lookup) {
+        if (kotlinSmartCasts || lookup.object() == null || !isMap(lookup.object().parameterizedType())) return Set.of();
+        Variable map = mapVariable(lookup.object());
+        Set<Variable> known = whenCalled.get(lookup);
+        if (map == null || known == null) return Set.of();
+        Set<Variable> keys = new HashSet<>();
+        for (Variable v : known) {
+            if (v instanceof KeyPresence kp && kp.map().equals(map)
+                && (kp.key() instanceof ConstantKey || kp.key() instanceof FieldReference fr && fr.fieldInfo().isStatic())) {
+                keys.add(kp.key());
+            }
+        }
+        return keys;
     }
 
     private static boolean isEntry(ParameterizedType pt) {
@@ -954,6 +1001,14 @@ public final class NonNullFacts {
     // a call may change any non-final field and the elements of any array; a map's keys stay present unless the
     // call is on the map itself (other than a read) or is handed the map
     private static void callMade(Set<Variable> facts, Expression call) {
+        callMade(facts, call, false);
+    }
+
+    // gate NOPUTKEEPSKEYS: a put forgets the keys present before it, as before #194 part 2 (A/B)
+    private static final Switches.Gate PUT_KEEPS_KEYS_OFF = Switches.gate("NOPUTKEEPSKEYS");
+
+    // keepsKeys: the call removes no key from any map, and maps none to null ('m.put(k, nonNull)')
+    private static void callMade(Set<Variable> facts, Expression call, boolean keepsKeys) {
         Variable receiver = call instanceof MethodCall mc && mc.object() != null
                             && unwrap(mc.object()) instanceof VariableExpression ve ? ve.variable() : null;
         boolean read = call instanceof MethodCall mc && mc.methodInfo() != null
@@ -968,7 +1023,7 @@ public final class NonNullFacts {
         MethodInfo callee = callee(call);
         facts.removeIf(v -> isNonFinalField(v) && !(keepsThis && v instanceof FieldReference fr && fr.scopeIsThis())
                             || v instanceof DependentVariable
-                            || v instanceof KeyPresence kp && keyPresenceLost(kp, call)
+                            || v instanceof KeyPresence kp && !keepsKeys && keyPresenceLost(kp, call)
                             || v instanceof PureCall pc && modifying
                                && (isNonFinalField(pc.receiver())
                                    || touches(pc.receiver(), receiver, false, arguments, callee))
@@ -1708,7 +1763,13 @@ public final class NonNullFacts {
                     whenCalled.put(mc, Set.copyOf(facts));
                     callOfPrivate(mc, mc.methodInfo(), facts);
                     if (mc.methodInfo() != null) demanded(mc.methodInfo(), arguments, facts);
-                    callMade(facts, mc);
+                    // 'map.put(k, v)' with v non-null removes no key, nor maps one to null (#194 part 2)
+                    boolean putNonNull = !PUT_KEEPS_KEYS_OFF.get() && arguments.size() == 2 && mc.methodInfo() != null
+                                         && ("put".equals(mc.methodInfo().name())
+                                             || "putIfAbsent".equals(mc.methodInfo().name()))
+                                         && mc.object() != null && isMap(mc.object().parameterizedType())
+                                         && nonNull(arguments.get(1), facts);
+                    callMade(facts, mc, putNonNull);
                     // 'map.put(k, v)' with v non-null: k is present from here on
                     if (arguments.size() == 2 && nonNull(arguments.get(1), facts)) {
                         Variable present = keyPresence(mc, "put");
