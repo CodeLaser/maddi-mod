@@ -23,6 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.util.List;
+
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -260,8 +262,13 @@ public class TestCanonicalVirtuals extends CommonTest {
         assumeTrue(CanonicalVirtuals.IDENT);
         TypeInfo d = type(parse(), "D");
         ParameterizedType string = runtime.stringParameterizedType();
-        // a type parameter's field and a concrete one: two under every rule ('slot' makes concrete types one slot)
-        ParameterizedType integer = type(d, "G").getFieldByName("k", true).type();
+        // a container's field and a plain one: two under every rule ('slot' makes concrete types one slot, 'shape'
+        // every non-container type)
+        TypeInfo g = type(d, "G");
+        FieldInfo k = g.getFieldByName("k", true);
+        TypeInfo container = CanonicalVirtuals.container(runtime, g, "K", List.of(k),
+                () -> VirtualFieldComputer.makeComputedContainer(runtime, g, "K", List.of(k)));
+        ParameterizedType integer = runtime.newParameterizedType(container, 0);
         FieldInfo s1 = CanonicalVirtuals.field(runtime, d, "§u", string,
                 () -> VirtualFieldComputer.newFieldKeepName(runtime, "§u", string, d));
         FieldInfo i1 = CanonicalVirtuals.field(runtime, d, "§u", integer,

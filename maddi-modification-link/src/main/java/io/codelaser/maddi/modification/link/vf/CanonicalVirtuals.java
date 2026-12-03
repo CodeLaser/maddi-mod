@@ -95,7 +95,8 @@ public final class CanonicalVirtuals {
      * components get the container's identity and their position.
      */
     public static final boolean IDENT = UNIFIED && !VFCANON_OFF.contains("permodel") && System.getenv("VFIDENT") != null;
-    private static final boolean IDENT_SLOT = IDENT && "slot".equals(System.getenv("VFIDENT"));
+    private static final boolean IDENT_SHAPE = IDENT && "shape".equals(System.getenv("VFIDENT"));
+    private static final boolean IDENT_SLOT = IDENT && ("slot".equals(System.getenv("VFIDENT")) || IDENT_SHAPE);
     private static final boolean IDENT_LOOSE = IDENT && ("loose".equals(System.getenv("VFIDENT")) || IDENT_SLOT);
 
     /** the identity of a definition (VFIDENT) */
@@ -518,7 +519,19 @@ public final class CanonicalVirtuals {
      SystemMessage (langchain4j SystemMessage.findAll: under 'loose' the result's elements were no longer a subset of
      the argument's, 2026-12-03). Only the arrays count.
      */
+    /*
+     VFIDENT=shape: only the structure counts: whether the type is a container, which one (by its own equality: the
+     layout of its components), and the arrays. A type parameter is a view as much as a concrete payload is: Guava's
+     Ordering.max lost 'max ∈ iterable.§es' under 'slot', §es typed by Iterable's E in one place, by the method's E in
+     the other (2026-12-03).
+     */
     private static int equalityTypeId(Table t, ParameterizedType pt) {
+        if (IDENT_SHAPE) {
+            TypeInfo ti = pt.typeInfo();
+            Integer container = ti != null && ti.isSynthetic() ? t.containerEqualityIds.get(new Id(ti)) : null;
+            return container != null ? t.typeId(new TypeShape(3, container, 0, null, List.of(), pt.arrays()))
+                    : t.typeId(new TypeShape(5, 0, 0, null, List.of(), pt.arrays()));
+        }
         // '?' (no type named) is a slot too: requireStringList's 'List<?>' elements are its result's String ones
         if (IDENT_SLOT && pt.typeParameter() == null && (pt.typeInfo() == null || !pt.typeInfo().isSynthetic())) {
             return t.typeId(new TypeShape(5, 0, 0, null, List.of(), pt.arrays()));
