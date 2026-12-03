@@ -181,6 +181,22 @@ an earlier one (14%), fernflower 126 of 2368 (5%).
   ReRankingContentAggregator.aggregate (a map of collections of lists, fused per key and over values(), with a
   Function field applied to the map) is `@Independent` even ungated: the `hc=true` comes from something the
   reduction lacks. Next: trace the method on langchain4j itself, gated against ungated.
+- Trace (FPDUMP_LINKS): under `loose` 52 langchain4j lines move, mostly link summaries. SystemMessage.findAll: the
+  result's elements no longer a subset of the argument's (`§$s` typed SystemMessage vs ChatMessage: two variables).
+  ebabedb4/4d975424 `VFIDENT=slot`: a concrete payload (and '?') does not count. Result (one machine): suites clean;
+  langchain4j 0 verdicts, 0 link lines, deterministic; Guava 0 verdicts outside noise but 782 link tokens only
+  ungated vs 363 only gated (Ordering.max/min lose `max ∈ iterable.§es` entirely; iteratorOrListIterator ⊆ -> ∩);
+  fernflower 0 verdicts, 8 link lines. `max`: `iterable.§es` typed by Iterable's E in one place, by the method's E
+  in the other, two views of one slot.
+
+**Finding (2026-12-03), for decision:** every refinement of a type-based identity loses links that name equality
+had right: exact splits wildcards, loose splits concrete payloads, slot splits type parameters across a translation.
+For a virtual field the slot (owner and slot name) is the identity, which is what the name encodes. The real
+conflations found were structural (two containers of different component layout under one name), and came from
+naming bugs, fixed at the name: D2's repeat marks, LinkFunctionalInterface's upscaling (d58e46a4). Proposal: stop
+stage 4 as designed (no type in equality); keep VFCANON (stages 0-3); treat structural conflation as a naming bug
+(un-gate the upscaling fix and D2 after tier 2 each; a census check that flags a name whose objects differ in
+structure); leave the maddi identity seams unused (neutral) or revert them.
 
 ## Stage 5: what followed the name
 
