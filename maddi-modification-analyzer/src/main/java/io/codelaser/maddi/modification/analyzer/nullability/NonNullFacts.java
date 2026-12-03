@@ -1445,6 +1445,17 @@ public final class NonNullFacts {
                  || mi.typeInfo().isFinal());
     }
 
+    /** Are these arguments of the call (by position) all known non-null when it is made? */
+    public boolean argumentsNonNullWhenCalled(MethodCall call, Set<Integer> positions) {
+        Set<Variable> known = whenCalled.get(call);
+        if (known == null) return false;
+        List<Expression> arguments = call.parameterExpressions();
+        for (int i : positions) {
+            if (i >= arguments.size() || !nonNull(arguments.get(i), known)) return false;
+        }
+        return true;
+    }
+
     /** Is the result of {@code call} known non-null when it is made, by an earlier test of the same call (gap 8)? */
     public boolean pureCallNonNullWhenCalled(MethodCall call) {
         Variable v = pureCall(call);

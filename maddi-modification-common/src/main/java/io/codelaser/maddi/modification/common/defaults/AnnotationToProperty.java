@@ -119,9 +119,13 @@ class AnnotationToProperty {
     }
 
     private static List<Integer> nullableArguments(AnnotationExpression ae) {
+        return ints(ae, "nullableArguments");
+    }
+
+    private static List<Integer> ints(AnnotationExpression ae, String key) {
         List<Integer> positions = new ArrayList<>();
         for (AnnotationExpression.KV kv : ae.keyValuePairs()) {
-            if (!"nullableArguments".equals(kv.key())) continue;
+            if (!key.equals(kv.key())) continue;
             collectInts(kv.value(), positions);
         }
         return positions;
@@ -139,6 +143,8 @@ class AnnotationToProperty {
         Value.Immutable immutable = null;
         Value.Independent independent = null;
         Value.Nullability nullability = null;
+        // @Nullable(onlyIfNull = ..) on a method (maddi-mod#48 A1)
+        Value onlyIfNull = null;
         Value.Bool container = null;
         Value.Bool fluent = null;
         Value.Bool fresh = null;
@@ -297,6 +303,15 @@ class AnnotationToProperty {
             } else if (Nullable.class.getCanonicalName().equals(fqn)) {
                 nullability = isAbsent ? ValueImpl.NullabilityImpl.UNSPECIFIED
                         : withNullableArguments(ValueImpl.NullabilityImpl.NULLABLE, ae, info);
+                List<Integer> positions = isAbsent ? List.of() : ints(ae, "onlyIfNull");
+                if (!positions.isEmpty() && info instanceof MethodInfo mi) {
+                    if (positions.stream().anyMatch(i -> i < 0 || i >= mi.parameters().size())) {
+                        LOGGER.warn("onlyIfNull {} out of range for {}", positions, mi);
+                    } else {
+                        onlyIfNull = new ValueImpl.SetOfStringsImpl(positions.stream().map(String::valueOf)
+                                .collect(java.util.stream.Collectors.toUnmodifiableSet()));
+                    }
+                }
             } else if (Final.class.getCanonicalName().equals(fqn)) {
                 isFinal = valueForTrue;
                 if (!isAbsent) finalAfter = ae.extractString("after", "");
@@ -404,6 +419,7 @@ class AnnotationToProperty {
             }
             if (container != null) map.put(PropertyImpl.CONTAINER_METHOD, container);
             if (nullability != null) map.put(PropertyImpl.NULLABILITY_METHOD, nullability);
+            if (onlyIfNull != null) map.put(PropertyImpl.NULLABLE_ONLY_IF_NULL, onlyIfNull);
             if (unmodified != null) map.put(PropertyImpl.NON_MODIFYING_METHOD, unmodified);
             if (structurallyUnmodified != null) map.put(PropertyImpl.STRUCTURALLY_NON_MODIFYING_METHOD, structurallyUnmodified);
             if (allowInterrupt != null) map.put(PropertyImpl.METHOD_ALLOWS_INTERRUPTS, allowInterrupt);

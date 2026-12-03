@@ -425,6 +425,16 @@ public final class NullabilityPass {
         Set<Expression> nonNullCallResults = Collections.newSetFromMap(new IdentityHashMap<>());
         Map<MethodInfo, Boolean> intrinsic = new HashMap<>();
         Set<Object> finalReached = reached;
+        // #48 A1: a method's return null only through its parameters, for a later run that has it as a library
+        Map<MethodInfo, Set<Integer>> onlyIfNull = new HashMap<>();
+        for (MethodInfo mi : methods) {
+            if (mi.isConstructor() || !(mi.isStatic() || mi.isFinal() || mi.access().isPrivate()
+                                        || mi.typeInfo().isFinal())) continue;
+            Set<ParameterInfo> through = graph.onlyThrough(mi, finalReached, intrinsic);
+            if (!through.isEmpty()) {
+                onlyIfNull.put(mi, through.stream().map(ParameterInfo::index).collect(Collectors.toUnmodifiableSet()));
+            }
+        }
         graph.callIds.forEach((call, id) -> {
             MethodInfo callee = graph.callees.get(id);
             if (finalReached.contains(callee)
@@ -449,7 +459,8 @@ public final class NullabilityPass {
         return new Report(verdicts, locals, cause, seeds.seedOrigin, useSites, smartCasts, Set.copyOf(asserted),
                 Set.copyOf(walker.unobservedCandidates), nonNullCallResults, preconditions, nullArguments,
                 preconditionsNonNull, preconditionChecks.rejectsNull(), graph.writtenReach,
-                Set.copyOf(typeUses.nonNullTypeParameters), verdictRules.parentClassVerdicts(methods));
+                Set.copyOf(typeUses.nonNullTypeParameters), verdictRules.parentClassVerdicts(methods),
+                Map.copyOf(onlyIfNull));
     }
 
     /*
@@ -511,6 +522,12 @@ public final class NullabilityPass {
             if (property != null && !NullAnnotations.hasNullnessAnnotation(info)) {
                 info.analysis().setAllowControlledOverwrite(property, ValueImpl.NullabilityImpl.of(pt));
             }
+        });
+        report.nullableOnlyIfNull().forEach((mi, positions) -> {
+            if (NullAnnotations.hasNullnessAnnotation(mi)) return;
+            Set<String> set = positions.stream().map(String::valueOf).collect(Collectors.toUnmodifiableSet());
+            mi.analysis().setAllowControlledOverwrite(PropertyImpl.NULLABLE_ONLY_IF_NULL,
+                    new ValueImpl.SetOfStringsImpl(set));
         });
     }
 }
