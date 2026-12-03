@@ -480,6 +480,20 @@ final class NullGraph {
         return false;
     }
 
+    /*
+     CodeLaser/maddi-mod#48 A1: the parameters a reached return gets all its null from, so that a library user of
+     the method can gate it per call as gap 9 does here (NULLABLE_ONLY_IF_NULL); empty when the return has a null of
+     its own, or none at all.
+     */
+    Set<ParameterInfo> onlyThrough(MethodInfo m, Set<Object> reached, Map<MethodInfo, Boolean> intrinsicMemo) {
+        if (GAP9_OFF.get() || !reached.contains(m)) return Set.of();
+        Set<ParameterInfo> through = passThrough(m);
+        if (through.isEmpty() || intrinsicMemo.computeIfAbsent(m, x -> reachedWithout(x, through, reached))) {
+            return Set.of();
+        }
+        return through;
+    }
+
     /* whether null reaches 'callee' backwards from a seed, without passing through one of 'through' */
     private boolean reachedWithout(MethodInfo callee, Set<ParameterInfo> through, Set<Object> reached) {
         Map<Object, Set<Object>> pred = predecessors();

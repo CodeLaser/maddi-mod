@@ -4,13 +4,21 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
+import io.codelaser.maddi.cst.api.expression.MethodCall;
+import io.codelaser.maddi.cst.api.info.MethodInfo;
+import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
+import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 
 /**
  * {@link CallResults}: what a call's result stands for, through lambdas, method references, streams and factories.
@@ -803,6 +811,126 @@ public class TestCallResults extends NullabilityFixtures {
                 calls("timeout", "getInteger").getFirst().methodInfo()));
         assertFalse(report.callResultNonNull(calls("getInteger", "getInteger").getFirst()),
                 "getInteger(key, null) passes the null");
+    }
+
+    // CodeLaser/maddi-mod#48 A1, nacos StringUtils.join: 'if (c == null) return null;' returns c's null, so a call
+    // passing a non-null collection has a non-null result. Not when the guard tests more than the parameter's null,
+    // nor when the parameter is reassigned first.
+    @DisplayName("#48 A1: a 'return null' taken only when a parameter is null returns that parameter's null")
+    @Test
+    public void guardedNullReturn() {
+        Report report = run("a.b.J", """
+                package a.b;
+                import java.util.Collection;
+                import java.util.List;
+                class J {
+                    static String join(Collection<?> c, String sep) {
+                        if (c == null) return null;
+                        StringBuilder sb = new StringBuilder();
+                        for (Object o : c) sb.append(o).append(sep);
+                        return sb.toString();
+                    }
+                    static String first(List<String> l) {
+                        if (l != null) { return l.isEmpty() ? "" : l.get(0); } else { return null; }
+                    }
+                    static String name(Object o) { return o == null ? null : o.toString(); }
+                    static String empty(List<String> l) {
+                        if (l == null || l.isEmpty()) return null;
+                        return l.get(0);
+                    }
+                    static String reassigned(List<String> l, List<String> other) {
+                        if (other.isEmpty()) l = null;
+                        if (l == null) return null;
+                        return "x";
+                    }
+                    static void use(List<String> list) {
+                        String s1 = join(list, ",");
+                        String s2 = join(null, ",");
+                        String s3 = first(list);
+                        String s4 = name(list);
+                        String s5 = empty(list);
+                        String s6 = reassigned(list, list);
+                    }
+                }
+                """);
+        Map<String, Boolean> nonNull = new TreeMap<>();
+        for (String m : List.of("join", "first", "name", "empty", "reassigned")) {
+            List<MethodCall> cs = calls("use", m);
+            for (int i = 0; i < cs.size(); i++) nonNull.put(m + i, report.callResultNonNull(cs.get(i)));
+        }
+        assertEquals("{empty0=false, first0=true, join0=true, join1=false, name0=true, reassigned0=false}",
+                nonNull.toString());
+    }
+
+    // #48 A1, the other half: the pass hands the fact on as NULLABLE_ONLY_IF_NULL, for a run that has the method as
+    // a library; only for a method nobody can override
+    @DisplayName("#48 A1: a return null only through parameters is written as 'only if null'")
+    @Test
+    public void onlyIfNullWritten() {
+        Report report = run("a.b.J", """
+                package a.b;
+                import java.util.Collection;
+                import java.util.List;
+                class J {
+                    static String join(Collection<?> c, String sep) {
+                        if (c == null) return null;
+                        return c.toString() + sep;
+                    }
+                    static String orElse(String s, String other) { return s != null ? s : other; }
+                    String overridable(Object o) { return o == null ? null : o.toString(); }
+                    static String empty(List<String> l) {
+                        if (l == null || l.isEmpty()) return null;
+                        return l.get(0);
+                    }
+                    static void use() {
+                        join(null, ",");
+                        orElse(null, null);
+                        new J().overridable(null);
+                        empty(null);
+                    }
+                }
+                """);
+        Map<String, Set<Integer>> s = new TreeMap<>();
+        report.nullableOnlyIfNull().forEach((mi, positions) -> s.put(mi.name(), new TreeSet<>(positions)));
+        // orElse returns 's' only where it is not null: only 'other' passes a null on
+        assertEquals("{join=[0], orElse=[1]}", s.toString());
+        NullabilityPass.write(report);
+        MethodInfo join = parsed.methods().stream().filter(m -> m.name().equals("join")).findFirst().orElseThrow();
+        assertEquals(Set.of("0"), join.analysis().getOrDefault(PropertyImpl.NULLABLE_ONLY_IF_NULL,
+                ValueImpl.SetOfStringsImpl.EMPTY_SET).set());
+    }
+
+    // #48 A1 at the user's end: a library method marked 'only if null', called with that argument non-null, is no
+    // seed. The mark is set by hand on Integer.getInteger(nm), a stand-in hinted @Nullable: the test checks the
+    // mechanism, not the JDK (getInteger is null for a missing property whatever 'nm' is)
+    @DisplayName("#48 A1: a library call whose 'only if null' arguments are non-null has a non-null result")
+    @Test
+    public void onlyIfNullRead() {
+        @Language("java")
+        String src = """
+                package a.b;
+                class PNAME {
+                    static Integer withDefault() { Integer v = Integer.getInteger("my.key"); return v; }
+                    static Integer withNull(String d) { Integer v = Integer.getInteger(d); return v; }
+                    static void use() { withNull(null); }
+                }
+                """;
+        Map<String, String> before = verdictsOf(src, "P1");
+        MethodInfo getInteger = calls("withDefault", "getInteger").getFirst().methodInfo();
+        assertEquals("Integer?", before.get("withDefault()"), before.toString());
+        getInteger.analysis().setAllowControlledOverwrite(PropertyImpl.NULLABLE_ONLY_IF_NULL,
+                new ValueImpl.SetOfStringsImpl(Set.of("0")));
+        // each test has its own inspector (CommonTest.beforeEach): the mark does not leak into others
+        Map<String, String> after = verdictsOf(src, "P2");
+        assertEquals("Integer", after.get("withDefault()"), after.toString());
+        assertEquals("Integer?", after.get("withNull()"), after.toString());
+    }
+
+    private Map<String, String> verdictsOf(String src, String name) {
+        Report report = run("a.b." + name, src.replace("PNAME", name));
+        Map<String, String> s = new TreeMap<>();
+        report.verdicts().forEach((info, pt) -> s.put(label(info), k(pt)));
+        return s;
     }
 
     @DisplayName("gap 9, Kotlin: a return assigned a call passing a non-null default is non-null")

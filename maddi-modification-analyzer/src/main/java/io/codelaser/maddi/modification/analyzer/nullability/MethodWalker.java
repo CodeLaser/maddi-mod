@@ -195,8 +195,12 @@ final class MethodWalker {
             graph.addEdge(mc.methodInfo(), target);
             return;
         }
+        ParameterInfo guard = mi.equals(owner) && mi.equals(target) ? seeds.guardedNull(nullConstant) : null;
         if (owner != null && !owner.equals(mi) && index.analysed.contains(owner) && !owner.returnType().isVoid()) {
             graph.addEdge(owner, target);
+        } else if (guard != null) {
+            // #48 A1: 'if (p == null) return null;' returns p's null (Seeds.indexGuardedNulls)
+            graph.addEdge(guard, target);
         } else {
             seeds.seed(target, origin, writer(mi));
         }

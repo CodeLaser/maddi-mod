@@ -36,6 +36,7 @@ import io.codelaser.maddi.cst.api.expression.Assignment;
 import io.codelaser.maddi.cst.api.expression.BinaryOperator;
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
 import io.codelaser.maddi.cst.api.expression.Expression;
+import io.codelaser.maddi.cst.api.expression.InlineConditional;
 import io.codelaser.maddi.cst.api.expression.IntConstant;
 import io.codelaser.maddi.cst.api.expression.Lambda;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
@@ -43,6 +44,7 @@ import io.codelaser.maddi.cst.api.expression.NullConstant;
 import io.codelaser.maddi.cst.api.expression.SwitchExpression;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
+import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.statement.Block;
 import io.codelaser.maddi.cst.api.statement.BreakOrContinueStatement;
@@ -146,6 +148,66 @@ final class Seeds {
             }
             return true;
         });
+        if (!GUARDED_NULLS_OFF.get()) indexGuardedNulls(mi);
+    }
+
+    /*
+     CodeLaser/maddi-mod#48 A1: a 'return null' that runs exactly when a parameter is null returns that parameter's
+     null, not one of its own. 'if (c == null) return null;' (nacos StringUtils.join), 'if (c != null) { ... } else
+     return null;', 'return c == null ? null : f(c);'. The parameter is not assigned in the method. MethodWalker
+     then links the parameter to the return instead of seeding it, so a call whose argument is not null gets a
+     non-null result (gap 9). Gate NOGUARDEDNULLS.
+     */
+    private void indexGuardedNulls(MethodInfo mi) {
+        Set<ParameterInfo> assigned = new HashSet<>();
+        mi.methodBody().visit(e -> {
+            if (e instanceof Assignment a && a.variableTarget() instanceof ParameterInfo pi) assigned.add(pi);
+            return true;
+        });
+        mi.methodBody().visit(e -> {
+            if (e instanceof Lambda) return false;
+            if (e instanceof IfElseStatement ifs) {
+                ParameterInfo isNull = comparedWithNull(ifs.expression(), "==", mi, assigned);
+                ParameterInfo notNull = comparedWithNull(ifs.expression(), "!=", mi, assigned);
+                if (isNull != null) guardedReturn(ifs.block(), isNull);
+                if (notNull != null && ifs.elseBlock() != null) guardedReturn(ifs.elseBlock(), notNull);
+            }
+            if (e instanceof ReturnStatement rs && NonNullFacts.unwrap(rs.expression()) instanceof InlineConditional ic) {
+                ParameterInfo isNull = comparedWithNull(ic.condition(), "==", mi, assigned);
+                ParameterInfo notNull = comparedWithNull(ic.condition(), "!=", mi, assigned);
+                if (isNull != null && NonNullFacts.unwrap(ic.ifTrue()) instanceof NullConstant nc) guardedNulls.put(nc, isNull);
+                if (notNull != null && NonNullFacts.unwrap(ic.ifFalse()) instanceof NullConstant nc) guardedNulls.put(nc, notNull);
+            }
+            return true;
+        });
+    }
+
+    // 'return null;' as a statement of the block itself
+    private void guardedReturn(Block block, ParameterInfo pi) {
+        for (Statement st : block.statements()) {
+            if (st instanceof ReturnStatement rs && rs.expression() instanceof NullConstant nc) guardedNulls.put(nc, pi);
+        }
+    }
+
+    // 'p == null' / 'null == p' (or '!='), p a parameter of mi never assigned
+    private static ParameterInfo comparedWithNull(Expression condition, String operator, MethodInfo mi,
+                                                  Set<ParameterInfo> assigned) {
+        if (!(NonNullFacts.unwrap(condition) instanceof BinaryOperator bo) || bo.operator() == null
+            || !operator.equals(bo.operator().name())) return null;
+        Expression other = bo.lhs() instanceof NullConstant ? bo.rhs() : bo.rhs() instanceof NullConstant ? bo.lhs() : null;
+        if (NonNullFacts.unwrap(other) instanceof VariableExpression ve && ve.variable() instanceof ParameterInfo pi
+            && mi.equals(pi.methodInfo()) && !assigned.contains(pi)) {
+            return pi;
+        }
+        return null;
+    }
+
+    private final Map<Expression, ParameterInfo> guardedNulls = new IdentityHashMap<>();
+    private static final Switches.Gate GUARDED_NULLS_OFF = Switches.gate("NOGUARDEDNULLS");
+
+    // the parameter whose null this 'return null' returns (indexGuardedNulls), or null
+    ParameterInfo guardedNull(Expression nullConstant) {
+        return guardedNulls.get(nullConstant);
     }
 
     // null literals stored into an array element ('queue[size] = null'), with the array: MethodWalker (#88)
@@ -208,7 +270,8 @@ final class Seeds {
                     && NonNullFacts.unwrap(init) instanceof ConstructorCall cc
                     && (fillingLoop(statements, i, array) instanceof ForStatement loop
                         && fills(loop, array, cc.parameterExpressions().getFirst())
-                        || !COUNTED_FILLS_OFF.get() && countedFill(statements, i, array, cc.parameterExpressions().getFirst()))) {
+                        || !COUNTED_FILLS_OFF.get() && countedFill(statements, i, array, cc.parameterExpressions().getFirst())
+                        || !STRAIGHT_FILLS_OFF.get() && straightFill(statements, i, array, cc.parameterExpressions().getFirst()))) {
                     filledCreations.add(init);
                 }
             }
@@ -324,6 +387,41 @@ final class Seeds {
             if (mentionsInStatement(st, array) && !emptyReturn(st, sizeLocal, sizeExpression)) return false;
         }
         return false;
+    }
+
+    /*
+     'a = new T[2]; a[0] = x; a[1] = y;': a constant size, and the statements that follow directly assign every index,
+     each a constant, before anything else runs (CodeLaser/maddi-mod#48 item 10, nacos ControllerMethodsCache:
+     'requestMethods = new RequestMethod[1]; requestMethods[0] = RequestMethod.GET;'). The values do not read the
+     array; for a field, which a call can read, they make no call. Gate NOSTRAIGHTFILLS.
+     */
+    private static boolean straightFill(List<Statement> statements, int creation, Variable array, Expression size) {
+        if (!(NonNullFacts.unwrap(size) instanceof IntConstant n) || n.constant() <= 0) return false;
+        Set<Integer> filled = new HashSet<>();
+        for (int j = creation + 1; j < statements.size() && filled.size() < n.constant(); j++) {
+            if (!(statements.get(j) instanceof ExpressionAsStatement eas && eas.expression() instanceof Assignment a
+                  && a.assignmentOperator() == null && a.variableTarget() instanceof DependentVariable dv
+                  && isVariable(dv.arrayExpression(), array)
+                  && NonNullFacts.unwrap(dv.indexExpression()) instanceof IntConstant index
+                  && index.constant() >= 0 && index.constant() < n.constant()
+                  && !mentions(a.value(), array)
+                  && (array instanceof LocalVariable || !makesCall(a.value())))) {
+                return false;
+            }
+            filled.add(index.constant());
+        }
+        return filled.size() == n.constant();
+    }
+
+    private static final Switches.Gate STRAIGHT_FILLS_OFF = Switches.gate("NOSTRAIGHTFILLS");
+
+    private static boolean makesCall(Expression e) {
+        boolean[] found = {false};
+        e.visit(x -> {
+            if (x instanceof MethodCall || x instanceof ConstructorCall) found[0] = true;
+            return !found[0];
+        });
+        return found[0];
     }
 
     // 'if (n == 0) return ...;' without else: the array has no element yet to fill

@@ -1298,6 +1298,52 @@ public class TestNullGraph extends NullabilityFixtures {
         assertEquals("String[]", s.get("a.b.NW.kept()"), s.toString());
     }
 
+    // CodeLaser/maddi-mod#48 item 10, nacos ControllerMethodsCache: a constant-size creation whose every index the
+    // statements that follow assign, without a loop
+    @DisplayName("Kotlin: an array filled by the straight-line statements after its creation holds no null")
+    @Test
+    public void straightFill() {
+        Report report = run("a.b.SF", """
+                package a.b;
+                class SF {
+                    static String[] declared() { return new String[0]; }
+                    static void use(String[] a) { }
+                    static String[] methods() {
+                        String[] m = declared();
+                        if (m.length == 0) {
+                            m = new String[1];
+                            m[0] = "GET";
+                        }
+                        return m;
+                    }
+                    static String[] two() {
+                        String[] a = new String[2];
+                        a[1] = "y";
+                        a[0] = "x";
+                        return a;
+                    }
+                    static String[] partial() {
+                        String[] a = new String[2];
+                        a[0] = "x";
+                        return a;
+                    }
+                    static String[] readBetween() {
+                        String[] a = new String[2];
+                        a[0] = "x";
+                        use(a);
+                        a[1] = "y";
+                        return a;
+                    }
+                }
+                """, Policy.KOTLIN);
+        Map<String, String> s = new TreeMap<>();
+        report.verdicts().forEach((info, pt) -> s.put(info.fullyQualifiedName(), k(pt)));
+        assertEquals("String[]", s.get("a.b.SF.methods()"), s + "\n" + explain(report));
+        assertEquals("String[]", s.get("a.b.SF.two()"), s.toString());
+        assertEquals("String?[]", s.get("a.b.SF.partial()"), s.toString());
+        assertEquals("String?[]", s.get("a.b.SF.readBetween()"), s.toString());
+    }
+
     @DisplayName("Kotlin: guava's RegularImmutableMultiset.create fills its entry array with a counted for-each")
     @Test
     public void countedFillGuava() {
