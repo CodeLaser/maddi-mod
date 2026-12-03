@@ -254,6 +254,24 @@ public class TestCanonicalVirtuals extends CommonTest {
         assertEquals(0, CanonicalVirtuals.size(), "the static table is not used");
     }
 
+    @DisplayName("VFIDENT: two virtual fields of one name are two variables through one scope; one definition is one")
+    @Test
+    public void identityEquality() {
+        assumeTrue(CanonicalVirtuals.IDENT);
+        TypeInfo d = type(parse(), "D");
+        ParameterizedType string = runtime.stringParameterizedType();
+        ParameterizedType integer = runtime.intParameterizedType();
+        FieldInfo s1 = CanonicalVirtuals.field(runtime, d, "§u", string,
+                () -> VirtualFieldComputer.newFieldKeepName(runtime, "§u", string, d));
+        FieldInfo i1 = CanonicalVirtuals.field(runtime, d, "§u", integer,
+                () -> VirtualFieldComputer.newFieldKeepName(runtime, "§u", integer, d));
+        assertEquals(s1.fullyQualifiedName(), i1.fullyQualifiedName(), "one name");
+        assertNotEquals(s1, i1);
+        var scope = runtime.newVariableExpression(runtime.newLocalVariable("v", d.asParameterizedType()));
+        assertNotEquals(runtime.newFieldReference(s1, scope, string), runtime.newFieldReference(i1, scope, integer));
+        assertEquals(runtime.newFieldReference(s1, scope, string), runtime.newFieldReference(s1, scope, string));
+    }
+
     @DisplayName("gated: virtual fields whose types differ only in nullability are two objects")
     @Test
     public void nullabilityIsPartOfTheKey() {

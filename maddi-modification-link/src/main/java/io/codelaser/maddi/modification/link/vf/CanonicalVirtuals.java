@@ -88,6 +88,22 @@ public final class CanonicalVirtuals {
     // go through the table (VFCANON_OFF=decoded, VFCANON_OFF=lfi)
     private static final boolean DECODED = UNIFIED && !VFCANON_OFF.contains("decoded");
     public static final boolean LFI_REOWNED = UNIFIED && !VFCANON_OFF.contains("lfi");
+    /**
+     * Gate {@code VFIDENT} (stage 4, on top of VFCANON): a definition is given its identity, so that it equals exactly
+     * the objects of its identity and variables through it compare by identity, not by name: {@code exact} (or any
+     * value) by the key it is made by, {@code loose} by the key it is compared by (the looser rules). A container's
+     * components get the container's identity and their position.
+     */
+    public static final boolean IDENT = UNIFIED && !VFCANON_OFF.contains("permodel") && System.getenv("VFIDENT") != null;
+    private static final boolean IDENT_LOOSE = IDENT && "loose".equals(System.getenv("VFIDENT"));
+
+    /** the identity of a definition (VFIDENT) */
+    public record VirtualIdentity(int id) {
+    }
+
+    /** the identity of a container's component: the container's, and its position */
+    public record ComponentIdentity(int container, int index) {
+    }
 
     private record Id(Object o) {
         @Override
@@ -235,6 +251,7 @@ public final class CanonicalVirtuals {
                     return counter.incrementAndGet();
                 });
                 if (VirtualNameCensus.ON && fresh[0]) VirtualNameCensus.identity(!fresh[1], made);
+                if (IDENT) giveIdentity(made, IDENT_LOOSE ? equalityIds.get(eq) : exactIds.get(key));
             }
             Ref<?> raced = cache.compute(key, (_, current) -> {
                 Object value = current == null ? null : current.get();
@@ -242,6 +259,19 @@ public final class CanonicalVirtuals {
             });
             T winner = (T) raced.get();
             return winner != null ? winner : made;
+        }
+
+        // VFIDENT: before the object is published, so that no hash of it was taken before
+        private static void giveIdentity(Object made, int id) {
+            if (made instanceof FieldInfo fi) {
+                if (fi.identity() == null) fi.setIdentity(new VirtualIdentity(id));
+            } else if (made instanceof TypeInfo ti && ti.identity() == null) {
+                ti.setIdentity(new VirtualIdentity(id));
+                List<FieldInfo> fields = ti.fields();
+                for (int i = 0; i < fields.size(); i++) {
+                    if (fields.get(i).identity() == null) fields.get(i).setIdentity(new ComponentIdentity(id, i));
+                }
+            }
         }
 
         private void expunge() {
