@@ -235,6 +235,49 @@ hook on a dogfooded CST class, sank TestEventualRatchet (LOST 191, all keystones
 references from the link graphs (LinkGraph, after the graph is built). The FieldInfo/TypeInfo identity is a SetOnce
 (ws/maddi-all's fix, cherry-picked) for the same reason.
 
+### Proposal (awaiting Bart's decision): equality by (owner, slot, shape)
+
+From a review by the ws/maddi-null session, 2026-12-03, by reading VirtualFieldComputer,
+VirtualFieldTranslationMapImpl and CanonicalVirtuals at 2e113390; nothing was run. Not started: neither the census
+check nor the rule is built until Bart decides.
+
+**Diagnosis.** A virtual field stands for a position in its owner ("the content of List's first type parameter");
+its type is how that position looks from one place (E, a method's T, ChatMessage, `? extends T`).
+- exact, loose and slot put the seen type in the equality key: two views of one position became two variables.
+- shape dropped the type but kept the name in EqualityFieldKey and EqualityContainerKey, and the name is made from
+  the view too (`§es` for a type parameter E, `§ts` for T, `§$s` for a concrete type: newTypeNewName,
+  multipleTypeParameters). So shape still separates `list.§es`, `list.§ts` and `list.§$s`, one position, and
+  separates two positions that print alike only where their layout differs. Hence D2's repeat marks, the `m'`
+  rename (#176) and the LinkFunctionalInterface upscaling fix, each needed at the name.
+- loose's root rule applied to the type parameter of the seen type, not to the owner's position: Ordering.max
+  split on `§es` typed by Iterable's E in one place and the method's E in the other, both position 0 of Iterable.
+
+**Proposal.** The equality key is (owner, slot, shape):
+- owner: as now;
+- slot, of three kinds: modification (`§m`); modification of one type parameter (`§mT`, keyed by the parameter);
+  hidden content, keyed by position (a container's components are positions 0, 1, ... of the owner's
+  parameters; a one-parameter owner has position 0; a type without parameters "the whole");
+- shape: arrays and container layout, as shape computes it now, without component names.
+
+The makers know the position (multipleTypeParameters' component j is formal parameter j; the translation map
+rebuilds a container component by component). Only the compared key changes: EqualityFieldKey's name becomes the
+slot; EqualityContainerKey drops the name and the component names. The exact key and the objects stay. Expected:
+the three naming fixes are no longer needed for correctness; names are for printing only; one position seen
+through two names on one scope is one variable (whether that occurs in practice is not known from the code).
+
+Further steps, each its own gate value:
+1. Compare by identity at the three sites that compare virtual field types with equals (LinkFunctionalInterface,
+   LinkMethodCall, ExpandSlice): once two views are equal variables, a map keeps the first, and these sites read
+   the first one's type, an order dependence shape already has.
+2. Normalise the owner to the type that declares the parameter (ArrayList.§es and List.§es one slot; the
+   supertype probe in VariableTranslationAllowHierarchy goes). Riskier: multiplicity differs along a hierarchy
+   (Option one T, Iterable many). Last.
+
+**Check before building.** Extend the census, per method graph: (a) scope variables carrying two names for one
+slot; (b) names on one scope standing for two slots. The slot can be approximated from what exists (component
+index, the `m` prefix, the layout). Both zero on Guava and fernflower: name and slot coincide, no equality rule
+improves on names, and VFIDENT can be dropped. Otherwise that list is the worklist and the expected effect.
+
 ## Stage 5: what followed the name
 
 1. Sorts by name (six sites in the link module, among them `Graph`, `FollowGraph`, `WitnessIndex`): a tie-break on
