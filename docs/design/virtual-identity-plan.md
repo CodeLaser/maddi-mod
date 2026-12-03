@@ -322,6 +322,23 @@ Hence (A): the identity names the position, and variables carry that name.
 - Expected: output names change wherever this gate is on (`list.§es` prints `list.§$s`); stored summaries keep
   the fields' own names.
 
+**First check (Mac, 2bc936b3): position confounds.** langchain4j FPDUMP, shape against position, 12 elements
+differ (link order aside). `AbstractGuardrailExecutor<C, P, R, ...>.fireObservabilityEvent`:
+`2:result→super.§r` became `2:result→super.§p`: the contents of two type parameters of one class, on one scope,
+of one shape, made equal. The argument above ("one scope, one hidden content per shape") is wrong: a scope of a
+generic type carries one content field per type parameter (`this.§p`, `this.§r`). Two corrections follow:
+- The type-parameter case of the census check is a real hole, not "no variables confounded": the slot must hold
+  the type parameter (the proposal's keyed slot), and a translation that renames a type parameter's content
+  (`§r` to `§$` for a concrete argument, to `§x` for a caller's type parameter) loses it unless the translated field
+  takes the slot of the field it translates. Two arguments of one concrete type (P and R both String) give one
+  name `§$` today, under every rule and ungated.
+- The census cannot show a confounding of objects that are one: it compares distinct field objects only.
+Also seen: `§m` and `§mT` on one scope made equal (ReciprocalRankFuserTest.list lost `list.§m←0:contents.§m`
+beside `list.§m≡0:contents.§mT`), and `∩` becoming `~` between `§$s` and `§ts` views (Embedding.vectorAsList
+`@Independent` became `@Independent(hc=true)`; PolymorphicTypes.flatten). Guava, two position runs: 42 elements
+differ, 38 of them in common.reflect (#195). Suites: link 18 of 158 classes fail, analyzer 1 of 308 (names, not
+yet triaged). The printer of the dumps (prepwork Util.simpleName) printed the fields' own names: fixed.
+
 ## Stage 5: what followed the name
 
 1. Sorts by name (six sites in the link module, among them `Graph`, `FollowGraph`, `WitnessIndex`): a tie-break on
