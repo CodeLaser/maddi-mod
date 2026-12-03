@@ -278,6 +278,27 @@ slot; (b) names on one scope standing for two slots. The slot can be approximate
 index, the `m` prefix, the layout). Both zero on Guava and fernflower: name and slot coincide, no equality rule
 improves on names, and VFIDENT can be dropped. Otherwise that list is the worklist and the expected effect.
 
+**Census check (2026-12-03, Bart: identity rock solid, no equality may confound two different variables).**
+VFNAMECHECK now lists, per graph scope under the active rule, merged views (distinct definitions equal on one scope)
+and split views (hidden-content fields of one owner on one scope, unequal). VFIDENT=shape, Mac (79813117):
+
+| corpus | merged kinds / occurrences | split kinds / occurrences |
+|---|---|---|
+| Guava | 159 / 27,626 | 905 / 129,781 |
+| fernflower | 3 / 838 | 33 / 10,198 |
+| langchain4j | 4 / 1,017 | 70 / 17,448 |
+
+- Merged: every kind listed (Guava's top 60, all of the others) joins one owner, one name, one array depth; the
+  definitions differ only in the container object that types them (`HashMap.§$$` against `Map.§$$`, made in two
+  places). One position seen twice: no confounding found.
+- Split: many are one position under two names with one shape, the proposal's case (a): `Iterator.§$s:String[] |
+  Iterator.§ts:T[]`, `List.§$s:Path[] | List.§es:E[]`, `ImmutableList.§$s | ImmutableList.§es`. Others differ in
+  shape and stay apart under any rule (`List.§$s:String[] | List.§$ss:String[][]`, `Network.§nes | Network.§ns`).
+- Not covered by the census, and not safe by construction under shape: a position keyed by a type parameter
+  (`§t`, `§mT`) is told apart by the name only. A class's T and a method's T of the same name on one owner get
+  one name, and under shape one equality key, although they are two type parameters. No scope showed both, but
+  nothing prevents it. The position must hold the type parameter itself.
+
 ## Stage 5: what followed the name
 
 1. Sorts by name (six sites in the link module, among them `Graph`, `FollowGraph`, `WitnessIndex`): a tie-break on
