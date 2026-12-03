@@ -1,6 +1,6 @@
 # Identity of virtual fields and containers: execution plan
 
-Written 2026-12-02. Status: stages 0-6 not started; the gate `VFCANON` exists and is off by default.
+Written 2026-12-02. Status: stages 0-3 done (2026-12-03); stage 4 in progress; stages 5-6 not started. The gate `VFCANON` is off by default.
 
 ## The problem
 
@@ -57,18 +57,47 @@ not. They come first.
 
 Exit: tier 1 clean, and three gated langchain4j runs give identical output (order dependence).
 
+Done 2026-12-02 (maddi-mod 6212b660, b418fd58). Item 3: the link module reads no type nullability or annotations
+directly, but compares virtual field types with `equals` (`LinkFunctionalInterface`, `LinkMethodCall`,
+`ExpandSlice`), so the key holds the type exactly next to the token; only the origin is dropped. The wildcard and
+root rules are gone. A re-owned copy re-owned again is traced to its declaration (keyed by the copy, a chain made a
+field per step: up to 3222 objects for one name). Tier 1: suites clean, langchain4j A/B 0 lines, three gated runs
+identical. langchain4j definition names with more than one object: ungated ~650, gate before stage 0 283, after 348.
+The rest are distinct declarations of one name re-owned to one owner (29 `Filter` implementations' `key`), and
+virtual fields whose types differ in nullability: real-field name sharing is outside this plan (real fields stay on
+names), but it is the same defect for real fields and worth an issue of its own.
+
 ## Stage 1: one container form
 
 Three makers give three forms: computed (fields of its own, no type parameters), translated (adopts the
 components, type parameters added), decoded from a stored summary (fields of its own, type parameters added).
 
-1. Decide the single form (decision D1) and make all three makers produce it.
+1. Make all three makers produce the single form (D1: fields of its own, owned by the container, named as a
+   computation names them, and the components' type parameters on the container). Why: `hiddenContentOfTypeParameters`
+   (#181) reads a container's type parameters, and answered no for a computed container, yes for the same container
+   translated or decoded; an adopted component is named by its outer owner (`T.§k`), an own one by the container
+   (`T.§KV.§k`). Three commits: type parameters on computed containers; own fields for translated ones; the computed
+   modifiers on decoded ones.
 2. Two components of one container never share a name: `Map.Entry.§$$` has two fields named `§$`. This changes
    printed names in test expectations, so it is a commit of its own (decision D2).
 3. The container key and the container agree: today the key keeps a component's wildcard and the container drops
    it.
 
 Exit: tier 1 clean; the census shows no container name with two objects of equal components.
+
+Items 1 and 3 done 2026-12-02 (maddi-mod adf99f1f, 3 commits to 8d104c6d, cce7d178, 9594fa79), each tier 1 clean
+with langchain4j 0 lines against ungated, against the gate without them, and between two gated runs. Found on the
+way: the computed container's type was `asParameterizedType()`, which copies the container's type parameters in as
+arguments (`§KV<K,V>`, where a translation makes raw `§KV`); it is raw now, neutral ungated.
+
+Item 2 done 2026-12-02 (9163ff3e, D2): the second and later of equally named components get `~` and their count
+before the array `s`es (`§$`, `§$~2`, `§$~2s`); a container's own name is made from the names without the mark
+(`baseComponentName`). Tier 1 clean, langchain4j 0 lines. Tier 2 (Guava, one machine, ungated twice and gated once):
+the two ungated runs identical, gated one line apart (`SortedIterable` independence, `@Independent` -> `@Dependent`,
+on the noise list from an earlier flip between ungated runs, but here only the gated arm moved it: watch it);
+exceptions identical (42); run time equal (289 s, 291 s). Census: no container name with two objects of equal
+components; the 476 that remain differ in their components, true conflations for stage 4 (`EnumBiMap.§$$` with two
+test classes' payloads, `MapDifferenceImpl.§KV` with a method's and the class's `K, V`).
 
 ## Stage 2: the table is complete
 
@@ -81,6 +110,18 @@ Exit: tier 1 clean; the census shows no container name with two objects of equal
 Exit, measured by the census on Guava and fernflower under the gate: no pure duplicates left. Every name with
 more than one object is then a true conflation, and that list is the worklist for stage 4.
 
+Done 2026-12-02/03 (maddi-mod 27d45edc, 5b553ce9, 2dfa7e2a; maddi `Runtime.modelLocal`). Item 1: a decoded container
+is made first (its fields' types may name it), then exchanged for the canonical one; decoded virtual fields and
+`LinkFunctionalInterface`'s re-owning of a hidden-content field go through the table (`VFCANON_OFF=decoded,lfi`).
+Item 2 (D3): the table is the model's, kept by its runtime and always on (`VFCANON_OFF=permodel`);
+`TestAnalysedModelRelease` now checks, gated, that a dropped model goes with its table. Item 3, the makers left:
+`VariableTranslationAllowHierarchy:41` makes a throwaway field to look a variable up by name; harmless now, but under
+identity equality the lookup fails: stage 5. Tier 1 clean for each; tier 2 (one machine): Guava and fernflower 0 dump
+lines gated vs ungated, exceptions and time equal. Census: what still looks identical is distinct real declarations
+re-owned to one owner (Guava 13, fernflower 10 sampled), and two computed virtual fields per corpus
+(`EndpointPairIterator.Undirected.§n`, `IfStatement.§$`) whose difference the census cannot print (nullability, or a
+nested type's identity): stage 3's type ids will show it.
+
 ## Stage 3: interned identity
 
 1. Types get an interned id: the canonical token is built once per type object, not once per lookup. Table keys
@@ -91,6 +132,16 @@ more than one object is then a true conflation, and that list is the worklist fo
    present (decision D4). Nothing sets it yet.
 
 Exit: tier 1 and tier 2 neutral; time and memory on Guava and fernflower no worse than ungated.
+
+Done 2026-12-03 (maddi-mod 6e49d493, c3ec9311, 3f367e58; maddi: `FieldInfo`/`TypeInfo.identity()`, D4). Item 1: a type
+in a key is a `TypeShape` of small numbers interned per table, no string built per lookup. Item 2: each definition
+gets an exact and an equality number in the table, computed after it is made and before it is published (where stage
+4 sets the identity); the census counts definitions whose equality number an earlier one has. Item 3: the seam in
+maddi, plain field (equals and hashCode are hot), neutral as nothing sets it. Checks: suites clean; langchain4j,
+Guava, fernflower 0 dump lines gated vs ungated. Memory on fernflower without the census (laser3, one script): heap
+after GC at most 757 MB gated vs 784/755 MB ungated, resident 7.3-7.9 GB all arms, time 185 s vs 184-192 s; the per-
+model table costs nothing measurable. The census itself costs up to 7 GB resident on fernflower: never measure memory
+with VFNAMECHECK on.
 
 ## Stage 4: equality changes (gate `VFIDENT`)
 
@@ -104,6 +155,85 @@ fix, a regression or noise.
 
 Exit: suites clean under the gate with expectations explained one by one; the stage 2 worklist is empty in the
 census; Guava shadow divergence on `§kv` no larger than before, and the difference accounted for.
+
+Progress 2026-12-03. maddi: variables whose chain holds an identity compare structurally (field and scope, array and
+index), others by name (neutral). maddi-mod 512068d6 gate `VFIDENT` (`exact` / `loose`), 6477758e container
+equality without the enclosing type. Census (corrected): the looser rules put 4583 of 32971 Guava definitions with
+an earlier one (14%), fernflower 126 of 2368 (5%).
+- `exact` is too strict for equality: `T[]` and `? extends T[]` became two variables, and one container of K, V two
+  (`Set.§KV`, `Map.Entry.§KV`: a translation encloses a container in the type the field came from). langchain4j 7
+  elements moved, 9 suite classes failed.
+- `loose` with container equality by name and components: analyzer suite clean, link 2 classes fail, langchain4j
+  5 elements moved, deterministic. Open:
+  - `TestStream`: `stream1.§xys` typed `Map.Entry.§XY[]` and `§XYS<X,Y>[]`: LinkFunctionalInterface's upscaling
+    (`makeContainerType(.., "XYS", ..)`, `asParameterizedType()`) builds a second container for one thing.
+  - `TestConsumers`: `$__rv3.§$$s` typed `Map.Entry.§$$[]` and `Map.Entry.§$$S[]`: two types under one field name,
+    a true conflation the name hid.
+  - langchain4j `ContentAggregator`, `aggregate`, `ReRankingContentAggregator.aggregate`: `@Independent(hc=true)` ->
+    `@Independent`, a regression (the result holds the map's Content objects); likely the upscaling above.
+  - langchain4j `GuardrailExecutor.execute`, `OutputGuardrailExecutor.execute`: `@Independent(hc=true)` ->
+    `@Dependent`, weaker, to classify.
+  - LinkGraph's duplicate-name assertion assumes printed names are unique per graph: under identity two distinct
+    variables may print alike (stage 5, printing).
+- d58e46a4: LinkFunctionalInterface's upscaling reuses the container it upscales (raw, more arrays) instead of making
+  'XYS': TestStream and TestConsumers pass; under `loose` both suites are clean (link 158, analyzer 306 classes).
+  langchain4j still moves the same 5 elements (the upscaling was not their cause). A reduction of
+  ReRankingContentAggregator.aggregate (a map of collections of lists, fused per key and over values(), with a
+  Function field applied to the map) is `@Independent` even ungated: the `hc=true` comes from something the
+  reduction lacks. Next: trace the method on langchain4j itself, gated against ungated.
+- Trace (FPDUMP_LINKS): under `loose` 52 langchain4j lines move, mostly link summaries. SystemMessage.findAll: the
+  result's elements no longer a subset of the argument's (`§$s` typed SystemMessage vs ChatMessage: two variables).
+  ebabedb4/4d975424 `VFIDENT=slot`: a concrete payload (and '?') does not count. Result (one machine): suites clean;
+  langchain4j 0 verdicts, 0 link lines, deterministic; Guava 0 verdicts outside noise but 782 link tokens only
+  ungated vs 363 only gated (Ordering.max/min lose `max ∈ iterable.§es` entirely; iteratorOrListIterator ⊆ -> ∩);
+  fernflower 0 verdicts, 8 link lines. `max`: `iterable.§es` typed by Iterable's E in one place, by the method's E
+  in the other, two views of one slot.
+
+**Finding (2026-12-03), for decision:** every refinement of a type-based identity loses links that name equality
+had right: exact splits wildcards, loose splits concrete payloads, slot splits type parameters across a translation.
+For a virtual field the slot (owner and slot name) is the identity, which is what the name encodes. The real
+conflations found were structural (two containers of different component layout under one name), and came from
+naming bugs, fixed at the name: D2's repeat marks, LinkFunctionalInterface's upscaling (d58e46a4). Proposal: stop
+stage 4 as designed (no type in equality); keep VFCANON (stages 0-3); treat structural conflation as a naming bug
+(un-gate the upscaling fix and D2 after tier 2 each; a census check that flags a name whose objects differ in
+structure); leave the maddi identity seams unused (neutral) or revert them.
+
+Decision (Bart, 2026-12-03): keep refining the identity. 906f2292 `VFIDENT=shape`: only structure counts (a container
+by its component layout, else nothing but the arrays). Result (Mac, one script): suites clean; langchain4j 0 verdicts,
+0 link lines, deterministic; fernflower 0 verdicts, 8 link lines (60 tokens only ungated, 2 only gated, in 4
+SwitchPatternHelper methods); Guava 2 verdicts (`Types.newParameterizedType`, `...WithOwner`: nonModifying true ->
+false), 53 elements' links differ (589 tokens only ungated, 98 only gated) but 37 of them in
+`com.google.common.reflect`, where the gated summaries fall back to the conservative `∈?oc` form (TypeToken.getSubtype
+is on the noise list); outside reflect 16 elements, 57 tokens lost (40 in one test helper's constants), 9 gained,
+mostly subset links weakened to overlap. `Ordering.max` keeps its link again. Next: a Guava a/a2 baseline with
+FPDUMP_LINKS (how much of this moves between ungated runs), then the reflect package and the fernflower 4.
+Baseline (Mac, one script, ungated twice and `shape` once, with links): Guava ungated vs ungated 39 elements (78 lines),
+ungated vs `shape` 18 elements (36 lines): `shape` sits within run-to-run noise; the two `Types.newParameterizedType`
+verdicts did not move this time (noise). Fernflower: 0 lines among all three (the earlier 8 were noise).
+Left: 15 Guava elements where the two ungated runs agree and `shape` differs (87 tokens lost, 8 gained; mostly
+subset/≥ links weakened to overlap, e.g. RegularImmutableMap.makeImmutable `entry.§kv ≺` -> `∩`, several reordering
+only); one gated run cannot tell these from noise. Next: two gated runs against two ungated, and classify what
+moves in neither pair.
+Two and two (Mac, one script): noise 9 elements ungated, 1 gated; 46 elements differ stably between the arms. Nearly
+all in one cluster, com.google.common.reflect (TypeToken, TypeResolver, NullPointerTester through them): precise
+links to `oc:243-21` (`Type[] result = new Type[types.length]` in TypeResolver.resolveTypes) weaken: the resolved
+type `∈` the array becomes `∈?`, `rawType.§$ ≤` becomes `∩`. Plus: five testing generators lose `create.§m☷create.§m`;
+RegularImmutableMap.makeImmutable `entry.§kv ≺` -> `∩`; ClassToInstanceMapTesting.samples loses constant links. No
+verdict moves. Two reductions of resolveTypes/resolveParameterizedType (own interface; java.lang.reflect Type,
+ParameterizedType, Class<?>) give identical summaries under both: the effect needs more of Guava's context
+(TypeVariable resolution through TypeTable, Types.newParameterizedTypeWithOwner, wildcard types). Next: LINKDUMP of
+resolveParameterizedType and resolveTypes in Guava itself, both arms, to find the first edge that differs.
+LINKDUMP (both arms): the same 46 summaries are computed, but the order of the recursive cycle (resolveType ↔
+resolveTypes ↔ resolveWildcardType ↔ resolveParameterizedType ↔ resolveGenericArrayType ↔ resolveTypesInPlace)
+differs from about the 13th on. Shuffle check (Mac, one script, ungated with PARSHUFFLE=1 and 2 against plain):
+the shuffles alone move 42 and 44 `common.reflect` elements, with the same weakening (`∋` -> `∋?` on `oc:243-21`);
+38 of shape's 40 are among them. **The cluster is order dependence in the cycle's fixpoint, not an identity
+flaw** (#195); identity only changes the hash order. Shape stands as the stage 4 rule; #195 is a separate fix.
+
+Side finding 2026-12-03 (ws/maddi-all bisection): maddi's `FieldReferenceImpl.onCreate` (589b7dc36), a public static
+hook on a dogfooded CST class, sank TestEventualRatchet (LOST 191, all keystones). Removed; VFNAMECHECK now records
+references from the link graphs (LinkGraph, after the graph is built). The FieldInfo/TypeInfo identity is a SetOnce
+(ws/maddi-all's fix, cherry-picked) for the same reason.
 
 ## Stage 5: what followed the name
 
@@ -127,10 +257,10 @@ back gives the same objects.
 
 | id | question                                                                          | needed by | proposal                                              |
 |----|-----------------------------------------------------------------------------------|-----------|-------------------------------------------------------|
-| D1 | The single container form: own fields or adopted ones, type parameters or not     | stage 1   | own fields, with type parameters                      |
-| D2 | May printed virtual names change (the second `§$` of a container)                 | stage 1   | yes, a suffix on the second and later ones            |
-| D3 | The table outside an analysis                                                     | stage 2   | a table per model, living as long as the model        |
-| D4 | The seam in `maddi`: an optional identity on a field and a type                   | stage 3   | yes; without it equality cannot change                |
+| D1 | The single container form: own fields or adopted ones, type parameters or not     | stage 1   | decided 2026-12-02 (Bart): own fields, with type parameters |
+| D2 | May printed virtual names change (the second `§$` of a container)                 | stage 1   | decided 2026-12-02 (Bart): a mark on repeats only, `§$~2` |
+| D3 | The table outside an analysis                                                     | stage 2   | decided 2026-12-02 (Bart): per model, `Runtime.modelLocal` |
+| D4 | The seam in `maddi`: an optional identity on a field and a type                   | stage 3   | decided 2026-12-03 (Bart): yes                        |
 
 ## Risks
 

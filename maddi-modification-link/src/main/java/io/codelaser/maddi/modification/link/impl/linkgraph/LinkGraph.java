@@ -159,6 +159,9 @@ public class LinkGraph {
                     graph.printEquivalence(LinkGraph::vertexPrinter));
         }
         assert !checkDuplicateNames || duplicateNames().isEmpty() : duplicateNameReport();
+        if (io.codelaser.maddi.modification.link.vf.VirtualNameCensus.ON) {
+            io.codelaser.maddi.modification.link.vf.VirtualNameCensus.references(graph.variables());
+        }
     }
 
     /*
@@ -170,8 +173,10 @@ public class LinkGraph {
      that fires fifty thousand times and names nothing cannot be acted on, so it now names the collision.
      */
     private Map<String, List<Variable>> duplicateNames() {
+        // VFIDENT (stage 5): two of one name are two when their identities differ; the tokens tell them apart
         Map<String, List<Variable>> byName = graph.variables().stream()
-                .collect(Collectors.groupingBy(LinkGraph::stringForDuplicate));
+                .collect(Collectors.groupingBy(v -> stringForDuplicate(v)
+                        + io.codelaser.maddi.modification.link.vf.CanonicalVirtuals.chainToken(v)));
         return byName.entrySet().stream().filter(e -> e.getValue().size() > 1)
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
     }
@@ -181,8 +186,20 @@ public class LinkGraph {
                + graph.variables().stream().map(LinkGraph::stringForDuplicate).distinct().count()
                + "; colliding: " + duplicateNames().entrySet().stream()
                        .map(e -> e.getKey() + " <- " + e.getValue().stream().map(v -> v.getClass().getSimpleName()
-                               + "(" + v + ")").collect(Collectors.joining(", ")))
+                               + "(" + v + identityDetail(v) + ")").collect(Collectors.joining(", ")))
                        .sorted().collect(Collectors.joining(" | "));
+    }
+
+    // under VFIDENT, two variables of one name differ in a field's identity: say which, and in what
+    private static String identityDetail(Variable v) {
+        if (!(v instanceof io.codelaser.maddi.cst.api.variable.FieldReference fr)) return "";
+        var fi = fr.fieldInfo();
+        if (fi.identity() == null && !(fr.scopeVariable() instanceof io.codelaser.maddi.cst.api.variable.FieldReference)) {
+            return "";
+        }
+        return " [" + fi.identity() + " " + fi.type().detailedString() + " " + fi.type().nullable()
+               + " owner@" + Integer.toHexString(System.identityHashCode(fi.owner()))
+               + (fr.scopeVariable() != null ? " scope:" + identityDetail(fr.scopeVariable()) : "") + "]";
     }
 
     private final Set<IntermediateVariable> intermediateVariablesRemoved = new HashSet<>();

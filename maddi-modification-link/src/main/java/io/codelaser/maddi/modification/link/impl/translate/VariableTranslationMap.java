@@ -109,7 +109,7 @@ public class VariableTranslationMap implements TranslationMap {
             FieldInfo newField = tm.translateFieldInfo(fr.fieldInfo());
             if (ttScope != fr.scope() || newField != fr.fieldInfo()) {
                 TypeInfo newOwner = owner(runtime, ttScope.parameterizedType());
-                FieldInfo changedOwner = CanonicalVirtuals.reowned(newField, newOwner);
+                FieldInfo changedOwner = CanonicalVirtuals.reowned(runtime, newField, newOwner);
                 return runtime.newFieldReference(changedOwner, ttScope, fr.parameterizedType());
             }
         } else if (variable instanceof DependentVariable dv) {

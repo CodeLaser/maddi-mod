@@ -101,15 +101,16 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
                     if (out != null) {
                         C c = newTypeNewName(out, fieldInfo.type().arrays(), fieldInfo.type().wildcard());
                         change = true;
-                        FieldInfo newField = CanonicalVirtuals.translatedField(owner, VF_CHAR + c.newName, c.newType,
+                        FieldInfo newField = CanonicalVirtuals.translatedField(runtime, owner, VF_CHAR + c.newName, c.newType,
                                 () -> VirtualFieldComputer.newTranslatedField(runtime, VF_CHAR + c.newName, c.newType, owner));
                         newFields.add(newField);
                         sbNew.append(newField.simpleName());
                     } else {
                         newFields.add(fieldInfo);
-                        sbNew.append(fieldInfo.simpleName());
+                        sbNew.append(VirtualFieldComputer.baseComponentName(fieldInfo.simpleName()));
                     }
-                    sbOld.append(fieldInfo.simpleName());
+                    // a container's name is made of its components' names without their repeat marks (D2)
+                    sbOld.append(VirtualFieldComputer.baseComponentName(fieldInfo.simpleName()));
                 } else {
                     return variable;// does not follow the 'container' scheme
                 }
@@ -120,13 +121,13 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
                 // ok we can make a new contain, with the new name, and the translated fields
                 String cleanNew = sbNew.toString().replace(VF_CHAR, "");
                 String typeName = cleanNew.toUpperCase();
-                TypeInfo container = CanonicalVirtuals.translatedContainer(fr.fieldInfo().owner(), typeName, newFields,
+                TypeInfo container = CanonicalVirtuals.translatedContainer(runtime, fr.fieldInfo().owner(), typeName, newFields,
                         () -> VirtualFieldComputer.makeContainer(runtime, fr.fieldInfo().owner(), typeName, newFields),
                         () -> VirtualFieldComputer.makeComputedContainer(runtime, fr.fieldInfo().owner(), typeName,
                                 newFields));
                 ParameterizedType containerPt = runtime.newParameterizedType(container, fr.parameterizedType().arrays());
                 String newName = cleanNew + "s".repeat(fr.parameterizedType().arrays());
-                FieldInfo newField = CanonicalVirtuals.translatedField(owner, VF_CHAR + newName, containerPt,
+                FieldInfo newField = CanonicalVirtuals.translatedField(runtime, owner, VF_CHAR + newName, containerPt,
                         () -> VirtualFieldComputer.newTranslatedField(runtime, VF_CHAR + newName, containerPt, owner));
                 return runtime.newFieldReference(newField, fr.scope(), newField.type());
             }
@@ -160,7 +161,7 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
     private FieldReference handleFieldReference(FieldReference fr, String newName, ParameterizedType newType) {
         TypeInfo owner = owner(fr.scope().parameterizedType());
         String cleanName = newName.replace(VF_CHAR, "");
-        FieldInfo newFieldInfo = CanonicalVirtuals.translatedField(owner, VF_CHAR + cleanName, newType,
+        FieldInfo newFieldInfo = CanonicalVirtuals.translatedField(runtime, owner, VF_CHAR + cleanName, newType,
                 () -> VirtualFieldComputer.newTranslatedField(runtime, VF_CHAR + cleanName, newType, owner));
         Expression tScope = fr.scope().translate(this);
         return runtime.newFieldReference(newFieldInfo, tScope, newType);

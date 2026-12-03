@@ -4,6 +4,7 @@ import static io.codelaser.maddi.modification.link.vf.VirtualFields.NONE;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -192,7 +193,8 @@ public class VirtualFieldComputer {
             ++j;
         }
         TypeInfo containerType = makeContainerType(typeInfo, typeName.toString(), hiddenContentComponents);
-        ParameterizedType baseType = containerType.asParameterizedType();
+        // raw, as a translation makes it: a container's type parameters (D1) are not arguments of its type
+        ParameterizedType baseType = runtime.newParameterizedType(containerType, 0);
         hiddenContent = newField(baseName + "s".repeat(extraMultiplicity),
                 baseType.copyWithArrays(extraMultiplicity), typeInfo);
 
@@ -350,12 +352,46 @@ public class VirtualFieldComputer {
 
     public TypeInfo makeContainerType(TypeInfo typeInfo, String typeName, List<FieldInfo> hiddenContentComponents) {
         // one container per definition (CanonicalVirtuals)
-        return CanonicalVirtuals.container(typeInfo, typeName, hiddenContentComponents,
+        return CanonicalVirtuals.container(runtime, typeInfo, typeName, hiddenContentComponents,
                 () -> makeContainerTypeNew(typeInfo, typeName, hiddenContentComponents));
     }
 
     private TypeInfo makeContainerTypeNew(TypeInfo typeInfo, String typeName, List<FieldInfo> hiddenContentComponents) {
         return makeComputedContainer(runtime, typeInfo, typeName, hiddenContentComponents);
+    }
+
+    /** marks the second and later of equally named components of one container (D2): no identifier holds it */
+    public static final String VF_REPEAT = "~";
+
+    /**
+     * Names for a container's components, one per component and all different (VFCANON, D2): the second and later of
+     * equal names get {@link #VF_REPEAT} and their count, before the array 's'es ('§$', '§$~2', '§$~2s'). Two
+     * components named alike were one field to a name lookup and one variable to a name's equality.
+     */
+    public static List<String> uniqueComponentNames(List<FieldInfo> components, Function<FieldInfo, String> name) {
+        Map<String, Integer> seen = new HashMap<>();
+        List<String> result = new ArrayList<>(components.size());
+        for (FieldInfo fi : components) {
+            String n = name.apply(fi);
+            int count = seen.merge(n, 1, Integer::sum);
+            if (count == 1 || !CanonicalVirtuals.UNIQUE_COMPONENT_NAMES) {
+                result.add(n);
+            } else {
+                int arrays = fi.type().arrays();
+                int cut = n.length() - arrays;
+                result.add(n.substring(0, cut) + VF_REPEAT + count + n.substring(cut));
+            }
+        }
+        return result;
+    }
+
+    /** a component's name without its repeat mark: '§$~2s' is '§$s' */
+    public static String baseComponentName(String name) {
+        int i = name.indexOf(VF_REPEAT);
+        if (i < 0) return name;
+        int j = i + 1;
+        while (j < name.length() && Character.isDigit(name.charAt(j))) ++j;
+        return name.substring(0, i) + name.substring(j);
     }
 
     /** the name a computed container gives its field for a component: by the type parameter, else '$' */
@@ -377,18 +413,18 @@ public class VirtualFieldComputer {
                 .setSynthetic(true)
                 .setParentClass(runtime.objectParameterizedType())
                 .setAccess(runtime.accessPublic());
+        List<String> names = uniqueComponentNames(hiddenContentComponents, VirtualFieldComputer::computedComponentName);
+        int index = 0;
         for (FieldInfo fi : hiddenContentComponents) {
             TypeParameter tp = fi.type().typeParameter();
             int arrays = fi.type().arrays();
-            FieldInfo fieldInfo = runtime.newFieldInfo(VF_CHAR + (tp == null ? "$" : hiddenContentBaseName(tp.simpleName()))
-                                                       + "s".repeat(arrays), false,
+            FieldInfo fieldInfo = newContainerComponent(runtime, names.get(index++),
                     tp == null ? fi.type().copyWithArrays(arrays)
                             : runtime.newParameterizedType(tp, arrays, null), newType);
-            fieldInfo.builder().addFieldModifier(runtime.fieldModifierFinal())
-                    .addFieldModifier(runtime.fieldModifierPublic())
-                    .setInitializer(runtime.newEmptyExpression())
-                    .computeAccess().commit();
             newType.builder().addField(fieldInfo);
+            // VFCANON, D1: a container carries its components' type parameters, whoever makes it (a translated or
+            // decoded one always did); #181's hiddenContentOfTypeParameters reads them
+            if (tp != null && CanonicalVirtuals.CONTAINER_TYPE_PARAMETERS) newType.builder().addOrSetTypeParameter(tp);
         }
         newType.builder().commit();
         return newType;
@@ -397,8 +433,35 @@ public class VirtualFieldComputer {
     // called from destreaming, where the § is already present in the name
     public static TypeInfo makeContainer(Runtime runtime, TypeInfo enclosingType, String name, List<FieldInfo> newFields) {
         TypeInfo newType = runtime.newTypeInfo(enclosingType, name.startsWith("§") ? name : "§" + name);
-        completeContainer(runtime, newType, newFields);
+        // VFCANON, D1: fields of its own, owned by the container, as a computed one has: an adopted field is named by
+        // its outer owner, and may belong to another container as well (the header first: a field's access asks)
+        if (CanonicalVirtuals.OWN_CONTAINER_FIELDS) {
+            newType.builder().setTypeNature(TypeNatureEnum.CLASS).setSynthetic(true)
+                    .setParentClass(runtime.objectParameterizedType()).setAccess(runtime.accessPublic());
+        }
+        List<FieldInfo> fields;
+        if (CanonicalVirtuals.OWN_CONTAINER_FIELDS) {
+            List<String> names = uniqueComponentNames(newFields, fi -> baseComponentName(fi.name()));
+            fields = new ArrayList<>(newFields.size());
+            for (int i = 0; i < newFields.size(); i++) {
+                fields.add(newContainerComponent(runtime, names.get(i), newFields.get(i).type(), newType));
+            }
+        } else {
+            fields = newFields;
+        }
+        completeContainer(runtime, newType, fields);
         return newType;
+    }
+
+    /** a field of a container, as a computation makes it: final, public, an empty initializer */
+    public static FieldInfo newContainerComponent(Runtime runtime, String name, ParameterizedType type,
+                                                  TypeInfo container) {
+        FieldInfo fieldInfo = runtime.newFieldInfo(name, false, type, container);
+        fieldInfo.builder().addFieldModifier(runtime.fieldModifierFinal())
+                .addFieldModifier(runtime.fieldModifierPublic())
+                .setInitializer(runtime.newEmptyExpression())
+                .computeAccess().commit();
+        return fieldInfo;
     }
 
     /**
@@ -567,7 +630,7 @@ public class VirtualFieldComputer {
     public FieldInfo newField(String name, ParameterizedType type, TypeInfo owner) {
         // one virtual field per owner, name and type (CanonicalVirtuals)
         String cleanName = VF_CHAR + name.replace(VF_CHAR, "");
-        return CanonicalVirtuals.field(owner, cleanName, type, () -> newFieldKeepName(runtime, cleanName, type, owner));
+        return CanonicalVirtuals.field(runtime, owner, cleanName, type, () -> newFieldKeepName(runtime, cleanName, type, owner));
     }
 
     public static FieldInfo newField(Runtime runtime, String name, ParameterizedType type, TypeInfo owner) {

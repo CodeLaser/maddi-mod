@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.Gate;
@@ -107,7 +108,9 @@ public record FollowGraph(Graph graph) {
         // block-set redundancy suppression). A stable sort on top of a canonical order is deterministic.
         fromList.sort(Comparator
                 .comparing((FromPair p) -> p.emitFrom().fullyQualifiedName())
-                .thenComparing(p -> p.queryFrom().fullyQualifiedName()));
+                .thenComparing(FromPair::emitFrom, CanonicalVirtuals.TIE_BREAK)
+                .thenComparing(p -> p.queryFrom().fullyQualifiedName())
+                .thenComparing(FromPair::queryFrom, CanonicalVirtuals.TIE_BREAK));
         // parts-first refinement: the comparator is a PARTIAL, intransitive order, and TimSort THROWS
         // ('Comparison method violates its general contract') on inputs where it detects the inconsistency
         // (first seen on the real parseq code, via the VL2O probe). A stable insertion sort tolerates the
@@ -165,7 +168,8 @@ public record FollowGraph(Graph graph) {
                         if (p1 && !p2) return 1;
                         if (p2 && !p1) return -1;
                         // subs first, best score first
-                        return e1.getKey().fullyQualifiedName().compareTo(e2.getKey().fullyQualifiedName());
+                        c = e1.getKey().fullyQualifiedName().compareTo(e2.getKey().fullyQualifiedName());
+                        return c != 0 ? c : CanonicalVirtuals.TIE_BREAK.compare(e1.getKey(), e2.getKey());
                     })
                     .toList();
 
@@ -248,8 +252,10 @@ public record FollowGraph(Graph graph) {
         // in 'block', so a plain add-check dedups against it
         reverseReturnFacts.sort(Comparator
                 .comparing((LinksImpl.LinkImpl l) -> l.from().fullyQualifiedName())
+                .thenComparing(LinksImpl.LinkImpl::from, CanonicalVirtuals.TIE_BREAK)
                 .thenComparing(l -> l.linkNature().rank())
-                .thenComparing(l -> l.to().fullyQualifiedName()));
+                .thenComparing(l -> l.to().fullyQualifiedName())
+                .thenComparing(LinksImpl.LinkImpl::to, CanonicalVirtuals.TIE_BREAK));
         for (LinksImpl.LinkImpl link : reverseReturnFacts) {
             if (block.add(new Edge(link.from(), link.linkNature(), link.to()))) {
                 builder.add(link.from(), link.linkNature(), link.to());

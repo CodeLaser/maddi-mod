@@ -25,6 +25,7 @@ import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
+import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.link.vf.VirtualFields;
 import io.codelaser.maddi.modification.prepwork.Util;
@@ -395,14 +396,18 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
                 TypeInfo enclosing = frKv.fieldInfo().type().typeInfo().compilationUnitOrEnclosingType().getRight();
                 String newTypeName = frKv.fieldInfo().simpleName().toUpperCase().replace("§", "")
                                      + "S".repeat(arrays);
-                TypeInfo newContainerType = virtualFieldComputer.makeContainerType(enclosing,
-                        newTypeName,
-                        frKv.fieldInfo().type().typeInfo().fields());
+                // VFIDENT: '§xys' is an array of the container §xy has ('XY[] §xys', above), not a container of its
+                // own: a second container 'XYS' was a second type for one variable, two variables under identity
+                ParameterizedType kvType = frKv.fieldInfo().type();
+                TypeInfo newContainerType = CanonicalVirtuals.IDENT ? kvType.typeInfo()
+                        : virtualFieldComputer.makeContainerType(enclosing, newTypeName, kvType.typeInfo().fields());
+                ParameterizedType newType = CanonicalVirtuals.IDENT
+                        ? runtime.newParameterizedType(newContainerType, kvType.arrays() + arrays)
+                        : newContainerType.asParameterizedType().copyWithArrays(arrays);
                 String newFieldName = frKv.fieldInfo().simpleName().replace("§", "")
                                       + "s".repeat(arrays);
                 TypeInfo owner = VariableTranslationMap.owner(runtime, frKv.scope().parameterizedType());
-                FieldInfo newFieldInfo = virtualFieldComputer.newField(newFieldName,
-                        newContainerType.asParameterizedType().copyWithArrays(arrays), owner);
+                FieldInfo newFieldInfo = virtualFieldComputer.newField(newFieldName, newType, owner);
                 FieldReference scope = runtime.newFieldReference(newFieldInfo, frKv.scope(), newFieldInfo.type());
                 // make a slice
                 SliceFactory.FF ff = SliceFactory.findField(frK.parameterizedType(), newContainerType);
@@ -415,7 +420,9 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
                 // TestStream,1
                 TypeInfo owner = VariableTranslationMap.owner(runtime, frK.scope().parameterizedType());
                 VirtualFields vf = dimensionsFromMapSource ? vfMapSource : vfMapTarget;
-                FieldInfo newField = vf.hiddenContent().withOwner(owner);
+                FieldInfo newField = CanonicalVirtuals.LFI_REOWNED
+                        ? CanonicalVirtuals.reowned(runtime, vf.hiddenContent(), owner)
+                        : vf.hiddenContent().withOwner(owner);
                 upscaled = runtime.newFieldReference(newField, frK.scope(), newField.type());
             } else {
                 //TestStaticBiFunction,3
