@@ -34,7 +34,7 @@ import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
-import io.codelaser.maddi.cst.impl.variable.FieldReferenceImpl;
+import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 
 /**
@@ -42,14 +42,16 @@ import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
  * field references that are equal by name although their fields differ. A diagnostic, no behaviour change.
  * <p>
  * Gate {@code VFNAMECHECK=<file>}: during an analysis ({@link CanonicalVirtuals#beginAnalysis()}), every virtual
- * field and container {@link CanonicalVirtuals} gives out, and every field reference made, is recorded by name; when
+ * field and container {@link CanonicalVirtuals} gives out, and every field reference in a link graph (its scope chain
+ * included; observed in the graph, not at construction: a static hook on the CST's FieldReferenceImpl made the
+ * eventual analysis of the CST lose 191 types, 2026-12-03), is recorded by name; when
  * the last analysis ends, the names with more than one object are classified by what differs between the objects
  * (origin, owner, owner object, type, type object) and appended to the file, with a length histogram of the
  * reference names.
  */
 public final class VirtualNameCensus {
     static final String OUT = System.getenv("VFNAMECHECK");
-    static final boolean ON = OUT != null && !OUT.isBlank();
+    public static final boolean ON = OUT != null && !OUT.isBlank();
     private static final int MAX_PER_NAME = 8;
     private static final int[] BUCKETS = {32, 64, 128, 256, 512, 1024, 4096, 16384};
 
@@ -91,7 +93,22 @@ public final class VirtualNameCensus {
     }
 
     static void begin() {
-        if (ON) FieldReferenceImpl.onCreate = VirtualNameCensus::reference;
+        // nothing to install: references are recorded where the link engine holds them (references(..))
+    }
+
+    /** the variables of a link graph just built: every field reference among them and in their scope chains */
+    public static void references(java.util.Collection<? extends Variable> variables) {
+        for (Variable v : variables) reference(v, 0);
+    }
+
+    private static void reference(Variable v, int depth) {
+        if (depth > 64) return;
+        if (v instanceof FieldReference fr) {
+            reference(fr);
+            if (fr.scopeVariable() != null) reference(fr.scopeVariable(), depth + 1);
+        } else if (v instanceof io.codelaser.maddi.cst.api.variable.DependentVariable dv) {
+            if (dv.arrayVariable() != null) reference(dv.arrayVariable(), depth + 1);
+        }
     }
 
     private static String id(Object o) {
@@ -170,7 +187,6 @@ public final class VirtualNameCensus {
     /** the last analysis ended: append the report and forget */
     static synchronized void report() {
         if (!ON) return;
-        FieldReferenceImpl.onCreate = null;
         List<String> lines = new ArrayList<>();
         lines.add("=== VFNAMECHECK " + java.time.Instant.now());
         section(lines, "definitions", DEFINITIONS);

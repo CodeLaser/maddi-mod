@@ -159,6 +159,9 @@ public class LinkGraph {
                     graph.printEquivalence(LinkGraph::vertexPrinter));
         }
         assert !checkDuplicateNames || duplicateNames().isEmpty() : duplicateNameReport();
+        if (io.codelaser.maddi.modification.link.vf.VirtualNameCensus.ON) {
+            io.codelaser.maddi.modification.link.vf.VirtualNameCensus.references(graph.variables());
+        }
     }
 
     /*
