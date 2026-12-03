@@ -95,7 +95,8 @@ public final class CanonicalVirtuals {
      * components get the container's identity and their position.
      */
     public static final boolean IDENT = UNIFIED && !VFCANON_OFF.contains("permodel") && System.getenv("VFIDENT") != null;
-    private static final boolean IDENT_LOOSE = IDENT && "loose".equals(System.getenv("VFIDENT"));
+    private static final boolean IDENT_SLOT = IDENT && "slot".equals(System.getenv("VFIDENT"));
+    private static final boolean IDENT_LOOSE = IDENT && ("loose".equals(System.getenv("VFIDENT")) || IDENT_SLOT);
 
     /** the identity of a definition (VFIDENT) */
     public record VirtualIdentity(int id) {
@@ -414,7 +415,7 @@ public final class CanonicalVirtuals {
             String name = field.name();
             ParameterizedType type = field.type();
             r = t.get(new UnifiedFieldKey(new Id(newOwner), name, typeId(t, type, true), type),
-                    () -> new EqualityFieldKey(t.infoId(newOwner), name, looseTypeId(t, type)),
+                    () -> new EqualityFieldKey(t.infoId(newOwner), name, equalityTypeId(t, type)),
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, newOwner));
         } else if (UNIFIED && !KEEP_REOWNED) {
             // a copy re-owned again is its declaration re-owned: one object per declaration and owner
@@ -438,7 +439,7 @@ public final class CanonicalVirtuals {
         Object key = UNIFIED ? new UnifiedFieldKey(new Id(owner), (KEEP_ORIGIN ? kind + ":" : "") + name,
                 typeId(t, type, true), type)
                 : new FieldKey(kind, new Id(owner), name, TypeKey.of(type));
-        FieldInfo r = t.get(key, UNIFIED ? () -> new EqualityFieldKey(t.infoId(owner), name, looseTypeId(t, type))
+        FieldInfo r = t.get(key, UNIFIED ? () -> new EqualityFieldKey(t.infoId(owner), name, equalityTypeId(t, type))
                 : null, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
         return r;
@@ -469,7 +470,7 @@ public final class CanonicalVirtuals {
         }
         TypeInfo r = t.get(key, UNIFIED ? () -> new EqualityContainerKey(name,
                 components.stream().map(fi -> VirtualFieldComputer.baseComponentName(fi.name())).toList(),
-                components.stream().map(fi -> looseTypeId(t, fi.type())).toList()) : null, make);
+                components.stream().map(fi -> equalityTypeId(t, fi.type())).toList()) : null, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.container(kind, r);
         return r;
     }
@@ -511,6 +512,19 @@ public final class CanonicalVirtuals {
      * a type's type parameter is the topmost supertype parameter it is handed to unchanged; nullability and annotations
      * do not count.
      */
+    /*
+     VFIDENT=slot: a virtual field or component whose type is a concrete type (not a type parameter, not a container)
+     is a slot, whatever the payload's static type: a list's elements are one thing seen as ChatMessage or as
+     SystemMessage (langchain4j SystemMessage.findAll: under 'loose' the result's elements were no longer a subset of
+     the argument's, 2026-12-03). Only the arrays count.
+     */
+    private static int equalityTypeId(Table t, ParameterizedType pt) {
+        if (IDENT_SLOT && pt.typeParameter() == null && pt.typeInfo() != null && !pt.typeInfo().isSynthetic()) {
+            return t.typeId(new TypeShape(5, 0, 0, null, List.of(), pt.arrays()));
+        }
+        return looseTypeId(t, pt);
+    }
+
     private static int looseTypeId(Table t, ParameterizedType pt) {
         TypeParameter tp = pt.typeParameter();
         String w = pt.wildcard() != null && pt.wildcard().isSuper() ? pt.wildcard().toString() : null;
