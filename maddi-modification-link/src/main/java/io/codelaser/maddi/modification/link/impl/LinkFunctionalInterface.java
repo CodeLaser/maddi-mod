@@ -396,14 +396,18 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
                 TypeInfo enclosing = frKv.fieldInfo().type().typeInfo().compilationUnitOrEnclosingType().getRight();
                 String newTypeName = frKv.fieldInfo().simpleName().toUpperCase().replace("§", "")
                                      + "S".repeat(arrays);
-                TypeInfo newContainerType = virtualFieldComputer.makeContainerType(enclosing,
-                        newTypeName,
-                        frKv.fieldInfo().type().typeInfo().fields());
+                // VFIDENT: '§xys' is an array of the container §xy has ('XY[] §xys', above), not a container of its
+                // own: a second container 'XYS' was a second type for one variable, two variables under identity
+                ParameterizedType kvType = frKv.fieldInfo().type();
+                TypeInfo newContainerType = CanonicalVirtuals.IDENT ? kvType.typeInfo()
+                        : virtualFieldComputer.makeContainerType(enclosing, newTypeName, kvType.typeInfo().fields());
+                ParameterizedType newType = CanonicalVirtuals.IDENT
+                        ? runtime.newParameterizedType(newContainerType, kvType.arrays() + arrays)
+                        : newContainerType.asParameterizedType().copyWithArrays(arrays);
                 String newFieldName = frKv.fieldInfo().simpleName().replace("§", "")
                                       + "s".repeat(arrays);
                 TypeInfo owner = VariableTranslationMap.owner(runtime, frKv.scope().parameterizedType());
-                FieldInfo newFieldInfo = virtualFieldComputer.newField(newFieldName,
-                        newContainerType.asParameterizedType().copyWithArrays(arrays), owner);
+                FieldInfo newFieldInfo = virtualFieldComputer.newField(newFieldName, newType, owner);
                 FieldReference scope = runtime.newFieldReference(newFieldInfo, frKv.scope(), newFieldInfo.type());
                 // make a slice
                 SliceFactory.FF ff = SliceFactory.findField(frK.parameterizedType(), newContainerType);
