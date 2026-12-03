@@ -208,7 +208,8 @@ final class Seeds {
                     && NonNullFacts.unwrap(init) instanceof ConstructorCall cc
                     && (fillingLoop(statements, i, array) instanceof ForStatement loop
                         && fills(loop, array, cc.parameterExpressions().getFirst())
-                        || !COUNTED_FILLS_OFF.get() && countedFill(statements, i, array, cc.parameterExpressions().getFirst()))) {
+                        || !COUNTED_FILLS_OFF.get() && countedFill(statements, i, array, cc.parameterExpressions().getFirst())
+                        || !STRAIGHT_FILLS_OFF.get() && straightFill(statements, i, array, cc.parameterExpressions().getFirst()))) {
                     filledCreations.add(init);
                 }
             }
@@ -324,6 +325,41 @@ final class Seeds {
             if (mentionsInStatement(st, array) && !emptyReturn(st, sizeLocal, sizeExpression)) return false;
         }
         return false;
+    }
+
+    /*
+     'a = new T[2]; a[0] = x; a[1] = y;': a constant size, and the statements that follow directly assign every index,
+     each a constant, before anything else runs (CodeLaser/maddi-mod#48 item 10, nacos ControllerMethodsCache:
+     'requestMethods = new RequestMethod[1]; requestMethods[0] = RequestMethod.GET;'). The values do not read the
+     array; for a field, which a call can read, they make no call. Gate NOSTRAIGHTFILLS.
+     */
+    private static boolean straightFill(List<Statement> statements, int creation, Variable array, Expression size) {
+        if (!(NonNullFacts.unwrap(size) instanceof IntConstant n) || n.constant() <= 0) return false;
+        Set<Integer> filled = new HashSet<>();
+        for (int j = creation + 1; j < statements.size() && filled.size() < n.constant(); j++) {
+            if (!(statements.get(j) instanceof ExpressionAsStatement eas && eas.expression() instanceof Assignment a
+                  && a.assignmentOperator() == null && a.variableTarget() instanceof DependentVariable dv
+                  && isVariable(dv.arrayExpression(), array)
+                  && NonNullFacts.unwrap(dv.indexExpression()) instanceof IntConstant index
+                  && index.constant() >= 0 && index.constant() < n.constant()
+                  && !mentions(a.value(), array)
+                  && (array instanceof LocalVariable || !makesCall(a.value())))) {
+                return false;
+            }
+            filled.add(index.constant());
+        }
+        return filled.size() == n.constant();
+    }
+
+    private static final Switches.Gate STRAIGHT_FILLS_OFF = Switches.gate("NOSTRAIGHTFILLS");
+
+    private static boolean makesCall(Expression e) {
+        boolean[] found = {false};
+        e.visit(x -> {
+            if (x instanceof MethodCall || x instanceof ConstructorCall) found[0] = true;
+            return !found[0];
+        });
+        return found[0];
     }
 
     // 'if (n == 0) return ...;' without else: the array has no element yet to fill
