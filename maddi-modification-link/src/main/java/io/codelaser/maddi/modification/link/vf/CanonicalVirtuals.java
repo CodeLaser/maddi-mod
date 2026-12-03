@@ -222,14 +222,19 @@ public final class CanonicalVirtuals {
             if (equalityKey != null) {
                 // its identity, before it is published (stage 4 gives it to the object here); a racing maker of the
                 // same key gets the same numbers
-                exactIds.computeIfAbsent(key, _ -> counter.incrementAndGet());
-                Object eq = equalityKey.get();
-                boolean[] fresh = new boolean[1];
-                equalityIds.computeIfAbsent(eq, _ -> {
+                // fresh[0]: a new exact identity (not one made again after its object was collected); fresh[1]: a new
+                // equality identity
+                boolean[] fresh = new boolean[2];
+                exactIds.computeIfAbsent(key, _ -> {
                     fresh[0] = true;
                     return counter.incrementAndGet();
                 });
-                if (VirtualNameCensus.ON) VirtualNameCensus.identity(!fresh[0], made);
+                Object eq = equalityKey.get();
+                equalityIds.computeIfAbsent(eq, _ -> {
+                    fresh[1] = true;
+                    return counter.incrementAndGet();
+                });
+                if (VirtualNameCensus.ON && fresh[0]) VirtualNameCensus.identity(!fresh[1], made);
             }
             Ref<?> raced = cache.compute(key, (_, current) -> {
                 Object value = current == null ? null : current.get();
