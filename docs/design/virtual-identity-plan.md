@@ -175,6 +175,12 @@ an earlier one (14%), fernflower 126 of 2368 (5%).
     `@Dependent`, weaker, to classify.
   - LinkGraph's duplicate-name assertion assumes printed names are unique per graph: under identity two distinct
     variables may print alike (stage 5, printing).
+- d58e46a4: LinkFunctionalInterface's upscaling reuses the container it upscales (raw, more arrays) instead of making
+  'XYS': TestStream and TestConsumers pass; under `loose` both suites are clean (link 158, analyzer 306 classes).
+  langchain4j still moves the same 5 elements (the upscaling was not their cause). A reduction of
+  ReRankingContentAggregator.aggregate (a map of collections of lists, fused per key and over values(), with a
+  Function field applied to the map) is `@Independent` even ungated: the `hc=true` comes from something the
+  reduction lacks. Next: trace the method on langchain4j itself, gated against ungated.
 
 ## Stage 5: what followed the name
 
