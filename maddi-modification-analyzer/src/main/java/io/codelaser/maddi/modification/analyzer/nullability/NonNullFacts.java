@@ -89,6 +89,12 @@ public final class NonNullFacts {
     // (a call that does not qualify adds none); the calls and method references walked (fieldsAtCalls)
     private final Map<MethodInfo, Set<Variable>> atCalls = new IdentityHashMap<>();
     private final Set<Expression> callsWalked = Collections.newSetFromMap(new IdentityHashMap<>());
+    // #194 part 1: per constructor, the constant keys present in the maps of this's fields at every normal exit; per
+    // call walked, the method it is in; the class invariants of an earlier round (withInvariantKeys)
+    private final Map<MethodInfo, Set<KeyPresence>> keysAtExit = new IdentityHashMap<>();
+    private final Map<Expression, MethodInfo> callOwners = new IdentityHashMap<>();
+    private Map<FieldInfo, Set<Variable>> invariantKeys = Map.of();
+    private Set<MethodInfo> duringConstruction = Set.of();
     // per private instance method, the fields of this non-null at its entry (withFieldsAtEntry)
     private Map<MethodInfo, Set<Variable>> fieldsAtEntry = Map.of();
     // gate NOENTRYFIELDS (with NullabilityPass's): forget at a compound statement as before #48 A5 (A/B)
@@ -196,6 +202,39 @@ public final class NonNullFacts {
     // null when not given (withSuperCalls)
     private Predicate<MethodInfo> superCallNonNull;
 
+    /**
+     * CodeLaser/maddi-mod#194 part 1: per map field, the constant keys every instance's map holds once it is
+     * constructed (an earlier round's {@link #keysAtExit} where the field allows it). Not at a lookup in a method
+     * that may run during construction ({@code duringConstruction}). Not in {@link #kotlinSmartCasts()}.
+     */
+    public NonNullFacts withInvariantKeys(Map<FieldInfo, Set<Variable>> invariantKeys,
+                                          Set<MethodInfo> duringConstruction) {
+        this.invariantKeys = invariantKeys;
+        this.duringConstruction = duringConstruction;
+        return this;
+    }
+
+    /** Per constructor walked, the constant keys present in this's map fields at every normal exit. */
+    public Map<MethodInfo, Set<KeyPresence>> keysAtExit() {
+        return keysAtExit;
+    }
+
+    static boolean isConstantKey(Variable key) {
+        return key instanceof ConstantKey || key instanceof FieldReference fr && fr.fieldInfo().isStatic()
+                                             && fr.fieldInfo().isFinal();
+    }
+
+    // the class invariant's keys of the field 'map' is read from at this lookup, or empty (withInvariantKeys)
+    private Set<Variable> invariantKeys(MethodCall lookup) {
+        if (kotlinSmartCasts || invariantKeys.isEmpty() || lookup.object() == null
+            || !(unwrap(lookup.object()) instanceof VariableExpression ve)
+            || !(ve.variable() instanceof FieldReference fr)) return Set.of();
+        Set<Variable> keys = invariantKeys.get(fr.fieldInfo());
+        MethodInfo owner = callOwners.get(lookup);
+        if (keys == null || owner == null || duringConstruction.contains(owner)) return Set.of();
+        return keys;
+    }
+
     /** The same walk, restricted to what Kotlin's smart cast derives (class comment); walk it before use. */
     public NonNullFacts kotlinSmartCasts() {
         return new NonNullFacts(parameterContract, returnContract, true);
@@ -221,6 +260,14 @@ public final class NonNullFacts {
                 if (v instanceof FieldReference fr && fr.scopeIsThis() && !fr.fieldInfo().isStatic()) fields.add(v);
             }
             if (!fields.isEmpty()) fieldsAtExit.put(methodInfo, Set.copyOf(fields));
+            if (methodInfo.isConstructor()) {
+                Set<KeyPresence> keys = new HashSet<>();
+                for (Variable v : common) {
+                    if (v instanceof KeyPresence kp && kp.map() instanceof FieldReference fr && fr.scopeIsThis()
+                        && !fr.fieldInfo().isStatic() && isConstantKey(kp.key())) keys.add(kp);
+                }
+                if (!keys.isEmpty()) keysAtExit.put(methodInfo, Set.copyOf(keys));
+            }
             common.removeAll(assignedIn(body));
             atExit.put(methodInfo, Set.copyOf(common));
         }
@@ -746,7 +793,11 @@ public final class NonNullFacts {
             return false;
         }
         Variable present = keyPresence(lookup, null);
-        return present != null && whenCalled.getOrDefault(lookup, Set.of()).contains(present);
+        if (present != null && whenCalled.getOrDefault(lookup, Set.of()).contains(present)) return true;
+        // #194 part 1: a constant key of the field's class invariant; a get only (a remove changes the map)
+        if (!"get".equals(lookup.methodInfo().name()) || lookup.parameterExpressions().size() != 1) return false;
+        Variable key = constantKey(lookup.parameterExpressions().getFirst());
+        return key != null && invariantKeys(lookup).contains(key);
     }
 
     // the key-presence fact of a call on a map variable whose first argument is the key, or null
@@ -839,8 +890,8 @@ public final class NonNullFacts {
         if (kotlinSmartCasts || lookup.object() == null || !isMap(lookup.object().parameterizedType())) return Set.of();
         Variable map = mapVariable(lookup.object());
         Set<Variable> known = whenCalled.get(lookup);
-        if (map == null || known == null) return Set.of();
-        Set<Variable> keys = new HashSet<>();
+        Set<Variable> keys = new HashSet<>(invariantKeys(lookup));
+        if (map == null || known == null) return keys;
         for (Variable v : known) {
             if (v instanceof KeyPresence kp && kp.map().equals(map)
                 && (kp.key() instanceof ConstantKey || kp.key() instanceof FieldReference fr && fr.fieldInfo().isStatic())) {
@@ -1761,6 +1812,7 @@ public final class NonNullFacts {
                     for (Expression argument : arguments) effects(argument, facts);
                     if (mc.methodInfo() != null && !mc.methodInfo().isStatic()) dereference(mc.object(), facts);
                     whenCalled.put(mc, Set.copyOf(facts));
+                    if (walking != null) callOwners.put(mc, walking);
                     callOfPrivate(mc, mc.methodInfo(), facts);
                     if (mc.methodInfo() != null) demanded(mc.methodInfo(), arguments, facts);
                     // 'map.put(k, v)' with v non-null removes no key, nor maps one to null (#194 part 2)
