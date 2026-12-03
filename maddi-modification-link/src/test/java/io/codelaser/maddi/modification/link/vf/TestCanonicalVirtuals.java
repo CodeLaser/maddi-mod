@@ -314,10 +314,61 @@ public class TestCanonicalVirtuals extends CommonTest {
         var scope = runtime.newVariableExpression(runtime.newLocalVariable("v", d.asParameterizedType()));
         var r0 = runtime.newFieldReference(made[0], scope, made[0].type());
         var r1 = runtime.newFieldReference(made[1], scope, made[1].type());
-        assertEquals(r0.fullyQualifiedName(), r1.fullyQualifiedName());
+        // under 'position' each is named by its position: '§$' and '§<$>'
+        if (!CanonicalVirtuals.IDENT_POSITION) assertEquals(r0.fullyQualifiedName(), r1.fullyQualifiedName());
         return List.of(CanonicalVirtuals.token(made[0].identity()), CanonicalVirtuals.token(made[1].identity()),
                 made[0].identity().hashCode(), made[1].identity().hashCode(), r0.hashCode(), r1.hashCode(),
                 Integer.signum(CanonicalVirtuals.VARIABLE_ORDER.compare(r0, r1)));
+    }
+
+    @DisplayName("VFIDENT=position: equal by owner, slot and shape, named by the position, never by the field's name")
+    @Test
+    public void positionEquality() {
+        assumeTrue(CanonicalVirtuals.IDENT_POSITION);
+        TypeInfo d = type(parse(), "D");
+        TypeInfo g = type(d, "G");
+        ParameterizedType string = runtime.stringParameterizedType();
+        ParameterizedType kType = g.typeParameters().getFirst().asParameterizedType();
+        ParameterizedType atomic = javaInspector.compiledTypesManager()
+                .type(java.util.concurrent.atomic.AtomicBoolean.class).asParameterizedType();
+        FieldInfo k = field(g, "§k", kType);
+        FieldInfo concrete = field(g, "§$", string);
+        FieldInfo concretes = field(g, "§$s", string.copyWithArrays(1));
+        FieldInfo m = field(g, "§m", atomic);
+        FieldInfo mK = field(g, "§mK", atomic);
+        FieldInfo onD = field(d, "§$", string);
+        FieldInfo kField = g.getFieldByName("k", true);
+        TypeInfo container = CanonicalVirtuals.container(runtime, g, "K", List.of(kField),
+                () -> VirtualFieldComputer.makeComputedContainer(runtime, g, "K", List.of(kField)));
+        FieldInfo inContainer = field(g, "§k", runtime.newParameterizedType(container, 0));
+
+        assertNotSame(k, concrete);
+        assertEquals(k, concrete, "one hidden content, seen as K or as String");
+        assertEquals(m, mK, "one modification");
+        assertNotEquals(k, m);
+        assertNotEquals(k, concretes, "another shape");
+        assertNotEquals(k, onD, "another owner");
+        assertNotEquals(k, inContainer, "a container is another shape");
+        assertEquals("§$", k.variableName());
+        assertEquals("§k", k.name(), "the field keeps its own name");
+        assertEquals("§$s", concretes.variableName());
+        assertEquals("§m", mK.variableName());
+        assertEquals("§<$>", inContainer.variableName());
+        assertEquals("§$", container.fields().getFirst().variableName());
+
+        var scope = runtime.newVariableExpression(runtime.newLocalVariable("v", g.asParameterizedType()));
+        var vk = runtime.newFieldReference(k, scope, k.type());
+        var vConcrete = runtime.newFieldReference(concrete, scope, concrete.type());
+        assertEquals(vk, vConcrete);
+        assertEquals(vk.hashCode(), vConcrete.hashCode());
+        assertEquals(vk.fullyQualifiedName(), vConcrete.fullyQualifiedName(), "one name, whichever is kept");
+        assertEquals(0, CanonicalVirtuals.VARIABLE_ORDER.compare(vk, vConcrete));
+        assertEquals("v.§$", vk.toString());
+    }
+
+    private FieldInfo field(TypeInfo owner, String name, ParameterizedType type) {
+        return CanonicalVirtuals.field(runtime, owner, name, type,
+                () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, owner));
     }
 
     @DisplayName("gated: virtual fields whose types differ only in nullability are two objects")
