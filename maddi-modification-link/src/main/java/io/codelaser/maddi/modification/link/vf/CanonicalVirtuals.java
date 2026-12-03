@@ -147,7 +147,9 @@ public final class CanonicalVirtuals {
     public static final Comparator<Variable> VARIABLE_ORDER = ((Comparator<Variable>) Variable::compareTo)
             .thenComparing(TIE_BREAK);
 
-    private static String chainToken(Variable v) {
+    /** the tokens of the identities along a variable's chain, "" without VFIDENT or identities */
+    public static String chainToken(Variable v) {
+        if (!IDENT) return "";
         StringBuilder sb = new StringBuilder();
         appendToken(v, sb);
         return sb.toString();

@@ -173,8 +173,10 @@ public class LinkGraph {
      that fires fifty thousand times and names nothing cannot be acted on, so it now names the collision.
      */
     private Map<String, List<Variable>> duplicateNames() {
+        // VFIDENT (stage 5): two of one name are two when their identities differ; the tokens tell them apart
         Map<String, List<Variable>> byName = graph.variables().stream()
-                .collect(Collectors.groupingBy(LinkGraph::stringForDuplicate));
+                .collect(Collectors.groupingBy(v -> stringForDuplicate(v)
+                        + io.codelaser.maddi.modification.link.vf.CanonicalVirtuals.chainToken(v)));
         return byName.entrySet().stream().filter(e -> e.getValue().size() > 1)
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
     }
