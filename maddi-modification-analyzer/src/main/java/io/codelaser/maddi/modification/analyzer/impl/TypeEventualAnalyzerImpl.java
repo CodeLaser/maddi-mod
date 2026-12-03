@@ -456,19 +456,6 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
             if (dbg) System.out.println("ECTYPE " + typeInfo.fullyQualifiedName() + " no mark labels");
             return;
         }
-        // CodeLaser/maddi-mod#184: the objects of a concrete class have its own and its superclasses' fields, and no
-        // others. A label naming another field (a sibling's, through a supertype's union: CharMatcher.JavaLetter took
-        // "first,original,predicate,second" from And, Negated and ForPredicate) is a transition these objects never
-        // make, so it cannot make them immutable. An abstract type's labels may name its subclasses' fields (Part A).
-        if (!typeInfo.isAbstract() && !typeInfo.isInterface()) {
-            Set<String> foreign = new TreeSet<>(markLabels);
-            foreign.removeAll(instanceFieldNames(typeInfo));
-            if (!foreign.isEmpty()) {
-                if (dbg) System.out.println("ECTYPE " + typeInfo.fullyQualifiedName() + " labels " + foreign
-                                            + " name no field of the type");
-                return;
-            }
-        }
 
         // under the gate, any attempt with mark labels IS an after-mark evaluation, even when nothing
         // resolves to an own excused field or method (the inherited-marks shape: a markless sub-interface)
@@ -536,17 +523,6 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
         }
         DECIDE.debug("TE: Decide eventual immutability of type {} = {}", typeInfo, value);
         propertyChanges.incrementAndGet();
-    }
-
-    // #184: the names of the instance fields of the type and of its superclasses
-    private static Set<String> instanceFieldNames(TypeInfo typeInfo) {
-        Set<String> names = new HashSet<>();
-        for (TypeInfo t = typeInfo; t != null && !t.isJavaLangObject(); ) {
-            t.fields().stream().filter(f -> !f.isStatic()).forEach(f -> names.add(f.name()));
-            ParameterizedType parent = t.parentClass();
-            t = parent == null ? null : parent.typeInfo();
-        }
-        return names;
     }
 
     /** Add each label's field to {@code excusedFields}, when it resolves to an own field of eventually immutable
