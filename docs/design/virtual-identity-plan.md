@@ -198,6 +198,21 @@ stage 4 as designed (no type in equality); keep VFCANON (stages 0-3); treat stru
 (un-gate the upscaling fix and D2 after tier 2 each; a census check that flags a name whose objects differ in
 structure); leave the maddi identity seams unused (neutral) or revert them.
 
+Decision (Bart, 2026-12-03): keep refining the identity. 906f2292 `VFIDENT=shape`: only structure counts (a container
+by its component layout, else nothing but the arrays). Result (Mac, one script): suites clean; langchain4j 0 verdicts,
+0 link lines, deterministic; fernflower 0 verdicts, 8 link lines (60 tokens only ungated, 2 only gated, in 4
+SwitchPatternHelper methods); Guava 2 verdicts (`Types.newParameterizedType`, `...WithOwner`: nonModifying true ->
+false), 53 elements' links differ (589 tokens only ungated, 98 only gated) but 37 of them in
+`com.google.common.reflect`, where the gated summaries fall back to the conservative `∈?oc` form (TypeToken.getSubtype
+is on the noise list); outside reflect 16 elements, 57 tokens lost (40 in one test helper's constants), 9 gained,
+mostly subset links weakened to overlap. `Ordering.max` keeps its link again. Next: a Guava a/a2 baseline with
+FPDUMP_LINKS (how much of this moves between ungated runs), then the reflect package and the fernflower 4.
+
+Side finding 2026-12-03 (ws/maddi-all bisection): maddi's `FieldReferenceImpl.onCreate` (589b7dc36), a public static
+hook on a dogfooded CST class, sank TestEventualRatchet (LOST 191, all keystones). Removed; VFNAMECHECK now records
+references from the link graphs (LinkGraph, after the graph is built). The FieldInfo/TypeInfo identity is a SetOnce
+(ws/maddi-all's fix, cherry-picked) for the same reason.
+
 ## Stage 5: what followed the name
 
 1. Sorts by name (six sites in the link module, among them `Graph`, `FollowGraph`, `WitnessIndex`): a tie-break on
