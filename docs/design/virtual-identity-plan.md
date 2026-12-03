@@ -298,6 +298,29 @@ and split views (hidden-content fields of one owner on one scope, unequal). VFID
   (`§t`, `§mT`) is told apart by the name only. A class's T and a method's T of the same name on one owner get
   one name, and under shape one equality key, although they are two type parameters. No scope showed both, but
   nothing prevents it. The position must hold the type parameter itself.
+- Correction (same day): that case confounds no variables. A virtual-field variable is a scope and a field; one
+  scope has one type, so one modification slot and one hidden-content slot per shape, and a class's T and a
+  method's T never meet on one scope. By the same argument shape cannot make two positions of one scope equal
+  (the name already fixes the slot): a position key adds merges, not safety.
+
+### Built (Bart, 2026-12-03: "go for (A)"): `VFIDENT=position`, one name per position
+
+Taking the name out of the equality key alone would make a printed name depend on order: `x.§es` and `x.§ts` equal,
+a hash structure keeps whichever came first, a name-sorted one (MethodLinkedVariablesImpl's TreeSets) keeps both.
+Hence (A): the identity names the position, and variables carry that name.
+- maddi (CST): `FieldInfo.NamedIdentity`; a field reference takes its fully qualified name and printed form from
+  `FieldInfo#variableName` (the identity's name, else the field's). The field keeps its own name, which the code
+  builds on (translation, container names, the codec, varargs downgrade). Neutral without such an identity;
+  TestEventualConformance passes.
+- maddi-mod: the equality key of a virtual field is PositionFieldKey(owner, slot, shape): slot `M` the modification
+  (type AtomicBoolean, name `§m...`: `§m` and `§mT` are one), `H` the hidden content, `N` a field of a synthetic
+  owner (keeps its name); shape as under `shape`. A container's is its layout (PositionContainerKey: the
+  components' shapes; no names). Names, from the key alone: `§m`; `§$`, `§$s`, ... for hidden content of no
+  container; `§<$$>s` for a container's (components `$`, nested containers in brackets, a component's arrays `S`);
+  components `§$`, `§$~2`, `§$s`. Owner stays in the key: a type seen as Supplier<Integer> and as itself has two
+  hidden contents.
+- Expected: output names change wherever this gate is on (`list.§es` prints `list.§$s`); stored summaries keep
+  the fields' own names.
 
 ## Stage 5: what followed the name
 
