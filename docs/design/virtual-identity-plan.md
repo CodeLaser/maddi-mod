@@ -207,6 +207,13 @@ false), 53 elements' links differ (589 tokens only ungated, 98 only gated) but 3
 is on the noise list); outside reflect 16 elements, 57 tokens lost (40 in one test helper's constants), 9 gained,
 mostly subset links weakened to overlap. `Ordering.max` keeps its link again. Next: a Guava a/a2 baseline with
 FPDUMP_LINKS (how much of this moves between ungated runs), then the reflect package and the fernflower 4.
+Baseline (Mac, one script, ungated twice and `shape` once, with links): Guava ungated vs ungated 39 elements (78 lines),
+ungated vs `shape` 18 elements (36 lines): `shape` sits within run-to-run noise; the two `Types.newParameterizedType`
+verdicts did not move this time (noise). Fernflower: 0 lines among all three (the earlier 8 were noise).
+Left: 15 Guava elements where the two ungated runs agree and `shape` differs (87 tokens lost, 8 gained; mostly
+subset/≥ links weakened to overlap, e.g. RegularImmutableMap.makeImmutable `entry.§kv ≺` -> `∩`, several reordering
+only); one gated run cannot tell these from noise. Next: two gated runs against two ungated, and classify what
+moves in neither pair.
 
 Side finding 2026-12-03 (ws/maddi-all bisection): maddi's `FieldReferenceImpl.onCreate` (589b7dc36), a public static
 hook on a dogfooded CST class, sank TestEventualRatchet (LOST 191, all keystones). Removed; VFNAMECHECK now records
