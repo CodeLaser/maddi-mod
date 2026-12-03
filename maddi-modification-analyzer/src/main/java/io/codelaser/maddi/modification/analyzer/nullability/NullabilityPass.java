@@ -19,8 +19,10 @@ package io.codelaser.maddi.modification.analyzer.nullability;
 
 import static io.codelaser.maddi.modification.analyzer.nullability.Types.*;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -42,6 +44,7 @@ import io.codelaser.maddi.cst.api.expression.InlineConditional;
 import io.codelaser.maddi.cst.api.expression.Lambda;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.expression.MethodReference;
+import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
@@ -52,6 +55,7 @@ import io.codelaser.maddi.cst.api.statement.LocalVariableCreation;
 import io.codelaser.maddi.cst.api.statement.ReturnStatement;
 import io.codelaser.maddi.cst.api.type.NullableState;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
+import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.LocalVariable;
 import io.codelaser.maddi.cst.api.variable.Variable;
@@ -121,6 +125,11 @@ public final class NullabilityPass {
     // round, whose graph's walk cannot know it itself: its put's value is non-null by a library call only the closure
     // clears (Contracts.presentLookups)
     private Set<Expression> nextPresentLookups = Set.of();
+    // #194 part 1: the class invariants on map fields' keys an earlier round found, and this round's for the next
+    private final Map<FieldInfo, Set<Variable>> invariantKeys;
+    private Map<FieldInfo, Set<Variable>> nextInvariantKeys = Map.of();
+    // gate NOINVARIANTKEYS: no class invariant on a map field's keys (A/B for #194 part 1)
+    private static final Switches.Gate INVARIANT_KEYS_OFF = Switches.gate("NOINVARIANTKEYS");
     // gate NOROUNDKEYS: no key presence from an earlier round (A/B for #48 B6)
     private static final Switches.Gate ROUND_KEYS_OFF = Switches.gate("NOROUNDKEYS");
     // gate NOENTRYFIELDS: no field of this is non-null at a private method's entry by its calls (A/B for #48 A5)
@@ -148,13 +157,13 @@ public final class NullabilityPass {
     private static final int CULPRIT_STEPS = 12;
 
     public NullabilityPass(Policy policy) {
-        this(policy, Trace.NULL_WHY, Set.of(), Set.of(), NarrowedReads.NONE, Map.of(), Set.of(), Set.of());
+        this(policy, Trace.NULL_WHY, Set.of(), Set.of(), NarrowedReads.NONE, Map.of(), Set.of(), Set.of(), Map.of());
     }
 
     private NullabilityPass(Policy policy, Trace trace, Set<MethodInfo> trustedReturns,
                             Set<ParameterInfo> preconditions, NarrowedReads narrowed,
                             Map<MethodInfo, Set<Variable>> fieldsAtEntry, Set<Expression> presentLookups,
-                            Set<TypeParameter> yielding) {
+                            Set<TypeParameter> yielding, Map<FieldInfo, Set<Variable>> invariantKeys) {
         this.policy = policy;
         this.trace = trace;
         this.index = new Index(policy);
@@ -167,6 +176,7 @@ public final class NullabilityPass {
         this.preconditions = preconditions;
         this.narrowed = narrowed;
         this.fieldsAtEntry = fieldsAtEntry;
+        this.invariantKeys = invariantKeys;
     }
 
     private static final int MAX_ROUNDS = 5;
@@ -187,19 +197,22 @@ public final class NullabilityPass {
         Map<MethodInfo, Set<Variable>> atEntry = Map.of();
         Set<Expression> present = Set.of();
         Set<TypeParameter> yielding = Set.of();
+        Map<FieldInfo, Set<Variable>> invariant = Map.of();
         for (int round = 1; ; round++) {
             NullabilityPass pass = new NullabilityPass(policy, trace, trusted, nonNullAtExit, narrowedReads, atEntry,
-                    present, yielding);
+                    present, yielding, invariant);
             Report report = pass.once(analysisOrder);
             Set<MethodInfo> next = pass.unreachedReturns();
             Set<ParameterInfo> nextPreconditions = pass.preconditionChecks.preconditions();
             NarrowedReads nextNarrowed = pass.narrowing.next(pass.reached, pass.external, pass.facts);
             Map<MethodInfo, Set<Variable>> nextAtEntry = pass.nextFieldsAtEntry;
             Set<Expression> nextPresent = pass.nextPresentLookups;
+            Map<FieldInfo, Set<Variable>> nextInvariant = pass.nextInvariantKeys;
             Set<TypeParameter> nextYielding = new HashSet<>(yielding);
             nextYielding.addAll(pass.yieldingBounds(analysisOrder, report));
             if (next.equals(trusted) && nextPreconditions.equals(nonNullAtExit) && nextNarrowed.equals(narrowedReads)
                 && nextAtEntry.equals(atEntry) && nextPresent.equals(present) && nextYielding.equals(yielding)
+                && nextInvariant.equals(invariant)
                 || round == MAX_ROUNDS) {
                 if (Culprits.ENABLED) pass.writeCulprits(report);
                 return report;
@@ -210,6 +223,7 @@ public final class NullabilityPass {
             atEntry = nextAtEntry;
             present = nextPresent;
             yielding = Set.copyOf(nextYielding);
+            invariant = nextInvariant;
         }
     }
 
@@ -321,6 +335,116 @@ public final class NullabilityPass {
         return Map.copyOf(map);
     }
 
+    /*
+     CodeLaser/maddi-mod#194 part 1, nacos naming MetricsMonitor: 'namingPublisher.put("v1", ..); namingPublisher.put(
+     "v2", ..)' in the constructor of a class whose map field nothing changes structurally afterwards: every instance's
+     map holds "v1" and "v2" once constructed, so 'INSTANCE.namingPublisher.get(version)' finds them (with #194 part 2,
+     per call). The keys present at the exit of every constructor, for a final, non-static field that the modification
+     analysis finds structurally unmodified outside construction (STRUCTURALLY_UNMODIFIED_FIELD) and, in an open world,
+     independent: no code outside sees the map. Not when a constructor lets 'this' escape (a callback could read the
+     map half-filled); a class without an explicit constructor has none. Gate NOINVARIANTKEYS.
+     */
+    private Map<FieldInfo, Set<Variable>> invariantKeys(NonNullFacts walked, List<FieldInfo> fields) {
+        if (INVARIANT_KEYS_OFF.get()) return Map.of();
+        Map<FieldInfo, Set<Variable>> out = new HashMap<>();
+        for (FieldInfo fi : fields) {
+            if (fi.isStatic() || !fi.isFinal()
+                || !fi.analysis().getOrDefault(PropertyImpl.STRUCTURALLY_UNMODIFIED_FIELD, ValueImpl.BoolImpl.FALSE).isTrue()
+                || policy.world() != World.CLOSED && !fi.analysis().getOrDefault(PropertyImpl.INDEPENDENT_FIELD,
+                    ValueImpl.IndependentImpl.DEPENDENT).isIndependent()) continue;
+            List<MethodInfo> constructors = fi.owner().constructors();
+            if (constructors.isEmpty()) continue;
+            Set<Variable> keys = null;
+            for (MethodInfo c : constructors) {
+                if (c.methodBody() == null || leaksThis(c.methodBody())) {
+                    keys = Set.of();
+                    break;
+                }
+                Set<Variable> here = new HashSet<>();
+                for (KeyPresence kp : walked.keysAtExit().getOrDefault(c, Set.of())) {
+                    if (((FieldReference) kp.map()).fieldInfo() == fi) here.add(kp.key());
+                }
+                if (keys == null) keys = here;
+                else keys.retainAll(here);
+            }
+            if (keys != null && !keys.isEmpty()) out.put(fi, Set.copyOf(keys));
+        }
+        return Map.copyOf(out);
+    }
+
+    // 'this' handed on from a constructor: an argument, a value assigned, or captured by a lambda, a method reference
+    // or an anonymous class
+    private static boolean leaksThis(Element body) {
+        boolean[] found = {false};
+        body.visit(e -> {
+            if (found[0]) return false;
+            List<Expression> handed = switch (e) {
+                case MethodCall mc -> mc.parameterExpressions();
+                case ConstructorCall cc -> cc.parameterExpressions();
+                case Assignment a -> List.of(a.value());
+                case ReturnStatement rs when rs.expression() != null -> List.of(rs.expression());
+                default -> List.of();
+            };
+            for (Expression h : handed) {
+                if (NonNullFacts.unwrap(h) instanceof VariableExpression ve && ve.variable() instanceof This) found[0] = true;
+            }
+            if (e instanceof Lambda || e instanceof MethodReference
+                || e instanceof ConstructorCall cc && cc.anonymousClass() != null) {
+                if (mentionsThis(e)) found[0] = true;
+                return false;
+            }
+            return !found[0];
+        });
+        return found[0];
+    }
+
+    private static boolean mentionsThis(Element e) {
+        boolean[] found = {false};
+        e.visit(x -> {
+            if (x instanceof VariableExpression ve && (ve.variable() instanceof This
+                                                       || ve.variable() instanceof FieldReference fr && fr.scopeIsThis())) {
+                found[0] = true;
+            }
+            if (x instanceof MethodCall mc && mc.object() != null && mentionsThisScope(mc.object())) found[0] = true;
+            return !found[0];
+        });
+        if (!found[0] && e instanceof ConstructorCall cc && cc.anonymousClass() != null) found[0] = true;
+        return found[0];
+    }
+
+    private static boolean mentionsThisScope(Expression object) {
+        return NonNullFacts.unwrap(object) instanceof VariableExpression ve && ve.variable() instanceof This;
+    }
+
+    /*
+     The methods that may run while an object of their class is constructed: its constructors, and what they call,
+     transitively, with every implementation of a method called. A lookup there may see the map before the last put.
+     */
+    private Set<MethodInfo> duringConstruction(List<MethodInfo> methods) {
+        if (invariantKeys.isEmpty()) return Set.of();
+        Set<MethodInfo> out = new HashSet<>();
+        Deque<MethodInfo> todo = new ArrayDeque<>();
+        for (MethodInfo mi : methods) if (mi.isConstructor()) todo.add(mi);
+        while (!todo.isEmpty()) {
+            MethodInfo mi = todo.removeFirst();
+            if (!out.add(mi) || mi.methodBody() == null) continue;
+            mi.methodBody().visit(e -> {
+                MethodInfo callee = e instanceof MethodCall mc ? mc.methodInfo()
+                        : e instanceof MethodReference mr ? mr.methodInfo()
+                        : e instanceof ConstructorCall cc ? cc.constructor() : null;
+                if (callee != null && index.analysed.contains(callee)) {
+                    todo.add(callee);
+                    todo.addAll(index.implementations.getOrDefault(callee, List.of()));
+                }
+                if (e instanceof ConstructorCall cc && cc.anonymousClass() != null) {
+                    todo.addAll(cc.anonymousClass().methods());
+                }
+                return true;
+            });
+        }
+        return Set.copyOf(out);
+    }
+
     // analysed methods with a reference return no null reached, not degraded. A type-variable return counts too:
     // its verdict stays parametric, but no null of this program reaches it, so its calls here are non-null values
     // (guava's own 'checkNotNull(T)')
@@ -361,6 +485,7 @@ public final class NullabilityPass {
                 .withNarrowedReads(narrowedReads)
                 .withNarrowedInMethod(narrowedReads == null ? null : narrowing::narrowedInMethod)
                 .withFieldsAtEntry(fieldsAtEntry)
+                .withInvariantKeys(invariantKeys, duringConstruction(methods))
                 .withSuperCalls(policy.callResults() && !Contracts.SUPER_CALLS_OFF.get() ? contracts::ownReturnsNonNull : null);
         contracts.facts = facts;
         CallResults callResults = new CallResults(policy, index, seeds, contracts, graph, nodes, facts);
@@ -448,9 +573,11 @@ public final class NullabilityPass {
                 .withNarrowedReads(narrowedReads)
                 .withNarrowedInMethod(narrowedReads == null ? null : narrowing::narrowedInMethod)
                 .withNotNullable(e -> verdictRules.notNullable(e, nonNullCallResults))
-                .withFieldsAtEntry(fieldsAtEntry);
+                .withFieldsAtEntry(fieldsAtEntry)
+                .withInvariantKeys(invariantKeys, duringConstruction(methods));
         methods.forEach(useSites::walk);
         nextFieldsAtEntry = fieldsAtEntry(useSites, methods, fields);
+        nextInvariantKeys = invariantKeys(useSites, fields);
         if (!ROUND_KEYS_OFF.get()) {
             Set<Expression> present = Collections.newSetFromMap(new IdentityHashMap<>());
             for (MethodCall lookup : contracts.lookups) if (useSites.keyPresentWhenCalled(lookup)) present.add(lookup);

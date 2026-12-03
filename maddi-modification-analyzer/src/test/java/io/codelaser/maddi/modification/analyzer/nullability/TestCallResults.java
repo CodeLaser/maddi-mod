@@ -978,6 +978,52 @@ public class TestCallResults extends NullabilityFixtures {
                 "a key condition is no 'only if null'");
     }
 
+    // #194 part 1 with part 2, #48 C9 (nacos naming MetricsMonitor): the constructor puts "v1" and "v2" into a map
+    // field that nothing changes structurally afterwards; a lookup elsewhere finds them, per call for a parameter key
+    @DisplayName("#194: a map field's keys put by the constructor are a class invariant")
+    @Test
+    public void invariantKeys() {
+        Report report = run("a.b.MM", """
+                package a.b;
+                import java.util.concurrent.ConcurrentHashMap;
+                import java.util.concurrent.atomic.AtomicInteger;
+                class MM {
+                    private static final MM INSTANCE = new MM();
+                    private final ConcurrentHashMap<String, AtomicInteger> namingPublisher = new ConcurrentHashMap<>();
+                    private MM() {
+                        namingPublisher.put("v1", new AtomicInteger(0));
+                        namingPublisher.put("v2", new AtomicInteger(0));
+                    }
+                    static AtomicInteger getNamingPublisher(String version) { return INSTANCE.namingPublisher.get(version); }
+                    AtomicInteger direct() { return namingPublisher.get("v1"); }
+                    static void use() {
+                        getNamingPublisher("v2").incrementAndGet();
+                        AtomicInteger missing = getNamingPublisher("v3");
+                    }
+                    static class Removed {
+                        private final ConcurrentHashMap<String, AtomicInteger> map = new ConcurrentHashMap<>();
+                        Removed() { map.put("v1", new AtomicInteger(0)); }
+                        AtomicInteger direct() { return map.get("v1"); }
+                        void drop() { map.remove("v1"); }
+                    }
+                    interface Registry { static void register(Object o) { } }
+                    static class Leaky {
+                        private final ConcurrentHashMap<String, AtomicInteger> map = new ConcurrentHashMap<>();
+                        Leaky() { Registry.register(this); map.put("v1", new AtomicInteger(0)); }
+                        AtomicInteger direct() { return map.get("v1"); }
+                    }
+                }
+                """);
+        List<MethodCall> cs = calls("use", "getNamingPublisher");
+        assertTrue(report.callResultNonNull(cs.get(0)), "v2 is put by the constructor: " + explain(report));
+        assertFalse(report.callResultNonNull(cs.get(1)), "v3 is not");
+        Map<String, String> s = new TreeMap<>();
+        report.verdicts().forEach((info, pt) -> s.put(info.fullyQualifiedName(), k(pt)));
+        assertEquals("AtomicInteger", s.get("a.b.MM.direct()"), s.toString());
+        assertEquals("AtomicInteger?", s.get("a.b.MM.Removed.direct()"), "drop() removes the key: " + s);
+        assertEquals("AtomicInteger?", s.get("a.b.MM.Leaky.direct()"), "the constructor hands this out first: " + s);
+    }
+
     @DisplayName("gap 9, Kotlin: a return assigned a call passing a non-null default is non-null")
     @Test
     public void returnThroughParameterPerCallKotlin() {
