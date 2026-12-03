@@ -67,7 +67,8 @@ public record Report(Map<Info, ParameterizedType> verdicts, Map<Local, Parameter
                      List<NullArgument> nullArguments, Set<ParameterInfo> preconditionsNonNull,
                      Set<ParameterInfo> rejectsNull, Set<Object> writtenReach,
                      Set<TypeParameter> nonNullTypeParameters,
-                     Map<TypeInfo, ParameterizedType> parentClasses)
+                     Map<TypeInfo, ParameterizedType> parentClasses,
+                     Map<MethodInfo, Set<Integer>> nullableOnlyIfNull)
         implements NullabilityFacts {
 
     /** Kotlin: a class's superclass with a nullable type argument its own code writes ('LinkedList<String?>'). */

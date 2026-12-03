@@ -19,6 +19,7 @@ package io.codelaser.maddi.modification.analyzer.nullability;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -28,6 +29,7 @@ import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
+import io.codelaser.maddi.cst.api.element.Element;
 import io.codelaser.maddi.cst.api.expression.*;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
@@ -41,6 +43,8 @@ import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.LocalVariable;
 import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.api.variable.Variable;
+import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
+import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 
 /**
  * The use-site pass (docs/design/nullability.md M4), first cut: per statement, the locals and parameters KNOWN
@@ -203,6 +207,7 @@ public final class NonNullFacts {
         if (body == null) return;
         exits = new ArrayList<>();
         walking = methodInfo;
+        confinedHolders.clear();
         Set<Variable> in = new HashSet<>(narrowedThis(methodInfo, body));
         if (!kotlinSmartCasts) in.addAll(fieldsAtEntry.getOrDefault(methodInfo, Set.of()));
         Out out = block(body, in);
@@ -767,7 +772,8 @@ public final class NonNullFacts {
         if (mi == null || mi.isStatic() || !mc.parameterExpressions().isEmpty() || mc.object() == null
             || !(mi.isNonModifying() || libraryGetter(mi)) || mi.returnType().isPrimitiveExcludingVoid()) return null;
         Variable receiver = mapVariable(mc.object());
-        return receiver == null ? null : new PureCall(receiver, mi, mi.returnType());
+        return receiver == null || !stableReceiver(mc.object(), receiver) ? null
+                : new PureCall(receiver, mi, mi.returnType());
     }
 
     // a call that may change a map reached through pure calls: not itself pure, not a map read
@@ -965,7 +971,29 @@ public final class NonNullFacts {
                             || v instanceof KeyPresence kp && keyPresenceLost(kp, call)
                             || v instanceof PureCall pc && modifying
                                && (isNonFinalField(pc.receiver())
-                                   || touches(pc.receiver(), receiver, false, arguments, callee)));
+                                   || touches(pc.receiver(), receiver, false, arguments, callee))
+                            || v instanceof PureCall pc && capturedIn(pc.root(), arguments));
+    }
+
+    /*
+     Is the variable captured by a lambda, a method reference or an anonymous class among the arguments: the call
+     may run it, and change the variable's object through it, even when the call itself modifies nothing
+     ('list.forEach(x -> rec.set(null))', CodeLaser/maddi-mod#48 B7).
+     */
+    private static boolean capturedIn(Variable v, List<Expression> arguments) {
+        for (Expression argument : arguments) {
+            boolean[] found = {false};
+            argument.visit(e -> {
+                if (found[0]) return false;
+                if ((e instanceof Lambda || e instanceof MethodReference
+                     || e instanceof ConstructorCall cc && cc.anonymousClass() != null) && mentions(e, v)) {
+                    found[0] = true;
+                }
+                return !found[0];
+            });
+            if (found[0]) return true;
+        }
+        return false;
     }
 
     private static MethodInfo callee(Expression call) {
@@ -1230,7 +1258,8 @@ public final class NonNullFacts {
             || mc.object() == null || !(mi.isNonModifying() || libraryGetter(mi))
             || mi.returnType().isPrimitiveExcludingVoid()) return null;
         Variable receiver = trackableVariable(mc.object());
-        return receiver == null ? null : new PureCall(receiver, mi, mi.returnType());
+        return receiver == null || !stableReceiver(mc.object(), receiver) ? null
+                : new PureCall(receiver, mi, mi.returnType());
     }
 
     /*
@@ -1246,6 +1275,185 @@ public final class NonNullFacts {
         String name = mi.name();
         int prefix = name.startsWith("get") ? 3 : name.startsWith("is") ? 2 : 0;
         return prefix > 0 && name.length() > prefix && Character.isUpperCase(name.charAt(prefix));
+    }
+
+    // ------------------------------------------------------------------ thread-confined holders (CodeLaser/maddi-mod#48 B7)
+
+    /*
+     A holder of java.util.concurrent.atomic exists to be read and written by several threads: between two of its
+     'get()' calls another thread may 'set(null)', so a repeated get is a pure call (gap 8) only on a holder no other
+     thread can reach. In Rust's terms: one the method's frame owns, which could have been a local 'Cell'. That is a
+     local initialised with a creation, never assigned again, used only as the receiver of its own calls and handed
+     only by a borrow that ends with the call: as an argument, or captured by a lambda passed as one, to a parameter
+     the call does not keep (borrowed). Not in a lambda body: a parallel stream runs it on several threads at once.
+     'reconnect' in nacos RpcClient keeps a local 'AtomicReference<ServerInfo> recommendServer' only to reassign it
+     in a loop; a field holder, or a local one whose setter lambda went to an executor, is shared.
+     */
+    private static boolean concurrentHolder(ParameterizedType pt) {
+        TypeInfo ti = pt == null || pt.arrays() > 0 ? null : pt.typeInfo();
+        return ti != null && ti.fullyQualifiedName().startsWith("java.util.concurrent.atomic.");
+    }
+
+    private static boolean throughHolder(PureCall pc) {
+        for (Variable r = pc.receiver(); ; r = ((PureCall) r).receiver()) {
+            if (concurrentHolder(r.parameterizedType())) return true;
+            if (!(r instanceof PureCall)) return false;
+        }
+    }
+
+    // per walk: the holder locals of the method walked that no other thread can reach, by name
+    private final Map<String, Boolean> confinedHolders = new HashMap<>();
+    // > 0 while a lambda's body is walked
+    private int lambdaDepth;
+
+    // per holder receiver expression met in a walk: was it confined there (asked again after the walk)
+    private final Map<Expression, Boolean> stableHolderReads = new IdentityHashMap<>();
+
+    // may a pure call on this receiver expression be a fact
+    private boolean stableReceiver(Expression object, Variable receiver) {
+        if (!concurrentHolder(object.parameterizedType())) return true;
+        if (walking == null) return stableHolderReads.getOrDefault(object, false);
+        boolean stable = lambdaDepth == 0 && receiver instanceof LocalVariable lv
+                         && confinedHolders.computeIfAbsent(lv.simpleName(), _ -> confined(walking.methodBody(), lv));
+        stableHolderReads.put(object, stable);
+        return stable;
+    }
+
+    private static boolean confined(Block body, LocalVariable lv) {
+        boolean[] created = {false};
+        boolean[] other = {false};
+        body.visit(e -> {
+            if (e instanceof LocalVariableCreation lvc) {
+                for (LocalVariable declared : lvc.localVariableStream().toList()) {
+                    if (!declared.equals(lv)) continue;
+                    if (unwrap(declared.assignmentExpression()) instanceof ConstructorCall cc
+                        && cc.anonymousClass() == null && cc.constructor() != null) {
+                        created[0] = true;
+                    } else {
+                        other[0] = true;
+                    }
+                }
+            }
+            if (e instanceof Assignment a && lv.equals(a.variableTarget())) other[0] = true;
+            return true;
+        });
+        return created[0] && !other[0] && onlyBorrowed(body, lv, new HashSet<>());
+    }
+
+    /*
+     Is every use of 'v' in 'body' the receiver of a call, or handed by a borrow (borrowed): as an argument, or
+     captured by a lambda that is one? A method reference, an anonymous or local class capturing it, any other use
+     (returned, stored, assigned) is not.
+     */
+    private static boolean onlyBorrowed(Element body, Variable v, Set<MethodInfo> visiting) {
+        Set<Expression> accounted = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<Lambda> borrowedLambdas = Collections.newSetFromMap(new IdentityHashMap<>());
+        boolean[] fail = {false};
+        body.visit(e -> {
+            if (fail[0]) return false;
+            List<Expression> arguments;
+            MethodInfo callee;
+            if (e instanceof MethodCall mc) {
+                if (mc.object() != null && unwrap(mc.object()) instanceof VariableExpression ve && v.equals(ve.variable())) {
+                    accounted.add(ve);
+                }
+                arguments = mc.parameterExpressions();
+                callee = mc.methodInfo();
+            } else if (e instanceof ConstructorCall cc) {
+                if (cc.anonymousClass() != null && mentions(cc.anonymousClass(), v)) fail[0] = true;
+                arguments = cc.parameterExpressions();
+                callee = cc.anonymousClass() == null ? cc.constructor() : null;
+            } else {
+                if (e instanceof LocalTypeDeclaration ltd && mentions(ltd.typeInfo(), v)) fail[0] = true;
+                return !fail[0];
+            }
+            for (int i = 0; i < arguments.size(); i++) {
+                Expression a = unwrap(arguments.get(i));
+                boolean handed = a instanceof VariableExpression ve && v.equals(ve.variable())
+                                 || a instanceof Lambda lambda && mentions(lambda, v);
+                if (!handed) continue;
+                if (!borrowed(callee, i, visiting)) {
+                    fail[0] = true;
+                } else if (a instanceof Lambda lambda) {
+                    borrowedLambdas.add(lambda);
+                } else {
+                    accounted.add(a);
+                }
+            }
+            return !fail[0];
+        });
+        if (fail[0]) return false;
+        body.visit(e -> {
+            if (fail[0]) return false;
+            if (e instanceof Lambda lambda && !borrowedLambdas.contains(lambda) && mentions(lambda, v)) fail[0] = true;
+            if (e instanceof VariableExpression ve && v.equals(ve.variable()) && !accounted.contains(ve)) fail[0] = true;
+            return !fail[0];
+        });
+        return !fail[0];
+    }
+
+    private static boolean mentions(Element element, Variable v) {
+        boolean[] found = {false};
+        element.visit(e -> {
+            if (found[0]) return false;
+            if (e instanceof VariableExpression ve && v.equals(ve.variable())) found[0] = true;
+            if (e instanceof ConstructorCall cc && cc.anonymousClass() != null && mentions(cc.anonymousClass(), v)) {
+                found[0] = true;
+            }
+            if (e instanceof LocalTypeDeclaration ltd && mentions(ltd.typeInfo(), v)) found[0] = true;
+            return !found[0];
+        });
+        return found[0];
+    }
+
+    private static boolean mentions(TypeInfo type, Variable v) {
+        return type.methods().stream().anyMatch(m -> m.methodBody() != null && mentions(m.methodBody(), v))
+               || type.constructors().stream().anyMatch(m -> m.methodBody() != null && mentions(m.methodBody(), v))
+               || type.fields().stream().anyMatch(f -> f.initializer() != null && !f.initializer().isEmpty()
+                                                       && mentions(f.initializer(), v))
+               || type.subTypes().stream().anyMatch(st -> mentions(st, v));
+    }
+
+    /*
+     Does the call give the argument back when it returns, keeping no reference to it? The modification analysis
+     says so of a parameter it finds independent: not linked to the callee's fields, nor, hidden content of a
+     non-modifying method, stored in its receiver ('forEach'; 'add' and the lazy 'Stream.map', 'thenApply' are
+     modifying, 'execute' and 'new Thread(r)' dependent). A method of ours may still hand it on to something that
+     keeps it, independence does not see 'new Thread(r).start()' with a local thread: its body must borrow it on in
+     turn, and it must have no override that could do otherwise.
+     */
+    private static boolean borrowed(MethodInfo callee, int index, Set<MethodInfo> visiting) {
+        if (callee == null || callee.parameters().isEmpty()) return false;
+        List<ParameterInfo> parameters = callee.parameters();
+        if (index >= parameters.size() - 1 && parameters.getLast().isVarArgs()) return false;
+        ParameterInfo pi = parameters.get(index);
+        ValueImpl.IndependentImpl independent = pi.analysis().getOrNull(PropertyImpl.INDEPENDENT_PARAMETER,
+                ValueImpl.IndependentImpl.class);
+        if (independent == null
+            || !(independent.isIndependent() || independent.isIndependentHc() && callee.isNonModifying())) {
+            return false;
+        }
+        if (library(callee)) return true;
+        Block body = callee.methodBody();
+        if (body == null || overridable(callee)) return false;
+        if (!visiting.add(callee)) return true; // a recursive call borrows as the method itself does
+        return onlyBorrowed(body, pi, visiting);
+    }
+
+    private static boolean overridable(MethodInfo mi) {
+        return !(mi.isConstructor() || mi.isStatic() || mi.access().isPrivate() || mi.isFinal()
+                 || mi.typeInfo().isFinal());
+    }
+
+    /** Are these arguments of the call (by position) all known non-null when it is made? */
+    public boolean argumentsNonNullWhenCalled(MethodCall call, Set<Integer> positions) {
+        Set<Variable> known = whenCalled.get(call);
+        if (known == null) return false;
+        List<Expression> arguments = call.parameterExpressions();
+        for (int i : positions) {
+            if (i >= arguments.size() || !nonNull(arguments.get(i), known)) return false;
+        }
+        return true;
     }
 
     /** Is the result of {@code call} known non-null when it is made, by an earlier test of the same call (gap 8)? */
@@ -1401,11 +1609,18 @@ public final class NonNullFacts {
                     if (lambda.methodBody() != null) {
                         Set<Variable> in = new HashSet<>(facts);
                         in.removeIf(NonNullFacts::isNonFinalField); // the body runs later
+                        // ... and perhaps on several threads at once: no holder's content is a fact there (B7)
+                        in.removeIf(v -> v instanceof PureCall pc && throughHolder(pc));
                         List<Set<Variable>> enclosing = exits;
                         exits = null; // a return in the lambda does not leave the method
                         List<Set<Variable>> enclosingLoop = continues;
                         continues = null;
-                        block(lambda.methodBody(), in);
+                        lambdaDepth++;
+                        try {
+                            block(lambda.methodBody(), in);
+                        } finally {
+                            lambdaDepth--;
+                        }
                         exits = enclosing;
                         continues = enclosingLoop;
                     }

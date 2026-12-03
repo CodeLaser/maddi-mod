@@ -116,8 +116,9 @@ public class TestHolderElementsIndependence extends CommonTest {
                 ListCopyOf @FinalFields field=@Dependent init=@Dependent get=@Dependent
                 MapCopy @FinalFields field=@Dependent init=@Dependent get=@Dependent
                 Reads @FinalFields field=@Dependent init=@Dependent first=@Independent
-                Strings @Immutable(hc=true) field=@Independent init=@Independent get=@Independent(hc=true)""",
+                Strings @Immutable(hc=true) field=@Independent init=@Independent get=@Independent""",
                 verdicts);
+        // Strings.get: graded by the list's element type, String, which has no hidden content (maddi-mod#156)
         // KNOWN GAP: CountersC's constructor parameter. 'Collectors.toUnmodifiableMap(C::name, c -> c)' has a key and
         // a value function; LinkMethodCall.collectorReturnValue realizes only the accumulating collectors (Tier 1), so
         // the field's map links to nothing and the parameter reads independent while the getter is dependent.

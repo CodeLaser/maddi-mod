@@ -59,6 +59,7 @@ import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.impl.analysis.NullAnnotations;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
+import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 
 /**
  * Declared and inferred non-null contracts: null stops at a node that has one. A source declaration's null
@@ -754,10 +755,35 @@ final class Contracts {
      'ThreadLocal.withInitial(X::new)' (gap 1's residue), not 'getClassLoader()' on the class of a type of this analysis, which the
      bootstrap loader never loads ('getClass().getClassLoader()', 'X.class.getClassLoader()'; nacos 2026-10-10).
      */
+    /*
+     CodeLaser/maddi-mod#48 A1: a library method whose return is null only when one of some arguments is
+     (NULLABLE_ONLY_IF_NULL: '@Nullable(onlyIfNull = 0)' in the hints, or the nullability pass's run over the library
+     itself), called with those arguments known non-null: nacos 'StringUtils.join(memberAddress, ",")', with
+     'memberAddress = ....toList()'. Only for a method no analysed class can override. Gate NOONLYIFNULL.
+     */
+    private boolean onlyIfNullArgumentsNonNull(MethodCall mc) {
+        MethodInfo mi = mc.methodInfo();
+        if (ONLY_IF_NULL_OFF.get() || index.analysed.contains(mi)) return false;
+        Set<Integer> positions = onlyIfNull(mi);
+        return !positions.isEmpty() && facts.argumentsNonNullWhenCalled(mc, positions);
+    }
+
+    static Set<Integer> onlyIfNull(MethodInfo mi) {
+        if (!(mi.isStatic() || mi.isFinal() || mi.access().isPrivate() || mi.typeInfo().isFinal())) return Set.of();
+        Value.SetOfStrings value = mi.analysis().getOrDefault(PropertyImpl.NULLABLE_ONLY_IF_NULL,
+                ValueImpl.SetOfStringsImpl.EMPTY_SET);
+        Set<Integer> positions = new HashSet<>();
+        for (String s : value.set()) positions.add(Integer.parseInt(s));
+        return positions;
+    }
+
+    private static final Switches.Gate ONLY_IF_NULL_OFF = Switches.gate("NOONLYIFNULL");
+
     String libraryNullableCall(MethodCall mc) {
         if (mc.methodInfo() != null && !index.analysed.contains(mc.methodInfo())) lookups.add(mc);
         if (mc.methodInfo() == null || facts.keyPresentWhenCalled(mc) || presentLookups.contains(mc)
             || facts.pureCallNonNullWhenCalled(mc)
+            || onlyIfNullArgumentsNonNull(mc)
             || NonNullFacts.computedNonNull(mc) || NonNullFacts.initialThreadLocal(mc)
             || applicationClassLoader(mc) || standardSystemProperty(mc)) return null;
         return libraryNullableReturn(mc.methodInfo());

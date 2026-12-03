@@ -566,9 +566,14 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
         }
         ParameterizedType type;
         boolean wholeField;
+        ParameterizedType listElement;
         if (fieldValue.hasIndex() && !fieldValue.list()) {
             type = fieldValue.field().type().copyWithOneFewerArrays();
             wholeField = false; // an indexed getter hands out an ELEMENT, not the container
+        } else if (fieldValue.hasIndex() && (listElement = listElementType(fieldValue.field().type())) != null) {
+            // CodeLaser/maddi-mod#156: so does list.get(i), graded by the list's element type, as the array's
+            type = listElement;
+            wholeField = false;
         } else {
             type = fieldValue.field().type();
             wholeField = true;
@@ -589,6 +594,22 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
                 DependentCulprit.writeForGetter(methodInfo, fieldValue.field());
             }
         }
+    }
+
+    /*
+     #156: E in the field's type seen as a java.util.List<E> (ArrayList<String> gives String, a class extending
+     ArrayList<T> its own mapping); null when it cannot be resolved, and the getter is graded by the whole field
+     */
+    private static ParameterizedType listElementType(ParameterizedType fieldType) {
+        TypeInfo typeInfo = fieldType.typeInfo();
+        if (typeInfo == null || fieldType.arrays() > 0) return null;
+        TypeInfo list = typeInfo.meAndMyRecursiveSuperTypeStream()
+                .filter(t -> "java.util.List".equals(t.fullyQualifiedName()))
+                .findFirst().orElse(null);
+        if (list == null) return null;
+        ParameterizedType asList = typeInfo == list ? fieldType : fieldType.concreteSuperType(list.asParameterizedType());
+        if (asList == null || asList.parameters().size() != 1) return null;
+        return asList.parameters().getFirst();
     }
 
     private void handleGetter(MethodInfo methodInfo, Independent independentFromType) {
