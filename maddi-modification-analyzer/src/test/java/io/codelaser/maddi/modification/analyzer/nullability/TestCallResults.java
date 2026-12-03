@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
@@ -11,6 +12,8 @@ import java.util.stream.Collectors;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
+import io.codelaser.maddi.cst.api.expression.MethodCall;
 
 /**
  * {@link CallResults}: what a call's result stands for, through lambdas, method references, streams and factories.
@@ -803,6 +806,55 @@ public class TestCallResults extends NullabilityFixtures {
                 calls("timeout", "getInteger").getFirst().methodInfo()));
         assertFalse(report.callResultNonNull(calls("getInteger", "getInteger").getFirst()),
                 "getInteger(key, null) passes the null");
+    }
+
+    // CodeLaser/maddi-mod#48 A1, nacos StringUtils.join: 'if (c == null) return null;' returns c's null, so a call
+    // passing a non-null collection has a non-null result. Not when the guard tests more than the parameter's null,
+    // nor when the parameter is reassigned first.
+    @DisplayName("#48 A1: a 'return null' taken only when a parameter is null returns that parameter's null")
+    @Test
+    public void guardedNullReturn() {
+        Report report = run("a.b.J", """
+                package a.b;
+                import java.util.Collection;
+                import java.util.List;
+                class J {
+                    static String join(Collection<?> c, String sep) {
+                        if (c == null) return null;
+                        StringBuilder sb = new StringBuilder();
+                        for (Object o : c) sb.append(o).append(sep);
+                        return sb.toString();
+                    }
+                    static String first(List<String> l) {
+                        if (l != null) { return l.isEmpty() ? "" : l.get(0); } else { return null; }
+                    }
+                    static String name(Object o) { return o == null ? null : o.toString(); }
+                    static String empty(List<String> l) {
+                        if (l == null || l.isEmpty()) return null;
+                        return l.get(0);
+                    }
+                    static String reassigned(List<String> l, List<String> other) {
+                        if (other.isEmpty()) l = null;
+                        if (l == null) return null;
+                        return "x";
+                    }
+                    static void use(List<String> list) {
+                        String s1 = join(list, ",");
+                        String s2 = join(null, ",");
+                        String s3 = first(list);
+                        String s4 = name(list);
+                        String s5 = empty(list);
+                        String s6 = reassigned(list, list);
+                    }
+                }
+                """);
+        Map<String, Boolean> nonNull = new TreeMap<>();
+        for (String m : List.of("join", "first", "name", "empty", "reassigned")) {
+            List<MethodCall> cs = calls("use", m);
+            for (int i = 0; i < cs.size(); i++) nonNull.put(m + i, report.callResultNonNull(cs.get(i)));
+        }
+        assertEquals("{empty0=false, first0=true, join0=true, join1=false, name0=true, reassigned0=false}",
+                nonNull.toString());
     }
 
     @DisplayName("gap 9, Kotlin: a return assigned a call passing a non-null default is non-null")
