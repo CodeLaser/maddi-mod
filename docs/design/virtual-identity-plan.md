@@ -1,6 +1,6 @@
 # Identity of virtual fields and containers: execution plan
 
-Written 2026-12-02. Status: stages 0-3 done (2026-12-03); stages 4-6 not started. The gate `VFCANON` is off by default.
+Written 2026-12-02. Status: stages 0-3 done (2026-12-03); stage 4 in progress; stages 5-6 not started. The gate `VFCANON` is off by default.
 
 ## The problem
 
@@ -155,6 +155,26 @@ fix, a regression or noise.
 
 Exit: suites clean under the gate with expectations explained one by one; the stage 2 worklist is empty in the
 census; Guava shadow divergence on `§kv` no larger than before, and the difference accounted for.
+
+Progress 2026-12-03. maddi: variables whose chain holds an identity compare structurally (field and scope, array and
+index), others by name (neutral). maddi-mod 512068d6 gate `VFIDENT` (`exact` / `loose`), 6477758e container
+equality without the enclosing type. Census (corrected): the looser rules put 4583 of 32971 Guava definitions with
+an earlier one (14%), fernflower 126 of 2368 (5%).
+- `exact` is too strict for equality: `T[]` and `? extends T[]` became two variables, and one container of K, V two
+  (`Set.§KV`, `Map.Entry.§KV`: a translation encloses a container in the type the field came from). langchain4j 7
+  elements moved, 9 suite classes failed.
+- `loose` with container equality by name and components: analyzer suite clean, link 2 classes fail, langchain4j
+  5 elements moved, deterministic. Open:
+  - `TestStream`: `stream1.§xys` typed `Map.Entry.§XY[]` and `§XYS<X,Y>[]`: LinkFunctionalInterface's upscaling
+    (`makeContainerType(.., "XYS", ..)`, `asParameterizedType()`) builds a second container for one thing.
+  - `TestConsumers`: `$__rv3.§$$s` typed `Map.Entry.§$$[]` and `Map.Entry.§$$S[]`: two types under one field name,
+    a true conflation the name hid.
+  - langchain4j `ContentAggregator`, `aggregate`, `ReRankingContentAggregator.aggregate`: `@Independent(hc=true)` ->
+    `@Independent`, a regression (the result holds the map's Content objects); likely the upscaling above.
+  - langchain4j `GuardrailExecutor.execute`, `OutputGuardrailExecutor.execute`: `@Independent(hc=true)` ->
+    `@Dependent`, weaker, to classify.
+  - LinkGraph's duplicate-name assertion assumes printed names are unique per graph: under identity two distinct
+    variables may print alike (stage 5, printing).
 
 ## Stage 5: what followed the name
 
