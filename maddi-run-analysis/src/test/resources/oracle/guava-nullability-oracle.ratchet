@@ -51,6 +51,14 @@
 # gate SELFNULLRETURNS, for timefold's C# nullableWarnings 157 -> 152), on the Mac: unsafe 226 -> 224, noise 1,789.
 # That run had none of the TypeToken.runtimeType / Class.ownerType rows, which come and go run to run (0-35, about
 # as many noise; CodeLaser/maddi-mod#157), so a run with them reads up to ~1,820.
-unsafe	224
-noise	1789
+# 2026-12-03, maddi aca02a2ca / maddi-mod ws/maddi-null with ee46e531, on laser3: unsafe 224 -> 225, noise 1,789 ->
+# 1,756. The gates of 12-02 and 12-03 failed at 228: #88's 178cdf0f (NONONNULLRETURNARGS) dropped every link of an
+# argument that is a call returning non-null, content included, so the nulls of NullPointerTester's partly filled
+# array no longer reached Invokable's invokeInternal(.., args) elements through 'checkNotNull(args)' (three rows).
+# ee46e531 keeps the content. The fourth, LocalCache.hash(Object)'s key, stays non-null and is accepted: every caller
+# returns on a null key or checks it ('hash(checkNotNull(key))'); before, the null came through checkNotNull's
+# summary from its other callers. guava's @Nullable there is what Equivalence.hash tolerates, not what reaches it.
+# The same run with NONONNULLRETURNARGS measured 224 unsafe, 1,778 noise (the Mac).
+unsafe	225
+noise	1756
 noiseSlack	20
