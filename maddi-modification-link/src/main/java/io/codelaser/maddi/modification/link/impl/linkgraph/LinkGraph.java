@@ -181,8 +181,20 @@ public class LinkGraph {
                + graph.variables().stream().map(LinkGraph::stringForDuplicate).distinct().count()
                + "; colliding: " + duplicateNames().entrySet().stream()
                        .map(e -> e.getKey() + " <- " + e.getValue().stream().map(v -> v.getClass().getSimpleName()
-                               + "(" + v + ")").collect(Collectors.joining(", ")))
+                               + "(" + v + identityDetail(v) + ")").collect(Collectors.joining(", ")))
                        .sorted().collect(Collectors.joining(" | "));
+    }
+
+    // under VFIDENT, two variables of one name differ in a field's identity: say which, and in what
+    private static String identityDetail(Variable v) {
+        if (!(v instanceof io.codelaser.maddi.cst.api.variable.FieldReference fr)) return "";
+        var fi = fr.fieldInfo();
+        if (fi.identity() == null && !(fr.scopeVariable() instanceof io.codelaser.maddi.cst.api.variable.FieldReference)) {
+            return "";
+        }
+        return " [" + fi.identity() + " " + fi.type().detailedString() + " " + fi.type().nullable()
+               + " owner@" + Integer.toHexString(System.identityHashCode(fi.owner()))
+               + (fr.scopeVariable() != null ? " scope:" + identityDetail(fr.scopeVariable()) : "") + "]";
     }
 
     private final Set<IntermediateVariable> intermediateVariablesRemoved = new HashSet<>();

@@ -158,7 +158,9 @@ public final class CanonicalVirtuals {
     private record EqualityFieldKey(int owner, String name, int typeId) {
     }
 
-    private record EqualityContainerKey(int enclosing, String name, List<String> names, List<Integer> typeIds) {
+    // without the enclosing type: a translation encloses a container in the type that owned the field it came from, so
+    // that one container of K and V is Set.§KV in one place and Map.Entry.§KV in another (VFIDENT, 2026-12-03)
+    private record EqualityContainerKey(String name, List<String> names, List<Integer> typeIds) {
     }
 
     private record UnifiedContainerKey(char kind, Id enclosing, String name, List<Component> components) {
@@ -207,6 +209,8 @@ public final class CanonicalVirtuals {
         // VFCANON, stage 3: the identity of a definition, by the key it is made by and by the key it is compared by
         final Map<Object, Integer> exactIds = new ConcurrentHashMap<>();
         final Map<Object, Integer> equalityIds = new ConcurrentHashMap<>();
+        // a container's equality number, for the types that name it (looseTypeId)
+        final Map<Id, Integer> containerEqualityIds = new ConcurrentHashMap<>();
         // VFCANON: a re-owned real field, to the declaration it was made from
         final Map<Id, FieldInfo> declarations = new ConcurrentHashMap<>();
 
@@ -217,6 +221,7 @@ public final class CanonicalVirtuals {
             roots.clear();
             exactIds.clear();
             equalityIds.clear();
+            containerEqualityIds.clear();
             declarations.clear();
             while (queue.poll() != null) {
                 // drained: the entries they belonged to are gone
@@ -251,6 +256,7 @@ public final class CanonicalVirtuals {
                     return counter.incrementAndGet();
                 });
                 if (VirtualNameCensus.ON && fresh[0]) VirtualNameCensus.identity(!fresh[1], made);
+                if (made instanceof TypeInfo container) containerEqualityIds.put(new Id(container), equalityIds.get(eq));
                 if (IDENT) giveIdentity(made, IDENT_LOOSE ? equalityIds.get(eq) : exactIds.get(key));
             }
             Ref<?> raced = cache.compute(key, (_, current) -> {
@@ -461,7 +467,7 @@ public final class CanonicalVirtuals {
                     .toList();
             key = new ContainerKey(kind, new Id(enclosing), name, parts);
         }
-        TypeInfo r = t.get(key, UNIFIED ? () -> new EqualityContainerKey(t.infoId(enclosing), name,
+        TypeInfo r = t.get(key, UNIFIED ? () -> new EqualityContainerKey(name,
                 components.stream().map(fi -> VirtualFieldComputer.baseComponentName(fi.name())).toList(),
                 components.stream().map(fi -> looseTypeId(t, fi.type())).toList()) : null, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.container(kind, r);
@@ -527,7 +533,10 @@ public final class CanonicalVirtuals {
                 for (int i = 0; i < ids.length; i++) ids[i] = looseTypeId(t, ps.get(i));
                 parameters = List.of(ids);
             }
-            shape = new TypeShape(0, t.infoId(pt.typeInfo()), 0, w, parameters, pt.arrays());
+            // a container by its equality number: two containers of one definition for equality are one type
+            Integer container = pt.typeInfo().isSynthetic() ? t.containerEqualityIds.get(new Id(pt.typeInfo())) : null;
+            shape = container != null ? new TypeShape(3, container, 0, w, parameters, pt.arrays())
+                    : new TypeShape(0, t.infoId(pt.typeInfo()), 0, w, parameters, pt.arrays());
         }
         return t.typeId(shape);
     }
