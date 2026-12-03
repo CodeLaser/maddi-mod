@@ -19,6 +19,7 @@ package io.codelaser.maddi.modification.link.vf;
 
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,6 +30,9 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.info.TypeParameter;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
+import io.codelaser.maddi.cst.api.variable.DependentVariable;
+import io.codelaser.maddi.cst.api.variable.FieldReference;
+import io.codelaser.maddi.cst.api.variable.Variable;
 
 /**
  * One virtual field per owner, name and type, and one container type per definition. The virtual field computer is
@@ -99,12 +103,78 @@ public final class CanonicalVirtuals {
     private static final boolean IDENT_SLOT = IDENT && ("slot".equals(System.getenv("VFIDENT")) || IDENT_SHAPE);
     private static final boolean IDENT_LOOSE = IDENT && ("loose".equals(System.getenv("VFIDENT")) || IDENT_SLOT);
 
-    /** the identity of a definition (VFIDENT) */
-    public record VirtualIdentity(int id) {
+    /*
+     The identity of a definition (VFIDENT). Equal by its number; hashed and ordered by its token, the equality key
+     written out with names in place of numbers (Table#token): the number is creation order, which differs between
+     threads and runs, and must reach neither a hash iteration order nor a sort (stage 5). Two identities can share a
+     token (a synthetic type the token can only name); they stay two, a tie-break among them is not canonical.
+     */
+    public record VirtualIdentity(int id, String token) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof VirtualIdentity(int other, String _) && other == id;
+        }
+
+        @Override
+        public int hashCode() {
+            return token.hashCode();
+        }
     }
 
     /** the identity of a container's component: the container's, and its position */
-    public record ComponentIdentity(int container, int index) {
+    public record ComponentIdentity(int container, int index, String token) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof ComponentIdentity(int c, int i, String _) && c == container && i == index;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * token.hashCode() + index;
+        }
+    }
+
+    /**
+     * Stage 5: a tie-break for two variables of one name, by the tokens of the identities along their chains; 0
+     * without VFIDENT. For a sort by name: {@code comparing(Variable::fullyQualifiedName).thenComparing(TIE_BREAK)}.
+     */
+    public static final Comparator<Variable> TIE_BREAK = (a, b) -> {
+        if (!IDENT || a == b) return 0;
+        return chainToken(a).compareTo(chainToken(b));
+    };
+
+    /** Variable#compareTo, with the tie-break */
+    public static final Comparator<Variable> VARIABLE_ORDER = ((Comparator<Variable>) Variable::compareTo)
+            .thenComparing(TIE_BREAK);
+
+    private static String chainToken(Variable v) {
+        StringBuilder sb = new StringBuilder();
+        appendToken(v, sb);
+        return sb.toString();
+    }
+
+    private static void appendToken(Variable v, StringBuilder sb) {
+        if (v instanceof FieldReference fr) {
+            sb.append(token(fr.fieldInfo().identity())).append('@');
+            if (fr.scopeVariable() != null) appendToken(fr.scopeVariable(), sb);
+        } else if (v instanceof DependentVariable dv) {
+            if (dv.arrayVariable() != null) appendToken(dv.arrayVariable(), sb);
+            sb.append('[');
+            if (dv.indexVariable() != null) appendToken(dv.indexVariable(), sb);
+            sb.append(']');
+        }
+    }
+
+    /**
+     * Stage 5: the canonical token of an identity a field or type carries, "" for none; for a tie-break where two
+     * different things share a name.
+     */
+    public static String token(Object identity) {
+        return switch (identity) {
+            case VirtualIdentity v -> v.token();
+            case ComponentIdentity c -> c.token() + "#" + c.index();
+            case null, default -> "";
+        };
     }
 
     private record Id(Object o) {
@@ -194,16 +264,89 @@ public final class CanonicalVirtuals {
         final java.util.concurrent.atomic.AtomicInteger counter = new java.util.concurrent.atomic.AtomicInteger();
 
         int infoId(TypeInfo ti) {
-            return infoIds.computeIfAbsent(ti.isSynthetic() ? new Id(ti) : ti.fullyQualifiedName(),
-                    _ -> counter.incrementAndGet());
+            return infoIds.computeIfAbsent(ti.isSynthetic() ? new Id(ti) : ti.fullyQualifiedName(), this::number);
         }
 
         int methodId(String methodFqn) {
-            return infoIds.computeIfAbsent(new MethodName(methodFqn), _ -> counter.incrementAndGet());
+            return infoIds.computeIfAbsent(new MethodName(methodFqn), this::number);
         }
 
         int typeId(TypeShape shape) {
-            return typeIds.computeIfAbsent(shape, _ -> counter.incrementAndGet());
+            return typeIds.computeIfAbsent(shape, this::number);
+        }
+
+        // a new number, and what it numbers (an info's key, a TypeShape, an equality key), for its token
+        int number(Object numbered) {
+            int id = counter.incrementAndGet();
+            numbered(id, numbered);
+            return id;
+        }
+
+        private void numbered(int id, Object numbered) {
+            sources.put(id, numbered);
+        }
+
+        // stage 5: what each number stands for, and the tokens of the equality numbers given as identities
+        final Map<Integer, Object> sources = new ConcurrentHashMap<>();
+        final Map<Integer, String> tokens = new ConcurrentHashMap<>();
+
+        /*
+         A number written out with names, never with other numbers: a real type or method by its name, a container by
+         its equality key, a type shape by its parts, an equality key by owner, name and type. The same for the same
+         structure in every run. A container's type parameter can lead back to the container: 'visiting' cuts it.
+         */
+        String token(int id) {
+            String known = tokens.get(id);
+            return known != null ? known : token(id, new java.util.HashSet<>());
+        }
+
+        private String token(int id, java.util.Set<Integer> visiting) {
+            if (!visiting.add(id)) return "^";
+            try {
+                return switch (sources.get(id)) {
+                    case String fqn -> fqn;
+                    case MethodName(String fqn) -> fqn + "()";
+                    case Id typeInfo -> {
+                        Integer eq = containerEqualityIds.get(typeInfo);
+                        yield eq != null ? token(eq, visiting) : "~" + ((TypeInfo) typeInfo.o()).fullyQualifiedName();
+                    }
+                    case TypeShape(int kind, int base, int index, String wildcard, List<Integer> parameters,
+                                   int arrays) -> {
+                        StringBuilder sb = new StringBuilder();
+                        if (wildcard != null) sb.append(wildcard).append(' ');
+                        switch (kind) {
+                            case 1 -> sb.append(token(base, visiting)).append('#').append(index);
+                            case 2 -> sb.append('?');
+                            case 3 -> sb.append('§').append(token(base, visiting));
+                            case 5 -> sb.append('*');
+                            default -> sb.append(token(base, visiting));
+                        }
+                        if (!parameters.isEmpty()) {
+                            sb.append('<');
+                            for (int i = 0; i < parameters.size(); i++) {
+                                if (i > 0) sb.append(',');
+                                sb.append(token(parameters.get(i), visiting));
+                            }
+                            sb.append('>');
+                        }
+                        sb.append("[]".repeat(arrays));
+                        yield sb.toString();
+                    }
+                    case EqualityFieldKey(int owner, String name, int typeId) ->
+                            token(owner, visiting) + "." + name + ":" + token(typeId, visiting);
+                    case EqualityContainerKey(String name, List<String> names, List<Integer> typeIds) -> {
+                        StringBuilder sb = new StringBuilder(name).append('{');
+                        for (int i = 0; i < names.size(); i++) {
+                            if (i > 0) sb.append(',');
+                            sb.append(names.get(i)).append(':').append(token(typeIds.get(i), visiting));
+                        }
+                        yield sb.append('}').toString();
+                    }
+                    case null, default -> "?" ;
+                };
+            } finally {
+                visiting.remove(id);
+            }
         }
 
         // VFCANON, stage 3: a type parameter to the topmost supertype parameter it is handed to unchanged
@@ -220,6 +363,8 @@ public final class CanonicalVirtuals {
             cache.clear();
             infoIds.clear();
             typeIds.clear();
+            sources.clear();
+            tokens.clear();
             roots.clear();
             exactIds.clear();
             equalityIds.clear();
@@ -255,11 +400,16 @@ public final class CanonicalVirtuals {
                 Object eq = equalityKey.get();
                 equalityIds.computeIfAbsent(eq, _ -> {
                     fresh[1] = true;
-                    return counter.incrementAndGet();
+                    return number(eq);
                 });
                 if (VirtualNameCensus.ON && fresh[0]) VirtualNameCensus.identity(!fresh[1], made);
                 if (made instanceof TypeInfo container) containerEqualityIds.put(new Id(container), equalityIds.get(eq));
-                if (IDENT) giveIdentity(made, IDENT_LOOSE ? equalityIds.get(eq) : exactIds.get(key));
+                if (IDENT) {
+                    // the token of the equality key, also for an exact identity: one exact key has one equality key
+                    int eqId = equalityIds.get(eq);
+                    String token = tokens.computeIfAbsent(eqId, this::token);
+                    giveIdentity(made, IDENT_LOOSE ? eqId : exactIds.get(key), token);
+                }
             }
             Ref<?> raced = cache.compute(key, (_, current) -> {
                 Object value = current == null ? null : current.get();
@@ -270,14 +420,16 @@ public final class CanonicalVirtuals {
         }
 
         // VFIDENT: before the object is published, so that no hash of it was taken before
-        private static void giveIdentity(Object made, int id) {
+        private static void giveIdentity(Object made, int id, String token) {
             if (made instanceof FieldInfo fi) {
-                if (fi.identity() == null) fi.setIdentity(new VirtualIdentity(id));
+                if (fi.identity() == null) fi.setIdentity(new VirtualIdentity(id, token));
             } else if (made instanceof TypeInfo ti && ti.identity() == null) {
-                ti.setIdentity(new VirtualIdentity(id));
+                ti.setIdentity(new VirtualIdentity(id, token));
                 List<FieldInfo> fields = ti.fields();
                 for (int i = 0; i < fields.size(); i++) {
-                    if (fields.get(i).identity() == null) fields.get(i).setIdentity(new ComponentIdentity(id, i));
+                    if (fields.get(i).identity() == null) {
+                        fields.get(i).setIdentity(new ComponentIdentity(id, i, token));
+                    }
                 }
             }
         }
@@ -549,7 +701,7 @@ public final class CanonicalVirtuals {
                     : t.methodId(root.getOwner().getRight().fullyQualifiedName());
             shape = new TypeShape(1, owner, root.getIndex(), w, List.of(), pt.arrays());
         } else if (pt.typeInfo() == null) {
-            int object = t.infoIds.computeIfAbsent("java.lang.Object", _ -> t.counter.incrementAndGet());
+            int object = t.infoIds.computeIfAbsent("java.lang.Object", t::number);
             shape = new TypeShape(0, object, 0, w, List.of(), pt.arrays());
         } else {
             List<ParameterizedType> ps = pt.parameters();

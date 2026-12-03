@@ -18,6 +18,7 @@ import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import io.codelaser.maddi.cst.api.analysis.Codec;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.element.Element;
@@ -953,7 +954,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                             && ln != LinkNatureImpl.IS_IN_OBJECT_GRAPH && ln != LinkNatureImpl.OBJECT_GRAPH_CONTAINS;
             IncrementalFixpointEngine<Variable, LinkNature> engine = new IncrementalFixpointEngine<>(LinkNature::combine,
                     LinkNature::best, valid, LinkNature::score, LinkNature::reverse,
-                    LinkGraph::vertexPrinter, Variable::compareTo,
+                    LinkGraph::vertexPrinter, CanonicalVirtuals.VARIABLE_ORDER,
                     // composite facts must not TARGET a return variable (feature #9) nor an opaque someValue
                     // marker ('add[0] ∈ $_v' — a fresh unanalyzable value takes no derived content facts;
                     // the direct 'add ← $_v' edge itself stays)

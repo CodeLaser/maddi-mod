@@ -10,6 +10,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
@@ -1395,7 +1396,7 @@ public class Graph {
         // order decides which derivation paths fire first (see IncrementalFixpointEngine.addSymmetricEdge)
         var forwardLinksList = variablesInGraph
                 .stream()
-                .sorted(Comparator.comparing(Variable::fullyQualifiedName))
+                .sorted(Comparator.comparing(Variable::fullyQualifiedName).thenComparing(CanonicalVirtuals.TIE_BREAK))
                 .map(v -> new AbstractMap.SimpleEntry<>(v, engine.edges(v)))
                 .toList();
         engine.removeVertices(variablesInGraph);

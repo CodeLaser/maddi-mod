@@ -280,6 +280,46 @@ public class TestCanonicalVirtuals extends CommonTest {
         assertEquals(runtime.newFieldReference(s1, scope, string), runtime.newFieldReference(s1, scope, string));
     }
 
+    @DisplayName("gated, stage 5: hash and order of an identity do not depend on the order things are made in")
+    @Test
+    public void identityTokenIsCanonical() throws java.io.IOException {
+        assumeTrue(CanonicalVirtuals.IDENT);
+        List<Object> first = twoOfOneName(true);
+        beforeEach(); // a new model, a new table: numbers start again
+        List<Object> second = twoOfOneName(false);
+        assertEquals(first, second);
+        assertNotEquals(first.get(0), first.get(1), "two tokens");
+        assertNotEquals(0, first.getLast(), "ordered apart");
+    }
+
+    // the tokens and hashes of a String-typed and a container-typed '§u' on D, and the order of their references
+    private List<Object> twoOfOneName(boolean stringFirst) {
+        TypeInfo d = type(parse(), "D");
+        ParameterizedType string = runtime.stringParameterizedType();
+        TypeInfo g = type(d, "G");
+        FieldInfo k = g.getFieldByName("k", true);
+        FieldInfo[] made = new FieldInfo[2];
+        for (int round = 0; round < 2; round++) {
+            if ((round == 0) == stringFirst) {
+                made[0] = CanonicalVirtuals.field(runtime, d, "§u", string,
+                        () -> VirtualFieldComputer.newFieldKeepName(runtime, "§u", string, d));
+            } else {
+                TypeInfo container = CanonicalVirtuals.container(runtime, g, "K", List.of(k),
+                        () -> VirtualFieldComputer.makeComputedContainer(runtime, g, "K", List.of(k)));
+                ParameterizedType c = runtime.newParameterizedType(container, 0);
+                made[1] = CanonicalVirtuals.field(runtime, d, "§u", c,
+                        () -> VirtualFieldComputer.newFieldKeepName(runtime, "§u", c, d));
+            }
+        }
+        var scope = runtime.newVariableExpression(runtime.newLocalVariable("v", d.asParameterizedType()));
+        var r0 = runtime.newFieldReference(made[0], scope, made[0].type());
+        var r1 = runtime.newFieldReference(made[1], scope, made[1].type());
+        assertEquals(r0.fullyQualifiedName(), r1.fullyQualifiedName());
+        return List.of(CanonicalVirtuals.token(made[0].identity()), CanonicalVirtuals.token(made[1].identity()),
+                made[0].identity().hashCode(), made[1].identity().hashCode(), r0.hashCode(), r1.hashCode(),
+                Integer.signum(CanonicalVirtuals.VARIABLE_ORDER.compare(r0, r1)));
+    }
+
     @DisplayName("gated: virtual fields whose types differ only in nullability are two objects")
     @Test
     public void nullabilityIsPartOfTheKey() {
