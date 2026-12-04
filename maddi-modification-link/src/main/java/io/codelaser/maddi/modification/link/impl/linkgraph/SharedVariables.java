@@ -570,8 +570,8 @@ public class SharedVariables {
             if (pf.equals(primary)) continue;
             for (Variable s : assignmentSources(pf)) {
                 Variable root = Util.primary(s);
-                // an array access on an EXPRESSION base has no primary variable (clone-bench shapes) — nothing
-                // to rehome the slot onto
+                // defensive: an array access on an expression base ('f()[i]', clone-bench shapes) is its own
+                // primary since #197, as 'f().x' is, and takes the whole-object branch below
                 if (root == null) continue;
                 List<Variable> sourceFaces;
                 if (root.equals(s)) {
@@ -616,8 +616,8 @@ public class SharedVariables {
             if (pf.equals(key) || !Util.isPartOf(pf, key)) continue;
             for (Variable s : assignmentSources(pf)) {
                 Variable root = Util.primary(s);
-                // null: expression-based array access ('arr()[i]' has no array VARIABLE) — no root to
-                // rehome onto, so it cannot contribute sibling faces (closed-core: NPE in a loop body)
+                // 'arr()[i]' (no array variable) is its own root since #197, as 'f().x' is: nothing to rehome
+                // onto (root.equals(s)). Null is defensive only (it was the closed-core NPE in a loop body)
                 if (root == null || root.equals(s)) continue;
                 for (Variable sibling : allShared(root)) {
                     VariableTranslationMap toSibling = new VariableTranslationMap(runtime);

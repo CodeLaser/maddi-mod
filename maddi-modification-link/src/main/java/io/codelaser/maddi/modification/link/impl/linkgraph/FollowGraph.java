@@ -183,7 +183,7 @@ public record FollowGraph(Graph graph) {
                     LinkNature linkNature = entry.getValue();
                     Variable to = entry.getKey();
                     Variable primaryTo = Util.primary(to);
-                    if (primaryTo == null) continue;//array expression not a variable
+                    if (primaryTo == null) continue; // defensive: 'f()[i]' is its own primary since #197
                     Variable firstRealTo = Util.firstRealVariable(to);
                     // LINKTRACE (#158): every candidate of the extraction, and why it is kept or dropped
                     if (IncrementalFixpointEngine.TRACE) {

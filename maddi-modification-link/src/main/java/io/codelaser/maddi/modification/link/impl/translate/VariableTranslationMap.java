@@ -75,7 +75,11 @@ public class VariableTranslationMap implements TranslationMap {
 
     public static TypeInfo owner(Runtime runtime, Variable v) {
         if (v instanceof FieldReference fr) return fr.fieldInfo().owner();
-        if (v instanceof DependentVariable dv) return owner(runtime, dv.arrayVariable());
+        if (v instanceof DependentVariable dv) {
+            // 'f()[i]' has no array variable (Util.primary): the array expression's type, as a variable's would be
+            return dv.arrayVariable() == null ? owner(runtime, dv.arrayExpression().parameterizedType())
+                    : owner(runtime, dv.arrayVariable());
+        }
         return owner(runtime, v.parameterizedType());
     }
 
