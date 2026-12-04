@@ -58,7 +58,8 @@ public class LinkGraph {
     private static String stringForDuplicate(Variable v) {
         if (v instanceof ReturnVariable) return "rv " + v;
         if (v instanceof ParameterInfo pi) return pi.methodInfo().name() + ":" + pi.index();
-        if (v instanceof DependentVariable dv && dv.indexVariable() != null) {
+        // 'f()[i]' has no array variable (Util.primary): it prints as itself, below
+        if (v instanceof DependentVariable dv && dv.arrayVariable() != null && dv.indexVariable() != null) {
             return stringForDuplicate(dv.arrayVariable()) + "[" + stringForDuplicate(dv.indexVariable()) + "]";
         }
         if (v instanceof FieldReference fr && fr.scopeVariable() != null) {

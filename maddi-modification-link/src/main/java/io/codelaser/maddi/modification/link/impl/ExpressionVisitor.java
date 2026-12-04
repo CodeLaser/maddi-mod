@@ -64,6 +64,8 @@ public record ExpressionVisitor(Runtime runtime,
     static final boolean NO_EXPRESSION_SCOPE_FIELD = Gate.isSet("NOEXPRSCOPEFIELD");
     // gate NOCALLRESULTFIELD: a call result its callee calls a field of the receiver is no genuine containment
     private static final boolean NO_CALL_RESULT_FIELD = Gate.isSet("NOCALLRESULTFIELD");
+    // gate NOEVALELEMENT: an array element's links are built on the element before evaluation (variableExpression)
+    private static final boolean NO_EVALUATED_ELEMENT = Gate.isSet("NOEVALELEMENT");
     // gate NOELEMENTOWNER: a modified receiver that is an element of a variable unknown here modifies nothing more
     private static final boolean NO_ELEMENT_OWNER = Gate.isSet("NOELEMENTOWNER");
     // gate NOCHAINSTRUCTURAL: a chained call does not take its receiver call's structural verdict (#114)
@@ -142,7 +144,7 @@ public record ExpressionVisitor(Runtime runtime,
                     .reduce(EMPTY, Result::merge);
             case CommaExpression ce -> ce.expressions().stream().map(e -> visit(e, variableData, stage))
                     .reduce(EMPTY, Result::merge);
-            case ArrayLength al -> visit(al.scope(), variableData, stage).moveLinksToExtra();
+            case ArrayLength al -> arrayLength(al, variableData, stage);
             case EnclosedExpression ee -> visit(ee.inner(), variableData, stage);
             case UnaryOperator uo -> unaryOperator(variableData, stage, uo);
             case GreaterThanZero gt0 -> greaterThanZero(variableData, stage, gt0);
@@ -594,6 +596,19 @@ public record ExpressionVisitor(Runtime runtime,
         return new D(map, modified, deepOnly, casts);
     }
 
+    // the length of the array as evaluated: 'a.length', not 'a'. An index 'a[a.length - 1]' evaluated to 'a[a - 1]',
+    // another variable than the element's own. Gate NOEVALELEMENT.
+    private Result arrayLength(ArrayLength al, VariableData variableData, Stage stage) {
+        Result r = visit(al.scope(), variableData, stage).moveLinksToExtra();
+        if (NO_EVALUATED_ELEMENT) return r;
+        Expression evaluated = r.getEvaluated();
+        // as for an element below: not an evaluated scope that is no array (TestArrayVariable)
+        if (evaluated == null || evaluated == al.scope() || evaluated.parameterizedType().arrays() == 0) {
+            return r.setEvaluated(al);
+        }
+        return r.setEvaluated(runtime.newArrayLengthBuilder().setSource(al.source()).setExpression(evaluated).build());
+    }
+
     private @NotNull Result variableExpression(VariableExpression ve, VariableData variableData, Stage stage) {
         Variable v = ve.variable();
         LinkedVariables extra = LinkedVariablesImpl.EMPTY;
@@ -616,7 +631,11 @@ public record ExpressionVisitor(Runtime runtime,
                 Links vLinks = new LinksImpl.Builder(newDv).add(LinkNatureImpl.IS_ELEMENT_OF, v).build();
                 extra = extra.merge(new LinkedVariablesImpl(Map.of(newDv, vLinks)));
             }
-            Links.Builder builder = new LinksImpl.Builder(ve.variable());
+            // the element as evaluated, as for a field below: 'tokens.tokens()[0]' is 'tokens.tokens[0]' once the
+            // getter is inlined. Built on the unevaluated element, 'first = tokens.tokens()[0]' linked 'first' to a
+            // variable that reaches no parameter: neither 'return first.ids' nor 'first.ids.add(x)' did
+            // (TestPrimaryOfElementOfCallResult). Gate NOEVALELEMENT.
+            Links.Builder builder = new LinksImpl.Builder(NO_EVALUATED_ELEMENT ? ve.variable() : newDv);
             Result res = new Result(builder.build(), extra).merge(rArray).merge(rIndex);
             VariableExpression newVe = dv == newDv ? ve : runtime.newVariableExpression(newDv);
             return res.setEvaluated(newVe);
