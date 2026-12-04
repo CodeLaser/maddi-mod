@@ -222,8 +222,8 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
             fromImplementations = fromImplementations.min(independentImpl);
             if (fromImplementations.isDependent()) break; // no need to try others
         }
-        // every implementation only hands the parameter on into the family: nothing ever keeps it
-        if (!anyCounted) fromImplementations = ValueImpl.IndependentImpl.INDEPENDENT_HC;
+        // every implementation only hands the parameter on into the union: nothing ever keeps it
+        if (!anyCounted) fromImplementations = INDEPENDENT;
         if (TolerantWrite.setAllowControlledOverwrite(pi.analysis(), INDEPENDENT_PARAMETER, fromImplementations, pi)) {
             DECIDE.debug("AMA: Decide independent of param {} = {}", pi, fromImplementations);
         }
@@ -500,8 +500,9 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
 
     /*
      Option C for a parameter (jenkins ProcessTree.Remote.killAll, 2026-12-04): an implementation whose parameter
-     occurs only as the argument at its own position of calls into the method's family ('proxy.killAll(model)')
-     modifies it, and keeps it, exactly as the union does: its value for the parameter is the union's own. Folded
+     occurs only as the argument at its own position of calls into the union ('proxy.killAll(model)': of the
+     abstract method, or of one overriding it) modifies it, and keeps it, exactly as the union does: its value for
+     the parameter is the union's own. Folded
      in, it fed the union the DEPENDENT default of the undecided abstract method, the union confirmed it, and the
      abstract summary tied the parameter to the receiver. Left out, the union is the minimum over the others.
      Gate NOPARAMFAMILY: fold every implementation, as before.
@@ -518,12 +519,10 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
         if (index >= implementation.parameters().size()) return false;
         ParameterInfo own = implementation.parameters().get(index);
         if (own.isVarArgs()) return false;
-        Set<MethodInfo> family = new HashSet<>(abstractMethod.overrides());
-        family.add(abstractMethod);
         // the occurrences handed on, by identity; then every occurrence must be one of them
         Set<Expression> handedOn = Collections.newSetFromMap(new IdentityHashMap<>());
         implementation.methodBody().visit(e -> {
-            if (e instanceof MethodCall mc && inFamily(mc.methodInfo(), family)
+            if (e instanceof MethodCall mc && withinUnion(mc.methodInfo(), abstractMethod)
                 && index < mc.parameterExpressions().size()
                 && mc.parameterExpressions().get(index) instanceof VariableExpression ve && ve.variable() == own) {
                 handedOn.add(ve);
@@ -540,6 +539,15 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
             return true;
         });
         return onlyHandedOn[0];
+    }
+
+    /*
+     A call whose every target is among the union's implementations: the abstract method itself, or a method that
+     overrides it. Not a method it overrides: a call to a supertype's method ('input.readFully(b)' on a DataInput in
+     an implementation of Guava's ByteArrayDataInput.readFully) dispatches to implementations outside the union.
+     */
+    private static boolean withinUnion(MethodInfo callee, MethodInfo abstractMethod) {
+        return callee == abstractMethod || callee.overrides().contains(abstractMethod);
     }
 
     private static final int OTHER = 0, THIS_FREE = 1, FAMILY = 2;

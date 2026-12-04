@@ -191,4 +191,41 @@ public class TestDelegatingUnion extends CommonTest {
         assertEquals("Tree=@Independent/unmodified Unix=@Independent/unmodified Remote=@Independent/unmodified", all);
         assertEquals("@Independent/unmodified", parameter(Z.findUniqueMethod("kill", 2), 1));
     }
+
+    @Language("java")
+    private static final String SUPERTYPE = """
+            package a.b;
+            class W {
+                interface Sink { void write(byte[] b); }
+                interface ByteSink extends Sink { @Override void write(byte[] b); }
+                static final class Wrap implements ByteSink {
+                    private final Sink out;
+                    Wrap(Sink out) { this.out = out; }
+                    @Override public void write(byte[] b) { out.write(b); }
+                }
+                static final class Keep implements Sink {
+                    private byte[] last;
+                    @Override public void write(byte[] b) { last = b; }
+                }
+            }
+            """;
+
+    /*
+     A call to a method the abstract method overrides is no call into its union: Wrap hands b to a Sink, whose
+     implementations (Keep) are outside ByteSink.write's union, and Keep keeps b (Guava's ByteArrayDataInput.readFully
+     calling DataInput.readFully, 2026-12-04).
+     */
+    @DisplayName("a parameter handed to the supertype's method is counted")
+    @Test
+    public void supertype() {
+        TypeInfo W = javaInspector.parse("a.b.W", SUPERTYPE);
+        List<Info> ao = prepWork(W);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(10).build()).analyze(ao);
+        String all = List.of("ByteSink", "Wrap").stream()
+                .map(t -> t + "=" + parameter(W.findSubType(t).findUniqueMethod("write", 1), 0).split("/")[0])
+                .reduce((a, b) -> a + " " + b).orElseThrow();
+        System.out.println("### " + all);
+        assertEquals("ByteSink=@Dependent Wrap=@Dependent", all);
+    }
 }
