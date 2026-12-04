@@ -410,4 +410,46 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
             }
         }
     }
+
+    @Language("java")
+    private static final String INPUT_TWO_PAIRS = """
+            package a.b;
+            public class E {
+                interface P1<K, V> { K k(); V v(); }
+                interface P2<S, T> { S s(); T t(); }
+                interface Quad<A, B, C, D> extends P1<A, B>, P2<C, D> { }
+                interface Same<K, V> extends P1<K, V> { }
+            }
+            """;
+
+    @DisplayName("VFIDENT=position: the containers of two supertypes, of one layout, are two positions of a subtype")
+    @Test
+    public void twoContainersOfOneLayout() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(CanonicalVirtuals.IDENT_POSITION);
+        TypeInfo e = javaInspector.parse("a.b.E", INPUT_TWO_PAIRS);
+        VirtualFieldComputer vfc = new VirtualFieldComputer(javaInspector);
+        TypeInfo quad = e.findSubType("Quad");
+        FieldInfo c1 = vfc.compute(e.findSubType("P1")).hiddenContent();
+        FieldInfo c2 = vfc.compute(e.findSubType("P2")).hiddenContent();
+        FieldInfo q1 = CanonicalVirtuals.reowned(runtime, c1, quad);
+        FieldInfo q2 = CanonicalVirtuals.reowned(runtime, c2, quad);
+        assertNotEquals(q1, q2);
+        assertEquals("§<ab>", q1.variableName());
+        assertEquals("§<cd>", q2.variableName());
+        assertEquals(q1, CanonicalVirtuals.reowned(runtime, c1, quad));
+
+        // a subtype that hands on both type parameters: the container is its own
+        TypeInfo same = e.findSubType("Same");
+        FieldInfo s1 = CanonicalVirtuals.reowned(runtime, c1, same);
+        assertEquals("§<$$>", s1.variableName());
+
+        // read from a stored summary with its slots, it is the one the analysis made
+        assertEquals(2, CanonicalVirtuals.slots(runtime, q2).size());
+        assertTrue(CanonicalVirtuals.slots(runtime, s1).isEmpty());
+        FieldInfo decoded = CanonicalVirtuals.decodedField(runtime, quad, q2.name(), q2.type(),
+                CanonicalVirtuals.slots(runtime, q2),
+                () -> VirtualFieldComputer.newFieldKeepName(runtime, q2.name(), q2.type(), quad));
+        assertEquals(q2, decoded);
+        assertNotEquals(q1, decoded);
+    }
 }

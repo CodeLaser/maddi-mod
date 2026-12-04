@@ -488,10 +488,11 @@ public class LinkCodec {
             if (info instanceof FieldInfo fi && Util.virtual(fi)) {
                 String s = "V" + fi.name();
                 // VFIDENT=position: the type parameter whose content it holds, when its type does not say it
-                TypeParameter slot = CanonicalVirtuals.slot(runtime, fi);
+                // (one), or those of a container's components (several)
+                List<TypeParameter> slots = CanonicalVirtuals.slots(runtime, fi);
                 Stream<EncodedValue> details = streamSyntheticFieldDetails(context, fi, s);
-                return slot == null ? details
-                        : Stream.concat(details, Stream.of(encodeType(context, slot.asParameterizedType())));
+                return slots.isEmpty() ? details : Stream.concat(details,
+                        slots.stream().map(slot -> encodeType(context, slot.asParameterizedType())));
             }
             if (info instanceof FieldInfo fi) {
                 int fieldIndex = fieldIndexOrNegative(fi);
@@ -633,10 +634,13 @@ public class LinkCodec {
                 // decode synthetic field (virtual, or created via makeComparableSub)
                 TypeInfo owner = currentType.typeInfo();
                 // pre, this, the type; for a virtual field under VFIDENT=position, the slot's type parameter
-                assert list.size() == pos + 2 || 'V' == type && list.size() == pos + 3;
+                assert list.size() == pos + 2 || 'V' == type && list.size() > pos + 2;
                 ParameterizedType fieldType = decodeType(context, list.get(pos + 1));
-                TypeParameter slot = list.size() == pos + 3
-                        ? decodeType(context, list.get(pos + 2)).typeParameter() : null;
+                List<TypeParameter> slot = new java.util.ArrayList<>();
+                for (int i = pos + 2; i < list.size(); i++) {
+                    TypeParameter tp = decodeType(context, list.get(i)).typeParameter();
+                    if (tp != null) slot.add(tp);
+                }
                 // a container's field is the container's own, now that the container is one object per name
                 FieldInfo own = 'V' == type && Util.isContainerType(owner) ? owner.fields().stream()
                         .filter(f -> f.name().equals(name)).findFirst().orElse(null) : null;

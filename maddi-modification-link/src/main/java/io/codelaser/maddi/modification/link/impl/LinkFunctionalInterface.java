@@ -410,7 +410,10 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
                 FieldInfo newFieldInfo = virtualFieldComputer.newField(newFieldName, newType, owner);
                 FieldReference scope = runtime.newFieldReference(newFieldInfo, frKv.scope(), newFieldInfo.type());
                 // make a slice
-                SliceFactory.FF ff = SliceFactory.findField(frK.parameterizedType(), newContainerType);
+                // VFIDENT=position: the container is the one the component was found in, by its index
+                SliceFactory.FF ff = CanonicalVirtuals.IDENT_POSITION
+                        ? new SliceFactory.FF(correspondingField.fieldInfo, correspondingField.index)
+                        : SliceFactory.findField(frK.parameterizedType(), newContainerType);
                 assert ff != null && ff.fieldInfo() != null;
                 upscaled = SliceFactory.create(runtime, scope, sliceIndex, ff.fieldInfo());
             } else if (arrays > 0) {
@@ -459,6 +462,13 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
     // untouched translation (no upscaling mapping exists)
     private static FI correspondingField(FieldReference frKv, FieldInfo sub) {
         int i = 0;
+        // the component itself, where the container has it: the first of an equal type is K's for a V of K's type
+        if (CanonicalVirtuals.IDENT_POSITION) {
+            List<FieldInfo> fields = frKv.fieldInfo().type().typeInfo().fields();
+            for (int j = 0; j < fields.size(); j++) {
+                if (fields.get(j) == sub || fields.get(j).equals(sub)) return new FI(fields.get(j), j);
+            }
+        }
         for (FieldInfo fi : frKv.fieldInfo().type().typeInfo().fields()) {
             if (fi.type().equals(sub.type())) {
                 return new FI(fi, i);

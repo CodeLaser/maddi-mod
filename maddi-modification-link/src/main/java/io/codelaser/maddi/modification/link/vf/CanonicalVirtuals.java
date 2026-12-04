@@ -107,7 +107,7 @@ public final class CanonicalVirtuals {
      (PositionIdentity): variables through the field are named by it (FieldInfo#variableName), whichever of the equal
      fields made them, so that a name never depends on which came first.
      */
-    static final boolean IDENT_POSITION = IDENT && "position".equals(System.getenv("VFIDENT"));
+    public static final boolean IDENT_POSITION = IDENT && "position".equals(System.getenv("VFIDENT"));
     private static final boolean IDENT_SHAPE = IDENT && ("shape".equals(System.getenv("VFIDENT")) || IDENT_POSITION);
     private static final boolean IDENT_SLOT = IDENT && ("slot".equals(System.getenv("VFIDENT")) || IDENT_SHAPE);
     private static final boolean IDENT_LOOSE = IDENT && ("loose".equals(System.getenv("VFIDENT")) || IDENT_SLOT);
@@ -380,6 +380,7 @@ public final class CanonicalVirtuals {
                             case 2 -> sb.append('?');
                             case 3 -> sb.append('§').append(token(base, visiting));
                             case 5 -> sb.append('*');
+                            case 6 -> sb.append('&');
                             default -> sb.append(token(base, visiting));
                         }
                         if (!parameters.isEmpty()) {
@@ -572,7 +573,29 @@ public final class CanonicalVirtuals {
             String shape = shapeName(typeId, context);
             String s = "s".repeat(arrays(typeId));
             if (tp == 0) return shape + s;
+            List<Integer> tuple = tuple(tp);
+            if (tuple != null) {
+                // a container of the type parameters of a supertype: the layout, each component with its own
+                TypeShape container = (TypeShape) sources.get(typeId);
+                if (container.kind() == 3 && sources.get(container.base()) instanceof PositionContainerKey(
+                        List<Integer> ids) && ids.size() == tuple.size()) {
+                    StringBuilder sb = new StringBuilder("<");
+                    for (int i = 0; i < ids.size(); i++) {
+                        int arrays = arrays(ids.get(i));
+                        String name = contentName(tuple.get(i), ids.get(i), context);
+                        sb.append(name, 0, name.length() - arrays).append("S".repeat(arrays));
+                    }
+                    return sb.append('>').append(s).toString();
+                }
+                return shape + s + "‹" + token(tp) + "›";
+            }
             return tpName(tp, context) + ("$".equals(shape) ? "" : shape) + s;
+        }
+
+        // the slots of a container field's components, when its slot is such a list (containerSlot); else null
+        List<Integer> tuple(int tp) {
+            return tp != 0 && sources.get(tp) instanceof TypeShape shape && shape.kind() == 6 ? shape.parameters()
+                    : null;
         }
 
         /*
@@ -735,7 +758,7 @@ public final class CanonicalVirtuals {
      */
     public static FieldInfo decodedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                                          Supplier<FieldInfo> make) {
-        return decodedField(runtime, owner, name, type, null, make);
+        return decodedField(runtime, owner, name, type, (TypeParameter) null, make);
     }
 
     /**
@@ -745,6 +768,29 @@ public final class CanonicalVirtuals {
     public static FieldInfo decodedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                                          TypeParameter slot, Supplier<FieldInfo> make) {
         return DECODED ? field(table(runtime), 'C', owner, name, type, slot, make) : make.get();
+    }
+
+    /** as {@link #decodedField}, with what {@link #slots} gave when the field was written */
+    public static FieldInfo decodedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
+                                         List<TypeParameter> slots, Supplier<FieldInfo> make) {
+        Object source = slots.isEmpty() ? null : slots.size() == 1 ? slots.getFirst() : new DecodedSlots(slots);
+        return DECODED ? field(table(runtime), 'C', owner, name, type, source, make) : make.get();
+    }
+
+    /**
+     * VFIDENT=position: what is to be written with a virtual field for its slot: nothing, the type parameter whose
+     * content it holds ({@link #slot}), or, for a container field of a supertype's type parameters, those.
+     */
+    public static List<TypeParameter> slots(Runtime runtime, FieldInfo field) {
+        if (!IDENT_POSITION) return List.of();
+        Table t = table(runtime);
+        if (t != null && field.identity() instanceof PositionIdentity p
+            && t.sources.get(p.id()) instanceof PositionFieldKey key) {
+            List<Integer> tuple = t.tuple(key.tp());
+            if (tuple != null) return tuple.stream().map(t.slotTypeParameters::get).toList();
+        }
+        TypeParameter one = slot(runtime, field);
+        return one == null ? List.of() : List.of(one);
     }
 
     /**
@@ -883,12 +929,56 @@ public final class CanonicalVirtuals {
     // the type parameter whose content a hidden-content field holds, from what it is made of (see slotOf); 0 for none
     private static int typeParameterSlot(Table t, TypeInfo owner, String name, ParameterizedType type, Object source) {
         if (owner.isSynthetic() || isModification(name, type)) return 0;
+        if (isContainer(type)) {
+            int kept = containerSlot(t, owner, type, source);
+            if (kept != 0) return kept;
+        }
         int candidate = switch (source) {
             case FieldInfo field -> slotOf(t, field);
             case TypeParameter formal -> typeParameterSlot(t, formal);
             case null, default -> typeParameterSlot(t, type);
         };
-        return onOwner(t, owner, candidate);
+        // a list of slots that is not kept counts as none
+        return onOwner(t, owner, type, t.tuple(candidate) != null ? 0 : candidate);
+    }
+
+    private static boolean isContainer(ParameterizedType type) {
+        return type.typeInfo() != null && type.typeInfo().isSynthetic();
+    }
+
+    // the slots of a container field decoded from a stored summary, as they were written (slots)
+    private record DecodedSlots(List<TypeParameter> typeParameters) {
+    }
+
+    /*
+     The slot of a container field: the list of its components' slots, when they are type parameters of the owner's
+     hierarchy and not the owner's own, one by one; else 0, and the rules for one slot hold. A type's own container
+     has one component per type parameter of the type: its components' slots are the type's own. Re-owned onto a
+     subtype they stay what they are: for 'interface Quad<A, B, C, D> extends P1<A, B>, P2<C, D>', P1's container
+     and P2's are two positions of a Quad, of one layout (review, 2026-12-04).
+     */
+    private static int containerSlot(Table t, TypeInfo owner, ParameterizedType type, Object source) {
+        List<Integer> slots = switch (source) {
+            case FieldInfo field -> componentSlots(t, field);
+            case DecodedSlots(List<TypeParameter> tps) -> tps.stream().map(tp -> typeParameterSlot(t, tp)).toList();
+            case null, default -> null;
+        };
+        if (slots == null || slots.size() != type.typeInfo().fields().size()) return 0;
+        List<Integer> own = owner.typeParameters().stream().map(tp -> typeParameterSlot(t, tp)).toList();
+        if (slots.equals(own) || !hierarchySlots(t, owner).containsAll(slots)) return 0;
+        return t.typeId(new TypeShape(6, 0, 0, null, List.copyOf(slots), 0));
+    }
+
+    // the slots of the components of a container field: those of its key, else its owner's own type parameters
+    private static List<Integer> componentSlots(Table t, FieldInfo field) {
+        if (!isContainer(field.type())) return null;
+        if (field.identity() instanceof PositionIdentity p && t.sources.get(p.id()) instanceof PositionFieldKey key) {
+            List<Integer> tuple = t.tuple(key.tp());
+            if (tuple != null) return tuple;
+        }
+        List<TypeParameter> own = field.owner().typeParameters();
+        if (own.size() != field.type().typeInfo().fields().size()) return null;
+        return own.stream().map(tp -> typeParameterSlot(t, tp)).toList();
     }
 
     /*
@@ -904,10 +994,15 @@ public final class CanonicalVirtuals {
      two positions, though SS declares no type parameter and One a single one (review, 2026-12-04). With one
      position in the hierarchy the rules above hold: there is nothing to keep apart.
      */
-    private static int onOwner(Table t, TypeInfo owner, int candidate) {
+    // (the rule for a container field's slot is containerSlot)
+    private static int onOwner(Table t, TypeInfo owner, ParameterizedType type, int candidate) {
         List<TypeParameter> own = owner.typeParameters();
-        // one of several positions the owner has through its supertypes: its own, whatever the owner declares
-        if (candidate != 0) {
+        // one of several positions the owner has through its supertypes: its own, whatever the owner declares.
+        // Not for a field typed by a method's type parameter: its owner is the type that declares the method, a
+        // home for the field and not what holds the content (Guava's CompactHashMap.KeySetView.toArray(T[]):
+        // 'toArray.§$s' and 'toArray.§t‹Iterable›s' were two, KeySetView having K's and V's position)
+        boolean home = type.typeParameter() != null && type.typeParameter().getOwner().isRight();
+        if (candidate != 0 && !home) {
             java.util.Set<Integer> slots = hierarchySlots(t, owner);
             if (slots.size() > 1 && slots.contains(candidate)) return candidate;
         }

@@ -433,7 +433,8 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
                                             subTo.parameterizedType().typeInfo());
                                     fieldTo = ff == null ? null : ff.fieldInfo();
                                 } else {
-                                    fieldTo = findField(fieldFrom.type(), subTo.parameterizedType().typeInfo());
+                                    fieldTo = findField(fieldFrom, subFrom.parameterizedType().typeInfo(),
+                                            subTo.parameterizedType().typeInfo());
                                 }
                                 if (fieldTo != null) {
                                     FieldReference subSubFrom = runtime.newFieldReference(fieldFrom,
@@ -538,14 +539,29 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
     }
 
 
-    private static FieldInfo findField(ParameterizedType fieldType, TypeInfo container) {
+    /*
+     The component of 'container' for 'fieldFrom', a component of 'from': of its type. VFIDENT=position: the n-th of
+     that type for the n-th of that type, so that two components of one type (K and V both String) are not both
+     the first.
+     */
+    private static FieldInfo findField(FieldInfo fieldFrom, TypeInfo from, TypeInfo container) {
         if (container == null) return null; // e.g. the type is a bare type parameter: no container, no fields
-        for (FieldInfo fieldInfo : container.fields()) {
-            if (fieldType.equals(fieldInfo.type())) {
-                return fieldInfo;
+        ParameterizedType fieldType = fieldFrom.type();
+        int skip = 0;
+        if (io.codelaser.maddi.modification.link.vf.CanonicalVirtuals.IDENT_POSITION) {
+            for (FieldInfo before : from.fields()) {
+                if (before == fieldFrom) break;
+                if (fieldType.equals(before.type())) ++skip;
             }
         }
-        return null;
+        FieldInfo first = null;
+        for (FieldInfo fieldInfo : container.fields()) {
+            if (fieldType.equals(fieldInfo.type())) {
+                if (first == null) first = fieldInfo;
+                if (skip-- == 0) return fieldInfo;
+            }
+        }
+        return first;
     }
 
     /*
