@@ -388,7 +388,7 @@ the rest: `unmodified` false (the element object is modified), `structurallyUnmo
 - vavr: `Match.of(Case...)`'s `cases` the same shape, not traced; `degradedAnalysisMethod` flips both ways (work
   ceiling noise).
 - Shadow bench: 37 to 36 divergences, 141 to 143 reverse (the bench's exact-count assertion fails under the gate).
-Option 1 of 2026-12-04 (hidden content by the scope's declared type) was chosen against a wrong reading of the
+Accepted (Bart, 2026-12-04). Option 1 of 2026-12-04 (hidden content by the scope's declared type) was chosen against a wrong reading of the
 Guava case; the trace shows the engine does not decide it by the held field's type there, and it is not built.
 
 ## Stage 5: what followed the name
@@ -435,6 +435,7 @@ elements (9 reflect), gated vs gated 18 (16 reflect, #195).
 | D2 | May printed virtual names change (the second `§$` of a container)                 | stage 1   | decided 2026-12-02 (Bart): a mark on repeats only, `§$~2` |
 | D3 | The table outside an analysis                                                     | stage 2   | decided 2026-12-02 (Bart): per model, `Runtime.modelLocal` |
 | D4 | The seam in `maddi`: an optional identity on a field and a type                   | stage 3   | decided 2026-12-03 (Bart): yes                        |
+| D5 | Hidden or accessible content judged by the scope's declared type (`ExpressionStack` → `Exprent`, accessible; `Object[]` → `Object`, hidden), not by the type of the field object a structure holds | when a case shows it | deferred 2026-12-04 (Bart): position makes fields of different types one variable, and any check that reads the held field's type depends on which object is held; tier 2 showed no such case (the differences were links the default lost by name, see "Tier 2"), so it is not built. Candidates: LinkFunctionalInterface, ShallowMethodLinkComputer and the analyzer's content checks read `fieldInfo().type()` |
 
 ## Risks
 
