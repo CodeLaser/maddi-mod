@@ -370,6 +370,27 @@ A stored summary writes a virtual field's slot when its type does not say it (an
 under the gate; a summary without it still reads, its field then a split, never a merge). Open: a method's type
 parameter is its own slot when no formal or source is known (a split, never a merge).
 
+**Tier 2 (Mac, 70195ce5), default against position.** Not neutral, unlike shape (Guava 4 verdict lines, fernflower 0
+at stage 4). Bisected on fernflower: the change is in the first position commit (2bc936b3), the key without the
+field's own name. Traced (MODREACH_EXPLAIN, LINKTRACE, a unit reproduction, FPDUMP_STRUCT): position merges two
+views of one content that the default kept apart by name, and the links between them come back. A for-each over
+`Object... elements` linked its copy as `§ts` and the element as `§$s`, two variables: the modification of the
+cast element never reached `elements`. Under position `c ∈ 0:elements` holds and the engine's own rule (#25) does
+the rest: `unmodified` false (the element object is modified), `structurallyUnmodified` true (hidden content only).
+- Guava: 40 parameters `unmodified` true to false, structural unchanged (the case above, through
+  `Sets.CartesianSet.$0.get`'s lazy `asList` cache and `Table.Cell.getRowKey`); 25 `@Independent` to
+  `@Independent(hc=true)`; structural, outside common.reflect (#195): `Streams.concat(DoubleStream...)` (a terminal
+  `spliterator()` on each element) and `AbstractCompositeHashFunction.fromHashers`/`makeHash(Hasher[])` (`putX`,
+  `hash()` on each element), modifications the default lost.
+- fernflower: `ExpressionStack.copy()` modifies its `Exprent` elements (`expr.copy()` is modifying: the copy shares
+  `genericArgs`, which `inferExprType` clears); the default saw them as `ListStack`'s `§ts`, hidden. `ListStack.copy()`
+  and two others follow through overriding.
+- vavr: `Match.of(Case...)`'s `cases` the same shape, not traced; `degradedAnalysisMethod` flips both ways (work
+  ceiling noise).
+- Shadow bench: 37 to 36 divergences, 141 to 143 reverse (the bench's exact-count assertion fails under the gate).
+Option 1 of 2026-12-04 (hidden content by the scope's declared type) was chosen against a wrong reading of the
+Guava case; the trace shows the engine does not decide it by the held field's type there, and it is not built.
+
 ## Stage 5: what followed the name
 
 1. Sorts by name (six sites in the link module, among them `Graph`, `FollowGraph`, `WitnessIndex`): a tie-break on
