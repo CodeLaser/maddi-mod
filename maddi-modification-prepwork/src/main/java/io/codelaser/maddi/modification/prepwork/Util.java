@@ -835,6 +835,17 @@ public class Util {
         return simpleName(variable, Set.of());
     }
 
+    /*
+     A field reference whose scope is no variable (a call's result, 's.holder(key).items') is printed with the scope's
+     position, as an object creation is ('oc:12-5'): two reads of the same expression are two calls, two variables, and
+     they print apart (CodeLaser/maddi-mod#198). Equality already tells them apart: the name of such a scope holds its
+     position (FieldReferenceImpl.computeFqn).
+     */
+    public static String nonVariableScope(FieldReference fr) {
+        String scope = fr.scope().toString();
+        return fr.scope().source() == null ? scope : scope + "@" + fr.scope().source().compact();
+    }
+
     public static String simpleName(Variable variable, Set<Variable> modified) {
         assert modified != null;
         assert variable != null;
@@ -845,7 +856,7 @@ public class Util {
                 boolean frModified = modified.contains(fr);
                 String scope = fr.scopeVariable() != null
                         ? simpleName(fr.scopeVariable(), frModified ? Set.of() : modified)
-                        : fr.scope().toString();
+                        : nonVariableScope(fr);
                 yield scope + "." + fr.fieldInfo().variableName() + (frModified ? "*" : "");
             }
             case DependentVariable dv -> {

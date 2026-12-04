@@ -62,7 +62,7 @@ public class TestCallResultFieldOfReceiver extends CommonTest {
                 static void viaField(Node parent) { Wrapper w = parent.wrapper; w.x = 1; }
                 static void viaDirect(Node parent) { Wrapper w = parent.direct(); w.x = 1; }
                 static void viaOfParent(Node parent) { Wrapper w = parent.ofParent(); w.x = 1; }
-                static void viaChain(Node parent) { parent.getWrapper().x = 1; }
+                static void viaChain(Node parent) { parent.getWrapper()@22-41.x = 1; }
                 static void viaCall(Node parent) { parent.getWrapper().set(1); }
                 static void viaLocalCall(Node parent) { Wrapper w = parent.getWrapper(); w.set(1); }
                 static class Holder {
@@ -117,7 +117,7 @@ public class TestCallResultFieldOfReceiver extends CommonTest {
         // was 'MOD[]' each (gate NOCALLRESULTFIELD): the containment filter dropped 'w ≺ 0:parent', as it drops an
         // accessor copy's
         assertEquals("[-] --> -  MOD[a.b.C.viaLoop(a.b.C.Node):0:parent]", mlv("viaLoop"));
-        assertEquals("[0:parent*.parent≻parent.getWrapper().x,0:parent*≻parent.getWrapper().x] --> -"
+        assertEquals("[0:parent*.parent≻parent.getWrapper()@22-41.x,0:parent*≻parent.getWrapper()@22-41.x] --> -"
                      + "  MOD[a.b.C.viaChain(a.b.C.Node):0:parent]", mlv("viaChain"));
         assertEquals("[-] --> -  MOD[a.b.C.viaCall(a.b.C.Node):0:parent]", mlv("viaCall"));
         assertEquals("[-] --> -  MOD[a.b.C.viaLocalCall(a.b.C.Node):0:parent]", mlv("viaLocalCall"));
