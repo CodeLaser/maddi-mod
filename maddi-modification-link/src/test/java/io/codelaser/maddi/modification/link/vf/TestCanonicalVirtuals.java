@@ -358,10 +358,10 @@ public class TestCanonicalVirtuals extends CommonTest {
         assertEquals("§k", k.variableName());
         assertEquals("§k", kAsString.variableName());
         assertEquals("§k", concrete.variableName(), "K's position");
-        assertEquals("§$s", concretes.variableName());
+        assertEquals("§ks", concretes.variableName());
         assertEquals("§m", m.variableName());
         assertEquals("§mK", mK.variableName());
-        assertEquals("§<$>", inContainer.variableName());
+        assertEquals("§k<$>", inContainer.variableName());
         assertEquals("§$", container.fields().getFirst().variableName());
 
         var scope = runtime.newVariableExpression(runtime.newLocalVariable("v", g.asParameterizedType()));
