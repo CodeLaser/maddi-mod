@@ -1368,7 +1368,7 @@ final class MethodWalker {
         }
         Object node = nodes.node(mi, scope, primary);
         if (node != null) graph.addEdge(node, site);
-        sourcesOf(mi, scope, primary, links, site, unwrapped);
+        sourcesOf(mi, scope, primary, links, site, unwrapped, false);
     }
     private static final Switches.Gate RETURN_NULL_LITERALS_OFF = Switches.gate("NORETURNNULLLITERALS");
 
@@ -1489,8 +1489,10 @@ final class MethodWalker {
             callResultArgument(unwrappedArgument, pi);
             return;
         }
-        if (nonNullCallArgument(unwrappedArgument)) return;
+        // the value carries no null, its content may: 'invokeInternal(receiver, checkNotNull(args))' (guava Invokable)
+        boolean nonNullValue = nonNullCallArgument(unwrappedArgument);
         if (list == null || i >= list.list().size()) {
+            if (nonNullValue) return;
             // no argument links ('super(attributes)', 'this(...)' carry none): each value the argument may take, its
             // own node; a null branch seeds ('this(r, text == null ? null : AiMessage.from(text), …)', langchain4j
             // OutputGuardrailResult, whose translated SUCCESS threw an NPE when this was dropped)
@@ -1510,17 +1512,24 @@ final class MethodWalker {
         Links links = list.list().get(i);
         Variable primary = links.primary();
         if (primary == null) {
-            callResultArgument(unwrappedArgument, pi);
+            if (!nonNullValue) callResultArgument(unwrappedArgument, pi);
             return;
         }
         if (isNullMarker(primary)) {
-            nullMarker(mi, primary, pi, "null argument in " + mi.fullyQualifiedName(), unwrappedArgument);
+            if (!nonNullValue) nullMarker(mi, primary, pi, "null argument in " + mi.fullyQualifiedName(), unwrappedArgument);
             return;
         }
         Object node = this.nodes.node(mi, scope, primary);
-        if (node != null) graph.addEdge(node, pi);
+        if (node != null) valueOrContent(node, pi, nonNullValue);
         // an intermediate (or a local assigned in this very statement): its sources, in the argument's own links
-        sourcesOf(mi, scope, primary, links, pi, unwrappedArgument);
+        sourcesOf(mi, scope, primary, links, pi, unwrappedArgument, nonNullValue);
+    }
+
+    // a value known non-null ties only its content slots, as M4 does for a variable ('an array known non-null: its
+    // elements still flow')
+    private void valueOrContent(Object node, Object pi, boolean nonNullValue) {
+        if (nonNullValue) graph.flows.add(List.of(node, pi));
+        else graph.addEdge(node, pi);
     }
 
     /*
@@ -1635,15 +1644,19 @@ final class MethodWalker {
                && nonNullReturning.containsAll(index.implementations.getOrDefault(callee, List.of()));
     }
 
-    private void sourcesOf(MethodInfo mi, Scope scope, Variable primary, Links links, Object pi, Expression value) {
+    private void sourcesOf(MethodInfo mi, Scope scope, Variable primary, Links links, Object pi, Expression value,
+                           boolean nonNullValue) {
         for (Link link : links) {
             if (!link.from().equals(primary)) continue;
             if (!(link.linkNature().isIdenticalTo() || link.linkNature().isAssignedFrom())) continue;
             if (isNullMarker(link.to())) {
-                nullMarker(mi, link.to(), pi,
-                        "null argument (via " + primary.simpleName() + ") in " + mi.fullyQualifiedName(), value);
+                if (!nonNullValue) {
+                    nullMarker(mi, link.to(), pi,
+                            "null argument (via " + primary.simpleName() + ") in " + mi.fullyQualifiedName(), value);
+                }
             } else {
-                graph.addEdge(nodes.node(mi, scope, link.to()), pi);
+                Object node = nodes.node(mi, scope, link.to());
+                if (node != null) valueOrContent(node, pi, nonNullValue);
             }
         }
     }

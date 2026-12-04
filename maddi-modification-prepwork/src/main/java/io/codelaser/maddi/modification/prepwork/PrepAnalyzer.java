@@ -391,6 +391,26 @@ public class PrepAnalyzer {
         return true;
     }
 
+    /**
+     * Removes what prep wrote to {@code primaryType}: {@code VARIABLE_DATA}, the {@link #PREPPED} marker and the other
+     * intrinsic properties that a rewire may carry. It covers the type, its nested types, its methods, parameters,
+     * fields and field initializers, the statements of every body, and the anonymous, local and lambda types declared
+     * in them (CodeLaser/maddi-mod#199).
+     * <p>
+     * For a caller that keeps the source types of a transform reachable after their rewire, for example to map
+     * results back to the original code: a transform's rewire does not carry this data (see
+     * {@code InfoMapView#carryIntrinsic}), so the prep of the rewired types computes it a second time. Release the
+     * sources after {@code rewireAll()} and before that prep, and only one copy is ever alive. The marker leaves with
+     * the data, so a released type is never "prepped" without it: a later prep over it prepares it again, as the
+     * re-prep after a getter/setter change does. Copies a partial re-parse carried onto rewired types are separate
+     * objects and stay intact.
+     * <p>
+     * Not thread-safe with respect to a prep or an analysis running over the same types.
+     */
+    public static void releasePrep(TypeInfo primaryType) {
+        clearCarriedPrep(primaryType);
+    }
+
     // what the carry brought: every intrinsic, carried property, on everything the type's prep writes to
     private static void clearCarriedPrep(TypeInfo primaryType) {
         primaryType.recursiveSubTypeStream().forEach(PrepAnalyzer::clearType);

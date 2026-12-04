@@ -108,6 +108,33 @@ public class TestWholeObjectNull extends NullabilityFixtures {
         assertEquals("T?[]", verdict(verdicts, "cleared()"), verdicts);
     }
 
+    // guava Invokable.invoke: 'invokeInternal(receiver, checkNotNull(args))'. The call returns non-null, but it is the
+    // same array: its elements still carry the nulls of an array created without them (NullPointerTester's
+    // 'new Object[n]' with one position left empty)
+    @Language("java")
+    private static final String NON_NULL_CALL_CONTENT = """
+            package a.b;
+            abstract class I {
+              static <T> T check(T t) { if (t == null) throw new NullPointerException(); return t; }
+              final Object invoke(Object... args) { return invokeInternal(check(args)); }
+              abstract Object invokeInternal(Object[] args);
+              static final class M extends I {
+                Object invokeInternal(Object[] args) { return args.length; }
+              }
+              static Object test(I i, int n) {
+                Object[] params = new Object[n];
+                return i.invoke(params);
+              }
+            }
+            """;
+
+    @Test
+    public void nonNullCallKeepsContent() {
+        Report report = run("a.b.I", NON_NULL_CALL_CONTENT);
+        String verdicts = verdicts(report);
+        assertEquals("Object?[]", verdict(verdicts, "invokeInternal(0:args)"), verdicts + "\n" + explain(report));
+    }
+
     private static String verdict(String verdicts, String name) {
         return verdicts.lines().filter(l -> l.startsWith(name + ": ")).findFirst().orElseThrow()
                 .substring(name.length() + 2);
