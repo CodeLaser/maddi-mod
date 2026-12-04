@@ -522,7 +522,7 @@ public final class CanonicalVirtuals {
                 if (fi.identity() == null) {
                     String name = eq instanceof PositionFieldKey(int owner, char slot, String own, int tp, int typeId)
                             ? switch (slot) {
-                        case 'H' -> VirtualFieldComputer.VF_CHAR + contentName(tp, typeId, owner);
+                        case 'H' -> VirtualFieldComputer.VF_CHAR + contentName(tp, typeId, fi.owner());
                         default -> own;
                     } : fi.name();
                     fi.setIdentity(new PositionIdentity(id, token, name));
@@ -532,7 +532,7 @@ public final class CanonicalVirtuals {
                 List<FieldInfo> fields = ti.fields();
                 PositionContainerKey key = eq instanceof PositionContainerKey k && k.typeIds().size() == fields.size()
                         ? k : null;
-                int context = key == null ? 0 : contextOf(ti);
+                TypeInfo context = key == null ? null : contextOf(ti);
                 java.util.Map<String, Integer> seen = new java.util.HashMap<>();
                 for (int i = 0; i < fields.size(); i++) {
                     FieldInfo field = fields.get(i);
@@ -554,32 +554,47 @@ public final class CanonicalVirtuals {
         }
 
         // the type a container's type parameters belong to, as a rule: the one it is enclosed in
-        private int contextOf(TypeInfo container) {
+        private static TypeInfo contextOf(TypeInfo container) {
             var enclosing = container.compilationUnitOrEnclosingType();
-            return enclosing.isRight() ? infoId(enclosing.getRight()) : 0;
+            return enclosing.isRight() ? enclosing.getRight() : null;
         }
 
         // a type parameter and a shape, with its arrays as 's', as a name (without the '§')
-        private String contentName(int tp, int typeId, int context) {
+        private String contentName(int tp, int typeId, TypeInfo context) {
             String shape = shapeName(typeId, context);
             String s = "s".repeat(arrays(typeId));
             if (tp == 0) return shape + s;
             return tpName(tp, context) + ("$".equals(shape) ? "" : shape) + s;
         }
 
-        private String tpName(int tp, int context) {
-            TypeParameter typeParameter = slotTypeParameters.get(tp);
-            TypeShape shape = (TypeShape) sources.get(tp);
-            if (typeParameter == null) return "?" + token(tp);
-            String simple = typeParameter.simpleName();
+        /*
+         a type parameter (a root) by the name of the context's own type parameter that has it as its root; else by its
+         own name and owner
+         */
+        private String tpName(int tp, TypeInfo context) {
+            TypeParameter rootTp = slotTypeParameters.get(tp);
+            if (rootTp == null) return "?" + token(tp);
+            TypeParameter typeParameter = rootTp;
+            boolean own = false;
+            if (context != null) {
+                for (TypeParameter candidate : context.typeParameters()) {
+                    if (root(this, candidate) == rootTp) {
+                        typeParameter = candidate;
+                        own = true;
+                        break;
+                    }
+                }
+            }
+            TypeParameter named = typeParameter;
+            String simple = named.simpleName();
             String lower = VirtualFieldComputer.hiddenContentBaseName(simple);
-            List<TypeParameter> siblings = typeParameter.getOwner().isLeft()
-                    ? typeParameter.getOwner().getLeft().typeParameters()
-                    : typeParameter.getOwner().getRight().typeParameters();
-            boolean clash = siblings.stream().anyMatch(other -> other != typeParameter
+            List<TypeParameter> siblings = named.getOwner().isLeft()
+                    ? named.getOwner().getLeft().typeParameters()
+                    : named.getOwner().getRight().typeParameters();
+            boolean clash = siblings.stream().anyMatch(other -> other != named
                     && VirtualFieldComputer.hiddenContentBaseName(other.simpleName()).equals(lower));
-            String own = clash ? simple : lower;
-            return shape.base() == context ? own : own + "‹" + token(shape.base()) + "›";
+            String name = clash ? simple : lower;
+            return own ? name : name + "‹" + token(((TypeShape) sources.get(tp)).base()) + "›";
         }
 
         private int arrays(int typeId) {
@@ -587,7 +602,7 @@ public final class CanonicalVirtuals {
         }
 
         // a shape without its arrays: '$', or '<' the components' names, each with an 'S' per array, '>'
-        private String shapeName(int typeId, int context) {
+        private String shapeName(int typeId, TypeInfo context) {
             TypeShape shape = (TypeShape) sources.get(typeId);
             if (shape.kind() != 3
                 || !(sources.get(shape.base()) instanceof PositionContainerKey(List<Integer> ids))) {
@@ -852,7 +867,9 @@ public final class CanonicalVirtuals {
         return type.typeParameter() == null ? 0 : typeParameterSlot(t, type.typeParameter());
     }
 
-    private static int typeParameterSlot(Table t, TypeParameter tp) {
+    // by its root (see root): Collection's E and List's E are one position of a List, its elements
+    private static int typeParameterSlot(Table t, TypeParameter declared) {
+        TypeParameter tp = root(t, declared);
         int owner = tp.getOwner().isLeft() ? t.infoId(tp.getOwner().getLeft())
                 : t.methodId(tp.getOwner().getRight().fullyQualifiedName());
         int id = t.typeId(new TypeShape(1, owner, tp.getIndex(), null, List.of(), 0));
