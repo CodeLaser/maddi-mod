@@ -843,11 +843,27 @@ public final class CanonicalVirtuals {
     // the type parameter whose content a hidden-content field holds, from what it is made of (see slotOf); 0 for none
     private static int typeParameterSlot(Table t, TypeInfo owner, String name, ParameterizedType type, Object source) {
         if (owner.isSynthetic() || isModification(name, type)) return 0;
-        return switch (source) {
+        int candidate = switch (source) {
             case FieldInfo field -> slotOf(t, field);
             case TypeParameter formal -> typeParameterSlot(t, formal);
             case null, default -> typeParameterSlot(t, type);
         };
+        return onOwner(t, owner, candidate);
+    }
+
+    /*
+     A position is the owner's: a slot taken from a field of another owner (a translation that moves Optional's T
+     content onto the List it holds) is one of the owner's own type parameters, or, when the owner has exactly one,
+     that one, as a computed field of that owner has it (TestSupplier: 'xList.§es' and 'xList.§t‹Optional›s' were
+     one list's elements). An owner of several keeps the slot it was given: which of them it is, is not known.
+     */
+    private static int onOwner(Table t, TypeInfo owner, int candidate) {
+        List<TypeParameter> own = owner.typeParameters();
+        if (own.isEmpty()) return candidate;
+        for (TypeParameter tp : own) {
+            if (typeParameterSlot(t, tp) == candidate) return candidate;
+        }
+        return own.size() == 1 ? typeParameterSlot(t, own.getFirst()) : candidate;
     }
 
     /*

@@ -347,7 +347,7 @@ public class TestCanonicalVirtuals extends CommonTest {
 
         assertNotSame(k, kAsString);
         assertEquals(k, kAsString, "K's content, seen as K or, translated, as String");
-        assertNotEquals(k, concrete, "a String content that is not K's");
+        assertEquals(k, concrete, "G has one type parameter: all its content is K's");
         assertNotEquals(m, mK, "the modification of the K[] is not that of the object");
         assertNotEquals(k, m);
         assertNotEquals(concrete, concretes, "another shape");
