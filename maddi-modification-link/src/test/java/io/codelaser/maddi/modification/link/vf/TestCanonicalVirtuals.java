@@ -49,6 +49,7 @@ public class TestCanonicalVirtuals extends CommonTest {
                 static class C extends P { String s; }
                 static class D extends C { }
                 static class G<K> { K k; }
+                static class H<P, R> { P p; R r; }
             }
             """;
 
@@ -100,7 +101,7 @@ public class TestCanonicalVirtuals extends CommonTest {
         try {
             FieldInfo computed = CanonicalVirtuals.field(runtime, d, "§x", string,
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, "§x", string, d));
-            FieldInfo translated = CanonicalVirtuals.translatedField(runtime, d, "§x", string,
+            FieldInfo translated = CanonicalVirtuals.translatedField(runtime, d, "§x", string, null,
                     () -> VirtualFieldComputer.newTranslatedField(runtime, "§x", string, d));
             assertSame(computed, translated);
         } finally {
@@ -332,6 +333,8 @@ public class TestCanonicalVirtuals extends CommonTest {
         ParameterizedType atomic = javaInspector.compiledTypesManager()
                 .type(java.util.concurrent.atomic.AtomicBoolean.class).asParameterizedType();
         FieldInfo k = field(g, "§k", kType);
+        FieldInfo kAsString = CanonicalVirtuals.translatedField(runtime, g, "§$", string, k,
+                () -> VirtualFieldComputer.newTranslatedField(runtime, "§$", string, g));
         FieldInfo concrete = field(g, "§$", string);
         FieldInfo concretes = field(g, "§$s", string.copyWithArrays(1));
         FieldInfo m = field(g, "§m", atomic);
@@ -342,28 +345,55 @@ public class TestCanonicalVirtuals extends CommonTest {
                 () -> VirtualFieldComputer.makeComputedContainer(runtime, g, "K", List.of(kField)));
         FieldInfo inContainer = field(g, "§k", runtime.newParameterizedType(container, 0));
 
-        assertNotSame(k, concrete);
-        assertEquals(k, concrete, "one hidden content, seen as K or as String");
-        assertEquals(m, mK, "one modification");
+        assertNotSame(k, kAsString);
+        assertEquals(k, kAsString, "K's content, seen as K or, translated, as String");
+        assertNotEquals(k, concrete, "a String content that is not K's");
+        assertNotEquals(m, mK, "the modification of the K[] is not that of the object");
         assertNotEquals(k, m);
-        assertNotEquals(k, concretes, "another shape");
-        assertNotEquals(k, onD, "another owner");
-        assertNotEquals(k, inContainer, "a container is another shape");
-        assertEquals("§$", k.variableName());
-        assertEquals("§k", k.name(), "the field keeps its own name");
+        assertNotEquals(concrete, concretes, "another shape");
+        assertNotEquals(concrete, onD, "another owner");
+        assertNotEquals(concrete, inContainer, "a container is another shape");
+        assertEquals("§k", k.variableName());
+        assertEquals("§k", kAsString.variableName());
+        assertEquals("§$", concrete.variableName());
         assertEquals("§$s", concretes.variableName());
-        assertEquals("§m", mK.variableName());
+        assertEquals("§m", m.variableName());
+        assertEquals("§mK", mK.variableName());
         assertEquals("§<$>", inContainer.variableName());
         assertEquals("§$", container.fields().getFirst().variableName());
 
         var scope = runtime.newVariableExpression(runtime.newLocalVariable("v", g.asParameterizedType()));
         var vk = runtime.newFieldReference(k, scope, k.type());
-        var vConcrete = runtime.newFieldReference(concrete, scope, concrete.type());
-        assertEquals(vk, vConcrete);
-        assertEquals(vk.hashCode(), vConcrete.hashCode());
-        assertEquals(vk.fullyQualifiedName(), vConcrete.fullyQualifiedName(), "one name, whichever is kept");
-        assertEquals(0, CanonicalVirtuals.VARIABLE_ORDER.compare(vk, vConcrete));
-        assertEquals("v.§$", vk.toString());
+        var vkAsString = runtime.newFieldReference(kAsString, scope, kAsString.type());
+        assertEquals(vk, vkAsString);
+        assertEquals(vk.hashCode(), vkAsString.hashCode());
+        assertEquals(vk.fullyQualifiedName(), vkAsString.fullyQualifiedName(), "one name, whichever is kept");
+        assertEquals(0, CanonicalVirtuals.VARIABLE_ORDER.compare(vk, vkAsString));
+        assertEquals("v.§k", vk.toString());
+    }
+
+    @DisplayName("VFIDENT=position: the contents of two type parameters stay two, also when both are bound to String")
+    @Test
+    public void positionKeepsTypeParametersApart() {
+        assumeTrue(CanonicalVirtuals.IDENT_POSITION);
+        TypeInfo h = type(parse(), "H");
+        ParameterizedType string = runtime.stringParameterizedType();
+        FieldInfo p = field(h, "§p", h.typeParameters().get(0).asParameterizedType());
+        FieldInfo r = field(h, "§r", h.typeParameters().get(1).asParameterizedType());
+        FieldInfo pString = CanonicalVirtuals.translatedField(runtime, h, "§$", string, p,
+                () -> VirtualFieldComputer.newTranslatedField(runtime, "§$", string, h));
+        FieldInfo rString = CanonicalVirtuals.translatedField(runtime, h, "§$", string, r,
+                () -> VirtualFieldComputer.newTranslatedField(runtime, "§$", string, h));
+        assertNotEquals(p, r);
+        assertNotEquals(pString, rString, "P and R both bound to String");
+        assertEquals(p, pString);
+        assertEquals(r, rString);
+        assertEquals("§p", pString.variableName());
+        assertEquals("§r", rString.variableName());
+        // the varargs downgrade translates a translated field: the type parameter goes along
+        FieldInfo rStrings = CanonicalVirtuals.translatedField(runtime, h, "§$s", string.copyWithArrays(1), rString,
+                () -> VirtualFieldComputer.newTranslatedField(runtime, "§$s", string.copyWithArrays(1), h));
+        assertEquals("§rs", rStrings.variableName());
     }
 
     private FieldInfo field(TypeInfo owner, String name, ParameterizedType type) {

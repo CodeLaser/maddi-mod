@@ -316,7 +316,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
             String nameOneFewerS = simpleName.substring(0, simpleName.length() - 1);
             if (from instanceof FieldReference fr) {
                 FieldInfo fi = CanonicalVirtuals.translatedField(runtime, fr.fieldInfo().owner(), nameOneFewerS, newType,
-                        () -> VirtualFieldComputer.newTranslatedField(runtime, nameOneFewerS, newType,
+                        fr.fieldInfo(), () -> VirtualFieldComputer.newTranslatedField(runtime, nameOneFewerS, newType,
                                 fr.fieldInfo().owner()));
                 return runtime.newFieldReference(fi, fr.scope(), newType);
             }

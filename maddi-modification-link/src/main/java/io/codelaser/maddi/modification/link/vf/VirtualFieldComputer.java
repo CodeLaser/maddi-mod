@@ -265,7 +265,7 @@ public class VirtualFieldComputer {
             FieldInfo hc = first.virtualFields.hiddenContent();
             if (hc != null) {
                 hiddenContent = newField(hc.name() + "s".repeat(extraMultiplicity),
-                        hc.type().copyWithArrays(hc.type().arrays() + extraMultiplicity), typeInfo);
+                        hc.type().copyWithArrays(hc.type().arrays() + extraMultiplicity), typeInfo, formal(typeInfo));
             } else {
                 // The type argument has no hidden content of its own. When it is a CONCRETE, deeply @Immutable type
                 // (e.g. String, Long) it is still the reachable content of this container, so carry it as a
@@ -280,7 +280,7 @@ public class VirtualFieldComputer {
                         ValueImpl.ImmutableImpl.MUTABLE).isImmutable();
                 hiddenContent = concreteImmutable
                         ? newField("$" + "s".repeat(extraMultiplicity),
-                        element.copyWithArrays(element.arrays() + extraMultiplicity), typeInfo)
+                        element.copyWithArrays(element.arrays() + extraMultiplicity), typeInfo, formal(typeInfo))
                         : null;
             }
         }
@@ -631,6 +631,19 @@ public class VirtualFieldComputer {
         // one virtual field per owner, name and type (CanonicalVirtuals)
         String cleanName = VF_CHAR + name.replace(VF_CHAR, "");
         return CanonicalVirtuals.field(runtime, owner, cleanName, type, () -> newFieldKeepName(runtime, cleanName, type, owner));
+    }
+
+    // the content of a formal type parameter of its owner: the elements of an Iterable<T> are Iterable's E's
+    private FieldInfo newField(String name, ParameterizedType type, TypeInfo owner, TypeParameter formal) {
+        String cleanName = VF_CHAR + name.replace(VF_CHAR, "");
+        return CanonicalVirtuals.field(runtime, owner, cleanName, type, formal,
+                () -> newFieldKeepName(runtime, cleanName, type, owner));
+    }
+
+    // the one type parameter of a type whose content a single-parameter hidden content is; none for another type
+    private static TypeParameter formal(TypeInfo typeInfo) {
+        List<TypeParameter> tps = typeInfo.typeParameters();
+        return tps.size() == 1 ? tps.getFirst() : null;
     }
 
     public static FieldInfo newField(Runtime runtime, String name, ParameterizedType type, TypeInfo owner) {

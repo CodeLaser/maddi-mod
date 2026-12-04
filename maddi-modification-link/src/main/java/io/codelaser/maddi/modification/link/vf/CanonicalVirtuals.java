@@ -278,12 +278,18 @@ public final class CanonicalVirtuals {
 
     /*
      VFIDENT=position: a virtual field by its owner, its slot ('M' the modification, 'H' the hidden content; 'N' a
-     field of a synthetic owner, which keeps its name) and its shape (equalityTypeId)
+     field of a synthetic owner, which keeps its name), the type parameter whose content it holds (tp, a TypeShape
+     number, 0 for none: P's and R's content on one owner are two positions, whatever they are bound to) and its shape
+     (equalityTypeId). The modification of an array of a type parameter ('§mT') keeps its name: it is not '§m'.
      */
-    private record PositionFieldKey(int owner, char slot, String name, int typeId) {
+    private record PositionFieldKey(int owner, char slot, String name, int tp, int typeId) {
     }
 
-    // VFIDENT=position: a container by its layout, the shapes of its components
+    /*
+     VFIDENT=position: a container by its layout, the shapes of its components. A component's index is its position:
+     the index of the type parameter of the type whose content the container is, also for a translated container,
+     which keeps the components in the order of the one it translates.
+     */
     private record PositionContainerKey(List<Integer> typeIds) {
     }
 
@@ -386,9 +392,9 @@ public final class CanonicalVirtuals {
                     }
                     case EqualityFieldKey(int owner, String name, int typeId) ->
                             token(owner, visiting) + "." + name + ":" + token(typeId, visiting);
-                    case PositionFieldKey(int owner, char slot, String name, int typeId) ->
-                            token(owner, visiting) + "." + slot + (name == null ? "" : name) + ":"
-                            + token(typeId, visiting);
+                    case PositionFieldKey(int owner, char slot, String name, int tp, int typeId) ->
+                            token(owner, visiting) + "." + slot + (name == null ? "" : name)
+                            + (tp == 0 ? "" : "@" + token(tp, visiting)) + ":" + token(typeId, visiting);
                     case PositionContainerKey(List<Integer> typeIds) -> {
                         StringBuilder sb = new StringBuilder("{");
                         for (int i = 0; i < typeIds.size(); i++) {
@@ -421,6 +427,8 @@ public final class CanonicalVirtuals {
         final Map<Id, Integer> containerEqualityIds = new ConcurrentHashMap<>();
         // VFCANON: a re-owned real field, to the declaration it was made from
         final Map<Id, FieldInfo> declarations = new ConcurrentHashMap<>();
+        // VFIDENT=position: the type parameter of each tp number (PositionFieldKey.tp), for its name
+        final Map<Integer, TypeParameter> slotTypeParameters = new ConcurrentHashMap<>();
 
         void clear() {
             cache.clear();
@@ -433,6 +441,7 @@ public final class CanonicalVirtuals {
             equalityIds.clear();
             containerEqualityIds.clear();
             declarations.clear();
+            slotTypeParameters.clear();
             while (queue.poll() != null) {
                 // drained: the entries they belonged to are gone
             }
@@ -499,19 +508,21 @@ public final class CanonicalVirtuals {
         }
 
         /*
-         VFIDENT=position: the name of a position, from its key alone: '§m' for the modification; for hidden content
-         '§', its shape and an 's' per array, a shape being '$' for a type that is no container and '<' the shapes of
-         its components '>' for a container, a component's arrays written 'S' (Map's '§<$$>s', a list of String
-         arrays' '§$ss'). A component is named by its shape too, with the repeat mark for the second and later of one
-         shape ('§$', '§$~2').
+         VFIDENT=position: the name of a position, from its key alone: the modification's own ('§m', '§mT'); for hidden
+         content '§', the type parameter whose content it is, its shape and an 's' per array. The type parameter is
+         written as a computed field writes it ('p', 'r'; exactly as declared when two of one owner lower-case alike)
+         when it is one of the field's owner (of a container's enclosing type), else that and its owner in '‹›'; a
+         shape is '$' for a type that is no container and '<' its components '>' for a container, a component's arrays
+         written 'S', its shape left out when it has a type parameter and is no container (Map's '§<kv>s', a list of
+         String arrays' '§$ss', P's content '§p'). A component is named so too, with the repeat mark for the second
+         and later of one name ('§$', '§$~2'). Two positions of one owner never share a name.
          */
         private void givePositionIdentity(Object made, int id, String token, Object eq) {
             if (made instanceof FieldInfo fi) {
                 if (fi.identity() == null) {
-                    String name = eq instanceof PositionFieldKey(int _, char slot, String own, int typeId)
+                    String name = eq instanceof PositionFieldKey(int owner, char slot, String own, int tp, int typeId)
                             ? switch (slot) {
-                        case 'M' -> VirtualFieldComputer.VF_CHAR + "m";
-                        case 'H' -> VirtualFieldComputer.VF_CHAR + shapeName(typeId) + "s".repeat(arrays(typeId));
+                        case 'H' -> VirtualFieldComputer.VF_CHAR + contentName(tp, typeId, owner);
                         default -> own;
                     } : fi.name();
                     fi.setIdentity(new PositionIdentity(id, token, name));
@@ -519,38 +530,76 @@ public final class CanonicalVirtuals {
             } else if (made instanceof TypeInfo ti && ti.identity() == null) {
                 ti.setIdentity(new VirtualIdentity(id, token));
                 List<FieldInfo> fields = ti.fields();
-                List<Integer> typeIds = eq instanceof PositionContainerKey(List<Integer> ids)
-                                        && ids.size() == fields.size() ? ids : null;
+                PositionContainerKey key = eq instanceof PositionContainerKey k && k.typeIds().size() == fields.size()
+                        ? k : null;
+                int context = key == null ? 0 : contextOf(ti);
                 java.util.Map<String, Integer> seen = new java.util.HashMap<>();
                 for (int i = 0; i < fields.size(); i++) {
                     FieldInfo field = fields.get(i);
                     if (field.identity() != null) continue;
                     String name;
-                    if (typeIds == null) {
+                    if (key == null) {
                         name = field.name();
                     } else {
-                        String base = VirtualFieldComputer.VF_CHAR + shapeName(typeIds.get(i));
-                        int count = seen.merge(base, 1, Integer::sum);
-                        name = (count == 1 ? base : base + VirtualFieldComputer.VF_REPEAT + count)
-                               + "s".repeat(arrays(typeIds.get(i)));
+                        int typeId = key.typeIds().get(i);
+                        String base = VirtualFieldComputer.VF_CHAR + contentName(0, typeId, context);
+                        int arrays = arrays(typeId);
+                        String bare = base.substring(0, base.length() - arrays);
+                        int count = seen.merge(bare, 1, Integer::sum);
+                        name = (count == 1 ? bare : bare + VirtualFieldComputer.VF_REPEAT + count) + "s".repeat(arrays);
                     }
                     field.setIdentity(new PositionComponentIdentity(id, i, token, name));
                 }
             }
         }
 
+        // the type a container's type parameters belong to, as a rule: the one it is enclosed in
+        private int contextOf(TypeInfo container) {
+            var enclosing = container.compilationUnitOrEnclosingType();
+            return enclosing.isRight() ? infoId(enclosing.getRight()) : 0;
+        }
+
+        // a type parameter and a shape, with its arrays as 's', as a name (without the '§')
+        private String contentName(int tp, int typeId, int context) {
+            String shape = shapeName(typeId, context);
+            String s = "s".repeat(arrays(typeId));
+            if (tp == 0) return shape + s;
+            return tpName(tp, context) + ("$".equals(shape) ? "" : shape) + s;
+        }
+
+        private String tpName(int tp, int context) {
+            TypeParameter typeParameter = slotTypeParameters.get(tp);
+            TypeShape shape = (TypeShape) sources.get(tp);
+            if (typeParameter == null) return "?" + token(tp);
+            String simple = typeParameter.simpleName();
+            String lower = VirtualFieldComputer.hiddenContentBaseName(simple);
+            List<TypeParameter> siblings = typeParameter.getOwner().isLeft()
+                    ? typeParameter.getOwner().getLeft().typeParameters()
+                    : typeParameter.getOwner().getRight().typeParameters();
+            boolean clash = siblings.stream().anyMatch(other -> other != typeParameter
+                    && VirtualFieldComputer.hiddenContentBaseName(other.simpleName()).equals(lower));
+            String own = clash ? simple : lower;
+            return shape.base() == context ? own : own + "‹" + token(shape.base()) + "›";
+        }
+
         private int arrays(int typeId) {
             return ((TypeShape) sources.get(typeId)).arrays();
         }
 
-        // a shape without its arrays: '$', or '<' the components' shapes, each with an 'S' per array, '>'
-        private String shapeName(int typeId) {
+        // a shape without its arrays: '$', or '<' the components' names, each with an 'S' per array, '>'
+        private String shapeName(int typeId, int context) {
             TypeShape shape = (TypeShape) sources.get(typeId);
-            if (shape.kind() != 3 || !(sources.get(shape.base()) instanceof PositionContainerKey(List<Integer> ids))) {
+            if (shape.kind() != 3
+                || !(sources.get(shape.base()) instanceof PositionContainerKey(List<Integer> ids))) {
                 return "$";
             }
             StringBuilder sb = new StringBuilder("<");
-            for (int component : ids) sb.append(shapeName(component)).append("S".repeat(arrays(component)));
+            for (int i = 0; i < ids.size(); i++) {
+                int component = ids.get(i);
+                int arrays = arrays(component);
+                String name = contentName(0, component, context);
+                sb.append(name, 0, name.length() - arrays).append("S".repeat(arrays));
+            }
             return sb.append('>').toString();
         }
 
@@ -612,7 +661,16 @@ public final class CanonicalVirtuals {
 
     static FieldInfo field(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                            Supplier<FieldInfo> make) {
-        return field(table(runtime), 'C', owner, name, type, make);
+        return field(table(runtime), 'C', owner, name, type, null, make);
+    }
+
+    /**
+     * A computed virtual field holding the content of {@code formal}, a type parameter of its owner, whatever its type
+     * (the elements of an {@code Iterable<T>} or an {@code Iterable<String>} are {@code Iterable}'s {@code E}'s).
+     */
+    static FieldInfo field(Runtime runtime, TypeInfo owner, String name, ParameterizedType type, TypeParameter formal,
+                           Supplier<FieldInfo> make) {
+        return field(table(runtime), 'C', owner, name, type, formal, make);
     }
 
     static TypeInfo container(Runtime runtime, TypeInfo enclosing, String name, List<FieldInfo> components,
@@ -620,10 +678,13 @@ public final class CanonicalVirtuals {
         return container(table(runtime), 'C', enclosing, name, components, make);
     }
 
-    /** a virtual field made by a translation (method call, varargs), one per owner, name and type */
+    /**
+     * A virtual field made by a translation (method call, varargs), one per owner, name and type. {@code source} is
+     * the field it translates: under VFIDENT=position, it holds the content of the type parameter that one holds.
+     */
     public static FieldInfo translatedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
-                                            Supplier<FieldInfo> make) {
-        return field(table(runtime), 'T', owner, name, type, make);
+                                            FieldInfo source, Supplier<FieldInfo> make) {
+        return field(table(runtime), 'T', owner, name, type, source, make);
     }
 
     /**
@@ -648,7 +709,7 @@ public final class CanonicalVirtuals {
      */
     public static FieldInfo decodedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                                          Supplier<FieldInfo> make) {
-        return DECODED ? field(table(runtime), 'C', owner, name, type, make) : make.get();
+        return DECODED ? field(table(runtime), 'C', owner, name, type, null, make) : make.get();
     }
 
     /**
@@ -687,8 +748,10 @@ public final class CanonicalVirtuals {
         if (UNIFIED && !KEEP_REOWNED && field.name().startsWith(VirtualFieldComputer.VF_CHAR)) {
             String name = field.name();
             ParameterizedType type = field.type();
-            r = t.get(new UnifiedFieldKey(new Id(newOwner), name, typeId(t, type, true), type),
-                    () -> equalityFieldKey(t, newOwner, name, type),
+            Object key = new UnifiedFieldKey(new Id(newOwner), name, typeId(t, type, true), type);
+            if (IDENT_POSITION) key = new SlottedKey(key, typeParameterSlot(t, newOwner, name, type, field));
+            r = t.get(key,
+                    () -> equalityFieldKey(t, newOwner, name, type, field),
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, newOwner));
         } else if (UNIFIED && !KEEP_REOWNED) {
             // a copy re-owned again is its declaration re-owned: one object per declaration and owner
@@ -707,12 +770,15 @@ public final class CanonicalVirtuals {
     }
 
     private static FieldInfo field(Table t, char kind, TypeInfo owner, String name, ParameterizedType type,
-                                   Supplier<FieldInfo> make) {
+                                   Object source, Supplier<FieldInfo> make) {
         if (t == null) return make.get();
         Object key = UNIFIED ? new UnifiedFieldKey(new Id(owner), (KEEP_ORIGIN ? kind + ":" : "") + name,
                 typeId(t, type, true), type)
                 : new FieldKey(kind, new Id(owner), name, TypeKey.of(type));
-        FieldInfo r = t.get(key, UNIFIED ? () -> equalityFieldKey(t, owner, name, type) : null, make);
+        // VFIDENT=position: the type parameter whose content it holds is part of what it is: one name and type (a
+        // String '§$') can hold P's content and R's, two objects
+        if (IDENT_POSITION && UNIFIED) key = new SlottedKey(key, typeParameterSlot(t, owner, name, type, source));
+        FieldInfo r = t.get(key, UNIFIED ? () -> equalityFieldKey(t, owner, name, type, source) : null, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
         return r;
     }
@@ -740,8 +806,7 @@ public final class CanonicalVirtuals {
                     .toList();
             key = new ContainerKey(kind, new Id(enclosing), name, parts);
         }
-        TypeInfo r = t.get(key, IDENT_POSITION ? () -> new PositionContainerKey(components.stream()
-                .map(fi -> equalityTypeId(t, fi.type())).toList())
+        TypeInfo r = t.get(key, IDENT_POSITION ? () -> new PositionContainerKey(components.stream().map(fi -> equalityTypeId(t, fi.type())).toList())
                 : UNIFIED ? () -> new EqualityContainerKey(name,
                 components.stream().map(fi -> VirtualFieldComputer.baseComponentName(fi.name())).toList(),
                 components.stream().map(fi -> equalityTypeId(t, fi.type())).toList()) : null, make);
@@ -749,10 +814,50 @@ public final class CanonicalVirtuals {
         return r;
     }
 
-    private static Object equalityFieldKey(Table t, TypeInfo owner, String name, ParameterizedType type) {
+    private static Object equalityFieldKey(Table t, TypeInfo owner, String name, ParameterizedType type,
+                                           Object source) {
         if (!IDENT_POSITION) return new EqualityFieldKey(t.infoId(owner), name, equalityTypeId(t, type));
         char slot = owner.isSynthetic() ? 'N' : isModification(name, type) ? 'M' : 'H';
-        return new PositionFieldKey(t.infoId(owner), slot, slot == 'N' ? name : null, equalityTypeId(t, type));
+        int tp = slot != 'H' ? 0 : typeParameterSlot(t, owner, name, type, source);
+        return new PositionFieldKey(t.infoId(owner), slot, slot == 'H' ? null : name, tp, equalityTypeId(t, type));
+    }
+
+    private record SlottedKey(Object key, int tp) {
+    }
+
+    // the type parameter whose content a hidden-content field holds, from what it is made of (see slotOf); 0 for none
+    private static int typeParameterSlot(Table t, TypeInfo owner, String name, ParameterizedType type, Object source) {
+        if (owner.isSynthetic() || isModification(name, type)) return 0;
+        return switch (source) {
+            case FieldInfo field -> slotOf(t, field);
+            case TypeParameter formal -> typeParameterSlot(t, formal);
+            case null, default -> typeParameterSlot(t, type);
+        };
+    }
+
+    /*
+     VFIDENT=position: the type parameter whose content a field holds: the one of its key when it has a position
+     (a field made by a translation inherits it from the field it translates, see translatedField), else its own
+     type's, when that is a type parameter
+     */
+    private static int slotOf(Table t, FieldInfo field) {
+        Object identity = field.identity();
+        if (identity instanceof PositionIdentity p && t.sources.get(p.id()) instanceof PositionFieldKey key) {
+            return key.tp();
+        }
+        return typeParameterSlot(t, field.type());
+    }
+
+    private static int typeParameterSlot(Table t, ParameterizedType type) {
+        return type.typeParameter() == null ? 0 : typeParameterSlot(t, type.typeParameter());
+    }
+
+    private static int typeParameterSlot(Table t, TypeParameter tp) {
+        int owner = tp.getOwner().isLeft() ? t.infoId(tp.getOwner().getLeft())
+                : t.methodId(tp.getOwner().getRight().fullyQualifiedName());
+        int id = t.typeId(new TypeShape(1, owner, tp.getIndex(), null, List.of(), 0));
+        t.slotTypeParameters.putIfAbsent(id, tp);
+        return id;
     }
 
     // the modification field: '§m', or '§m' and a type parameter's name for an array of it, of type AtomicBoolean (a
