@@ -452,8 +452,8 @@ public class LinksImpl implements Links {
         @Override
         public boolean containsPrimaryOf(Variable to) {
             Variable toPrimary = Util.primary(to);
-            // Util.primary is null for an array access on an EXPRESSION base (clone-bench shapes);
-            // HashSet accepts the null element, matching the former Objects.equals-based scan
+            // Util.primary was null for an array access on an EXPRESSION base (clone-bench shapes) before #197;
+            // it is the element itself now. HashSet accepts a null element all the same
             if (primaryToIndex == null) {
                 primaryToIndex = new HashSet<>();
                 for (Link l : links) {

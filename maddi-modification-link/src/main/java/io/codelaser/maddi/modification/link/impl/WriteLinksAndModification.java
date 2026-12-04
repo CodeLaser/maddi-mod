@@ -1179,8 +1179,9 @@ class WriteLinksAndModification {
                     .filter(alias -> !alias.equals(link.to()) && !rootedInLocal(alias)).toList();
             if (aliases.size() == 1) {
                 Variable alias = aliases.getFirst();
-                // an alias without a variable at its root ('c.getSubtypes()[k]', an element of a call's result) holds no
-                // longer-lived object: hibernate-orm's Cascade.cascadeLogicalOneToOneOrphanRemoval crashed here
+                // an element of a call's result ('c.getSubtypes()[k]') is its own primary since #197, as 'f().x' is;
+                // when primary returned null for it, hibernate-orm's Cascade.cascadeLogicalOneToOneOrphanRemoval
+                // crashed here. The null check is defensive only
                 Variable aliasPrimary = Util.primary(alias);
                 if (aliasPrimary != null && !alias.equals(link.from()) && !aliasPrimary.equals(Util.primary(link.from()))
                     && !isInternalSelfFieldLink(link.from(), alias)) {

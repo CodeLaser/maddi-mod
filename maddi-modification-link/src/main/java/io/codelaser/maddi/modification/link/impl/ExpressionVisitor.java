@@ -1175,7 +1175,7 @@ public record ExpressionVisitor(Runtime runtime,
         Set<Variable> objectModified = object.modified().keySet().stream()
                 .filter(v -> !(Util.primary(v) instanceof LinkVariable))
                 .filter(v -> {
-                    Variable p = Util.primary(v); // null (expression-based array access) cannot be consumed
+                    Variable p = Util.primary(v); // 'f()[i]' is its own primary (#197); null is defensive only
                     return p == null || !consumedIntoObject.contains(p);
                 })
                 .collect(Collectors.toUnmodifiableSet());
