@@ -1223,9 +1223,20 @@ class WriteLinksAndModification {
 
     // 'variable' spelled through every member of the groups along its scope chain (itself included)
     private List<Variable> scopeAliases(Variable variable) {
+        return scopeAliases(variable, new HashSet<>());
+    }
+
+    /*
+     CodeLaser/maddi-mod#201: an element is also spelled through every member of its array's group. With
+     'Token[] array = tokens.tokens; Token first = array[0]; return first.ids;' the group of 'first' is
+     {array[0], first}, and 'array[0]' is rooted in a local too; through the group {tokens.tokens, array} it is
+     '0:tokens.tokens[0]', so 'first.ids' is '0:tokens.tokens[0].ids'. 'visiting' stops an array whose group holds
+     an element of its own. Gate NOELEMFIELD.
+     */
+    private List<Variable> scopeAliases(Variable variable, Set<Variable> visiting) {
         if (variable instanceof FieldReference fr && fr.scopeVariable() != null) {
             List<Variable> result = new ArrayList<>();
-            for (Variable scope : scopeAliases(fr.scopeVariable())) {
+            for (Variable scope : scopeAliases(fr.scopeVariable(), visiting)) {
                 result.add(scope.equals(fr.scopeVariable()) ? fr
                         : runtime.newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(scope),
                         fr.parameterizedType()));
@@ -1233,11 +1244,24 @@ class WriteLinksAndModification {
             return result;
         }
         Collection<Variable> shared = followGraph.graph().allShared(variable);
-        if (shared.contains(variable)) return List.copyOf(shared);
         List<Variable> result = new ArrayList<>(shared);
-        result.addFirst(variable);
+        if (!shared.contains(variable)) result.addFirst(variable);
+        if (NO_ELEMENT_FIELD || !visiting.add(variable)) return result;
+        for (Variable member : List.copyOf(result)) {
+            if (member instanceof DependentVariable dv && dv.arrayVariable() != null) {
+                for (Variable array : scopeAliases(dv.arrayVariable(), visiting)) {
+                    if (array.equals(dv.arrayVariable())) continue;
+                    Variable element = runtime.newDependentVariable(runtime.newVariableExpression(array),
+                            dv.indexExpression(), dv.parameterizedType());
+                    if (!result.contains(element)) result.add(element);
+                }
+            }
+        }
+        visiting.remove(variable);
         return result;
     }
+
+    private static final boolean NO_ELEMENT_FIELD = Gate.isSet("NOELEMFIELD");
 
     private Stream<Variable> expandShared(Variable variable, boolean recipientSide) {
         if (!recipientSide) return iterateOverShared(variable);
