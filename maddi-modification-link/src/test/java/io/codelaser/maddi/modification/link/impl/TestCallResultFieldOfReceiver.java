@@ -62,7 +62,7 @@ public class TestCallResultFieldOfReceiver extends CommonTest {
                 static void viaField(Node parent) { Wrapper w = parent.wrapper; w.x = 1; }
                 static void viaDirect(Node parent) { Wrapper w = parent.direct(); w.x = 1; }
                 static void viaOfParent(Node parent) { Wrapper w = parent.ofParent(); w.x = 1; }
-                static void viaChain(Node parent) { parent.getWrapper()@22-41.x = 1; }
+                static void viaChain(Node parent) { parent.getWrapper().x = 1; }
                 static void viaCall(Node parent) { parent.getWrapper().set(1); }
                 static void viaLocalCall(Node parent) { Wrapper w = parent.getWrapper(); w.set(1); }
                 static class Holder {

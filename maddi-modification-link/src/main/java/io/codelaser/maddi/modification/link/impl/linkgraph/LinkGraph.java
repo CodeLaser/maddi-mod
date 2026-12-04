@@ -65,7 +65,7 @@ public class LinkGraph {
             return stringForDuplicate(fr.scopeVariable()) + "." + fr.fieldInfo().variableName();
         }
         // as the links print it: a scope that is no variable with its position (#198)
-        if (v instanceof FieldReference fr && !fr.isStatic() && !fr.scopeIsThis()) {
+        if (v instanceof FieldReference fr && !fr.scopeIsThis()) {
             return Util.nonVariableScope(fr) + "." + fr.fieldInfo().variableName();
         }
         return v.toString();

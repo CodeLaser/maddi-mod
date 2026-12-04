@@ -30,6 +30,7 @@ import java.util.stream.Stream;
 import org.jetbrains.annotations.NotNull;
 
 import io.codelaser.maddi.cst.api.element.Element;
+import io.codelaser.maddi.cst.api.expression.TypeExpression;
 import io.codelaser.maddi.cst.api.expression.AnnotationExpression;
 import io.codelaser.maddi.cst.api.expression.IntConstant;
 import io.codelaser.maddi.cst.api.expression.Lambda;
@@ -843,7 +844,9 @@ public class Util {
      */
     public static String nonVariableScope(FieldReference fr) {
         String scope = fr.scope().toString();
-        return fr.scope().source() == null ? scope : scope + "@" + fr.scope().source().compact();
+        // a type ('C.EMPTY', a static field) is no value: one per name
+        return fr.isStatic() || fr.scope() instanceof TypeExpression || fr.scope().source() == null ? scope
+                : scope + "@" + fr.scope().source().compact();
     }
 
     public static String simpleName(Variable variable, Set<Variable> modified) {
