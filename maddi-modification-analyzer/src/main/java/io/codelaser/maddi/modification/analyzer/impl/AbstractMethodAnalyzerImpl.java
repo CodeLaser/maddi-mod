@@ -35,6 +35,7 @@ import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.expression.InlineConditional;
 import io.codelaser.maddi.cst.api.expression.Lambda;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
+import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -204,7 +205,10 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
             return;
         }
         Value.Independent fromImplementations = INDEPENDENT;
+        boolean anyCounted = false;
         for (MethodInfo implementation : concreteImplementations) {
+            if (handsOnWithinFamily(implementation, pi)) continue;
+            anyCounted = true;
             ParameterInfo pii = implementation.parameters().get(pi.index());
             Value.Independent independentImpl = pii.analysis().getOrNull(INDEPENDENT_PARAMETER,
                     ValueImpl.IndependentImpl.class);
@@ -218,6 +222,8 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
             fromImplementations = fromImplementations.min(independentImpl);
             if (fromImplementations.isDependent()) break; // no need to try others
         }
+        // every implementation only hands the parameter on into the family: nothing ever keeps it
+        if (!anyCounted) fromImplementations = ValueImpl.IndependentImpl.INDEPENDENT_HC;
         if (TolerantWrite.setAllowControlledOverwrite(pi.analysis(), INDEPENDENT_PARAMETER, fromImplementations, pi)) {
             DECIDE.debug("AMA: Decide independent of param {} = {}", pi, fromImplementations);
         }
@@ -492,6 +498,50 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
         return delegating[0] && anyFamilyCall[0];
     }
 
+    /*
+     Option C for a parameter (jenkins ProcessTree.Remote.killAll, 2026-12-04): an implementation whose parameter
+     occurs only as the argument at its own position of calls into the method's family ('proxy.killAll(model)')
+     modifies it, and keeps it, exactly as the union does: its value for the parameter is the union's own. Folded
+     in, it fed the union the DEPENDENT default of the undecided abstract method, the union confirmed it, and the
+     abstract summary tied the parameter to the receiver. Left out, the union is the minimum over the others.
+     Gate NOPARAMFAMILY: fold every implementation, as before.
+     */
+    private static final boolean NO_PARAM_FAMILY = System.getenv("NOPARAMFAMILY") != null;
+
+    private static boolean handsOnWithinFamily(MethodInfo implementation, ParameterInfo abstractParameter) {
+        if (NO_PARAM_FAMILY || implementation.isAbstract() || implementation.methodBody() == null
+            || implementation.methodBody().isEmpty()) {
+            return false;
+        }
+        MethodInfo abstractMethod = abstractParameter.methodInfo();
+        int index = abstractParameter.index();
+        if (index >= implementation.parameters().size()) return false;
+        ParameterInfo own = implementation.parameters().get(index);
+        if (own.isVarArgs()) return false;
+        Set<MethodInfo> family = new HashSet<>(abstractMethod.overrides());
+        family.add(abstractMethod);
+        // the occurrences handed on, by identity; then every occurrence must be one of them
+        Set<Expression> handedOn = Collections.newSetFromMap(new IdentityHashMap<>());
+        implementation.methodBody().visit(e -> {
+            if (e instanceof MethodCall mc && inFamily(mc.methodInfo(), family)
+                && index < mc.parameterExpressions().size()
+                && mc.parameterExpressions().get(index) instanceof VariableExpression ve && ve.variable() == own) {
+                handedOn.add(ve);
+            }
+            return true;
+        });
+        if (handedOn.isEmpty()) return false;
+        boolean[] onlyHandedOn = {true};
+        implementation.methodBody().visit(e -> {
+            if (!onlyHandedOn[0]) return false;
+            if (e instanceof VariableExpression ve && ve.variable() == own && !handedOn.contains(ve)) {
+                onlyHandedOn[0] = false;
+            }
+            return true;
+        });
+        return onlyHandedOn[0];
+    }
+
     private static final int OTHER = 0, THIS_FREE = 1, FAMILY = 2;
 
     // a returned expression: a call into the family, free of 'this', a conditional over those ('c ? Stream.of() :
@@ -568,6 +618,7 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
         Set<MethodInfo> waitFor = new HashSet<>();
         Value.Bool fromImplementations = TRUE;
         for (MethodInfo implementation : concreteImplementations) {
+            if (handsOnWithinFamily(implementation, pi)) continue;
             ParameterInfo pii = implementation.parameters().get(pi.index());
             Value.Bool unmodifiedImpl = pii.analysis().getOrDefault(UNMODIFIED_PARAMETER, FALSE);
             if (unmodifiedImpl.isFalse()) {

@@ -139,4 +139,56 @@ public class TestDelegatingUnion extends CommonTest {
                 .reduce((a, b) -> a + " " + b).orElseThrow();
         assertEquals("Node=@Dependent Holder=@Dependent Wrap=@Dependent", all);
     }
+
+    @Language("java")
+    private static final String PARAMETER = """
+            package a.b;
+            import java.util.HashMap;
+            import java.util.Map;
+            class Z {
+                interface Tree { void killAll(Map<String, String> model); }
+                static final class Unix implements Tree {
+                    private final Map<String, String> env = new HashMap<>();
+                    @Override public void killAll(Map<String, String> model) {
+                        for (Map.Entry<String, String> e : model.entrySet()) {
+                            if (e.getValue().equals(env.get(e.getKey()))) env.remove(e.getKey());
+                        }
+                    }
+                }
+                static final class Remote implements Tree {
+                    private final Tree proxy;
+                    Remote(Tree proxy) { this.proxy = proxy; }
+                    @Override public void killAll(Map<String, String> model) { proxy.killAll(model); }
+                }
+                static void kill(Tree tree, Map<String, String> model) { tree.killAll(model); }
+            }
+            """;
+
+    private static String parameter(MethodInfo methodInfo, int i) {
+        var pi = methodInfo.parameters().get(i);
+        return pi.analysis().getOrNull(PropertyImpl.INDEPENDENT_PARAMETER, ValueImpl.IndependentImpl.class)
+               + "/" + (pi.isUnmodified() ? "unmodified" : "modified");
+    }
+
+    /*
+     The parameter's twin of option C (jenkins ProcessTree.Remote.killAll, 2026-12-04): an implementation that only
+     hands the parameter on, at its own position, to a method of the family has, for that parameter, exactly the
+     union's independence. Folded in, it fed the union its own DEPENDENT default; the union confirmed it, and the
+     abstract method's summary tied the map to the receiver ('0:model.§m≡this.§m'), so that a modification of the
+     tree reached a map that is only read.
+     */
+    @DisplayName("an implementation handing a parameter on into the family does not hold the parameter's union down")
+    @Test
+    public void parameter() {
+        TypeInfo Z = javaInspector.parse("a.b.Z", PARAMETER);
+        List<Info> ao = prepWork(Z);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(10).build()).analyze(ao);
+        String all = List.of("Tree", "Unix", "Remote").stream()
+                .map(t -> t + "=" + parameter(Z.findSubType(t).findUniqueMethod("killAll", 1), 0))
+                .reduce((a, b) -> a + " " + b).orElseThrow();
+        System.out.println("### " + all + " kill=" + parameter(Z.findUniqueMethod("kill", 2), 1));
+        assertEquals("Tree=@Independent/unmodified Unix=@Independent/unmodified Remote=@Independent/unmodified", all);
+        assertEquals("@Independent/unmodified", parameter(Z.findUniqueMethod("kill", 2), 1));
+    }
 }

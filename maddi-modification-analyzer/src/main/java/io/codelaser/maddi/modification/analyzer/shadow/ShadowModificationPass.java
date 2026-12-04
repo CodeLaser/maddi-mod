@@ -1508,6 +1508,35 @@ public class ShadowModificationPass {
                 pt -> analysisHelper.typeImmutable(pt).isAtLeastImmutableHC());
     }
 
+    /*
+     A parameter is a node of mi's walk when it is mi's own, one of a method declared in mi's body (a lambda, a
+     local or anonymous class), or one of the method mi is declared in (captured). Not a parameter of a method mi only names: a method reference ('filter(cls::isInstance)')
+     puts Class.isInstance's own parameter among the links of the elements it lets through, and as a node, modified
+     with them, its E1 edges carried the modification to the argument of every other call to Class.isInstance in the
+     program (timefold's AbstractScoreDirector.isConstraintConfiguration, TestForeignParameterNode, 2026-12-04). That
+     the method modifies its parameter is its own verdict's business, not what a caller does with the object after.
+     Gate NOOWNPARAMETERNODE: every parameter is a node, as before.
+     */
+    private static final boolean NO_OWN_PARAMETER_NODE = Gate.isSet("NOOWNPARAMETERNODE");
+
+    private static boolean ownParameter(MethodInfo mi, ParameterInfo pi) {
+        if (NO_OWN_PARAMETER_NODE) return true;
+        MethodInfo owner = pi.methodInfo();
+        return owner == mi || declaredIn(owner, mi) || declaredIn(mi, owner);
+    }
+
+    // whether 'inner' is declared in the body of 'outer', at any depth; also used the other way round: a lambda's
+    // walk sees the parameters of the method it captures them from
+    private static boolean declaredIn(MethodInfo inner, MethodInfo outer) {
+        for (TypeInfo t = inner.typeInfo(); t != null; ) {
+            MethodInfo enclosing = t.nearestEnclosingMethod();
+            if (enclosing == null) return false;
+            if (enclosing == outer) return true;
+            t = enclosing.typeInfo();
+        }
+        return false;
+    }
+
     private void project(MethodInfo mi, VariableData vd, Variable start, boolean deepOnly, Set<String> done,
                          Set<Object> nodes, List<Variable> containers, Written written) {
         Set<Object> out = deepOnly ? new LinkedHashSet<>() : nodes;
@@ -1554,7 +1583,7 @@ public class ShadowModificationPass {
                 // cutover, contradicting its own ignoreModsParameter=true. Caught by the modReach=true twin of
                 // TestIgnoreModificationsOnArgument, which read true (engine) vs false (this pass).
                 case ParameterInfo pi -> {
-                    if (!pi.isIgnoreModifications()) out.add(pi);
+                    if (!pi.isIgnoreModifications() && ownParameter(mi, pi)) out.add(pi);
                 }
                 case DependentVariable dv -> pushT(todo, v, parents, dv.arrayVariable());
                 default -> {
