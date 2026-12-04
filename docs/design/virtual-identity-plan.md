@@ -411,6 +411,37 @@ nothing travelled over before: `ProcessTree.Remote.killAll`'s `0:modelEnvVars.§
 the remoting proxy) makes `modelEnvVars`, only read, structurally modified once the proxy is. Timefold's chains run
 the same way. These are regressions in verdicts that position exposes rather than makes.
 
+### Review of the position key (2026-12-04)
+
+A read of `CanonicalVirtuals`, the CST's equality and every maker of a virtual field, with a probe test on both
+arms. What holds: every virtual field and container is made through the table and gets its identity before it is
+published; equality and hash of a field, a field reference and an array element follow the identity along the whole
+scope chain; a field without identity never equals one with it. A name alone no longer makes two fields equal.
+
+Open, in order of weight:
+
+1. **The owner rule merges type parameters of a supertype.** `onOwner` gives an owner without type parameters slot 0
+   and an owner of one type parameter that one. So K's and V's content, re-owned from `Map` onto
+   `class SS extends HashMap<String, String>` or onto `class One<X> extends HashMap<X, String>`, are one field
+   (probe: `§$ / §$ equal=true`, `§x / §x equal=true`), where the default keeps `§k` and `§v` apart. Not reached on
+   Guava, fernflower or langchain4j: the engine carries a map's content as a container, whose components are apart
+   by index, and no merged view of the last census joins two differently named plain fields (the 1207 Guava
+   occurrences with differing names are all one container seen with other bindings). The rule to replace it: an
+   owner's positions are the root type parameters of its whole hierarchy, not only its own.
+2. **Containers of one layout on one owner.** A container field's slot is 0 and its key is its layout, so a
+   container of (A, B) and one of (C, D) on an owner of four type parameters are one position. No engine path was
+   found that makes a partial container on its owner; not ruled out.
+3. **A component's full name follows its container, not its position.** Two equal components of equal containers
+   are `java.util.Map.§KV.§$#x` and `java.util.Map.Entry.§KV.§$#x`: equal variables, two names. Sorts by full name
+   and the comparisons by full name in `ShadowModificationPass` then depend on which one is at hand.
+4. **Decisions by `name()`.** Equal fields keep different own names (`§es`, `§ts`); code that decides by the own
+   name (`VirtualFieldTranslationMapImpl` `name().equals(oldName)`, `LinkFunctionalInterface`'s container name,
+   the varargs downgrade's trailing `s`) can act differently for two equal fields.
+5. **Split views**, the other direction: 69382 on Guava, one position seen as two (`One`'s `§xs` and the inherited
+   `§x<$$>s`). Links can be lost there; nothing is confounded.
+
+Outside the virtual fields, unchanged: a local variable and a re-owned real field are still equal by name.
+
 ## Stage 5: what followed the name
 
 1. Sorts by name (six sites in the link module, among them `Graph`, `FollowGraph`, `WitnessIndex`): a tie-break on
