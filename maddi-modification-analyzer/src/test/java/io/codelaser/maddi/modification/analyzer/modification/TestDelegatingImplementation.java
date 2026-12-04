@@ -98,12 +98,14 @@ public class TestDelegatingImplementation extends CommonTest {
 
     private static final String EXPECTED = "Model=true Listening=true Plain=true";
 
-    // the fixpoint alone keeps the cycle's FALSE (an undecided implementation folds as modifying, and the delegate
-    // call reads the abstract's FALSE back), as in TestRecursionThroughAbstract; the reachability pass is the authority
-    @DisplayName("without reachability the delegate cycle stays modified")
+    // the fixpoint alone kept the cycle's FALSE (an undecided implementation folds as modifying, and the delegate
+    // call reads the abstract's FALSE back), as in TestRecursionThroughAbstract. Since 2026-12-04 the abstract
+    // method's fold leaves out an implementation that only hands the parameter on into the family
+    // (AbstractMethodAnalyzerImpl.handsOnWithinFamily): the fixpoint reaches the same verdicts alone
+    @DisplayName("without reachability the delegate cycle is broken too")
     @Test
     public void fixpoint() {
-        assertEquals("Model=false Listening=false Plain=true", verdicts(false));
+        assertEquals(EXPECTED, verdicts(false));
     }
 
     @DisplayName("a delegating implementation does not make the abstract method's parameter modified: reachability")
