@@ -99,6 +99,84 @@ public final class VirtualNameCensus {
     /** the variables of a link graph just built: every field reference among them and in their scope chains */
     public static void references(java.util.Collection<? extends Variable> variables) {
         for (Variable v : variables) reference(v, 0);
+        if (CanonicalVirtuals.IDENT) views(variables);
+    }
+
+    /*
+     VFIDENT: what the active equality does on one scope. MERGED: distinct field objects (distinct definitions) that
+     compare equal: every one must be one position seen twice, or equality confounds two things. SPLIT: two
+     hidden-content fields of one owner on one scope that compare different: one position seen two ways, kept apart
+     (a link between them can be lost). Keyed by the names and types involved; a sample method each.
+     */
+    private static final Map<String, long[]> MERGED_VIEWS = new ConcurrentHashMap<>();
+    private static final Map<String, long[]> SPLIT_VIEWS = new ConcurrentHashMap<>();
+    private static final Map<String, String> VIEW_SAMPLES = new ConcurrentHashMap<>();
+
+    private static void views(java.util.Collection<? extends Variable> variables) {
+        java.util.Set<FieldReference> refs = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Variable v : variables) collect(v, refs, 0);
+        // scope -> identity -> the field objects with it; scope+owner -> hidden-content identities
+        Map<Variable, Map<Object, java.util.Set<FieldInfo>>> byIdentity = new java.util.HashMap<>();
+        Map<List<Object>, Map<Object, FieldInfo>> hidden = new java.util.HashMap<>();
+        for (FieldReference fr : refs) {
+            FieldInfo fi = fr.fieldInfo();
+            Object identity = fi.identity();
+            if (identity == null || fr.scopeVariable() == null) continue;
+            byIdentity.computeIfAbsent(fr.scopeVariable(), _ -> new java.util.HashMap<>())
+                    .computeIfAbsent(identity, _ -> java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()))
+                    .add(fi);
+            if ("hc".equals(kind(fi))) {
+                hidden.computeIfAbsent(List.of(fr.scopeVariable(), fi.owner()), _ -> new java.util.HashMap<>())
+                        .putIfAbsent(identity, fi);
+            }
+        }
+        MethodInfo method = LinkComputerImpl.currentMethod();
+        for (Map<Object, java.util.Set<FieldInfo>> m : byIdentity.values()) {
+            for (java.util.Set<FieldInfo> fields : m.values()) {
+                if (fields.size() > 1) view(MERGED_VIEWS, " = ", fields, method);
+            }
+        }
+        for (Map<Object, FieldInfo> m : hidden.values()) {
+            if (m.size() > 1) view(SPLIT_VIEWS, " | ", m.values(), method);
+        }
+    }
+
+    private static void collect(Variable v, java.util.Set<FieldReference> refs, int depth) {
+        if (depth > 64) return;
+        if (v instanceof FieldReference fr) {
+            if (fr.fieldInfo().name().startsWith(VirtualFieldComputer.VF_CHAR)) refs.add(fr);
+            if (fr.scopeVariable() != null) collect(fr.scopeVariable(), refs, depth + 1);
+        } else if (v instanceof io.codelaser.maddi.cst.api.variable.DependentVariable dv) {
+            if (dv.arrayVariable() != null) collect(dv.arrayVariable(), refs, depth + 1);
+        }
+    }
+
+    // the kind of position a virtual field stands for, as far as the objects tell
+    static String kind(FieldInfo fi) {
+        if (fi.owner().isSynthetic()) return "component";
+        TypeInfo t = fi.type().typeInfo();
+        if (t != null && "java.util.concurrent.atomic.AtomicBoolean".equals(t.fullyQualifiedName())) return "m";
+        return "hc";
+    }
+
+    private static void view(Map<String, long[]> map, String separator, java.util.Collection<FieldInfo> fields,
+                             MethodInfo method) {
+        String key = fields.stream().map(f -> f.owner().fullyQualifiedName() + "." + f.name() + ":"
+                                              + f.type().detailedString())
+                .sorted().reduce((a, b) -> a + separator + b).orElse("");
+        map.computeIfAbsent(key, _ -> new long[1])[0]++;
+        if (method != null) VIEW_SAMPLES.putIfAbsent(key, method.fullyQualifiedName());
+    }
+
+    private static void viewSection(List<String> lines, String title, Map<String, long[]> map) {
+        long total = map.values().stream().mapToLong(c -> c[0]).sum();
+        lines.add(title + ": " + map.size() + " kinds, " + total + " occurrences");
+        map.entrySet().stream()
+                .sorted(Map.Entry.<String, long[]>comparingByValue((a, b) -> Long.compare(b[0], a[0]))
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .limit(60)
+                .forEach(e -> lines.add("  " + e.getValue()[0] + "\t" + e.getKey() + "\n      in "
+                                        + VIEW_SAMPLES.getOrDefault(e.getKey(), "-")));
     }
 
     private static void reference(Variable v, int depth) {
@@ -196,6 +274,11 @@ public final class VirtualNameCensus {
         MERGED_NAMES.entrySet().stream().sorted(java.util.Map.Entry.<String, Integer>comparingByValue().reversed()
                 .thenComparing(java.util.Map.Entry.comparingByKey())).limit(20)
                 .forEach(e -> lines.add("  " + e.getValue() + "\t" + e.getKey()));
+        viewSection(lines, "merged views (equal, distinct definitions, one scope)", MERGED_VIEWS);
+        viewSection(lines, "split views (hidden content of one owner, one scope, unequal)", SPLIT_VIEWS);
+        MERGED_VIEWS.clear();
+        SPLIT_VIEWS.clear();
+        VIEW_SAMPLES.clear();
         IDENTITIES.reset();
         MERGED.reset();
         MERGED_NAMES.clear();

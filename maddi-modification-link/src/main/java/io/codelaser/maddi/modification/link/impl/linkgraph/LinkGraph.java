@@ -62,7 +62,7 @@ public class LinkGraph {
             return stringForDuplicate(dv.arrayVariable()) + "[" + stringForDuplicate(dv.indexVariable()) + "]";
         }
         if (v instanceof FieldReference fr && fr.scopeVariable() != null) {
-            return stringForDuplicate(fr.scopeVariable()) + "." + fr.fieldInfo().name();
+            return stringForDuplicate(fr.scopeVariable()) + "." + fr.fieldInfo().variableName();
         }
         return v.toString();
     }
@@ -340,7 +340,7 @@ public class LinkGraph {
             return pi.isUnnamed() ? "_" : pi.index() + ":" + pi.name();
         }
         if (variable instanceof FieldReference fr && fr.scopeVariable() != null) {
-            return vertexPrinter(fr.scopeVariable()) + "." + fr.fieldInfo().name();
+            return vertexPrinter(fr.scopeVariable()) + "." + fr.fieldInfo().variableName();
         }
         return variable.simpleName();
     }

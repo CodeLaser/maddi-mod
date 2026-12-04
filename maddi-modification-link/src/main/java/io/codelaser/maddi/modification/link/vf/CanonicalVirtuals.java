@@ -99,7 +99,16 @@ public final class CanonicalVirtuals {
      * components get the container's identity and their position.
      */
     public static final boolean IDENT = UNIFIED && !VFCANON_OFF.contains("permodel") && System.getenv("VFIDENT") != null;
-    private static final boolean IDENT_SHAPE = IDENT && "shape".equals(System.getenv("VFIDENT"));
+    /*
+     VFIDENT=position: a virtual field is equal to another when it stands for the same position: the owner, the slot
+     (the modification, or the hidden content) and the shape, never the name. One scope has one type, and so one
+     modification and one hidden content of each shape: two different positions of one scope cannot compare equal.
+     A container is equal to another of the same layout (its components' shapes). The identity names the position
+     (PositionIdentity): variables through the field are named by it (FieldInfo#variableName), whichever of the equal
+     fields made them, so that a name never depends on which came first.
+     */
+    static final boolean IDENT_POSITION = IDENT && "position".equals(System.getenv("VFIDENT"));
+    private static final boolean IDENT_SHAPE = IDENT && ("shape".equals(System.getenv("VFIDENT")) || IDENT_POSITION);
     private static final boolean IDENT_SLOT = IDENT && ("slot".equals(System.getenv("VFIDENT")) || IDENT_SHAPE);
     private static final boolean IDENT_LOOSE = IDENT && ("loose".equals(System.getenv("VFIDENT")) || IDENT_SLOT);
 
@@ -118,6 +127,34 @@ public final class CanonicalVirtuals {
         @Override
         public int hashCode() {
             return token.hashCode();
+        }
+    }
+
+    /** VFIDENT=position: the identity of a position, with the name variables through it carry */
+    public record PositionIdentity(int id, String token, String name) implements FieldInfo.NamedIdentity {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof PositionIdentity(int other, String _, String _) && other == id;
+        }
+
+        @Override
+        public int hashCode() {
+            return token.hashCode();
+        }
+    }
+
+    /** VFIDENT=position: a container's component, by the container's identity and its index, with its name */
+    public record PositionComponentIdentity(int container, int index, String token, String name)
+            implements FieldInfo.NamedIdentity {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof PositionComponentIdentity(int c, int i, String _, String _) && c == container
+                                                                                             && i == index;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * token.hashCode() + index;
         }
     }
 
@@ -175,6 +212,8 @@ public final class CanonicalVirtuals {
         return switch (identity) {
             case VirtualIdentity v -> v.token();
             case ComponentIdentity c -> c.token() + "#" + c.index();
+            case PositionIdentity p -> p.token();
+            case PositionComponentIdentity c -> c.token() + "#" + c.index();
             case null, default -> "";
         };
     }
@@ -235,6 +274,17 @@ public final class CanonicalVirtuals {
     // without the enclosing type: a translation encloses a container in the type that owned the field it came from, so
     // that one container of K and V is Set.§KV in one place and Map.Entry.§KV in another (VFIDENT, 2026-12-03)
     private record EqualityContainerKey(String name, List<String> names, List<Integer> typeIds) {
+    }
+
+    /*
+     VFIDENT=position: a virtual field by its owner, its slot ('M' the modification, 'H' the hidden content; 'N' a
+     field of a synthetic owner, which keeps its name) and its shape (equalityTypeId)
+     */
+    private record PositionFieldKey(int owner, char slot, String name, int typeId) {
+    }
+
+    // VFIDENT=position: a container by its layout, the shapes of its components
+    private record PositionContainerKey(List<Integer> typeIds) {
     }
 
     private record UnifiedContainerKey(char kind, Id enclosing, String name, List<Component> components) {
@@ -336,6 +386,17 @@ public final class CanonicalVirtuals {
                     }
                     case EqualityFieldKey(int owner, String name, int typeId) ->
                             token(owner, visiting) + "." + name + ":" + token(typeId, visiting);
+                    case PositionFieldKey(int owner, char slot, String name, int typeId) ->
+                            token(owner, visiting) + "." + slot + (name == null ? "" : name) + ":"
+                            + token(typeId, visiting);
+                    case PositionContainerKey(List<Integer> typeIds) -> {
+                        StringBuilder sb = new StringBuilder("{");
+                        for (int i = 0; i < typeIds.size(); i++) {
+                            if (i > 0) sb.append(',');
+                            sb.append(token(typeIds.get(i), visiting));
+                        }
+                        yield sb.append('}').toString();
+                    }
                     case EqualityContainerKey(String name, List<String> names, List<Integer> typeIds) -> {
                         StringBuilder sb = new StringBuilder(name).append('{');
                         for (int i = 0; i < names.size(); i++) {
@@ -410,7 +471,8 @@ public final class CanonicalVirtuals {
                     // the token of the equality key, also for an exact identity: one exact key has one equality key
                     int eqId = equalityIds.get(eq);
                     String token = tokens.computeIfAbsent(eqId, this::token);
-                    giveIdentity(made, IDENT_LOOSE ? eqId : exactIds.get(key), token);
+                    if (IDENT_POSITION) givePositionIdentity(made, eqId, token, eq);
+                    else giveIdentity(made, IDENT_LOOSE ? eqId : exactIds.get(key), token);
                 }
             }
             Ref<?> raced = cache.compute(key, (_, current) -> {
@@ -434,6 +496,62 @@ public final class CanonicalVirtuals {
                     }
                 }
             }
+        }
+
+        /*
+         VFIDENT=position: the name of a position, from its key alone: '§m' for the modification; for hidden content
+         '§', its shape and an 's' per array, a shape being '$' for a type that is no container and '<' the shapes of
+         its components '>' for a container, a component's arrays written 'S' (Map's '§<$$>s', a list of String
+         arrays' '§$ss'). A component is named by its shape too, with the repeat mark for the second and later of one
+         shape ('§$', '§$~2').
+         */
+        private void givePositionIdentity(Object made, int id, String token, Object eq) {
+            if (made instanceof FieldInfo fi) {
+                if (fi.identity() == null) {
+                    String name = eq instanceof PositionFieldKey(int _, char slot, String own, int typeId)
+                            ? switch (slot) {
+                        case 'M' -> VirtualFieldComputer.VF_CHAR + "m";
+                        case 'H' -> VirtualFieldComputer.VF_CHAR + shapeName(typeId) + "s".repeat(arrays(typeId));
+                        default -> own;
+                    } : fi.name();
+                    fi.setIdentity(new PositionIdentity(id, token, name));
+                }
+            } else if (made instanceof TypeInfo ti && ti.identity() == null) {
+                ti.setIdentity(new VirtualIdentity(id, token));
+                List<FieldInfo> fields = ti.fields();
+                List<Integer> typeIds = eq instanceof PositionContainerKey(List<Integer> ids)
+                                        && ids.size() == fields.size() ? ids : null;
+                java.util.Map<String, Integer> seen = new java.util.HashMap<>();
+                for (int i = 0; i < fields.size(); i++) {
+                    FieldInfo field = fields.get(i);
+                    if (field.identity() != null) continue;
+                    String name;
+                    if (typeIds == null) {
+                        name = field.name();
+                    } else {
+                        String base = VirtualFieldComputer.VF_CHAR + shapeName(typeIds.get(i));
+                        int count = seen.merge(base, 1, Integer::sum);
+                        name = (count == 1 ? base : base + VirtualFieldComputer.VF_REPEAT + count)
+                               + "s".repeat(arrays(typeIds.get(i)));
+                    }
+                    field.setIdentity(new PositionComponentIdentity(id, i, token, name));
+                }
+            }
+        }
+
+        private int arrays(int typeId) {
+            return ((TypeShape) sources.get(typeId)).arrays();
+        }
+
+        // a shape without its arrays: '$', or '<' the components' shapes, each with an 'S' per array, '>'
+        private String shapeName(int typeId) {
+            TypeShape shape = (TypeShape) sources.get(typeId);
+            if (shape.kind() != 3 || !(sources.get(shape.base()) instanceof PositionContainerKey(List<Integer> ids))) {
+                return "$";
+            }
+            StringBuilder sb = new StringBuilder("<");
+            for (int component : ids) sb.append(shapeName(component)).append("S".repeat(arrays(component)));
+            return sb.append('>').toString();
         }
 
         private void expunge() {
@@ -570,7 +688,7 @@ public final class CanonicalVirtuals {
             String name = field.name();
             ParameterizedType type = field.type();
             r = t.get(new UnifiedFieldKey(new Id(newOwner), name, typeId(t, type, true), type),
-                    () -> new EqualityFieldKey(t.infoId(newOwner), name, equalityTypeId(t, type)),
+                    () -> equalityFieldKey(t, newOwner, name, type),
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, newOwner));
         } else if (UNIFIED && !KEEP_REOWNED) {
             // a copy re-owned again is its declaration re-owned: one object per declaration and owner
@@ -594,8 +712,7 @@ public final class CanonicalVirtuals {
         Object key = UNIFIED ? new UnifiedFieldKey(new Id(owner), (KEEP_ORIGIN ? kind + ":" : "") + name,
                 typeId(t, type, true), type)
                 : new FieldKey(kind, new Id(owner), name, TypeKey.of(type));
-        FieldInfo r = t.get(key, UNIFIED ? () -> new EqualityFieldKey(t.infoId(owner), name, equalityTypeId(t, type))
-                : null, make);
+        FieldInfo r = t.get(key, UNIFIED ? () -> equalityFieldKey(t, owner, name, type) : null, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
         return r;
     }
@@ -623,11 +740,27 @@ public final class CanonicalVirtuals {
                     .toList();
             key = new ContainerKey(kind, new Id(enclosing), name, parts);
         }
-        TypeInfo r = t.get(key, UNIFIED ? () -> new EqualityContainerKey(name,
+        TypeInfo r = t.get(key, IDENT_POSITION ? () -> new PositionContainerKey(components.stream()
+                .map(fi -> equalityTypeId(t, fi.type())).toList())
+                : UNIFIED ? () -> new EqualityContainerKey(name,
                 components.stream().map(fi -> VirtualFieldComputer.baseComponentName(fi.name())).toList(),
                 components.stream().map(fi -> equalityTypeId(t, fi.type())).toList()) : null, make);
         if (VirtualNameCensus.ON) VirtualNameCensus.container(kind, r);
         return r;
+    }
+
+    private static Object equalityFieldKey(Table t, TypeInfo owner, String name, ParameterizedType type) {
+        if (!IDENT_POSITION) return new EqualityFieldKey(t.infoId(owner), name, equalityTypeId(t, type));
+        char slot = owner.isSynthetic() ? 'N' : isModification(name, type) ? 'M' : 'H';
+        return new PositionFieldKey(t.infoId(owner), slot, slot == 'N' ? name : null, equalityTypeId(t, type));
+    }
+
+    // the modification field: '§m', or '§m' and a type parameter's name for an array of it, of type AtomicBoolean (a
+    // hidden-content field never starts with '§m' with that type: a type parameter M's is '§m'', typed M)
+    static boolean isModification(String name, ParameterizedType type) {
+        return type.arrays() == 0 && type.typeInfo() != null
+               && "java.util.concurrent.atomic.AtomicBoolean".equals(type.typeInfo().fullyQualifiedName())
+               && name.startsWith(VirtualFieldComputer.VF_CHAR + "m");
     }
 
     /**

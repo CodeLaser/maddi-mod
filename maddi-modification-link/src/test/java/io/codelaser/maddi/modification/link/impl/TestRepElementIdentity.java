@@ -137,18 +137,6 @@ public class TestRepElementIdentity extends CommonTest {
      the coincidence, plus the links that side loses ('0:in*∋1:x', '1:x∈0:in*', ...). That the two sides become equal
      needs rep names that cannot coincide, which TestReassignedLocalFaces does not survive yet: not asserted here.
      */
-    /*
-     VFIDENT (stage 5): a rep's name keeps no '[' (SharedVariables.repName), so the rep made for 'a[0]' is no longer
-     element 0 of the rep of 'a'. The pairs below still differ with that (2026-12-03): the coincidence of names is
-     not what separates them (#175).
-     */
-    @Test
-    public void repNamesAreNoElementSpelling() {
-        Assumptions.assumeTrue(io.codelaser.maddi.modification.link.vf.CanonicalVirtuals.IDENT);
-        assertEquals("a⟦0⟧·§m", io.codelaser.maddi.modification.link.impl.linkgraph.SharedVariables.repName("a[0].§m"));
-        mlv("swapSame"); // computes; an assertion in the graph would throw
-    }
-
     @Test
     public void chain() {
         Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));

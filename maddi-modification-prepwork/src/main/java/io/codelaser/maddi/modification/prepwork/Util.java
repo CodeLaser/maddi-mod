@@ -761,7 +761,7 @@ public class Util {
     // to avoid TimSort problems
     public static int isPartOfComparator(Variable v1, Variable v2) {
         if (v1 instanceof FieldReference fr1 && v2 instanceof FieldReference fr2) {
-            int c = fr1.fieldInfo().simpleName().compareTo(fr2.fieldInfo().simpleName());
+            int c = fr1.fieldInfo().variableName().compareTo(fr2.fieldInfo().variableName());
             if (c != 0) return c;
             if (fr1.scopeVariable() != null && fr2.scopeVariable() != null) {
                 return isPartOfComparator(fr1.scopeVariable(), fr2.scopeVariable());
@@ -846,7 +846,7 @@ public class Util {
                 String scope = fr.scopeVariable() != null
                         ? simpleName(fr.scopeVariable(), frModified ? Set.of() : modified)
                         : fr.scope().toString();
-                yield scope + "." + fr.fieldInfo().name() + (frModified ? "*" : "");
+                yield scope + "." + fr.fieldInfo().variableName() + (frModified ? "*" : "");
             }
             case DependentVariable dv -> {
                 boolean dvModified = modified.contains(dv);

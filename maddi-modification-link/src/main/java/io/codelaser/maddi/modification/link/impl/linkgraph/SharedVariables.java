@@ -17,7 +17,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
@@ -1031,23 +1030,13 @@ public class SharedVariables {
     }
 
     private SharedVariable create(Variable referenceVariable, Variable firstAssignedTo) {
-        String newName = makeName(SharedVariable.PREFIX + repName(referenceVariable.simpleName()));
+        String newName = makeName(SharedVariable.PREFIX + referenceVariable.simpleName());
         SharedVariable sv = new SharedVariable(newName, referenceVariable.parameterizedType(),
                 runtime);
         sharedVariablesByName.put(sv.fullyQualifiedName(), sv);
         add(sv, referenceVariable);
         add(sv, firstAssignedTo);
         return sv;
-    }
-
-    /*
-     #175 (VFIDENT, stage 5): the rep of the group of 'doubles[i]' was '$__sv_doubles[i]', the spelling of element i of
-     the rep '$__sv_doubles', and variables of one name are one vertex. A rep's name keeps no '[', ']' or '.': it can
-     be no other variable's spelling. Reps never reach a summary (WriteLinksAndModification expands them).
-     */
-    public static String repName(String simpleName) {
-        if (!CanonicalVirtuals.IDENT) return simpleName;
-        return simpleName.replace('[', '⟦').replace(']', '⟧').replace('.', '·');
     }
 
     private String makeName(String s) {

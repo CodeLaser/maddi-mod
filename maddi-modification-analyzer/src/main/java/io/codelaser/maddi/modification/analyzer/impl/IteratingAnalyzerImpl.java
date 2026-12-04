@@ -783,6 +783,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             sia0.eventualCluster().closeWarmUpWindow();
         }
         boolean cycleBreakingActive = false;
+        boolean cycleRestarted = false;
         int previousPropertiesChanged = Integer.MAX_VALUE;
         // reverse adjacency: dependersOf(Y) = { X | X depends on Y } — the elements to re-analyze when Y changes
         Map<Info, Set<Info>> dependersOf;
@@ -990,6 +991,19 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                     LOGGER.error("STRICTCERT=1: refusing certification");
                     done = false;
                 }
+            }
+            // #195, gate CYCLERESTART: once, at the first certification point, every call cycle's summaries restart
+            // from a common state (SingleIterationAnalyzerImpl.restartCallCycles); full passes follow
+            if (done && !cycleRestarted && !incremental && SingleIterationAnalyzerImpl.CYCLE_RESTART
+                && singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl siaRestart) {
+                cycleRestarted = true;
+                siaRestart.restartCallCycles();
+                nextPassKind = "cycle restart";
+                dirty = null;
+                verifying = false;
+                previousPropertiesChanged = Integer.MAX_VALUE;
+                maxIterations += configuration.maxIterations();
+                continue;
             }
             // certification point. If types are still immutability-UNDECIDED, they are waiting on information
             // that will never arrive (external supers without values, call cycles): activate cycle breaking

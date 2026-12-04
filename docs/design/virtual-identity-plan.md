@@ -235,6 +235,110 @@ hook on a dogfooded CST class, sank TestEventualRatchet (LOST 191, all keystones
 references from the link graphs (LinkGraph, after the graph is built). The FieldInfo/TypeInfo identity is a SetOnce
 (ws/maddi-all's fix, cherry-picked) for the same reason.
 
+### Proposal (awaiting Bart's decision): equality by (owner, slot, shape)
+
+From a review by the ws/maddi-null session, 2026-12-03, by reading VirtualFieldComputer,
+VirtualFieldTranslationMapImpl and CanonicalVirtuals at 2e113390; nothing was run. Not started: neither the census
+check nor the rule is built until Bart decides.
+
+**Diagnosis.** A virtual field stands for a position in its owner ("the content of List's first type parameter");
+its type is how that position looks from one place (E, a method's T, ChatMessage, `? extends T`).
+- exact, loose and slot put the seen type in the equality key: two views of one position became two variables.
+- shape dropped the type but kept the name in EqualityFieldKey and EqualityContainerKey, and the name is made from
+  the view too (`§es` for a type parameter E, `§ts` for T, `§$s` for a concrete type: newTypeNewName,
+  multipleTypeParameters). So shape still separates `list.§es`, `list.§ts` and `list.§$s`, one position, and
+  separates two positions that print alike only where their layout differs. Hence D2's repeat marks, the `m'`
+  rename (#176) and the LinkFunctionalInterface upscaling fix, each needed at the name.
+- loose's root rule applied to the type parameter of the seen type, not to the owner's position: Ordering.max
+  split on `§es` typed by Iterable's E in one place and the method's E in the other, both position 0 of Iterable.
+
+**Proposal.** The equality key is (owner, slot, shape):
+- owner: as now;
+- slot, of three kinds: modification (`§m`); modification of one type parameter (`§mT`, keyed by the parameter);
+  hidden content, keyed by position (a container's components are positions 0, 1, ... of the owner's
+  parameters; a one-parameter owner has position 0; a type without parameters "the whole");
+- shape: arrays and container layout, as shape computes it now, without component names.
+
+The makers know the position (multipleTypeParameters' component j is formal parameter j; the translation map
+rebuilds a container component by component). Only the compared key changes: EqualityFieldKey's name becomes the
+slot; EqualityContainerKey drops the name and the component names. The exact key and the objects stay. Expected:
+the three naming fixes are no longer needed for correctness; names are for printing only; one position seen
+through two names on one scope is one variable (whether that occurs in practice is not known from the code).
+
+Further steps, each its own gate value:
+1. Compare by identity at the three sites that compare virtual field types with equals (LinkFunctionalInterface,
+   LinkMethodCall, ExpandSlice): once two views are equal variables, a map keeps the first, and these sites read
+   the first one's type, an order dependence shape already has.
+2. Normalise the owner to the type that declares the parameter (ArrayList.§es and List.§es one slot; the
+   supertype probe in VariableTranslationAllowHierarchy goes). Riskier: multiplicity differs along a hierarchy
+   (Option one T, Iterable many). Last.
+
+**Check before building.** Extend the census, per method graph: (a) scope variables carrying two names for one
+slot; (b) names on one scope standing for two slots. The slot can be approximated from what exists (component
+index, the `m` prefix, the layout). Both zero on Guava and fernflower: name and slot coincide, no equality rule
+improves on names, and VFIDENT can be dropped. Otherwise that list is the worklist and the expected effect.
+
+**Census check (2026-12-03, Bart: identity rock solid, no equality may confound two different variables).**
+VFNAMECHECK now lists, per graph scope under the active rule, merged views (distinct definitions equal on one scope)
+and split views (hidden-content fields of one owner on one scope, unequal). VFIDENT=shape, Mac (79813117):
+
+| corpus | merged kinds / occurrences | split kinds / occurrences |
+|---|---|---|
+| Guava | 159 / 27,626 | 905 / 129,781 |
+| fernflower | 3 / 838 | 33 / 10,198 |
+| langchain4j | 4 / 1,017 | 70 / 17,448 |
+
+- Merged: every kind listed (Guava's top 60, all of the others) joins one owner, one name, one array depth; the
+  definitions differ only in the container object that types them (`HashMap.§$$` against `Map.§$$`, made in two
+  places). One position seen twice: no confounding found.
+- Split: many are one position under two names with one shape, the proposal's case (a): `Iterator.§$s:String[] |
+  Iterator.§ts:T[]`, `List.§$s:Path[] | List.§es:E[]`, `ImmutableList.§$s | ImmutableList.§es`. Others differ in
+  shape and stay apart under any rule (`List.§$s:String[] | List.§$ss:String[][]`, `Network.§nes | Network.§ns`).
+- Not covered by the census, and not safe by construction under shape: a position keyed by a type parameter
+  (`§t`, `§mT`) is told apart by the name only. A class's T and a method's T of the same name on one owner get
+  one name, and under shape one equality key, although they are two type parameters. No scope showed both, but
+  nothing prevents it. The position must hold the type parameter itself.
+- Correction (same day): that case confounds no variables. A virtual-field variable is a scope and a field; one
+  scope has one type, so one modification slot and one hidden-content slot per shape, and a class's T and a
+  method's T never meet on one scope. By the same argument shape cannot make two positions of one scope equal
+  (the name already fixes the slot): a position key adds merges, not safety.
+
+### Built (Bart, 2026-12-03: "go for (A)"): `VFIDENT=position`, one name per position
+
+Taking the name out of the equality key alone would make a printed name depend on order: `x.§es` and `x.§ts` equal,
+a hash structure keeps whichever came first, a name-sorted one (MethodLinkedVariablesImpl's TreeSets) keeps both.
+Hence (A): the identity names the position, and variables carry that name.
+- maddi (CST): `FieldInfo.NamedIdentity`; a field reference takes its fully qualified name and printed form from
+  `FieldInfo#variableName` (the identity's name, else the field's). The field keeps its own name, which the code
+  builds on (translation, container names, the codec, varargs downgrade). Neutral without such an identity;
+  TestEventualConformance passes.
+- maddi-mod: the equality key of a virtual field is PositionFieldKey(owner, slot, shape): slot `M` the modification
+  (type AtomicBoolean, name `§m...`: `§m` and `§mT` are one), `H` the hidden content, `N` a field of a synthetic
+  owner (keeps its name); shape as under `shape`. A container's is its layout (PositionContainerKey: the
+  components' shapes; no names). Names, from the key alone: `§m`; `§$`, `§$s`, ... for hidden content of no
+  container; `§<$$>s` for a container's (components `$`, nested containers in brackets, a component's arrays `S`);
+  components `§$`, `§$~2`, `§$s`. Owner stays in the key: a type seen as Supplier<Integer> and as itself has two
+  hidden contents.
+- Expected: output names change wherever this gate is on (`list.§es` prints `list.§$s`); stored summaries keep
+  the fields' own names.
+
+**First check (Mac, 2bc936b3): position confounds.** langchain4j FPDUMP, shape against position, 12 elements
+differ (link order aside). `AbstractGuardrailExecutor<C, P, R, ...>.fireObservabilityEvent`:
+`2:result→super.§r` became `2:result→super.§p`: the contents of two type parameters of one class, on one scope,
+of one shape, made equal. The argument above ("one scope, one hidden content per shape") is wrong: a scope of a
+generic type carries one content field per type parameter (`this.§p`, `this.§r`). Two corrections follow:
+- The type-parameter case of the census check is a real hole, not "no variables confounded": the slot must hold
+  the type parameter (the proposal's keyed slot), and a translation that renames a type parameter's content
+  (`§r` to `§$` for a concrete argument, to `§x` for a caller's type parameter) loses it unless the translated field
+  takes the slot of the field it translates. Two arguments of one concrete type (P and R both String) give one
+  name `§$` today, under every rule and ungated.
+- The census cannot show a confounding of objects that are one: it compares distinct field objects only.
+Also seen: `§m` and `§mT` on one scope made equal (ReciprocalRankFuserTest.list lost `list.§m←0:contents.§m`
+beside `list.§m≡0:contents.§mT`), and `∩` becoming `~` between `§$s` and `§ts` views (Embedding.vectorAsList
+`@Independent` became `@Independent(hc=true)`; PolymorphicTypes.flatten). Guava, two position runs: 42 elements
+differ, 38 of them in common.reflect (#195). Suites: link 18 of 158 classes fail, analyzer 1 of 308 (names, not
+yet triaged). The printer of the dumps (prepwork Util.simpleName) printed the fields' own names: fixed.
+
 ## Stage 5: what followed the name
 
 1. Sorts by name (six sites in the link module, among them `Graph`, `FollowGraph`, `WitnessIndex`): a tie-break on
@@ -246,6 +350,24 @@ references from the link graphs (LinkGraph, after the graph is built). The Field
 
 Exit: three gated runs of Guava agree with each other apart from the listed noise; a summary written and read
 back gives the same objects.
+
+Results (2026-12-03, VFIDENT=shape):
+1. Done (3c4985fb). An identity's number was its hash, and creation order reached hash-iteration order. An
+   identity now carries a token, its equality key written with names (`Table#token`): equal by number, hashed by
+   token. The sorts by name (the engine's vertex order, Graph, FollowGraph) break ties on the tokens along a
+   variable's chain (`CanonicalVirtuals.TIE_BREAK`). Three gated Guava runs: two identical, one differing in 4
+   elements, all `common.reflect` (#195).
+2. Nothing to change. Containers are always written in full and decoded through the table; virtual fields
+   decode through the table with their type. The name lookups (`virtualTypes`) only serve the short forms of
+   older files. The round-trip tests pass gated.
+3. #175: renaming reps so that no `[`/`.` can occur was tried (cca791eb) and reverted (b07b347f). Code reads those
+   characters in a rep's name: two link classes failed and langchain4j and Guava lost links. The rename also left
+   the Same/Other asymmetry of TestRepElementIdentity unchanged, so the collision is not its cause. Open.
+- LinkGraph's duplicate-name check counts two of one name with different identities as two (9e0edb84).
+- VariableTranslationAllowHierarchy's lookup goes through `CanonicalVirtuals.reowned` since stage 4.
+
+Checks at b07b347f (Mac): gated suites 0 failures; langchain4j gated = ungated; Guava ungated vs gated 25
+elements (9 reflect), gated vs gated 18 (16 reflect, #195).
 
 ## Stage 6: default
 
