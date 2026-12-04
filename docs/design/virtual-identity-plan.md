@@ -428,15 +428,27 @@ Open, in order of weight:
    by index, and no merged view of the last census joins two differently named plain fields (the 1207 Guava
    occurrences with differing names are all one container seen with other bindings). The rule to replace it: an
    owner's positions are the root type parameters of its whole hierarchy, not only its own.
-2. **Containers of one layout on one owner.** A container field's slot is 0 and its key is its layout, so a
-   container of (A, B) and one of (C, D) on an owner of four type parameters are one position. No engine path was
-   found that makes a partial container on its owner; not ruled out.
+2. **Containers of one layout on one owner.** A container field's slot is 0 and its key is its layout. Confirmed
+   at the key (probe, 2026-12-04): for `interface Quad<A, B, C, D> extends P1<A, B>, P2<C, D>`, P1's and P2's
+   container re-owned onto Quad are one field. Never made by a computation (a type's own container has one
+   component per type parameter); only by re-owning the containers of two unrelated supertypes of one layout and
+   array depth onto one subtype. The default confounds them too when the type parameters are named alike, and
+   keeps them apart otherwise. The rule to add: a container field's slot is the list of its components' slots,
+   kept when all are in the owner's hierarchy and they are not the owner's own.
 3. **A component's full name follows its container, not its position.** Two equal components of equal containers
    are `java.util.Map.§KV.§$#x` and `java.util.Map.Entry.§KV.§$#x`: equal variables, two names. Sorts by full name
    and the comparisons by full name in `ShadowModificationPass` then depend on which one is at hand.
-4. **Decisions by `name()`.** Equal fields keep different own names (`§es`, `§ts`); code that decides by the own
-   name (`VirtualFieldTranslationMapImpl` `name().equals(oldName)`, `LinkFunctionalInterface`'s container name,
-   the varargs downgrade's trailing `s`) can act differently for two equal fields.
+4. **Decisions by `name()`.** Read one by one (2026-12-04): none decides equality. The names a translation, the
+   function-interface code and the varargs downgrade compute only name the new object; the checks
+   (`name().equals(oldName)`, a computed component name) pick between two makers of equal objects; '§' and the
+   modification's '§m' with its type classify, and no hidden-content field is made with that name and type. What
+   remains is the choice of representative: equal fields differ in own name and in type (K or String), and code
+   that reads either acts on the one at hand. The repeated Guava runs are the check on that.
+   A neighbour that is not a name: `LinkFunctionalInterface.correspondingField` and
+   `ShallowMethodLinkComputer.findField` pick a container's component by the equality of its type, the first that
+   matches: for K and V both String that is K's. Not reproduced (a stream over a map's entries links the whole
+   container, `forEach((k, v) -> ..)` takes the components by the lambda's parameter index); to be replaced by
+   the component's index.
 5. **Split views**, the other direction: 69382 on Guava, one position seen as two (`One`'s `§xs` and the inherited
    `§x<$$>s`). Links can be lost there; nothing is confounded.
 
