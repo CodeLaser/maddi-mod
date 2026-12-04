@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.analysis.Message;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
+import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -88,11 +89,21 @@ public class TestOwnershipContracts extends CommonTest {
                      + "parameter 'l' of a.b.X.Wrong.keep(java.util.List) is not @Borrowed]",
                 texts.toString(), violations::toString);
 
+        // the field reasons as a program reads them: a stable kind and the members named (CodeLaser/maddi-mod#202)
+        TreeSet<String> why = new TreeSet<>();
+        report.notOwnedWhy().forEach((f, r) -> why.add(f.name() + ": " + r.kind() + r.elements().stream()
+                .map(Info::fullyQualifiedName).toList()));
+        assertEquals("[kept: ASSIGNED_FROM_PARAMETER[a.b.X.Wrong.kept, a.b.X.Wrong.keep(java.util.List),"
+                     + " a.b.X.Wrong.keep(java.util.List):0:l], list: RETURNED[a.b.X.Wrong.list, a.b.X.Wrong.list()]]",
+                why.toString());
+
         OwnershipPass.writeCulprits(report);
         TypeInfo wrong = x.findSubType("Wrong");
         MethodInfo list = wrong.findUniqueMethod("list", 0);
         assertEquals(1, culprit(list).steps().size());
-        assertTrue(culprit(wrong.getFieldByName("list", true)) != null);
+        Value.Culprit.Step owned = culprit(wrong.getFieldByName("list", true)).steps().getFirst();
+        assertEquals("RETURNED", owned.kind());
+        assertEquals(List.of(wrong.getFieldByName("list", true), list), owned.elements());
         assertTrue(culprit(wrong.findUniqueMethod("keep", 1).parameters().getFirst()) != null);
         TypeInfo right = x.findSubType("Right");
         assertNull(culprit(right.findUniqueMethod("copy", 0)), "a positive verdict has no culprit");

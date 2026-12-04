@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.info.Info;
+import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
@@ -96,6 +97,23 @@ public class TestTypeCulprit extends CommonTest {
                 .collect(Collectors.joining(" <- "));
     }
 
+    // the steps that open a reason: their stable kind and the elements they name (CodeLaser/maddi-mod#202)
+    private static String kinds(Info info, Property property) {
+        var c = info.analysis().getOrNull(property, ValueImpl.CulpritImpl.class);
+        return c == null ? null : c.steps().stream().filter(st -> st.kind() != null)
+                .map(st -> st.kind() + st.elements().stream().map(TestTypeCulprit::name)
+                        .collect(Collectors.joining(",", "[", "]")))
+                .collect(Collectors.joining(" "));
+    }
+
+    private static String name(Info info) {
+        return switch (info) {
+            case TypeInfo t -> t.simpleName();
+            case MethodInfo m -> m.name() + "()";
+            default -> info.simpleName();
+        };
+    }
+
     private TypeInfo analyze() {
         TypeInfo x = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepAnalyzer.doPrimaryTypes(Set.of(x));
@@ -105,6 +123,8 @@ public class TestTypeCulprit extends CommonTest {
                 .build()).analyze(ao);
         return x;
     }
+
+    private static final Property IMMUTABLE = PropertyImpl.IMMUTABLE_CULPRIT;
 
     private static String why(TypeInfo x, String name) {
         return culprit(nested(x, name), PropertyImpl.IMMUTABLE_CULPRIT);
@@ -151,6 +171,15 @@ public class TestTypeCulprit extends CommonTest {
             assertNull(why(x, "Square"));
             assertNull(why(x, "Point"));
             assertNull(culprit(nested(x, "Bag"), PropertyImpl.DEPENDENT_CULPRIT), "independent");
+
+            // the same reasons, as a program reads them: a stable kind, and the members named
+            assertEquals("FIELD_ASSIGNED_AFTER_CONSTRUCTION[count,bump()]", kinds(nested(x, "Counter"), IMMUTABLE));
+            assertEquals("MODIFIED_FIELD[items,add()]", kinds(nested(x, "Bag"), IMMUTABLE));
+            assertEquals("DEPENDENT_FIELD[items,items()]", kinds(nested(x, "Holder"), IMMUTABLE));
+            assertEquals("DEPENDENT_FIELD[items,items()]", kinds(nested(x, "Holder"), PropertyImpl.DEPENDENT_CULPRIT));
+            assertEquals("MODIFYING_ABSTRACT_METHOD[area(),area()]", kinds(nested(x, "Shape"), IMMUTABLE));
+            assertEquals("TYPE_PARAMETER_FIELD[t]", kinds(nested(x, "Box"), IMMUTABLE));
+            assertEquals("EXTENSIBLE[Name]", kinds(nested(x, "Name"), IMMUTABLE));
         } finally {
             Culprits.ENABLED = before;
         }
@@ -207,6 +236,10 @@ public class TestTypeCulprit extends CommonTest {
             // an abstract method's parameter: the implementation that modifies it
             assertEquals("14 parameter list of fill(..) is modified: Adding.fill(..), which implements it, modifies it",
                     container(y, "Filler"));
+            assertEquals("MODIFIED_PARAMETER[a,<init>()] MODIFIED_PARAMETER[b,both()] MODIFIED_PARAMETER[c,both()]",
+                    kinds(nested(y, "Two"), PropertyImpl.CONTAINER_CULPRIT));
+            assertEquals("MODIFIED_PARAMETER[list,fill(),fill()]", kinds(nested(y, "Filler"),
+                    PropertyImpl.CONTAINER_CULPRIT));
             assertNull(container(y, "Reading"));
             assertNull(container(y, "Fine"));
         } finally {

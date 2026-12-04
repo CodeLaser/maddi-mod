@@ -47,6 +47,7 @@ import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
+import io.codelaser.maddi.modification.common.util.CulpritKind;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
@@ -95,7 +96,7 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 final class OwnedFields {
 
     private final Map<FieldInfo, OwnershipPass.Owned> verdicts = new LinkedHashMap<>();
-    private final Map<FieldInfo, String> reasons = new LinkedHashMap<>();
+    private final Map<FieldInfo, OwnershipPass.Reason> reasons = new LinkedHashMap<>();
 
     OwnedFields(List<Info> analysisOrder, Set<MethodInfo> analysedResults, Set<MethodInfo> fresh,
                 ThisEscape thisEscape, BorrowedParameters borrowedParameters, Transfers transfers,
@@ -103,15 +104,15 @@ final class OwnedFields {
         AnalysisHelper analysisHelper = new AnalysisHelper();
         Set<FieldInfo> mentionedOutside = closedWorld == null ? Set.of() : mentionedOutsideTheirType(closedWorld);
         for (FieldInfo fieldInfo : fields(analysisOrder)) {
-            String hard = hard(fieldInfo, closedWorld != null, mentionedOutside);
-            String sharing = hard != null ? null
+            OwnershipPass.Reason hard = hard(fieldInfo, closedWorld != null, mentionedOutside);
+            OwnershipPass.Reason sharing = hard != null ? null
                     : sharing(fieldInfo, analysedResults, fresh, thisEscape, borrowedParameters, transfers, lending);
             OwnershipPass.Owned verdict;
             if (hard == null && sharing == null) {
                 verdict = OwnershipPass.Owned.OWNED;
             } else {
                 boolean immutable = analysisHelper.typeImmutable(fieldInfo.type()).isAtLeastImmutableHC();
-                verdict = immutable && (sharing != null || hard.equals(NOT_PRIVATE))
+                verdict = immutable && (sharing != null || hard.kind() == CulpritKind.NOT_PRIVATE)
                         ? OwnershipPass.Owned.SHARED_IMMUTABLE : OwnershipPass.Owned.NOT_OWNED;
                 reasons.put(fieldInfo, hard != null ? hard : sharing);
             }
@@ -123,7 +124,7 @@ final class OwnedFields {
         return verdicts;
     }
 
-    Map<FieldInfo, String> reasons() {
+    Map<FieldInfo, OwnershipPass.Reason> reasons() {
         return reasons;
     }
 
@@ -164,17 +165,20 @@ final class OwnedFields {
         return set;
     }
 
-    private static final String NOT_PRIVATE = "not private";
-
     // rules 1 and 2
-    private static String hard(FieldInfo fieldInfo, boolean closedWorld, Set<FieldInfo> mentionedOutside) {
-        boolean degraded = bodies(fieldInfo).stream().anyMatch(m -> m.analysis().getOrDefault(
-                PropertyImpl.DEGRADED_ANALYSIS_METHOD, ValueImpl.BoolImpl.FALSE).isTrue());
-        if (degraded) return "a method of " + fieldInfo.owner().primaryType().simpleName() + " is degraded";
+    private static OwnershipPass.Reason hard(FieldInfo fieldInfo, boolean closedWorld,
+                                             Set<FieldInfo> mentionedOutside) {
+        MethodInfo degraded = bodies(fieldInfo).stream().filter(m -> m.analysis().getOrDefault(
+                PropertyImpl.DEGRADED_ANALYSIS_METHOD, ValueImpl.BoolImpl.FALSE).isTrue()).findFirst().orElse(null);
+        if (degraded != null) {
+            return new OwnershipPass.Reason(CulpritKind.DEGRADED, "a method of " + fieldInfo.owner().primaryType().simpleName() + " is degraded", fieldInfo, degraded);
+        }
         if (!fieldInfo.access().isPrivate()) {
             // a closed world: every access is in the analysed sources, so a field that no body outside its primary
             // type mentions is private in effect; the other rules already read exactly those bodies
-            if (!closedWorld || mentionedOutside.contains(fieldInfo)) return NOT_PRIVATE;
+            if (!closedWorld || mentionedOutside.contains(fieldInfo)) {
+                return new OwnershipPass.Reason(CulpritKind.NOT_PRIVATE, "not private", fieldInfo);
+            }
         }
         return null;
     }
@@ -219,7 +223,7 @@ final class OwnedFields {
     }
 
     // rules 3, 4, 5
-    private static String sharing(FieldInfo fieldInfo, Set<MethodInfo> analysedResults, Set<MethodInfo> fresh,
+    private static OwnershipPass.Reason sharing(FieldInfo fieldInfo, Set<MethodInfo> analysedResults, Set<MethodInfo> fresh,
                                   ThisEscape thisEscape, BorrowedParameters borrowedParameters,
                                   Transfers transfers, Lending lending) {
         Predicate<Variable> isField = v -> v instanceof FieldReference fr && fr.fieldInfo().equals(fieldInfo);
@@ -230,7 +234,7 @@ final class OwnedFields {
             OwnershipPass.Body body = new OwnershipPass.Body(Set.of(), List.of(), analysedResults, deps, thisEscape,
                     new HashSet<>());
             String r = body.created(throughView(initializer));
-            if (r != null) return "initializer " + r;
+            if (r != null) return new OwnershipPass.Reason(CulpritKind.INITIALIZER_NOT_CREATED, "initializer " + r, fieldInfo);
         }
         for (MethodInfo methodInfo : bodies(fieldInfo)) {
             if (methodInfo.methodBody() == null) continue;
@@ -247,27 +251,36 @@ final class OwnedFields {
                 if (Transfers.unwrap(value) instanceof VariableExpression ve
                     && ve.variable() instanceof ParameterInfo pi && pi.methodInfo().equals(methodInfo)) {
                     String why = transfers.isTransferred(pi) ? "kept elsewhere too" : transfers.reason(pi);
-                    return "assigned in " + methodInfo.name() + " from parameter " + pi.name() + ": " + why;
+                    return new OwnershipPass.Reason(CulpritKind.ASSIGNED_FROM_PARAMETER, "assigned in " + methodInfo.name() + " from parameter " + pi.name()
+                            + ": " + why, fieldInfo, methodInfo, pi);
                 }
                 String r = body.created(value);
-                if (r != null) return "assigned in " + methodInfo.name() + ": " + r;
+                if (r != null) {
+                    return new OwnershipPass.Reason(CulpritKind.ASSIGNED_NOT_CREATED, "assigned in " + methodInfo.name() + ": " + r, fieldInfo, methodInfo);
+                }
                 if (value != a.value() && value instanceof VariableExpression ve
                     && ve.variable() instanceof LocalVariable lv) {
                     // behind a view, the links show only the local's content and modification face, never where the
                     // object itself went: it must be handed over to the view as to a transferring call
                     String handed = Transfers.local(methodInfo, viewCall(a.value()), lv, analysedResults, fresh,
                             thisEscape, true);
-                    if (handed != null) return "assigned in " + methodInfo.name() + " a view of " + handed;
+                    if (handed != null) {
+                        return new OwnershipPass.Reason(CulpritKind.ASSIGNED_VIEW, "assigned in " + methodInfo.name() + " a view of " + handed, fieldInfo, methodInfo);
+                    }
                 }
                 if (value instanceof VariableExpression ve && ve.variable() instanceof LocalVariable) {
                     String kept = OwnershipPass.localHandedToBodyThatMayKeepIt(methodInfo, thisEscape,
                             borrowedParameters);
-                    if (kept != null) return "assigned in " + methodInfo.name() + " from a " + kept;
+                    if (kept != null) {
+                        return new OwnershipPass.Reason(CulpritKind.ASSIGNED_KEPT_LOCAL, "assigned in " + methodInfo.name() + " from a " + kept, fieldInfo, methodInfo);
+                    }
                 }
             }
         }
         for (MethodInfo dep : deps) {
-            if (!fresh.contains(dep)) return "assigned the result of " + dep.fullyQualifiedName() + ", not fresh";
+            if (!fresh.contains(dep)) {
+                return new OwnershipPass.Reason(CulpritKind.ASSIGNED_RESULT_NOT_FRESH, "assigned the result of " + dep.fullyQualifiedName() + ", not fresh", fieldInfo, dep);
+            }
         }
         // rule 4
         AnalysisHelper analysisHelper = new AnalysisHelper();
@@ -287,22 +300,27 @@ final class OwnedFields {
             boolean toCreated = accepted.test(link.to());
             if (isThisField(link.from(), fieldInfo)) {
                 if (!toCreated && !OwnershipPass.isNullConstant(link.to()) && !immutableOther(link.to(), analysisHelper)) {
-                    return "link: " + fieldInfo.name() + " " + link.linkNature() + " " + link.to();
+                    String text = "link: " + fieldInfo.name() + " " + link.linkNature() + " " + link.to();
+                    // a link to a method's result: the method returns the field's object
+                    return link.to() instanceof ReturnVariable rv
+                            ? new OwnershipPass.Reason(CulpritKind.RETURNED, text, fieldInfo, rv.methodInfo())
+                            : new OwnershipPass.Reason(CulpritKind.LINKED, text, fieldInfo);
                 }
             } else if (link.from() instanceof FieldReference face && "§m".equals(face.fieldInfo().name())
                        && isThisField(face.scopeVariable(), fieldInfo) && !toCreated) {
-                return "its object is shared: " + link.from() + " " + link.linkNature() + " " + link.to();
+                return new OwnershipPass.Reason(CulpritKind.CONTENT_SHARED, "its object is shared: " + link.from() + " " + link.linkNature() + " "
+                        + link.to(), fieldInfo);
             }
         }
         // rule 4 through another instance: the field's own links are those of 'this.f'; 'current.f' or 'other.f' shows
         // in the links of the field or method it is reached from ('Ctx.current.counter→getCounter' is on 'current')
-        String viaOther = linkThroughOtherInstance(fieldInfo, accepted, analysisHelper, fresh);
+        OwnershipPass.Reason viaOther = linkThroughOtherInstance(fieldInfo, accepted, analysisHelper, fresh);
         if (viaOther != null) return viaOther;
         // rule 5
         for (MethodInfo methodInfo : bodies(fieldInfo)) {
             if (movesOut(methodInfo, fieldInfo, transfers)) continue;
             String kept = borrowedParameters.keptInBody(methodInfo, isField, fieldInfo.name(), thisEscape);
-            if (kept != null) return "in " + methodInfo.name() + ": " + kept;
+            if (kept != null) return new OwnershipPass.Reason(CulpritKind.KEPT_IN_BODY, "in " + methodInfo.name() + ": " + kept, fieldInfo, methodInfo);
         }
         return null;
     }
@@ -378,7 +396,7 @@ final class OwnedFields {
         return returned[0] != null && Transfers.moveOut(methodInfo, fieldInfo, returned[0], true) == null;
     }
 
-    private static String linkThroughOtherInstance(FieldInfo fieldInfo, Predicate<Variable> accepted,
+    private static OwnershipPass.Reason linkThroughOtherInstance(FieldInfo fieldInfo, Predicate<Variable> accepted,
                                                    AnalysisHelper analysisHelper, Set<MethodInfo> fresh) {
         List<Links> all = new ArrayList<>();
         fieldInfo.owner().primaryType().recursiveSubTypeStreamIncludingLocal()
@@ -404,7 +422,8 @@ final class OwnedFields {
                     || isThisField(root2(other), fieldInfo)) {
                     continue; // 'child.parent.children ≻ this.children.§$s': the field's own content
                 }
-                return "link through another instance: " + link.from() + " " + link.linkNature() + " " + link.to();
+                return new OwnershipPass.Reason(CulpritKind.LINKED_THROUGH_OTHER_INSTANCE, "link through another instance: " + link.from() + " "
+                        + link.linkNature() + " " + link.to(), fieldInfo);
             }
         }
         return null;

@@ -39,6 +39,7 @@ import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
+import io.codelaser.maddi.modification.common.util.CulpritKind;
 import io.codelaser.maddi.modification.common.util.Culprits;
 
 /**
@@ -110,14 +111,18 @@ final class TypeCulprit {
                     MethodInfo implementation = modifyingImplementation(method, parameter.index());
                     steps.add(Culprits.step(parameter, parameter, implementation == null ? what : what + ": "
                             + implementation.typeInfo().simpleName() + "." + implementation.name()
-                            + "(..), which implements it, modifies it"));
+                            + "(..), which implements it, modifies it", CulpritKind.MODIFIED_PARAMETER, parameter,
+                            method, implementation));
                     continue;
                 }
                 List<Value.Culprit.Step> own = culpritOf(parameter, MODIFIED_CULPRIT);
                 Value.Culprit.Step first = own.stream().filter(st -> st.line() > 0).findFirst().orElse(null);
-                steps.add(first == null ? Culprits.step(parameter, parameter, what)
+                Value.Culprit.Step atParameter = Culprits.step(parameter, parameter, what,
+                        CulpritKind.MODIFIED_PARAMETER, parameter, method);
+                steps.add(first == null ? atParameter
                         : new Value.Culprit.Step(first.uri(), first.line(), first.column(), what + ": "
-                                                                                            + first.text()));
+                                                                                            + first.text(),
+                        atParameter.kind(), atParameter.elements()));
             }
         }
     }
@@ -138,9 +143,10 @@ final class TypeCulprit {
     private void mutable(TypeInfo typeInfo, List<Value.Culprit.Step> steps) {
         for (FieldInfo field : typeInfo.fields()) {
             if (field.isPropertyFinal()) continue;
-            Culprits.add(steps, Culprits.step(field, field, "field " + field.name() + " is assigned after construction"
-                                                            + " (rule 0: all fields effectively final)"));
             Assigned assigned = assignmentAfterConstruction(typeInfo, field);
+            Culprits.add(steps, Culprits.step(field, field, "field " + field.name() + " is assigned after construction"
+                                                            + " (rule 0: all fields effectively final)",
+                    CulpritKind.FIELD_ASSIGNED_AFTER_CONSTRUCTION, field, assigned == null ? null : assigned.method()));
             if (assigned != null) {
                 Culprits.add(steps, Culprits.step(assigned.method(), assigned.assignment(), "assigned in "
                         + assigned.method().name() + "(..): " + text(assigned.assignment())));
@@ -149,7 +155,8 @@ final class TypeCulprit {
         }
         for (MethodInfo method : typeInfo.methods()) {
             if (method.getSetField() != null && method.getSetField().setter()) {
-                Culprits.add(steps, Culprits.step(method, method, method.name() + "(..) is a setter"));
+                Culprits.add(steps, Culprits.step(method, method, method.name() + "(..) is a setter",
+                        CulpritKind.SETTER, method));
                 return;
             }
         }
@@ -192,7 +199,8 @@ final class TypeCulprit {
             }
             if (rule == 2) {
                 Culprits.add(steps, Culprits.step(field, field, "field " + field.name() + " is not private, and its"
-                        + " type " + field.type().simpleString() + " is not immutable (rule 2)"));
+                        + " type " + field.type().simpleString() + " is not immutable (rule 2)",
+                        CulpritKind.NON_PRIVATE_MUTABLE_FIELD, field));
                 return;
             }
         }
@@ -210,7 +218,8 @@ final class TypeCulprit {
                     ValueImpl.IndependentImpl.class);
             if (!method.access().isPrivate() && independent != null && independent.isDependent()) {
                 Culprits.add(steps, Culprits.step(method, method, method.name() + "(..) is @Dependent: it exposes"
-                                                                  + " the type's mutable content (rule 3)"));
+                                                                  + " the type's mutable content (rule 3)",
+                        CulpritKind.DEPENDENT_METHOD, method));
                 culpritOf(method, DEPENDENT_CULPRIT).forEach(s -> Culprits.add(steps, s));
                 return;
             }
@@ -219,9 +228,10 @@ final class TypeCulprit {
     }
 
     private void modifiedField(TypeInfo typeInfo, FieldInfo field, List<Value.Culprit.Step> steps) {
-        Culprits.add(steps, Culprits.step(field, field, "field " + field.name() + " is modified (rule 1: all fields"
-                                                        + " @NotModified)"));
         List<GuardAnalyzerImpl.Culprit> modifying = guard.culpritsModifying(typeInfo, field);
+        Culprits.add(steps, Culprits.step(field, field, "field " + field.name() + " is modified (rule 1: all fields"
+                                                        + " @NotModified)", CulpritKind.MODIFIED_FIELD, field,
+                modifying.isEmpty() ? null : modifying.getFirst().method()));
         if (!modifying.isEmpty()) {
             steps.add(step(modifying.getFirst()));
         } else {
@@ -238,11 +248,13 @@ final class TypeCulprit {
             // a non-private field needs no method to expose it (FieldAnalyzerImpl.computeIndependent)
             if (field.access().isPrivate()) return false;
             Culprits.add(steps, Culprits.step(field, field, "field " + field.name() + " is not private: the outside"
-                    + " world can modify its " + field.type().simpleString() + " directly" + rule));
+                    + " world can modify its " + field.type().simpleString() + " directly" + rule,
+                    CulpritKind.NON_PRIVATE_DEPENDENT_FIELD, field));
             return true;
         }
         Culprits.add(steps, Culprits.step(field, field, "field " + field.name() + " is dependent: exposed to, or"
-                                                        + " shared with, the outside world" + rule));
+                                                        + " shared with, the outside world" + rule,
+                CulpritKind.DEPENDENT_FIELD, field, exposing.getFirst().method()));
         steps.add(step(exposing.getFirst()));
         return true;
     }
@@ -253,10 +265,18 @@ final class TypeCulprit {
      makes the verdict surprising (Shape.area() modifying because Circle.area() counts its calls).
      */
     private void modifyingAbstractMethod(MethodInfo method, List<Value.Culprit.Step> steps) {
-        Culprits.add(steps, Culprits.step(method, method, "abstract method " + method.name() + "(..) is @Modified"
-                                                          + " (abstract methods must be @NotModified)"));
         Value.SetOfMethodInfo implementations = method.analysis().getOrDefault(IMPLEMENTATIONS,
                 ValueImpl.SetOfMethodInfoImpl.EMPTY);
+        MethodInfo modifying = null;
+        for (MethodInfo implementation : implementations.methodInfoSet()) {
+            if (isFalse(implementation, NON_MODIFYING_METHOD)) {
+                modifying = implementation;
+                break;
+            }
+        }
+        Culprits.add(steps, Culprits.step(method, method, "abstract method " + method.name() + "(..) is @Modified"
+                                                          + " (abstract methods must be @NotModified)",
+                CulpritKind.MODIFYING_ABSTRACT_METHOD, method, modifying));
         for (MethodInfo implementation : implementations.methodInfoSet()) {
             if (!isFalse(implementation, NON_MODIFYING_METHOD)) continue;
             Value.Culprit.Step because = Culprits.step(implementation, implementation, "because "
@@ -298,7 +318,8 @@ final class TypeCulprit {
                 if (!mutable) {
                     Culprits.add(steps, Culprits.step(typeInfo, typeInfo, (superType.isInterface() ? "implements "
                             : "extends ") + superType.fullyQualifiedName() + ", for which there is no immutability"
-                            + " verdict: counted as at most @FinalFields"));
+                            + " verdict: counted as at most @FinalFields", CulpritKind.UNDECIDED_SUPERTYPE, typeInfo,
+                            superType));
                     return;
                 }
                 continue;
@@ -306,7 +327,8 @@ final class TypeCulprit {
             if (mutable ? MUTABLE.equals(immutable) : !immutable.isAtLeastImmutableHC()) {
                 String verdict = MUTABLE.equals(immutable) ? "@Mutable" : "@FinalFields";
                 Culprits.add(steps, Culprits.step(typeInfo, typeInfo, (typeInfo.isInterface() || superType.isInterface()
-                        ? "implements " : "extends ") + superType.simpleName() + ", which is " + verdict));
+                        ? "implements " : "extends ") + superType.simpleName() + ", which is " + verdict,
+                        mutable ? CulpritKind.MUTABLE_SUPERTYPE : CulpritKind.CAPPING_SUPERTYPE, typeInfo, superType));
                 culpritOf(superType, IMMUTABLE_CULPRIT).forEach(s -> Culprits.add(steps, s));
                 return;
             }
@@ -321,19 +343,21 @@ final class TypeCulprit {
             ParameterizedType type = field.type();
             if (type.isTypeParameter()) {
                 Culprits.add(steps, Culprits.step(field, field, "field " + field.name() + " is of type parameter "
-                        + type.simpleString() + ": its objects are hidden content, of any type"));
+                        + type.simpleString() + ": its objects are hidden content, of any type",
+                        CulpritKind.TYPE_PARAMETER_FIELD, field));
                 return;
             }
             Value.Immutable fieldType = analysisHelper.typeImmutableNullIfUndecided(type);
             if (fieldType != null && !fieldType.isImmutable()) {
                 Culprits.add(steps, Culprits.step(field, field, "field " + field.name() + " holds "
-                        + type.simpleString() + ", which is not deeply immutable: hidden content"));
+                        + type.simpleString() + ", which is not deeply immutable: hidden content",
+                        CulpritKind.FIELD_NOT_DEEPLY_IMMUTABLE, field));
                 return;
             }
         }
         if (typeInfo.isExtensible()) {
             Culprits.add(steps, Culprits.step(typeInfo, typeInfo, typeInfo.simpleName() + " can be extended: a"
-                    + " subtype may add content this type cannot see"));
+                    + " subtype may add content this type cannot see", CulpritKind.EXTENSIBLE, typeInfo));
         }
     }
 

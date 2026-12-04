@@ -54,6 +54,16 @@ public final class Culprits {
                 source == null ? 0 : source.beginLine(), source == null ? 0 : source.beginPos(), text);
     }
 
+    /**
+     * A step at element {@code e} that opens a reason: its kind, and the elements it names in the order the kind
+     * documents (CodeLaser/maddi-mod#202).
+     */
+    public static Value.Culprit.Step step(Info in, Element e, String text, CulpritKind kind, Info... elements) {
+        Value.Culprit.Step plain = step(in, e, text);
+        return new Value.Culprit.Step(plain.uri(), plain.line(), plain.column(), text, kind.name(),
+                java.util.Arrays.stream(elements).filter(Objects::nonNull).toList());
+    }
+
     /** "calls Registry.register(..)", "calls items.add(..)", "new Box(..)", "references Box::fill". */
     public static String describeCall(Element e, MethodInfo callee) {
         String type = callee.typeInfo().simpleName();
@@ -77,7 +87,9 @@ public final class Culprits {
             Value.Culprit.Step last = chain.getLast();
             if (last.line() == step.line() && last.column() == step.column()
                 && Objects.equals(last.uri(), step.uri())) {
-                chain.set(chain.size() - 1, step);
+                // the place's reason stays: a step without a kind only says more precisely what happens there
+                chain.set(chain.size() - 1, step.kind() == null && last.kind() != null ? last.withText(step.text())
+                        : step);
                 return;
             }
         }
