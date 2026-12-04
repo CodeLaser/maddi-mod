@@ -391,6 +391,26 @@ the rest: `unmodified` false (the element object is modified), `structurallyUnmo
 Accepted (Bart, 2026-12-04). Option 1 of 2026-12-04 (hidden content by the scope's declared type) was chosen against a wrong reading of the
 Guava case; the trace shows the engine does not decide it by the held field's type there, and it is not built.
 
+**Tier 3 (Mac, 206e7f83), default against position, one machine, VFNAMECHECK off.** Six corpora: langchain4j (full),
+Guava, fernflower, Timefold solver, Jenkins core, Elasticsearch server (the `cluster.routing` slice). No test fails.
+
+| corpus | time a / b | peak RSS a / b | heap after GC max a / b | verdict lines |
+|---|---|---|---|---|
+| langchain4j | 81 / 77 s | 10.8 / 9.2 GB | 554 / 333 MB | 1 (accepted) |
+| Guava | 360 / 367 s | 12.4 / 11.9 GB | 2010 / 2013 MB | 80 (tier 2) |
+| fernflower | 253 / 246 s | 17.9 / 10.9 GB | 771 / 596 MB | 4 (accepted) |
+| Timefold | 580 / 616 s | 12.6 / 14.9 GB | 5967 / 6356 MB | 46 |
+| Jenkins | 148 / 160 s | 11.3 / 13.4 GB | 1706 / 847 MB | 98 |
+| Elasticsearch | 190 / 227 s | 10.9 / 8.8 GB | 1811 / 1302 MB | 18 |
+
+Single runs: the time differences are not yet shown to be more than noise. Traced (MODREACH_EXPLAIN, why-p3): the
+new links are the tier-2 kind (a for-each over `this` or a parameter, the element modified: `ProcessTree.Unix.killAll`
+through a lazy cache in `getEnvironmentVariables`, `ChainedServletFilter.destroy`, `DelegatingRoutingChangesObserver`),
+but more reached modification now travels over links that were too loose all along, links both arms have and
+nothing travelled over before: `ProcessTree.Remote.killAll`'s `0:modelEnvVars.§m≡this.proxy.§m` (handing the map to
+the remoting proxy) makes `modelEnvVars`, only read, structurally modified once the proxy is. Timefold's chains run
+the same way. These are regressions in verdicts that position exposes rather than makes.
+
 ## Stage 5: what followed the name
 
 1. Sorts by name (six sites in the link module, among them `Graph`, `FollowGraph`, `WitnessIndex`): a tie-break on
