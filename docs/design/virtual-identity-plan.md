@@ -454,6 +454,31 @@ Open, in order of weight:
 
 Outside the virtual fields, unchanged: a local variable and a re-owned real field are still equal by name.
 
+### Fixes after the review (2026-12-04)
+
+Built under `VFIDENT=position`, in this order, each followed by a tier-1 rerun:
+
+| commit | what | review point |
+|---|---|---|
+| maddi 3afca64ba, maddi-mod 715ed415 | an owner's positions are those of its whole hierarchy; a component's identity names its container by layout (`NamedIdentity.ownerName`), so equal components give one full name | 1, 3 |
+| 9984eaa1 | a container field's slot is the list of its components' slots, when they are the hierarchy's and not the owner's own, written in stored summaries; the hierarchy rule skips a field typed by a method's type parameter (its owner is only the declaring type); `LinkFunctionalInterface` and `ShallowMethodLinkComputer` take a component by its index, not the first of an equal type | 2, the neighbour of 4 |
+| 921449a8 | a supertype's type parameter that the owner binds to one of its own, through any path, is that one: the root follows the first supertype only, so `OneSize<T, E> extends Sub<T>, P1<T, E>` had two positions for T (a split the container slot showed on Guava's test generators) | found by the rerun |
+
+Each rerun against the tier-3 position arm, names masked:
+
+| run | suites (name-only / other) | langchain4j | fernflower | Guava | Guava split views |
+|---|---|---|---|---|---|
+| after 715ed415 | 212 / 5 | 0 lines | 0 lines | 5 lines, verdicts equal | 69414 |
+| after 9984eaa1 | 212 / 5 | 0 | 0 | 12, verdicts equal | 70053 |
+| after the last | 212 / 5 | 0 | 0 | 6, verdicts equal | 69208 |
+
+The five other failures are those of tier 1 (test2Reverse accepted, four name fragments the masking does not see).
+The two Guava passes of the last run differ in 42 elements, 40 of them in `common.reflect` and one in
+`NullPointerTester`, the known nondeterminism; the 42nd, `Multimaps.CustomMultimap.wrapCollection`, is also among
+the six against the baseline.
+
+Point 5 (split views) stays open: the counts are of one order before and after.
+
 ## Stage 5: what followed the name
 
 1. Sorts by name (six sites in the link module, among them `Graph`, `FollowGraph`, `WitnessIndex`): a tie-break on
