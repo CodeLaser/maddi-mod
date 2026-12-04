@@ -363,7 +363,7 @@ becomes the default. Census, merged / split views: langchain4j 1021 / 15,702 (sh
 the others noise seen ungated (SortedIterable, CustomMultimap.wrapCollection) or #173 (LocalCache.containsKey); one
 run before that, 0. langchain4j shape against position, names masked: 4 elements, all `∩` becoming `~` or `∈?`, as
 in the first check (Embedding.vectorAsList `@Independent` to `@Independent(hc=true)`; PolymorphicTypes.flatten;
-JsonSchemaElementUtils.addDiscriminator, polymorphicSchemaFrom).
+JsonSchemaElementUtils.addDiscriminator, polymorphicSchemaFrom). Accepted (Bart, 2026-12-04).
 Open: a decoded field (stored summary) carries no slot; a method's type parameter is its own slot when no formal or
 source is known. Both can split a position, never merge two.
 
