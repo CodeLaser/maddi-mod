@@ -724,7 +724,31 @@ public final class CanonicalVirtuals {
      */
     public static FieldInfo decodedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                                          Supplier<FieldInfo> make) {
-        return DECODED ? field(table(runtime), 'C', owner, name, type, null, make) : make.get();
+        return decodedField(runtime, owner, name, type, null, make);
+    }
+
+    /**
+     * VFIDENT=position: a virtual field decoded with the type parameter whose content it holds ({@link #slot}), as it
+     * was written: its type alone does not say it (P's content bound to String is a String '§$').
+     */
+    public static FieldInfo decodedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
+                                         TypeParameter slot, Supplier<FieldInfo> make) {
+        return DECODED ? field(table(runtime), 'C', owner, name, type, slot, make) : make.get();
+    }
+
+    /**
+     * VFIDENT=position: the type parameter (a root) whose content a virtual field holds, to be written with it; null
+     * when it holds none, when its type says it already, or without the gate.
+     */
+    public static TypeParameter slot(Runtime runtime, FieldInfo field) {
+        if (!IDENT_POSITION) return null;
+        Table t = table(runtime);
+        if (t == null || !(field.identity() instanceof PositionIdentity p)
+            || !(t.sources.get(p.id()) instanceof PositionFieldKey key) || key.tp() == 0) {
+            return null;
+        }
+        if (typeParameterSlot(t, field.owner(), field.name(), field.type(), null) == key.tp()) return null;
+        return t.slotTypeParameters.get(key.tp());
     }
 
     /**

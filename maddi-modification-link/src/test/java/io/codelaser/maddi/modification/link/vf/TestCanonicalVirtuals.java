@@ -20,6 +20,7 @@ package io.codelaser.maddi.modification.link.vf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.api.info.TypeParameter;
 import io.codelaser.maddi.cst.api.type.NullableState;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.modification.link.CommonTest;
@@ -394,6 +396,40 @@ public class TestCanonicalVirtuals extends CommonTest {
         FieldInfo rStrings = CanonicalVirtuals.translatedField(runtime, h, "§$s", string.copyWithArrays(1), rString,
                 () -> VirtualFieldComputer.newTranslatedField(runtime, "§$s", string.copyWithArrays(1), h));
         assertEquals("§rs", rStrings.variableName());
+    }
+
+    @DisplayName("VFIDENT=position: a field read from a stored summary with its slot is the one the analysis made")
+    @Test
+    public void positionDecodedWithSlot() {
+        assumeTrue(CanonicalVirtuals.IDENT_POSITION);
+        TypeInfo h = type(parse(), "H");
+        ParameterizedType string = runtime.stringParameterizedType();
+        TypeParameter tpP = h.typeParameters().get(0);
+        TypeParameter tpR = h.typeParameters().get(1);
+        FieldInfo p = field(h, "§p", tpP.asParameterizedType());
+        FieldInfo r = field(h, "§r", tpR.asParameterizedType());
+        FieldInfo pString = CanonicalVirtuals.translatedField(runtime, h, "§$", string, p,
+                () -> VirtualFieldComputer.newTranslatedField(runtime, "§$", string, h));
+        FieldInfo rString = CanonicalVirtuals.translatedField(runtime, h, "§$", string, r,
+                () -> VirtualFieldComputer.newTranslatedField(runtime, "§$", string, h));
+
+        assertNull(CanonicalVirtuals.slot(runtime, p), "its type says it");
+        assertSame(tpP, CanonicalVirtuals.slot(runtime, pString));
+        assertSame(tpR, CanonicalVirtuals.slot(runtime, rString));
+
+        FieldInfo decodedP = CanonicalVirtuals.decodedField(runtime, h, "§$", string,
+                CanonicalVirtuals.slot(runtime, pString),
+                () -> VirtualFieldComputer.newFieldKeepName(runtime, "§$", string, h));
+        FieldInfo decodedR = CanonicalVirtuals.decodedField(runtime, h, "§$", string,
+                CanonicalVirtuals.slot(runtime, rString),
+                () -> VirtualFieldComputer.newFieldKeepName(runtime, "§$", string, h));
+        assertSame(pString, decodedP);
+        assertSame(rString, decodedR);
+        // without its slot (a summary written before), it is neither: a split, never a merge
+        FieldInfo decodedBare = CanonicalVirtuals.decodedField(runtime, h, "§$", string,
+                () -> VirtualFieldComputer.newFieldKeepName(runtime, "§$", string, h));
+        assertNotEquals(pString, decodedBare);
+        assertNotEquals(rString, decodedBare);
     }
 
     private FieldInfo field(TypeInfo owner, String name, ParameterizedType type) {

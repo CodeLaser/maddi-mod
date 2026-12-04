@@ -364,8 +364,11 @@ the others noise seen ungated (SortedIterable, CustomMultimap.wrapCollection) or
 run before that, 0. langchain4j shape against position, names masked: 4 elements, all `∩` becoming `~` or `∈?`, as
 in the first check (Embedding.vectorAsList `@Independent` to `@Independent(hc=true)`; PolymorphicTypes.flatten;
 JsonSchemaElementUtils.addDiscriminator, polymorphicSchemaFrom). Accepted (Bart, 2026-12-04).
-Open: a decoded field (stored summary) carries no slot; a method's type parameter is its own slot when no formal or
-source is known. Both can split a position, never merge two.
+Name-only expectations (Bart, 2026-12-04, option 1): until the default changes, a gated suite run is clean when
+every failure is name-only with the virtual names masked; the expectations change in one commit at stage 6.
+A stored summary writes a virtual field's slot when its type does not say it (an optional fourth element, only
+under the gate; a summary without it still reads, its field then a split, never a merge). Open: a method's type
+parameter is its own slot when no formal or source is known (a split, never a merge).
 
 ## Stage 5: what followed the name
 
