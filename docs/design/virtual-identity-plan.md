@@ -502,9 +502,12 @@ Position against the default, both with the fixes: Jenkins 85 lines, Timefold 33
   `SelectorTestUtils`);
 - the tier-2 kind, deep-only through lazily loaded builds (`AbstractProject` parameters) and modified planning
   entities;
-- #206: a field rebound to a new object (`baseList = items`, `starter.envs = ...`) marks the parameter it was first
-  stored from modified, through the reach pass's field-to-parameter edge (jenkins `HistoryWidget`, 13 `Launcher`
-  env parameters and fields);
+- #206, rediagnosed: not the rebinding. The 13 `Launcher` env parameters and fields were a name collision: an
+  anonymous class's `for (String env : starter.envs)` hides the captured `EnvVars env` of the enclosing method,
+  and locals were equal by name. Fixed by `LocalVariable.shadowIndex` (maddi 6bcf5e3da, openjdk front end; the
+  other front ends are maddi#241): Jenkins position loses exactly those 13 lines, default mode and the bench do
+  not move. `HistoryWidget` stays and is a library contract: the unannotated `StaplerRequest2.getView(page, ...)`
+  modifies `page`, which reaches `this.baseList` through `page.widget`;
 - conservative library contracts that position's recovered element links now reach: `MethodHandle.invoke`
   (timefold `ExhaustiveSearchLayer.entity`), Jandex's `getAnnotationsWithRepeatable` (the `DotNames` arrays);
 - about 25 independence moves derived from the above, not traced one by one.
