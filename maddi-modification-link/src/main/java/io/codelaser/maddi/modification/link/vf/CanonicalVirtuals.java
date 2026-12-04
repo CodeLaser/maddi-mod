@@ -435,6 +435,8 @@ public final class CanonicalVirtuals {
         final Map<Integer, TypeParameter> slotTypeParameters = new ConcurrentHashMap<>();
         // VFIDENT=position: the slots of an owner's whole hierarchy (hierarchySlots)
         final Map<Id, java.util.Set<Integer>> hierarchySlots = new ConcurrentHashMap<>();
+        // VFIDENT=position: a supertype's slot to the owner's own type parameter's that it is bound to (ownSlots)
+        final Map<Id, Map<Integer, Integer>> ownSlots = new ConcurrentHashMap<>();
 
         void clear() {
             cache.clear();
@@ -449,6 +451,7 @@ public final class CanonicalVirtuals {
             declarations.clear();
             slotTypeParameters.clear();
             hierarchySlots.clear();
+            ownSlots.clear();
             while (queue.poll() != null) {
                 // drained: the entries they belonged to are gone
             }
@@ -964,6 +967,8 @@ public final class CanonicalVirtuals {
             case null, default -> null;
         };
         if (slots == null || slots.size() != type.typeInfo().fields().size()) return 0;
+        Map<Integer, Integer> toOwn = ownSlots(t, owner);
+        slots = slots.stream().map(slot -> toOwn.getOrDefault(slot, slot)).toList();
         List<Integer> own = owner.typeParameters().stream().map(tp -> typeParameterSlot(t, tp)).toList();
         if (slots.equals(own) || !hierarchySlots(t, owner).containsAll(slots)) return 0;
         return t.typeId(new TypeShape(6, 0, 0, null, List.copyOf(slots), 0));
@@ -1002,6 +1007,7 @@ public final class CanonicalVirtuals {
         // home for the field and not what holds the content (Guava's CompactHashMap.KeySetView.toArray(T[]):
         // 'toArray.§$s' and 'toArray.§t‹Iterable›s' were two, KeySetView having K's and V's position)
         boolean home = type.typeParameter() != null && type.typeParameter().getOwner().isRight();
+        if (candidate != 0 && !home) candidate = ownSlots(t, owner).getOrDefault(candidate, candidate);
         if (candidate != 0 && !home) {
             java.util.Set<Integer> slots = hierarchySlots(t, owner);
             if (slots.size() > 1 && slots.contains(candidate)) return candidate;
@@ -1019,6 +1025,54 @@ public final class CanonicalVirtuals {
             if (typeParameterSlot(t, tp) == candidate) return candidate;
         }
         return own.size() == 1 ? typeParameterSlot(t, own.getFirst()) : candidate;
+    }
+
+    /*
+     A supertype's type parameter that the owner binds to one of its own, through any path of its hierarchy, is that
+     own one. The root of a type parameter follows one path only, the first supertype it is handed to: for
+     'interface OneSize<T, E> extends Subject<T>, Container<T, E>', T's root is Subject's, and Container's T was
+     another position of a OneSize, though it is T (Guava's OneSizeTestContainerGenerator, 2026-12-04).
+     */
+    private static Map<Integer, Integer> ownSlots(Table t, TypeInfo owner) {
+        Id key = new Id(owner);
+        Map<Integer, Integer> known = t.ownSlots.get(key);
+        if (known != null) return known;
+        Map<Integer, Integer> result = new java.util.HashMap<>();
+        if (!owner.typeParameters().isEmpty()) {
+            Map<TypeParameter, TypeParameter> self = new java.util.IdentityHashMap<>();
+            for (TypeParameter tp : owner.typeParameters()) self.put(tp, tp);
+            bind(t, owner, self, result, new java.util.HashSet<>());
+        }
+        Map<Integer, Integer> copy = Map.copyOf(result);
+        t.ownSlots.put(key, copy);
+        return copy;
+    }
+
+    // bound: the type parameters of 'type' that are, unchanged, one of the owner's
+    private static void bind(Table t, TypeInfo type, Map<TypeParameter, TypeParameter> bound,
+                             Map<Integer, Integer> result, java.util.Set<TypeInfo> seen) {
+        if (!seen.add(type)) return;
+        List<ParameterizedType> supers = new java.util.ArrayList<>();
+        if (type.parentClass() != null) supers.add(type.parentClass());
+        supers.addAll(type.interfacesImplemented());
+        for (ParameterizedType st : supers) {
+            TypeInfo sti = st.typeInfo();
+            if (sti == null) continue;
+            List<ParameterizedType> ps = st.parameters();
+            List<TypeParameter> formals = sti.typeParameters();
+            Map<TypeParameter, TypeParameter> next = new java.util.IdentityHashMap<>();
+            for (int i = 0; i < ps.size() && i < formals.size(); i++) {
+                ParameterizedType p = ps.get(i);
+                TypeParameter own = p.typeParameter() == null || p.arrays() != 0 || p.wildcard() != null ? null
+                        : bound.get(p.typeParameter());
+                if (own == null) continue;
+                next.put(formals.get(i), own);
+                int from = typeParameterSlot(t, formals.get(i));
+                int to = typeParameterSlot(t, own);
+                if (from != to) result.putIfAbsent(from, to);
+            }
+            if (!next.isEmpty()) bind(t, sti, next, result, seen);
+        }
     }
 
     // the type parameters (as slots, by their roots) of a type and of all its supertypes

@@ -419,6 +419,8 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
                 interface P2<S, T> { S s(); T t(); }
                 interface Quad<A, B, C, D> extends P1<A, B>, P2<C, D> { }
                 interface Same<K, V> extends P1<K, V> { }
+                interface Sub<T> { T sub(); }
+                interface OneSize<T, E> extends Sub<T>, P1<T, E> { }
             }
             """;
 
@@ -442,6 +444,16 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
         TypeInfo same = e.findSubType("Same");
         FieldInfo s1 = CanonicalVirtuals.reowned(runtime, c1, same);
         assertEquals("§<$$>", s1.variableName());
+
+        // a type parameter handed to two supertypes is one position: P1's container is OneSize's own, P1's K is T
+        TypeInfo oneSize = e.findSubType("OneSize");
+        assertEquals("§<$$>", CanonicalVirtuals.reowned(runtime, c1, oneSize).variableName());
+        FieldInfo p1k = vfc.compute(e.findSubType("P1").typeParameters().getFirst().asParameterizedType(), false)
+                .virtualFields().hiddenContent();
+        FieldInfo subT = vfc.compute(e.findSubType("Sub").typeParameters().getFirst().asParameterizedType(), false)
+                .virtualFields().hiddenContent();
+        assertEquals(CanonicalVirtuals.reowned(runtime, subT, oneSize), CanonicalVirtuals.reowned(runtime, p1k, oneSize));
+        assertEquals("§t", CanonicalVirtuals.reowned(runtime, p1k, oneSize).variableName());
 
         // read from a stored summary with its slots, it is the one the analysis made
         assertEquals(2, CanonicalVirtuals.slots(runtime, q2).size());
