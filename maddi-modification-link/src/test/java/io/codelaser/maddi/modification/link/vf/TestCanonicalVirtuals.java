@@ -357,7 +357,7 @@ public class TestCanonicalVirtuals extends CommonTest {
         assertNotEquals(concrete, inContainer, "a container is another shape");
         assertEquals("§k", k.variableName());
         assertEquals("§k", kAsString.variableName());
-        assertEquals("§$", concrete.variableName());
+        assertEquals("§k", concrete.variableName(), "K's position");
         assertEquals("§$s", concretes.variableName());
         assertEquals("§m", m.variableName());
         assertEquals("§mK", mK.variableName());
