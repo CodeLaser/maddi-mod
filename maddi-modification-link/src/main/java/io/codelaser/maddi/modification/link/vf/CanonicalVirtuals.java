@@ -143,13 +143,16 @@ public final class CanonicalVirtuals {
         }
     }
 
-    /** VFIDENT=position: a container's component, by the container's identity and its index, with its name */
-    public record PositionComponentIdentity(int container, int index, String token, String name)
+    /**
+     * VFIDENT=position: a container's component, by the container's identity and its index, with its name and the
+     * container's (its layout: equal containers are enclosed in different types and named after different bindings)
+     */
+    public record PositionComponentIdentity(int container, int index, String token, String name, String ownerName)
             implements FieldInfo.NamedIdentity {
         @Override
         public boolean equals(Object o) {
-            return o instanceof PositionComponentIdentity(int c, int i, String _, String _) && c == container
-                                                                                             && i == index;
+            return o instanceof PositionComponentIdentity(int c, int i, String _, String _, String _)
+                   && c == container && i == index;
         }
 
         @Override
@@ -429,6 +432,8 @@ public final class CanonicalVirtuals {
         final Map<Id, FieldInfo> declarations = new ConcurrentHashMap<>();
         // VFIDENT=position: the type parameter of each tp number (PositionFieldKey.tp), for its name
         final Map<Integer, TypeParameter> slotTypeParameters = new ConcurrentHashMap<>();
+        // VFIDENT=position: the slots of an owner's whole hierarchy (hierarchySlots)
+        final Map<Id, java.util.Set<Integer>> hierarchySlots = new ConcurrentHashMap<>();
 
         void clear() {
             cache.clear();
@@ -442,6 +447,7 @@ public final class CanonicalVirtuals {
             containerEqualityIds.clear();
             declarations.clear();
             slotTypeParameters.clear();
+            hierarchySlots.clear();
             while (queue.poll() != null) {
                 // drained: the entries they belonged to are gone
             }
@@ -533,6 +539,8 @@ public final class CanonicalVirtuals {
                 PositionContainerKey key = eq instanceof PositionContainerKey k && k.typeIds().size() == fields.size()
                         ? k : null;
                 TypeInfo context = key == null ? null : contextOf(ti);
+                // the container's name by its layout alone, as shapeName writes a container
+                String ownerName = key == null ? null : VirtualFieldComputer.VF_CHAR + layoutName(key.typeIds(), null);
                 java.util.Map<String, Integer> seen = new java.util.HashMap<>();
                 for (int i = 0; i < fields.size(); i++) {
                     FieldInfo field = fields.get(i);
@@ -548,7 +556,7 @@ public final class CanonicalVirtuals {
                         int count = seen.merge(bare, 1, Integer::sum);
                         name = (count == 1 ? bare : bare + VirtualFieldComputer.VF_REPEAT + count) + "s".repeat(arrays);
                     }
-                    field.setIdentity(new PositionComponentIdentity(id, i, token, name));
+                    field.setIdentity(new PositionComponentIdentity(id, i, token, name, ownerName));
                 }
             }
         }
@@ -608,9 +616,12 @@ public final class CanonicalVirtuals {
                 || !(sources.get(shape.base()) instanceof PositionContainerKey(List<Integer> ids))) {
                 return "$";
             }
+            return layoutName(ids, context);
+        }
+
+        private String layoutName(List<Integer> ids, TypeInfo context) {
             StringBuilder sb = new StringBuilder("<");
-            for (int i = 0; i < ids.size(); i++) {
-                int component = ids.get(i);
+            for (int component : ids) {
                 int arrays = arrays(component);
                 String name = contentName(0, component, context);
                 sb.append(name, 0, name.length() - arrays).append("S".repeat(arrays));
@@ -888,9 +899,18 @@ public final class CanonicalVirtuals {
      owner without type parameters has one, the content (slot 0), unless the slot is one of an enclosing type's: an
      inner class of a Map<K, V> can hold K's content and V's apart (TestToArrayFaceLink: 'concrete.§t‹Iterable›s'
      on a String[]).
+     First of all: a slot that is one of several the owner has through its whole hierarchy stays what it is. K's and
+     V's content of a 'class SS extends HashMap<String, String>' or a 'class One<X> extends HashMap<X, String>' are
+     two positions, though SS declares no type parameter and One a single one (review, 2026-12-04). With one
+     position in the hierarchy the rules above hold: there is nothing to keep apart.
      */
     private static int onOwner(Table t, TypeInfo owner, int candidate) {
         List<TypeParameter> own = owner.typeParameters();
+        // one of several positions the owner has through its supertypes: its own, whatever the owner declares
+        if (candidate != 0) {
+            java.util.Set<Integer> slots = hierarchySlots(t, owner);
+            if (slots.size() > 1 && slots.contains(candidate)) return candidate;
+        }
         if (own.isEmpty()) {
             if (candidate == 0) return 0;
             for (TypeInfo outer = enclosing(owner); outer != null; outer = enclosing(outer)) {
@@ -904,6 +924,21 @@ public final class CanonicalVirtuals {
             if (typeParameterSlot(t, tp) == candidate) return candidate;
         }
         return own.size() == 1 ? typeParameterSlot(t, own.getFirst()) : candidate;
+    }
+
+    // the type parameters (as slots, by their roots) of a type and of all its supertypes
+    private static java.util.Set<Integer> hierarchySlots(Table t, TypeInfo owner) {
+        Id key = new Id(owner);
+        java.util.Set<Integer> known = t.hierarchySlots.get(key);
+        if (known != null) return known;
+        java.util.Set<Integer> slots = new java.util.HashSet<>();
+        for (TypeParameter tp : owner.typeParameters()) slots.add(typeParameterSlot(t, tp));
+        for (TypeInfo superType : owner.superTypesExcludingJavaLangObject()) {
+            for (TypeParameter tp : superType.typeParameters()) slots.add(typeParameterSlot(t, tp));
+        }
+        java.util.Set<Integer> result = java.util.Set.copyOf(slots);
+        t.hierarchySlots.put(key, result);
+        return result;
     }
 
     /*

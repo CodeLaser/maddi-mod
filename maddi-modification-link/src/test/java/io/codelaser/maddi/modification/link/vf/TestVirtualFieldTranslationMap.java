@@ -346,4 +346,68 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
             assertEquals(tk, tv, "confounded: K's and V's content are one variable");
         }
     }
+
+    @Language("java")
+    private static final String INPUT_SUBTYPES = """
+            package a.b;
+            import java.util.HashMap;
+            public class D {
+                static class SS extends HashMap<String, String> { }
+                static class One<X> extends HashMap<X, String> { }
+            }
+            """;
+
+    /*
+     K's and V's content stay two positions on a subtype of Map that declares no type parameter, or one: the positions
+     of an owner are those of its whole hierarchy. Without VFIDENT they are apart by name.
+     */
+    @DisplayName("the contents of K and V stay apart on a subtype of Map with fewer type parameters")
+    @Test
+    public void twoTypeParametersOnASubtype() {
+        TypeInfo d = javaInspector.parse("a.b.D", INPUT_SUBTYPES);
+        VirtualFieldComputer vfc = new VirtualFieldComputer(javaInspector);
+        TypeInfo map = javaInspector.compiledTypesManager().type(Map.class);
+        FieldInfo kContent = vfc.compute(map.typeParameters().get(0).asParameterizedType(), false)
+                .virtualFields().hiddenContent();
+        FieldInfo vContent = vfc.compute(map.typeParameters().get(1).asParameterizedType(), false)
+                .virtualFields().hiddenContent();
+        for (String name : List.of("SS", "One")) {
+            TypeInfo owner = d.findSubType(name);
+            FieldInfo k = CanonicalVirtuals.reowned(runtime, kContent, owner);
+            FieldInfo v = CanonicalVirtuals.reowned(runtime, vContent, owner);
+            assertNotEquals(k, v, name);
+            assertNotEquals(k.variableName(), v.variableName(), name);
+            assertEquals(k, CanonicalVirtuals.reowned(runtime, kContent, owner));
+        }
+        if (CanonicalVirtuals.IDENT_POSITION) {
+            TypeInfo one = d.findSubType("One");
+            // One's X is Map's K
+            assertEquals("§x", CanonicalVirtuals.reowned(runtime, kContent, one).variableName());
+            assertEquals("§v‹java.util.Map›", CanonicalVirtuals.reowned(runtime, vContent, one).variableName());
+        }
+    }
+
+    @DisplayName("VFIDENT=position: equal components of equal containers give variables of one fully qualified name")
+    @Test
+    public void componentsOfEqualContainers() {
+        VirtualFieldComputer vfc = new VirtualFieldComputer(javaInspector);
+        TypeInfo map = javaInspector.compiledTypesManager().type(Map.class);
+        TypeInfo cMap = vfc.compute(map).hiddenContent().type().typeInfo();
+        TypeInfo cEntry = vfc.compute(map.findSubType("Entry")).hiddenContent().type().typeInfo();
+        VariableExpression x = runtime.newVariableExpression(runtime.newLocalVariable("x",
+                runtime.objectParameterizedType()));
+        for (int i = 0; i < 2; i++) {
+            FieldInfo f1 = cMap.fields().get(i);
+            FieldInfo f2 = cEntry.fields().get(i);
+            Variable v1 = runtime.newFieldReference(f1, x, f1.type());
+            Variable v2 = runtime.newFieldReference(f2, x, f2.type());
+            if (CanonicalVirtuals.IDENT_POSITION) {
+                assertEquals(v1, v2);
+                assertEquals(v1.fullyQualifiedName(), v2.fullyQualifiedName());
+                assertEquals(i == 0 ? "§<$$>.§$#x" : "§<$$>.§$~2#x", v1.fullyQualifiedName());
+            } else {
+                assertNotEquals(v1, v2);
+            }
+        }
+    }
 }
