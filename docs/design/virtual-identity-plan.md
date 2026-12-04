@@ -479,6 +479,36 @@ the six against the baseline.
 
 Point 5 (split views) stays open: the counts are of one order before and after.
 
+### Tier 3 triage: the loose links (Bart, 2026-12-04: "fix them first")
+
+Of the 144 verdict lines position changed on Jenkins (98) and Timefold (46), two kinds of loose link carried
+false modifications; both are fixed in the default engine, on by default:
+
+| commit | cause | elements |
+|---|---|---|
+| 15a60004, 3ecd960a | an abstract method's parameter union fed by an implementation that only hands the parameter on into the union ('proxy.killAll(model)'), a self-supporting @Dependent whose summary tied the parameter to the receiver (`map.§m≡this.§m`); gate NOPARAMFAMILY | jenkins `killAll`/`Launcher.kill` `modelEnvVars`, about 15 |
+| 15a60004 | the reach pass made a method-referenced method's parameter (`cls::isInstance`) a node, which carried a modification to every caller of that method; gate NOOWNPARAMETERNODE | timefold `problemFactOrEntity`, `problems`, about 10 |
+
+Default engine, fixes off vs on: suites green (TestDelegatingImplementation's fixpoint pin now reads the correct
+verdict), shadow bench unchanged, langchain4j, fernflower and Elasticsearch 0 lines, Jenkins 7, Timefold 9, Guava
+113 (independence mostly; 9 parameters and 4 methods gain unmodified; two loosenings inherit optimistic
+implementation verdicts, #205).
+
+Position against the default, both with the fixes: Jenkins 85 lines, Timefold 33. What remains:
+
+- link recoveries: getters returning a mutable object the receiver holds (`getLastBuild`, `getCloud`, 21) become
+  @Dependent; the structural modifications of tier 3 that are correct (`ChainedServletFilter`, `killAll`'s own
+  processes, `VariableResolver.Union`, `View.PropertyList`, `doRevokeAllSelected`, `AggregatedTupleLifecycle`,
+  `SelectorTestUtils`);
+- the tier-2 kind, deep-only through lazily loaded builds (`AbstractProject` parameters) and modified planning
+  entities;
+- #206: a field rebound to a new object (`baseList = items`, `starter.envs = ...`) marks the parameter it was first
+  stored from modified, through the reach pass's field-to-parameter edge (jenkins `HistoryWidget`, 13 `Launcher`
+  env parameters and fields);
+- conservative library contracts that position's recovered element links now reach: `MethodHandle.invoke`
+  (timefold `ExhaustiveSearchLayer.entity`), Jandex's `getAnnotationsWithRepeatable` (the `DotNames` arrays);
+- about 25 independence moves derived from the above, not traced one by one.
+
 ## Stage 5: what followed the name
 
 1. Sorts by name (six sites in the link module, among them `Graph`, `FollowGraph`, `WitnessIndex`): a tie-break on
