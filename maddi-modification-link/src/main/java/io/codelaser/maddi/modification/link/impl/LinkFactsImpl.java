@@ -92,7 +92,8 @@ public final class LinkFactsImpl implements LinkFacts {
     /** The variable a field access, an array element or a virtual field is ultimately part of. */
     private static Variable root(Variable variable) {
         if (variable instanceof FieldReference fr && fr.scopeVariable() != null) return root(fr.scopeVariable());
-        if (variable instanceof DependentVariable dv) return root(dv.arrayVariable());
+        // 'f()[i]' has no array variable: the element is the root, as 'f().x' is (Util.primary)
+        if (variable instanceof DependentVariable dv && dv.arrayVariable() != null) return root(dv.arrayVariable());
         return variable;
     }
 

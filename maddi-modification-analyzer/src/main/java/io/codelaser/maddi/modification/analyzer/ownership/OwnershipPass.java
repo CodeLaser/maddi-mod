@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -60,6 +61,7 @@ import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.MessageImpl;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
+import io.codelaser.maddi.modification.common.util.CulpritKind;
 import io.codelaser.maddi.modification.common.util.Culprits;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
@@ -115,17 +117,45 @@ public final class OwnershipPass {
     /** Stage 3's verdict on a field: OWNED_FIELD, SHARED_IMMUTABLE_FIELD, or neither. */
     public enum Owned {OWNED, SHARED_IMMUTABLE, NOT_OWNED}
 
-    /** The verdicts, and for one that is negative, the first reason found (the census's worklist). */
+    /**
+     * A reason a verdict is negative: which rule ({@link CulpritKind}, stable), the sentence for a person (its wording
+     * may change), and the elements it names, in the order the kind documents (CodeLaser/maddi-mod#202).
+     */
+    public record Reason(CulpritKind kind, String text, List<Info> elements) {
+        public Reason {
+            Objects.requireNonNull(kind);
+            Objects.requireNonNull(text);
+            elements = elements == null ? List.of() : elements.stream().filter(Objects::nonNull).toList();
+        }
+
+        public Reason(CulpritKind kind, String text, Info... elements) {
+            this(kind, text, java.util.Arrays.asList(elements));
+        }
+
+        @Override
+        public String toString() {
+            return text;
+        }
+    }
+
+    /**
+     * The verdicts, and for one that is negative, the first reason found (the census's worklist). For a field, the
+     * reason is also in {@code notOwnedWhy}, with its kind and the elements it names; {@code notOwnedReason} is its
+     * text. {@code notOwnedAll} has every reason of such a field, the first one first, when the pass was asked for
+     * them ({@link #OwnershipPass(boolean, boolean)}); it is empty otherwise.
+     */
     public record Report(Map<MethodInfo, Boolean> fresh, Map<MethodInfo, String> notFreshReason,
                          Map<ParameterInfo, Boolean> borrowed, Map<ParameterInfo, String> notBorrowedReason,
                          Map<FieldInfo, Owned> owned, Map<FieldInfo, String> notOwnedReason,
                          Map<MethodInfo, Boolean> finalizer, Map<MethodInfo, String> notFinalizerReason,
                          List<Message> finalizerViolations, List<String[]> finalizerViolationRows,
                          Map<FieldInfo, Boolean> ownedElements, Map<FieldInfo, String> notOwnedElementsReason,
-                         Map<ParameterInfo, FieldInfo> handedOver) {
+                         Map<ParameterInfo, FieldInfo> handedOver, Map<FieldInfo, Reason> notOwnedWhy,
+                         Map<FieldInfo, List<Reason>> notOwnedAll) {
     }
 
     private final boolean closedWorld;
+    private final boolean allReasons;
 
     public OwnershipPass() {
         this(false);
@@ -133,7 +163,17 @@ public final class OwnershipPass {
 
     /** @param closedWorld stage 5: every public callee's call sites are in the analysed sources */
     public OwnershipPass(boolean closedWorld) {
+        this(closedWorld, false);
+    }
+
+    /**
+     * @param closedWorld stage 5: every public callee's call sites are in the analysed sources
+     * @param allReasons  also every reason a field is not owned, not only the first: {@link Report#notOwnedAll()}
+     *                    (CodeLaser/maddi-mod#203). The verdicts do not change; the search for reasons takes longer
+     */
+    public OwnershipPass(boolean closedWorld, boolean allReasons) {
         this.closedWorld = closedWorld;
+        this.allReasons = allReasons;
     }
 
     public Report go(List<Info> analysisOrder) {
@@ -175,7 +215,7 @@ public final class OwnershipPass {
         Finalizers finalizers = new Finalizers(all, methods, fresh, thisEscape, closedWorld);
         Transfers transfers = new Transfers(all, methods, fresh, thisEscape, closedWorld, finalizers::isFinalizer);
         OwnedFields ownedFields = new OwnedFields(analysisOrder, methods, fresh, thisEscape, borrowedParameters,
-                transfers, closedWorld ? all : null, lending);
+                transfers, closedWorld ? all : null, lending, allReasons);
         // a move out of a finalizer needs the moved field owned, and that field is owned because it moves; a computed
         // finalizer needs a moved field owned (stage 6): greatest fixpoint
         while (true) {
@@ -185,7 +225,7 @@ public final class OwnershipPass {
             dropped |= transfers.retainMoves(owned);
             if (!dropped) break;
             ownedFields = new OwnedFields(analysisOrder, methods, fresh, thisEscape, borrowedParameters, transfers,
-                    closedWorld ? all : null, lending);
+                    closedWorld ? all : null, lending, allReasons);
         }
         finalizers.check();
         OwnedElements ownedElements = new OwnedElements(ownedFields.verdicts(), thisEscape, borrowedParameters,
@@ -202,9 +242,15 @@ public final class OwnershipPass {
                 finalizers.computed().size(), finalizers.verdicts().size(),
                 finalizers.violations().size());
         return new Report(verdicts, reason, borrowedParameters.verdicts(), borrowedParameters.reasons(),
-                ownedFields.verdicts(), ownedFields.reasons(), finalizers.verdicts(), finalizers.reasons(),
+                ownedFields.verdicts(), texts(ownedFields.reasons()), finalizers.verdicts(), finalizers.reasons(),
                 finalizers.violations(), finalizers.violationRows(), ownedElements.verdicts(), ownedElements.reasons(),
-                ownedFields.handedOver(transfers, borrowedParameters));
+                ownedFields.handedOver(transfers, borrowedParameters), ownedFields.reasons(), ownedFields.allReasons());
+    }
+
+    private static <K> Map<K, String> texts(Map<K, Reason> reasons) {
+        Map<K, String> map = new LinkedHashMap<>();
+        reasons.forEach((k, r) -> map.put(k, r.text()));
+        return map;
     }
 
     /**
@@ -324,13 +370,19 @@ public final class OwnershipPass {
     public static void writeCulprits(Report report) {
         report.fresh().forEach((m, fresh) -> culprit(m, fresh ? null : report.notFreshReason().get(m)));
         report.borrowed().forEach((p, borrowed) -> culprit(p, borrowed ? null : report.notBorrowedReason().get(p)));
-        report.owned().forEach((f, owned) -> culprit(f, owned != Owned.NOT_OWNED ? null
-                : report.notOwnedReason().get(f)));
+        report.owned().forEach((f, owned) -> {
+            Reason why = owned != Owned.NOT_OWNED ? null : report.notOwnedWhy().get(f);
+            set(f, why == null ? ValueImpl.CulpritImpl.EMPTY : new ValueImpl.CulpritImpl(List.of(
+                    Culprits.step(f, f, why.text(), why.kind(), why.elements().toArray(Info[]::new)))));
+        });
     }
 
     private static void culprit(Info info, String reason) {
-        Value.Culprit value = reason == null || reason.isBlank() ? ValueImpl.CulpritImpl.EMPTY
-                : new ValueImpl.CulpritImpl(List.of(Culprits.step(info, info, reason)));
+        set(info, reason == null || reason.isBlank() ? ValueImpl.CulpritImpl.EMPTY
+                : new ValueImpl.CulpritImpl(List.of(Culprits.step(info, info, reason))));
+    }
+
+    private static void set(Info info, Value.Culprit value) {
         if (info.analysis().haveAnalyzedValueFor(PropertyImpl.OWNERSHIP_CULPRIT)) {
             info.analysis().overwrite(PropertyImpl.OWNERSHIP_CULPRIT, value);
         } else if (!value.isDefault()) {

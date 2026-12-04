@@ -1559,7 +1559,7 @@ public class Graph {
     }
 
     boolean addField(Variable from, Variable primary, String statementIndex) {
-        if (primary == null) return false; // e.g. an array access on an expression base: no primary
+        if (primary == null) return false; // defensive: 'f()[i]' is its own primary since #197
         if (!from.equals(primary) && !(primary instanceof This)
             && from instanceof FieldReference fr && primary.equals(fieldScopeRoot(from))) {
             // intermediate spine (gate NOSPINEI): a DEEP face 'entry.§xy.§x' also materializes the mid-level

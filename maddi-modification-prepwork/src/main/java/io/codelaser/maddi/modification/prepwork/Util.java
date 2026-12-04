@@ -723,12 +723,18 @@ public class Util {
         if (v instanceof FieldReference fr && fr.scopeVariable() != null && !fr.scopeIsThis()) {
             return oneBelowThis(fr.scopeVariable());
         }
-        if (v instanceof DependentVariable dv) {
+        if (v instanceof DependentVariable dv && dv.arrayVariable() != null) {
             return oneBelowThis(dv.arrayVariable());
         }
         return v;
     }
 
+    /*
+     The walkers below go down a variable's chain of scopes and arrays. An element of an array that is no variable,
+     'f()[i]', has no array variable (arrayVariable() is null): the element is then the end of the chain, as a field
+     of a call result, 'f().x', is (its scopeVariable() is null). TestElementOfCallResult (here), and
+     TestPrimaryOfElementOfCallResult (maddi-modification-link) for the NullPointerException primary's null caused.
+     */
     public static Variable primary(Variable variable) {
         if (variable instanceof FieldReference fr) {
             if (fr.scopeVariable() != null
@@ -738,7 +744,7 @@ public class Util {
                 return primary(fr.scopeVariable());
             }
         }
-        if (variable instanceof DependentVariable dv) {
+        if (variable instanceof DependentVariable dv && dv.arrayVariable() != null) {
             return primary(dv.arrayVariable());
         }
         return variable;
@@ -751,6 +757,7 @@ public class Util {
             return firstRealVariable(fr.scopeVariable());
         }
         if (variable instanceof DependentVariable dv
+            && dv.arrayVariable() != null
             && dv.indexExpression() instanceof IntConstant ic
             && ic.constant() < 0) {
             // slices
@@ -768,7 +775,8 @@ public class Util {
                 return isPartOfComparator(fr1.scopeVariable(), fr2.scopeVariable());
             }
         }
-        if (v1 instanceof DependentVariable dv1 && v2 instanceof DependentVariable dv2) {
+        if (v1 instanceof DependentVariable dv1 && v2 instanceof DependentVariable dv2
+            && dv1.arrayVariable() != null && dv2.arrayVariable() != null) {
             int c = isPartOfComparator(dv1.arrayVariable(), dv2.arrayVariable());
             if (c != 0) return c;
         }

@@ -46,12 +46,29 @@ public final class Culprits {
     // diagnostic run (the early cutoff logs a moved element's static-side-effect culprit)
     public static boolean ENABLED = System.getenv("CULPRITS") != null;
 
+    /**
+     * With {@link #ENABLED}: every reason, not the first (CodeLaser/maddi-mod#203). A type's culprit then lists every
+     * member and rule between it and the next level, each reason opened by a step with a kind. Off by default: the IDE
+     * shows the first reason only. The ownership pass takes its own switch ({@code OwnershipPass(closedWorld, all)}).
+     */
+    public static boolean ALL_REASONS = System.getenv("CULPRITS_ALL") != null;
+
     /** A step at element {@code e}, which lies in {@code in}'s compilation unit. */
     public static Value.Culprit.Step step(Info in, Element e, String text) {
         Source source = e == null ? null : e.source();
         URI uri = in.compilationUnit() == null ? null : in.compilationUnit().uri();
         return new Value.Culprit.Step(uri == null ? null : uri.toString(),
                 source == null ? 0 : source.beginLine(), source == null ? 0 : source.beginPos(), text);
+    }
+
+    /**
+     * A step at element {@code e} that opens a reason: its kind, and the elements it names in the order the kind
+     * documents (CodeLaser/maddi-mod#202).
+     */
+    public static Value.Culprit.Step step(Info in, Element e, String text, CulpritKind kind, Info... elements) {
+        Value.Culprit.Step plain = step(in, e, text);
+        return new Value.Culprit.Step(plain.uri(), plain.line(), plain.column(), text, kind.name(),
+                java.util.Arrays.stream(elements).filter(Objects::nonNull).toList());
     }
 
     /** "calls Registry.register(..)", "calls items.add(..)", "new Box(..)", "references Box::fill". */
@@ -73,11 +90,14 @@ public final class Culprits {
      * the receiver and is the evidence itself is one statement, said once, with the later (more specific) text.
      */
     public static void add(List<Value.Culprit.Step> chain, Value.Culprit.Step step) {
-        if (!chain.isEmpty()) {
+        // a step with a kind opens a reason of its own, wherever it is: never merged into the previous one
+        if (!chain.isEmpty() && step.kind() == null) {
             Value.Culprit.Step last = chain.getLast();
             if (last.line() == step.line() && last.column() == step.column()
                 && Objects.equals(last.uri(), step.uri())) {
-                chain.set(chain.size() - 1, step);
+                // the place's reason stays: a step without a kind only says more precisely what happens there
+                chain.set(chain.size() - 1, step.kind() == null && last.kind() != null ? last.withText(step.text())
+                        : step);
                 return;
             }
         }
