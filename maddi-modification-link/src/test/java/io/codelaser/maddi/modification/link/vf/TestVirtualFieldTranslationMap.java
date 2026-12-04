@@ -240,7 +240,8 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
 
         FieldReference fr = runtime.newFieldReference(vfSet.hiddenContent());
         Variable translated = vfTm.formalToConcrete().translateVariableRecursively(fr);
-        assertEquals("this.§$s", translated.toString());
+        // VFIDENT=position names the position: Set's E's content, whatever it is bound to
+        assertEquals(CanonicalVirtuals.IDENT_POSITION ? "this.§es" : "this.§$s", translated.toString());
 
         FieldInfo setF = C.getFieldByName("set", true);
         VirtualFieldComputer.VfTm vfTmSetF = vfc.compute(setF.type(), true);
@@ -307,5 +308,42 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
         Variable tFr = ftm.translateVariableRecursively(runtime.newFieldReference(vfOptional.hiddenContent()));
         assertEquals("§m'", tFr.simpleName());
         assertEquals("Type param M", tFr.parameterizedType().toString());
+    }
+
+    /*
+     The contents of two type parameters, bound to one type, become one variable: K's and V's content of a
+     Map<String, String> are both 'm.§$', one name, one owner, one type, so equal (and, canonicalized, one object).
+     A link into one is a link into the other. VFIDENT=position keeps them apart (the type parameter is part of the
+     position); without it, this is the behaviour today.
+     */
+    @DisplayName("the contents of K and V, both bound to String, are one variable unless VFIDENT=position")
+    @Test
+    public void twoTypeParametersBoundAlike() {
+        VirtualFieldComputer vfc = new VirtualFieldComputer(javaInspector);
+        TypeInfo map = javaInspector.compiledTypesManager().type(Map.class);
+        TypeParameter k = map.typeParameters().get(0);
+        TypeParameter v = map.typeParameters().get(1);
+        ParameterizedType mapStringString = runtime.newParameterizedType(map,
+                List.of(runtime.stringParameterizedType(), runtime.stringParameterizedType()));
+        VariableExpression m = runtime.newVariableExpression(runtime.newLocalVariable("m", mapStringString));
+        FieldInfo kContent = vfc.compute(k.asParameterizedType(), false).virtualFields().hiddenContent();
+        FieldInfo vContent = vfc.compute(v.asParameterizedType(), false).virtualFields().hiddenContent();
+        Variable mk = runtime.newFieldReference(kContent, m, kContent.type());
+        Variable mv = runtime.newFieldReference(vContent, m, vContent.type());
+        assertNotEquals(mk, mv);
+
+        VirtualFieldTranslationMap ftm = new VirtualFieldTranslationMapImpl(vfc, runtime);
+        ftm.put(k, runtime.stringParameterizedType());
+        ftm.put(v, runtime.stringParameterizedType());
+        Variable tk = ftm.translateVariableRecursively(mk);
+        Variable tv = ftm.translateVariableRecursively(mv);
+        if (CanonicalVirtuals.IDENT_POSITION) {
+            assertNotEquals(tk, tv);
+            assertEquals("m.§k", tk.toString());
+            assertEquals("m.§v", tv.toString());
+        } else {
+            assertEquals("m.§$", tk.toString());
+            assertEquals(tk, tv, "confounded: K's and V's content are one variable");
+        }
     }
 }
