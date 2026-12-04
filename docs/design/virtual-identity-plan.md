@@ -339,6 +339,34 @@ beside `list.§m≡0:contents.§mT`), and `∩` becoming `~` between `§$s` and 
 differ, 38 of them in common.reflect (#195). Suites: link 18 of 158 classes fail, analyzer 1 of 308 (names, not
 yet triaged). The printer of the dumps (prepwork Util.simpleName) printed the fields' own names: fixed.
 
+**The keyed slot (2026-12-04, Bart: "yes go ahead").** A hidden-content field's position now holds the type
+parameter whose content it is, in both keys (the exact one too: P's and R's content bound to String were one
+object). Four rules, each from a tier-1 failure:
+- a computed field takes its owner's formal (an `Iterable<T>`'s elements are `Iterable`'s E's); a translated or
+  re-owned field the slot of the field it translates;
+- a type parameter counts as its root (Collection's E and List's E were two positions of one list); roots are
+  distinct per type, as a type cannot implement one interface twice;
+- a slot is the owner's: one of its own type parameters, else its only one; an owner of several keeps the slot it
+  was given (TestSupplier: `xList.§es` and `xList.§t‹Optional›s` were one list's elements);
+- an owner without type parameters has one content position, unless the slot is an enclosing type's (an inner class
+  of a `Map<K, V>` holds K's and V's content apart).
+`§mT` is no longer `§m`. Names follow the position: `§es` on a List, `§p`/`§r`, `§<$$>s` for a Map's entries, with
+the root's owner in `‹›` when the owner has no type parameter of that root. Containers stay keyed by layout: a
+component's index is its position. The ungated form of the P/R case is #200.
+
+Tier 1 (Mac, 2b7d15e1): suites link 63 of 158 classes failing, analyzer 9 of 308; every failure compared with its
+virtual names masked: 211 name-only, 5 not, of which 4 are name fragments in a `contains`/`matches` assertion and
+one, TestMap.test2Reverse (`this.map≥entry.§kv` became `this.map.§<$$>s≥entry.§<$$>`: Map's and Entry's containers
+have one layout), accepted (Bart, 2026-12-04). The name-only expectations change in one commit when the gate
+becomes the default. Census, merged / split views: langchain4j 1021 / 15,702 (shape 1019 / 17,480), Guava
+26,242 / 69,382, fernflower 841 / 6,225. Guava, two position runs: 7 elements differ, 4 in common.reflect (#195),
+the others noise seen ungated (SortedIterable, CustomMultimap.wrapCollection) or #173 (LocalCache.containsKey); one
+run before that, 0. langchain4j shape against position, names masked: 4 elements, all `∩` becoming `~` or `∈?`, as
+in the first check (Embedding.vectorAsList `@Independent` to `@Independent(hc=true)`; PolymorphicTypes.flatten;
+JsonSchemaElementUtils.addDiscriminator, polymorphicSchemaFrom).
+Open: a decoded field (stored summary) carries no slot; a method's type parameter is its own slot when no formal or
+source is known. Both can split a position, never merge two.
+
 ## Stage 5: what followed the name
 
 1. Sorts by name (six sites in the link module, among them `Graph`, `FollowGraph`, `WitnessIndex`): a tie-break on
