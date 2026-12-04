@@ -46,6 +46,13 @@ public final class Culprits {
     // diagnostic run (the early cutoff logs a moved element's static-side-effect culprit)
     public static boolean ENABLED = System.getenv("CULPRITS") != null;
 
+    /**
+     * With {@link #ENABLED}: every reason, not the first (CodeLaser/maddi-mod#203). A type's culprit then lists every
+     * member and rule between it and the next level, each reason opened by a step with a kind. Off by default: the IDE
+     * shows the first reason only. The ownership pass takes its own switch ({@code OwnershipPass(closedWorld, all)}).
+     */
+    public static boolean ALL_REASONS = System.getenv("CULPRITS_ALL") != null;
+
     /** A step at element {@code e}, which lies in {@code in}'s compilation unit. */
     public static Value.Culprit.Step step(Info in, Element e, String text) {
         Source source = e == null ? null : e.source();
@@ -83,7 +90,8 @@ public final class Culprits {
      * the receiver and is the evidence itself is one statement, said once, with the later (more specific) text.
      */
     public static void add(List<Value.Culprit.Step> chain, Value.Culprit.Step step) {
-        if (!chain.isEmpty()) {
+        // a step with a kind opens a reason of its own, wherever it is: never merged into the previous one
+        if (!chain.isEmpty() && step.kind() == null) {
             Value.Culprit.Step last = chain.getLast();
             if (last.line() == step.line() && last.column() == step.column()
                 && Objects.equals(last.uri(), step.uri())) {

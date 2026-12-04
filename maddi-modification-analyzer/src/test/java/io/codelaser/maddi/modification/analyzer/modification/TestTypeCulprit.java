@@ -247,6 +247,68 @@ public class TestTypeCulprit extends CommonTest {
         }
     }
 
+    @Language("java")
+    private static final String MANY = """
+            package a.b;
+            import java.util.ArrayList;
+            import java.util.List;
+            public class Z {
+                static final class Two {
+                    private int a;
+                    private int b;
+                    void bumpA() { a = a + 1; }
+                    void setB(int b) { this.b = b; }
+                }
+                static final class Mods {
+                    private final List<String> one = new ArrayList<>();
+                    private final List<String> two = new ArrayList<>();
+                    void add(String s) { one.add(s); two.add(s); }
+                }
+                static class Hidden<T> {
+                    private final T t;
+                    Hidden(T t) { this.t = t; }
+                    T get() { return t; }
+                }
+            }
+            """;
+
+    @DisplayName("every reason a type misses the next level, when a run asks for all of them (#203)")
+    @Test
+    public void allReasons() {
+        boolean before = Culprits.ENABLED;
+        boolean allBefore = Culprits.ALL_REASONS;
+        Culprits.ENABLED = true;
+        try {
+            Culprits.ALL_REASONS = false;
+            TypeInfo first = analyzeZ("Z");
+            assertEquals("FIELD_ASSIGNED_AFTER_CONSTRUCTION[a,bumpA()]", kinds(nested(first, "Two"), IMMUTABLE));
+            assertEquals("MODIFIED_FIELD[one,add()]", kinds(nested(first, "Mods"), IMMUTABLE));
+            assertEquals("TYPE_PARAMETER_FIELD[t]", kinds(nested(first, "Hidden"), IMMUTABLE));
+
+            Culprits.ALL_REASONS = true;
+            TypeInfo z = analyzeZ("W"); // the same types, parsed once more under another name
+            assertEquals("FIELD_ASSIGNED_AFTER_CONSTRUCTION[a,bumpA()] FIELD_ASSIGNED_AFTER_CONSTRUCTION[b,setB()]"
+                         + " SETTER[setB()]", kinds(nested(z, "Two"), IMMUTABLE));
+            assertEquals("MODIFIED_FIELD[one,add()] MODIFIED_FIELD[two,add()]", kinds(nested(z, "Mods"), IMMUTABLE));
+            assertEquals("TYPE_PARAMETER_FIELD[t] EXTENSIBLE[Hidden]", kinds(nested(z, "Hidden"), IMMUTABLE));
+            // the follow-up steps stay with their reason: the first reason reads as it does alone
+            assertTrue(culprit(nested(z, "Two"), IMMUTABLE).startsWith(culprit(nested(first, "Two"), IMMUTABLE)));
+        } finally {
+            Culprits.ENABLED = before;
+            Culprits.ALL_REASONS = allBefore;
+        }
+    }
+
+    private TypeInfo analyzeZ(String name) {
+        TypeInfo z = javaInspector.parse("a.b." + name, MANY.replace("public class Z", "public class " + name));
+        List<Info> ao = prepAnalyzer.doPrimaryTypes(Set.of(z));
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(10)
+                .setModificationViaReachability(true)
+                .build()).analyze(ao);
+        return z;
+    }
+
     @DisplayName("no type culprit unless a run asks for it")
     @Test
     public void offByDefault() {

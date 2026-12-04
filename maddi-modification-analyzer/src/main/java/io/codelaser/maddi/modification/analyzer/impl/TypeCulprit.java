@@ -44,7 +44,10 @@ import io.codelaser.maddi.modification.common.util.Culprits;
 
 /**
  * Why a type stops below {@code @Immutable}: {@code IMMUTABLE_CULPRIT}, the first rule it fails at the member that
- * fails it, then that member's own culprit; and {@code DEPENDENT_CULPRIT} on a dependent type. Written after the
+ * fails it, then that member's own culprit; and {@code DEPENDENT_CULPRIT} on a dependent type. With
+ * {@link Culprits#ALL_REASONS} (CodeLaser/maddi-mod#203), every rule at every member that keeps the type from the
+ * next level, one reason after the other: a step with a kind opens each, so their number is the number of
+ * obstacles. Written after the
  * fixpoint, from final values, beside the guard and with its evidence ({@code culpritsModifying},
  * {@code culpritsExposing}), so an explanation blames what a contract violation would.
  * <p>
@@ -62,10 +65,17 @@ final class TypeCulprit {
 
     private final GuardAnalyzerImpl guard;
     private final AnalysisHelper analysisHelper;
+    // every reason rather than the first (Culprits.ALL_REASONS, CodeLaser/maddi-mod#203)
+    private final boolean all;
 
     TypeCulprit(GuardAnalyzerImpl guard, AnalysisHelper analysisHelper) {
+        this(guard, analysisHelper, Culprits.ALL_REASONS);
+    }
+
+    TypeCulprit(GuardAnalyzerImpl guard, AnalysisHelper analysisHelper, boolean all) {
         this.guard = guard;
         this.analysisHelper = analysisHelper;
+        this.all = all;
     }
 
     void write(TypeInfo typeInfo) {
@@ -82,7 +92,7 @@ final class TypeCulprit {
         if (independent != null && independent.isDependent()) {
             List<Value.Culprit.Step> steps = new ArrayList<>();
             for (FieldInfo field : typeInfo.fields()) {
-                if (dependentField(field, steps, "")) break;
+                if (dependentField(field, steps, "") && !all) break;
             }
             set(typeInfo, DEPENDENT_CULPRIT, steps);
         }
@@ -151,13 +161,13 @@ final class TypeCulprit {
                 Culprits.add(steps, Culprits.step(assigned.method(), assigned.assignment(), "assigned in "
                         + assigned.method().name() + "(..): " + text(assigned.assignment())));
             }
-            return;
+            if (!all) return;
         }
         for (MethodInfo method : typeInfo.methods()) {
             if (method.getSetField() != null && method.getSetField().setter()) {
                 Culprits.add(steps, Culprits.step(method, method, method.name() + "(..) is a setter",
                         CulpritKind.SETTER, method));
-                return;
+                if (!all) return;
             }
         }
         supertype(typeInfo, steps, true);
@@ -195,22 +205,22 @@ final class TypeCulprit {
             int rule = guard.immutableFieldFailingRule(field);
             if (rule == 1 && !field.isIgnoreModifications()) {
                 modifiedField(typeInfo, field, steps);
-                return;
+                if (!all) return;
             }
             if (rule == 2) {
                 Culprits.add(steps, Culprits.step(field, field, "field " + field.name() + " is not private, and its"
                         + " type " + field.type().simpleString() + " is not immutable (rule 2)",
                         CulpritKind.NON_PRIVATE_MUTABLE_FIELD, field));
-                return;
+                if (!all) return;
             }
         }
         for (FieldInfo field : typeInfo.fields()) {
-            if (dependentField(field, steps, " (rule 3)")) return;
+            if (dependentField(field, steps, " (rule 3)") && !all) return;
         }
         for (MethodInfo method : typeInfo.methods()) {
             if (method.isAbstract() && isFalse(method, NON_MODIFYING_METHOD)) {
                 modifyingAbstractMethod(method, steps);
-                return;
+                if (!all) return;
             }
         }
         for (MethodInfo method : typeInfo.methods()) {
@@ -221,7 +231,7 @@ final class TypeCulprit {
                                                                   + " the type's mutable content (rule 3)",
                         CulpritKind.DEPENDENT_METHOD, method));
                 culpritOf(method, DEPENDENT_CULPRIT).forEach(s -> Culprits.add(steps, s));
-                return;
+                if (!all) return;
             }
         }
         supertype(typeInfo, steps, false);
@@ -320,7 +330,7 @@ final class TypeCulprit {
                             : "extends ") + superType.fullyQualifiedName() + ", for which there is no immutability"
                             + " verdict: counted as at most @FinalFields", CulpritKind.UNDECIDED_SUPERTYPE, typeInfo,
                             superType));
-                    return;
+                    if (!all) return;
                 }
                 continue;
             }
@@ -330,7 +340,7 @@ final class TypeCulprit {
                         ? "implements " : "extends ") + superType.simpleName() + ", which is " + verdict,
                         mutable ? CulpritKind.MUTABLE_SUPERTYPE : CulpritKind.CAPPING_SUPERTYPE, typeInfo, superType));
                 culpritOf(superType, IMMUTABLE_CULPRIT).forEach(s -> Culprits.add(steps, s));
-                return;
+                if (!all) return;
             }
         }
     }
@@ -345,14 +355,15 @@ final class TypeCulprit {
                 Culprits.add(steps, Culprits.step(field, field, "field " + field.name() + " is of type parameter "
                         + type.simpleString() + ": its objects are hidden content, of any type",
                         CulpritKind.TYPE_PARAMETER_FIELD, field));
-                return;
+                if (!all) return;
+                continue;
             }
             Value.Immutable fieldType = analysisHelper.typeImmutableNullIfUndecided(type);
             if (fieldType != null && !fieldType.isImmutable()) {
                 Culprits.add(steps, Culprits.step(field, field, "field " + field.name() + " holds "
                         + type.simpleString() + ", which is not deeply immutable: hidden content",
                         CulpritKind.FIELD_NOT_DEEPLY_IMMUTABLE, field));
-                return;
+                if (!all) return;
             }
         }
         if (typeInfo.isExtensible()) {

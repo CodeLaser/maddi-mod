@@ -38,7 +38,10 @@ public enum CulpritKind {
     MUTABLE_SUPERTYPE,
     /** FINAL_FIELDS: a supertype is below {@code @Immutable(hc=true)}. Elements: the type, the supertype. */
     CAPPING_SUPERTYPE,
-    /** FINAL_FIELDS: a supertype has no immutability verdict, counted as at most @FinalFields. Elements: the type, the supertype. */
+    /**
+     * FINAL_FIELDS: a supertype has no immutability verdict, counted as at most @FinalFields. Elements: the type, the
+     * supertype.
+     */
     UNDECIDED_SUPERTYPE,
     /** FINAL_FIELDS, rule 1: a field is modified. Elements: the field, [the method that modifies it]. */
     MODIFIED_FIELD,
@@ -88,13 +91,22 @@ public enum CulpritKind {
     ASSIGNED_FROM_PARAMETER,
     /** Rule 3: a method assigns a value it does not create. Elements: the field, the method. */
     ASSIGNED_NOT_CREATED,
-    /** Rule 3: a method assigns a view of a local that is not handed over to the view. Elements: the field, the method. */
+    /**
+     * Rule 3: a method assigns a view of a local that is not handed over to the view. Elements: the field, the
+     * method.
+     */
     ASSIGNED_VIEW,
-    /** Rule 3: a method assigns a local that it also hands to a body that may keep it. Elements: the field, the method. */
+    /**
+     * Rule 3: a method assigns a local that it also hands to a body that may keep it. Elements: the field, the
+     * method.
+     */
     ASSIGNED_KEPT_LOCAL,
     /** Rule 3: the field is assigned the result of a method that is not fresh. Elements: the field, that method. */
     ASSIGNED_RESULT_NOT_FRESH,
-    /** Rule 4: a method returns the field's object, and not every caller only uses it. Elements: the field, the method. */
+    /**
+     * Rule 4: a method returns the field's object, and not every caller only uses it. Elements: the field, the
+     * method.
+     */
     RETURNED,
     /** Rule 4: a link from the field to something it does not own. Elements: the field. */
     LINKED,

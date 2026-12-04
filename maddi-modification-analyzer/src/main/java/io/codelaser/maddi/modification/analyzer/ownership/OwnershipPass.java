@@ -141,7 +141,8 @@ public final class OwnershipPass {
     /**
      * The verdicts, and for one that is negative, the first reason found (the census's worklist). For a field, the
      * reason is also in {@code notOwnedWhy}, with its kind and the elements it names; {@code notOwnedReason} is its
-     * text.
+     * text. {@code notOwnedAll} has every reason of such a field, the first one first, when the pass was asked for
+     * them ({@link #OwnershipPass(boolean, boolean)}); it is empty otherwise.
      */
     public record Report(Map<MethodInfo, Boolean> fresh, Map<MethodInfo, String> notFreshReason,
                          Map<ParameterInfo, Boolean> borrowed, Map<ParameterInfo, String> notBorrowedReason,
@@ -149,10 +150,12 @@ public final class OwnershipPass {
                          Map<MethodInfo, Boolean> finalizer, Map<MethodInfo, String> notFinalizerReason,
                          List<Message> finalizerViolations, List<String[]> finalizerViolationRows,
                          Map<FieldInfo, Boolean> ownedElements, Map<FieldInfo, String> notOwnedElementsReason,
-                         Map<ParameterInfo, FieldInfo> handedOver, Map<FieldInfo, Reason> notOwnedWhy) {
+                         Map<ParameterInfo, FieldInfo> handedOver, Map<FieldInfo, Reason> notOwnedWhy,
+                         Map<FieldInfo, List<Reason>> notOwnedAll) {
     }
 
     private final boolean closedWorld;
+    private final boolean allReasons;
 
     public OwnershipPass() {
         this(false);
@@ -160,7 +163,17 @@ public final class OwnershipPass {
 
     /** @param closedWorld stage 5: every public callee's call sites are in the analysed sources */
     public OwnershipPass(boolean closedWorld) {
+        this(closedWorld, false);
+    }
+
+    /**
+     * @param closedWorld stage 5: every public callee's call sites are in the analysed sources
+     * @param allReasons  also every reason a field is not owned, not only the first: {@link Report#notOwnedAll()}
+     *                    (CodeLaser/maddi-mod#203). The verdicts do not change; the search for reasons takes longer
+     */
+    public OwnershipPass(boolean closedWorld, boolean allReasons) {
         this.closedWorld = closedWorld;
+        this.allReasons = allReasons;
     }
 
     public Report go(List<Info> analysisOrder) {
@@ -202,7 +215,7 @@ public final class OwnershipPass {
         Finalizers finalizers = new Finalizers(all, methods, fresh, thisEscape, closedWorld);
         Transfers transfers = new Transfers(all, methods, fresh, thisEscape, closedWorld, finalizers::isFinalizer);
         OwnedFields ownedFields = new OwnedFields(analysisOrder, methods, fresh, thisEscape, borrowedParameters,
-                transfers, closedWorld ? all : null, lending);
+                transfers, closedWorld ? all : null, lending, allReasons);
         // a move out of a finalizer needs the moved field owned, and that field is owned because it moves; a computed
         // finalizer needs a moved field owned (stage 6): greatest fixpoint
         while (true) {
@@ -212,7 +225,7 @@ public final class OwnershipPass {
             dropped |= transfers.retainMoves(owned);
             if (!dropped) break;
             ownedFields = new OwnedFields(analysisOrder, methods, fresh, thisEscape, borrowedParameters, transfers,
-                    closedWorld ? all : null, lending);
+                    closedWorld ? all : null, lending, allReasons);
         }
         finalizers.check();
         OwnedElements ownedElements = new OwnedElements(ownedFields.verdicts(), thisEscape, borrowedParameters,
@@ -231,7 +244,7 @@ public final class OwnershipPass {
         return new Report(verdicts, reason, borrowedParameters.verdicts(), borrowedParameters.reasons(),
                 ownedFields.verdicts(), texts(ownedFields.reasons()), finalizers.verdicts(), finalizers.reasons(),
                 finalizers.violations(), finalizers.violationRows(), ownedElements.verdicts(), ownedElements.reasons(),
-                ownedFields.handedOver(transfers, borrowedParameters), ownedFields.reasons());
+                ownedFields.handedOver(transfers, borrowedParameters), ownedFields.reasons(), ownedFields.allReasons());
     }
 
     private static <K> Map<K, String> texts(Map<K, Reason> reasons) {
