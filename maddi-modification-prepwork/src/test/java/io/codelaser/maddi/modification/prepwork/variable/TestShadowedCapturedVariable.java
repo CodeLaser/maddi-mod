@@ -20,6 +20,7 @@ package io.codelaser.maddi.modification.prepwork.variable;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -50,17 +51,20 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
  * a local variable of the enclosing method ({@code env}), and one of its methods declares a for-each loop whose
  * loop variable ({@code env}) shadows that captured variable.
  * <p>
- * The captured variable and the loop variable are two distinct {@code LocalVariable} instances that nevertheless
- * share the same {@code fullyQualifiedName()} ("env"). The prep analyzer's {@code MethodAnalyzer} keys its
- * variable maps by FQN, so the two collide; a {@code VariableInfoContainer} then ends up whose own
- * {@code variable()} differs from its best {@code VariableInfo}'s {@code variable()}, tripping the identity
+ * The captured variable and the loop variable are two distinct {@code LocalVariable} instances that used to share
+ * the same {@code fullyQualifiedName()} ("env"). The prep analyzer's {@code MethodAnalyzer} keys its
+ * variable maps by FQN, so the two collided; a {@code VariableInfoContainer} then ended up whose own
+ * {@code variable()} differed from its best {@code VariableInfo}'s {@code variable()}, tripping the identity
  * assertion in {@code VariableInfoContainerImpl}'s constructor and aborting prep for the method.
+ * <p>
+ * Since the shadow index (LocalVariable.shadowIndex, CodeLaser/maddi 6bcf5e3da and #241) the loop variable is
+ * {@code env'1}: the two no longer share a key, and prep must keep them apart as before.
  */
 public class TestShadowedCapturedVariable extends CommonTest {
 
-    // the collision only arises with the openjdk front-end: it gives the captured local and the shadowing loop
-    // variable the same fullyQualifiedName ("env"), whereas the in-house parser disambiguates them. Force the
-    // openjdk parser here regardless of the maddi_parser system property, so this guards the real defect.
+    // the collision arose with the openjdk front-end, which gave the captured local and the shadowing loop variable
+    // the same fullyQualifiedName ("env"); it now gives the loop variable a shadow index ("env'1"). Force the
+    // openjdk parser here regardless of the maddi_parser system property, so this guards that front end.
     @Override
     @BeforeEach
     public void beforeEach() throws IOException, URISyntaxException {
@@ -116,13 +120,14 @@ public class TestShadowedCapturedVariable extends CommonTest {
         Statement lastStmt = run.methodBody().lastStatement();        // System.out.println(e);
 
         assertNotSame(outerEnv, innerEnv, "sanity: they are distinct LocalVariable instances");
-        assertEquals(outerEnv.fullyQualifiedName(), innerEnv.fullyQualifiedName(),
-                "sanity: openjdk gives them the same fullyQualifiedName -- the source of the bug");
+        assertEquals("env", outerEnv.fullyQualifiedName());
+        assertEquals("env'1", innerEnv.fullyQualifiedName(), "the shadow index: the loop's 'env' is another variable");
+        assertNotEquals(outerEnv, innerEnv);
 
         // the live 'env' before/after the loop is the OUTER; inside the loop body it is the INNER
         assertSame(outerEnv, VariableDataImpl.of(builderStmt).variableInfoContainerOrNull("env").variable());
         assertSame(outerEnv, VariableDataImpl.of(lastStmt).variableInfoContainerOrNull("env").variable());
-        assertSame(innerEnv, VariableDataImpl.of(appendStmt).variableInfoContainerOrNull("env").variable());
+        assertSame(innerEnv, VariableDataImpl.of(appendStmt).variableInfoContainerOrNull("env'1").variable());
 
         // the OUTER 'env' at the last statement: read only where it is actually read (the StringBuilder), never at
         // the inner read; assigned only outside run() (never inside the loop)
@@ -138,9 +143,10 @@ public class TestShadowedCapturedVariable extends CommonTest {
                 "the outer 'env' must not pick up the inner loop's assignment");
 
         // INNER 'env' (inside the loop body): read only at the append (1.0.0.0.0), never at the outer read (0);
-        // assigned by the loop (1.0.0), not by anything belonging to the outer.
+        // declared and assigned by the loop (1.0.0), as any for-each variable is (TestAssignments.test2c: "D:0+E,
+        // A:[0+E]"), not by anything belonging to the outer -- while it shared the outer's key, it was "D:+".
         VariableInfo innerVi = VariableDataImpl.of(appendStmt).variableInfo(innerEnv);
         assertEquals("1.0.0.0.0", innerVi.reads().toString());
-        assertEquals("D:+, A:[1.0.0+E]", innerVi.assignments().toString());
+        assertEquals("D:1.0.0+E, A:[1.0.0+E]", innerVi.assignments().toString());
     }
 }
