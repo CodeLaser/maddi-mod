@@ -70,7 +70,7 @@ public final class CanonicalVirtuals {
      * Looser rules (a wildcard as its bound, a type parameter as the supertype's it is handed to) were tried here
      * and are wrong for objects: they belong to equality (docs/design/virtual-identity-plan.md, stage 3).
      */
-    public static final boolean UNIFIED = System.getenv("VFCANON") != null;
+    public static final boolean UNIFIED = true; // stage 6: the default (was gate VFCANON)
     // VFCANON parts, for bisecting: a comma-separated list of rules left out: origin (fields keep their origin),
     // container (containers keyed as before), tcontainer (translated containers keep their own form), reowned
     // (re-owned fields keyed as before), ctp (computed containers without type parameters), own (translated
@@ -98,7 +98,7 @@ public final class CanonicalVirtuals {
      * value) by the key it is made by, {@code loose} by the key it is compared by (the looser rules). A container's
      * components get the container's identity and their position.
      */
-    public static final boolean IDENT = UNIFIED && !VFCANON_OFF.contains("permodel") && System.getenv("VFIDENT") != null;
+    public static final boolean IDENT = UNIFIED && !VFCANON_OFF.contains("permodel"); // stage 6: the default
     /*
      VFIDENT=position: a virtual field is equal to another when it stands for the same position: the owner, the slot
      (the modification, or the hidden content) and the shape, never the name. One scope has one type, and so one
@@ -107,10 +107,10 @@ public final class CanonicalVirtuals {
      (PositionIdentity): variables through the field are named by it (FieldInfo#variableName), whichever of the equal
      fields made them, so that a name never depends on which came first.
      */
-    public static final boolean IDENT_POSITION = IDENT && "position".equals(System.getenv("VFIDENT"));
-    private static final boolean IDENT_SHAPE = IDENT && ("shape".equals(System.getenv("VFIDENT")) || IDENT_POSITION);
-    private static final boolean IDENT_SLOT = IDENT && ("slot".equals(System.getenv("VFIDENT")) || IDENT_SHAPE);
-    private static final boolean IDENT_LOOSE = IDENT && ("loose".equals(System.getenv("VFIDENT")) || IDENT_SLOT);
+    public static final boolean IDENT_POSITION = IDENT; // stage 6: the default (was VFIDENT=position)
+    private static final boolean IDENT_SHAPE = IDENT_POSITION;
+    private static final boolean IDENT_SLOT = IDENT_SHAPE;
+    private static final boolean IDENT_LOOSE = IDENT_SLOT;
 
     /*
      The identity of a definition (VFIDENT). Equal by its number; hashed and ordered by its token, the equality key
