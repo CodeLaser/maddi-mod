@@ -240,8 +240,8 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
 
         FieldReference fr = runtime.newFieldReference(vfSet.hiddenContent());
         Variable translated = vfTm.formalToConcrete().translateVariableRecursively(fr);
-        // VFIDENT=position names the position: Set's E's content, whatever it is bound to
-        assertEquals(CanonicalVirtuals.IDENT_POSITION ? "this.§es" : "this.§$s", translated.toString());
+        // named by the position: Set's E's content, whatever it is bound to
+        assertEquals("this.§es", translated.toString());
 
         FieldInfo setF = C.getFieldByName("set", true);
         VirtualFieldComputer.VfTm vfTmSetF = vfc.compute(setF.type(), true);
@@ -311,12 +311,11 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
     }
 
     /*
-     The contents of two type parameters, bound to one type, become one variable: K's and V's content of a
-     Map<String, String> are both 'm.§$', one name, one owner, one type, so equal (and, canonicalized, one object).
-     A link into one is a link into the other. VFIDENT=position keeps them apart (the type parameter is part of the
-     position); without it, this is the behaviour today.
+     The contents of two type parameters, bound to one type, stay two variables: K's and V's content of a
+     Map<String, String> were both 'm.§$', one name, one owner, one type, so equal, and a link into one was a link
+     into the other. The type parameter is part of the position (stage 4).
      */
-    @DisplayName("the contents of K and V, both bound to String, are one variable unless VFIDENT=position")
+    @DisplayName("the contents of K and V, both bound to String, are two variables")
     @Test
     public void twoTypeParametersBoundAlike() {
         VirtualFieldComputer vfc = new VirtualFieldComputer(javaInspector);
@@ -337,14 +336,9 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
         ftm.put(v, runtime.stringParameterizedType());
         Variable tk = ftm.translateVariableRecursively(mk);
         Variable tv = ftm.translateVariableRecursively(mv);
-        if (CanonicalVirtuals.IDENT_POSITION) {
-            assertNotEquals(tk, tv);
-            assertEquals("m.§k", tk.toString());
-            assertEquals("m.§v", tv.toString());
-        } else {
-            assertEquals("m.§$", tk.toString());
-            assertEquals(tk, tv, "confounded: K's and V's content are one variable");
-        }
+        assertNotEquals(tk, tv);
+        assertEquals("m.§k", tk.toString());
+        assertEquals("m.§v", tv.toString());
     }
 
     @Language("java")
@@ -359,7 +353,7 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
 
     /*
      K's and V's content stay two positions on a subtype of Map that declares no type parameter, or one: the positions
-     of an owner are those of its whole hierarchy. Without VFIDENT they are apart by name.
+     of an owner are those of its whole hierarchy.
      */
     @DisplayName("the contents of K and V stay apart on a subtype of Map with fewer type parameters")
     @Test
@@ -379,15 +373,13 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
             assertNotEquals(k.variableName(), v.variableName(), name);
             assertEquals(k, CanonicalVirtuals.reowned(runtime, kContent, owner));
         }
-        if (CanonicalVirtuals.IDENT_POSITION) {
-            TypeInfo one = d.findSubType("One");
-            // One's X is Map's K
-            assertEquals("§x", CanonicalVirtuals.reowned(runtime, kContent, one).variableName());
-            assertEquals("§v‹java.util.Map›", CanonicalVirtuals.reowned(runtime, vContent, one).variableName());
-        }
+        TypeInfo one = d.findSubType("One");
+        // One's X is Map's K
+        assertEquals("§x", CanonicalVirtuals.reowned(runtime, kContent, one).variableName());
+        assertEquals("§v‹java.util.Map›", CanonicalVirtuals.reowned(runtime, vContent, one).variableName());
     }
 
-    @DisplayName("VFIDENT=position: equal components of equal containers give variables of one fully qualified name")
+    @DisplayName("equal components of equal containers give variables of one fully qualified name")
     @Test
     public void componentsOfEqualContainers() {
         VirtualFieldComputer vfc = new VirtualFieldComputer(javaInspector);
@@ -401,13 +393,9 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
             FieldInfo f2 = cEntry.fields().get(i);
             Variable v1 = runtime.newFieldReference(f1, x, f1.type());
             Variable v2 = runtime.newFieldReference(f2, x, f2.type());
-            if (CanonicalVirtuals.IDENT_POSITION) {
-                assertEquals(v1, v2);
-                assertEquals(v1.fullyQualifiedName(), v2.fullyQualifiedName());
-                assertEquals(i == 0 ? "§<$$>.§$#x" : "§<$$>.§$~2#x", v1.fullyQualifiedName());
-            } else {
-                assertNotEquals(v1, v2);
-            }
+            assertEquals(v1, v2);
+            assertEquals(v1.fullyQualifiedName(), v2.fullyQualifiedName());
+            assertEquals(i == 0 ? "§<$$>.§$#x" : "§<$$>.§$~2#x", v1.fullyQualifiedName());
         }
     }
 
@@ -424,10 +412,9 @@ public class TestVirtualFieldTranslationMap extends CommonTest {
             }
             """;
 
-    @DisplayName("VFIDENT=position: the containers of two supertypes, of one layout, are two positions of a subtype")
+    @DisplayName("the containers of two supertypes, of one layout, are two positions of a subtype")
     @Test
     public void twoContainersOfOneLayout() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(CanonicalVirtuals.IDENT_POSITION);
         TypeInfo e = javaInspector.parse("a.b.E", INPUT_TWO_PAIRS);
         VirtualFieldComputer vfc = new VirtualFieldComputer(javaInspector);
         TypeInfo quad = e.findSubType("Quad");

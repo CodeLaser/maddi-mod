@@ -540,19 +540,16 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
 
 
     /*
-     The component of 'container' for 'fieldFrom', a component of 'from': of its type. VFIDENT=position: the n-th of
-     that type for the n-th of that type, so that two components of one type (K and V both String) are not both
-     the first.
+     The component of 'container' for 'fieldFrom', a component of 'from': of its type, the n-th of that type for the
+     n-th of that type, so that two components of one type (K and V both String) are not both the first.
      */
     private static FieldInfo findField(FieldInfo fieldFrom, TypeInfo from, TypeInfo container) {
         if (container == null) return null; // e.g. the type is a bare type parameter: no container, no fields
         ParameterizedType fieldType = fieldFrom.type();
         int skip = 0;
-        if (io.codelaser.maddi.modification.link.vf.CanonicalVirtuals.IDENT_POSITION) {
-            for (FieldInfo before : from.fields()) {
-                if (before == fieldFrom) break;
-                if (fieldType.equals(before.type())) ++skip;
-            }
+        for (FieldInfo before : from.fields()) {
+            if (before == fieldFrom) break;
+            if (fieldType.equals(before.type())) ++skip;
         }
         FieldInfo first = null;
         for (FieldInfo fieldInfo : container.fields()) {

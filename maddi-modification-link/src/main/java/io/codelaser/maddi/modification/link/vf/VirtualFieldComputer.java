@@ -364,7 +364,7 @@ public class VirtualFieldComputer {
     public static final String VF_REPEAT = "~";
 
     /**
-     * Names for a container's components, one per component and all different (VFCANON, D2): the second and later of
+     * Names for a container's components, one per component and all different (D2): the second and later of
      * equal names get {@link #VF_REPEAT} and their count, before the array 's'es ('§$', '§$~2', '§$~2s'). Two
      * components named alike were one field to a name lookup and one variable to a name's equality.
      */
@@ -374,7 +374,7 @@ public class VirtualFieldComputer {
         for (FieldInfo fi : components) {
             String n = name.apply(fi);
             int count = seen.merge(n, 1, Integer::sum);
-            if (count == 1 || !CanonicalVirtuals.UNIQUE_COMPONENT_NAMES) {
+            if (count == 1) {
                 result.add(n);
             } else {
                 int arrays = fi.type().arrays();
@@ -402,7 +402,7 @@ public class VirtualFieldComputer {
 
     /**
      * A container with fields of its own, one per component, named by {@link #computedComponentName}: the container a
-     * computation makes. Under VFCANON a translation whose components carry those names makes this one too, so that one
+     * computation makes. A translation whose components carry those names makes this one too, so that one
      * object serves both.
      */
     public static TypeInfo makeComputedContainer(Runtime runtime, TypeInfo typeInfo, String typeName,
@@ -422,9 +422,9 @@ public class VirtualFieldComputer {
                     tp == null ? fi.type().copyWithArrays(arrays)
                             : runtime.newParameterizedType(tp, arrays, null), newType);
             newType.builder().addField(fieldInfo);
-            // VFCANON, D1: a container carries its components' type parameters, whoever makes it (a translated or
-            // decoded one always did); #181's hiddenContentOfTypeParameters reads them
-            if (tp != null && CanonicalVirtuals.CONTAINER_TYPE_PARAMETERS) newType.builder().addOrSetTypeParameter(tp);
+            // D1: a container carries its components' type parameters, whoever makes it (a translated or decoded one
+            // always did); #181's hiddenContentOfTypeParameters reads them
+            if (tp != null) newType.builder().addOrSetTypeParameter(tp);
         }
         newType.builder().commit();
         return newType;
@@ -433,21 +433,14 @@ public class VirtualFieldComputer {
     // called from destreaming, where the § is already present in the name
     public static TypeInfo makeContainer(Runtime runtime, TypeInfo enclosingType, String name, List<FieldInfo> newFields) {
         TypeInfo newType = runtime.newTypeInfo(enclosingType, name.startsWith("§") ? name : "§" + name);
-        // VFCANON, D1: fields of its own, owned by the container, as a computed one has: an adopted field is named by
-        // its outer owner, and may belong to another container as well (the header first: a field's access asks)
-        if (CanonicalVirtuals.OWN_CONTAINER_FIELDS) {
-            newType.builder().setTypeNature(TypeNatureEnum.CLASS).setSynthetic(true)
-                    .setParentClass(runtime.objectParameterizedType()).setAccess(runtime.accessPublic());
-        }
-        List<FieldInfo> fields;
-        if (CanonicalVirtuals.OWN_CONTAINER_FIELDS) {
-            List<String> names = uniqueComponentNames(newFields, fi -> baseComponentName(fi.name()));
-            fields = new ArrayList<>(newFields.size());
-            for (int i = 0; i < newFields.size(); i++) {
-                fields.add(newContainerComponent(runtime, names.get(i), newFields.get(i).type(), newType));
-            }
-        } else {
-            fields = newFields;
+        // D1: fields of its own, owned by the container, as a computed one has: an adopted field is named by its outer
+        // owner, and may belong to another container as well (the header first: a field's access asks)
+        newType.builder().setTypeNature(TypeNatureEnum.CLASS).setSynthetic(true)
+                .setParentClass(runtime.objectParameterizedType()).setAccess(runtime.accessPublic());
+        List<String> names = uniqueComponentNames(newFields, fi -> baseComponentName(fi.name()));
+        List<FieldInfo> fields = new ArrayList<>(newFields.size());
+        for (int i = 0; i < newFields.size(); i++) {
+            fields.add(newContainerComponent(runtime, names.get(i), newFields.get(i).type(), newType));
         }
         completeContainer(runtime, newType, fields);
         return newType;
@@ -652,12 +645,11 @@ public class VirtualFieldComputer {
     }
 
     /**
-     * A virtual field made by a translation. Under VFCANON it is made as a computed one is (an empty initializer,
-     * committed), as one object then serves both ({@link CanonicalVirtuals#UNIFIED}); otherwise uncommitted, as before.
+     * A virtual field made by a translation: as a computed one is (an empty initializer, committed), as one object
+     * serves both (CanonicalVirtuals).
      */
     public static FieldInfo newTranslatedField(Runtime runtime, String name, ParameterizedType type, TypeInfo owner) {
-        return CanonicalVirtuals.UNIFIED ? newFieldKeepName(runtime, name, type, owner)
-                : runtime.newFieldInfo(name, false, type, owner);
+        return newFieldKeepName(runtime, name, type, owner);
     }
 
     public static FieldInfo newFieldKeepName(Runtime runtime, String name, ParameterizedType type, TypeInfo owner) {

@@ -40,9 +40,9 @@ public class VariableTranslationAllowHierarchy implements TranslationMap {
             TypeInfo typeInfo = f.owner();
             if (typeInfo != null) {
                 for (TypeInfo superType : typeInfo.superTypesExcludingJavaLangObject()) {
-                    // VFIDENT: a virtual field compares by identity, so the probe is the canonical one on the supertype,
-                    // not a field made here that would equal nothing
-                    FieldInfo newField = CanonicalVirtuals.IDENT && f.name().startsWith(VirtualFieldComputer.VF_CHAR)
+                    // a virtual field compares by identity, so the probe is the canonical one on the supertype, not a
+                    // field made here that would equal nothing
+                    FieldInfo newField = f.name().startsWith(VirtualFieldComputer.VF_CHAR)
                             ? CanonicalVirtuals.reowned(runtime, f, superType)
                             : runtime.newFieldInfo(f.name(), f.isStatic(), f.type(), superType);
                     Variable fr2 = runtime.newFieldReference(newField, fr.scope(), newField.type());

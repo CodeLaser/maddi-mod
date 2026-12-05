@@ -43,77 +43,25 @@ import io.codelaser.maddi.cst.api.variable.Variable;
  * Keys hold their parts by identity (an owner or container type is one object per definition, as made here, and two
  * containers of one name are different definitions), a type by its equals; values are weak.
  * <p>
- * Only while an analysis runs ({@link #beginAnalysis()}, {@link #endAnalysis()}); when the last running analysis ends,
- * the cache is emptied, and outside an analysis every call makes a new object, as before 2026-11-13. A key holds its
- * owner and types strongly, and an owner reaches, through its analysis, the fields its entries' weak values refer to,
- * so that entries are never cleared by themselves: kept beyond the analysis, the cache kept a model the refactor
- * server had dropped alive (8.6 GB, 2026-11-13). Weak keys would not do: a type compared by anything but its equals
- * moved verdicts on four of the six proving corpora.
+ * The table is the model's, kept by its runtime ({@link Runtime#modelLocal}, D3), and always on: objects made while
+ * loading stored summaries, or outside the analyzer, are canonical too, two models never share one, and the table
+ * goes when the model goes.
  * <p>
- * Under VFCANON ({@link #PER_MODEL}) the table is the model's, kept by its runtime, and always on; what this
- * paragraph says about the analysis then holds for the static table only.
+ * Equality (stage 4, the default since stage 6; docs/design/virtual-identity-plan.md): every definition is given an
+ * identity before it is published, and a virtual field equals another when it stands for the same position: the
+ * owner, the slot (the modification, or the hidden content: the type parameter whose content it holds) and the
+ * shape, never the name. One scope has one type, and so one modification and one hidden content of each shape: two
+ * different positions of one scope cannot compare equal. A container is equal to another of the same layout (its
+ * components' shapes), a component to the one at its index. The identity names the position
+ * ({@link PositionIdentity}): variables through the field are named by it ({@code FieldInfo#variableName}),
+ * whichever of the equal fields made them, so that a name never depends on which came first.
  * <p>
  * Gate {@code VFNAMECHECK=<file>}: a census of names shared by distinct objects ({@link VirtualNameCensus}).
- * <p>
- * Gate {@code NOCANONICALVF} (presence): every call makes a new object, the behaviour before 2026-11-13.
  */
 public final class CanonicalVirtuals {
-    private static final boolean OFF = System.getenv("NOCANONICALVF") != null;
-    /**
-     * Gate {@code VFCANON}: one virtual field per owner, name and type, whoever makes it (a computation, a translation,
-     * a re-owning). The type is compared exactly (its {@code equals}: nullability, annotations and wildcards included,
-     * as code compares virtual field types with {@code equals}), and by the identity of every type it names
-     * ({@link #typeId}: a container's name is not unique). Only the origin is dropped. A computed container is keyed
-     * by what it is made of (its components' names and types, not their owners); a translated container whose
-     * components carry the names a computed one gives them is made as the computed one.
-     * <p>
-     * Looser rules (a wildcard as its bound, a type parameter as the supertype's it is handed to) were tried here
-     * and are wrong for objects: they belong to equality (docs/design/virtual-identity-plan.md, stage 3).
-     */
-    public static final boolean UNIFIED = true; // stage 6: the default (was gate VFCANON)
-    // VFCANON parts, for bisecting: a comma-separated list of rules left out: origin (fields keep their origin),
-    // container (containers keyed as before), tcontainer (translated containers keep their own form), reowned
-    // (re-owned fields keyed as before), ctp (computed containers without type parameters), own (translated
-    // containers adopt their components), dup (equally named components keep one name), decoded (decoded containers
-    // and fields stay outside the table), lfi (LinkFunctionalInterface re-owns a hidden-content field itself)
-    private static final java.util.Set<String> VFCANON_OFF = System.getenv("VFCANON_OFF") == null ? java.util.Set.of()
-            : java.util.Set.of(System.getenv("VFCANON_OFF").split(","));
-    private static final boolean KEEP_ORIGIN = VFCANON_OFF.contains("origin");
-    private static final boolean KEEP_CONTAINER_ORIGIN = VFCANON_OFF.contains("container");
-    private static final boolean KEEP_TRANSLATED_CONTAINER = VFCANON_OFF.contains("tcontainer");
-    private static final boolean KEEP_REOWNED = VFCANON_OFF.contains("reowned");
-    // stage 1, D1: a computed container carries its components' type parameters (VFCANON_OFF=ctp leaves it out)
-    public static final boolean CONTAINER_TYPE_PARAMETERS = UNIFIED && !VFCANON_OFF.contains("ctp");
-    // stage 1, D1: a translated container has fields of its own, not the components it is given (VFCANON_OFF=own)
-    public static final boolean OWN_CONTAINER_FIELDS = UNIFIED && !VFCANON_OFF.contains("own");
-    // stage 1, D2: equally named components of one container get a repeat mark (VFCANON_OFF=dup)
-    public static final boolean UNIQUE_COMPONENT_NAMES = UNIFIED && !VFCANON_OFF.contains("dup");
-    // stage 2: containers and virtual fields decoded from a stored summary, and the function-interface re-owning,
-    // go through the table (VFCANON_OFF=decoded, VFCANON_OFF=lfi)
-    private static final boolean DECODED = UNIFIED && !VFCANON_OFF.contains("decoded");
-    public static final boolean LFI_REOWNED = UNIFIED && !VFCANON_OFF.contains("lfi");
-    /**
-     * Gate {@code VFIDENT} (stage 4, on top of VFCANON): a definition is given its identity, so that it equals exactly
-     * the objects of its identity and variables through it compare by identity, not by name: {@code exact} (or any
-     * value) by the key it is made by, {@code loose} by the key it is compared by (the looser rules). A container's
-     * components get the container's identity and their position.
-     */
-    public static final boolean IDENT = UNIFIED && !VFCANON_OFF.contains("permodel"); // stage 6: the default
-    /*
-     VFIDENT=position: a virtual field is equal to another when it stands for the same position: the owner, the slot
-     (the modification, or the hidden content) and the shape, never the name. One scope has one type, and so one
-     modification and one hidden content of each shape: two different positions of one scope cannot compare equal.
-     A container is equal to another of the same layout (its components' shapes). The identity names the position
-     (PositionIdentity): variables through the field are named by it (FieldInfo#variableName), whichever of the equal
-     fields made them, so that a name never depends on which came first.
-     */
-    public static final boolean IDENT_POSITION = IDENT; // stage 6: the default (was VFIDENT=position)
-    private static final boolean IDENT_SHAPE = IDENT_POSITION;
-    private static final boolean IDENT_SLOT = IDENT_SHAPE;
-    private static final boolean IDENT_LOOSE = IDENT_SLOT;
 
     /*
-     The identity of a definition (VFIDENT). Equal by its number; hashed and ordered by its token, the equality key
+     The identity of a definition: a container's. Equal by its number; hashed and ordered by its token, the equality key
      written out with names in place of numbers (Table#token): the number is creation order, which differs between
      threads and runs, and must reach neither a hash iteration order nor a sort (stage 5). Two identities can share a
      token (a synthetic type the token can only name); they stay two, a tie-break among them is not canonical.
@@ -130,7 +78,7 @@ public final class CanonicalVirtuals {
         }
     }
 
-    /** VFIDENT=position: the identity of a position, with the name variables through it carry */
+    /** the identity of a position, with the name variables through it carry */
     public record PositionIdentity(int id, String token, String name) implements FieldInfo.NamedIdentity {
         @Override
         public boolean equals(Object o) {
@@ -144,7 +92,7 @@ public final class CanonicalVirtuals {
     }
 
     /**
-     * VFIDENT=position: a container's component, by the container's identity and its index, with its name and the
+     * A container's component, by the container's identity and its index, with its name and the
      * container's (its layout: equal containers are enclosed in different types and named after different bindings)
      */
     public record PositionComponentIdentity(int container, int index, String token, String name, String ownerName)
@@ -161,25 +109,12 @@ public final class CanonicalVirtuals {
         }
     }
 
-    /** the identity of a container's component: the container's, and its position */
-    public record ComponentIdentity(int container, int index, String token) {
-        @Override
-        public boolean equals(Object o) {
-            return o instanceof ComponentIdentity(int c, int i, String _) && c == container && i == index;
-        }
-
-        @Override
-        public int hashCode() {
-            return 31 * token.hashCode() + index;
-        }
-    }
-
     /**
-     * Stage 5: a tie-break for two variables of one name, by the tokens of the identities along their chains; 0
-     * without VFIDENT. For a sort by name: {@code comparing(Variable::fullyQualifiedName).thenComparing(TIE_BREAK)}.
+     * Stage 5: a tie-break for two variables of one name, by the tokens of the identities along their chains. For a
+     * sort by name: {@code comparing(Variable::fullyQualifiedName).thenComparing(TIE_BREAK)}.
      */
     public static final Comparator<Variable> TIE_BREAK = (a, b) -> {
-        if (!IDENT || a == b) return 0;
+        if (a == b) return 0;
         return chainToken(a).compareTo(chainToken(b));
     };
 
@@ -187,9 +122,8 @@ public final class CanonicalVirtuals {
     public static final Comparator<Variable> VARIABLE_ORDER = ((Comparator<Variable>) Variable::compareTo)
             .thenComparing(TIE_BREAK);
 
-    /** the tokens of the identities along a variable's chain, "" without VFIDENT or identities */
+    /** the tokens of the identities along a variable's chain, "" without identities */
     public static String chainToken(Variable v) {
-        if (!IDENT) return "";
         StringBuilder sb = new StringBuilder();
         appendToken(v, sb);
         return sb.toString();
@@ -214,7 +148,6 @@ public final class CanonicalVirtuals {
     public static String token(Object identity) {
         return switch (identity) {
             case VirtualIdentity v -> v.token();
-            case ComponentIdentity c -> c.token() + "#" + c.index();
             case PositionIdentity p -> p.token();
             case PositionComponentIdentity c -> c.token() + "#" + c.index();
             case null, default -> "";
@@ -233,32 +166,21 @@ public final class CanonicalVirtuals {
         }
     }
 
-    // a type, the object it names compared by identity as well: equal types of two containers of one name are not one
-    private record TypeKey(ParameterizedType type, Id typeInfo) {
-        static TypeKey of(ParameterizedType type) {
-            return new TypeKey(type, new Id(type.typeInfo()));
-        }
-    }
-
-    // kind: who made it, so that objects made differently (a computed field has its initializer committed, a field
-    // made by a translation does not) are never given for one another
-    private record FieldKey(char kind, Id owner, String name, TypeKey type) {
-    }
-
     private record ReownedKey(Id field, Id owner) {
     }
 
-    // VFCANON: no origin; the type exactly (equals) and by the identity of the types it names (typeId)
+    // the type exactly (equals) and by the identity of the types it names (typeId); a virtual field's slot follows
+    // (SlottedKey)
     private record UnifiedFieldKey(Id owner, String name, int typeId, ParameterizedType type) {
     }
 
-    // a component: its name, its owner's id where it counts (else 0), its type id, and its type exactly where the
-    // container keeps it (null: a type parameter's, which the container makes anew)
-    private record Component(String name, int owner, int typeId, ParameterizedType type) {
+    // a component: its name, its type id, and its type exactly where the container keeps it (null: a type
+    // parameter's, which the container makes anew)
+    private record Component(String name, int typeId, ParameterizedType type) {
     }
 
     /*
-     VFCANON, stage 3: a type as a key part, by small numbers: kind 0 a type (base: the id of the type it names), 1 a
+     Stage 3: a type as a key part, by small numbers: kind 0 a type (base: the id of the type it names), 1 a
      type parameter (base: its owner's id, and its index), 2 a type that names none ('?'); the outermost wildcard where
      it counts, the parameters' ids, the arrays. Interned per table to an id of its own, so that a key holds an int,
      and a lookup builds no string.
@@ -266,21 +188,9 @@ public final class CanonicalVirtuals {
     private record TypeShape(int kind, int base, int index, String wildcard, List<Integer> parameters, int arrays) {
     }
 
-    /*
-     VFCANON, stage 3: the key a definition is compared by, next to the one it is made by. The type with the looser
-     rules (looseTypeId): a wildcard '? extends X' is X and '?' Object, a type's type parameter the topmost supertype
-     parameter it is handed to unchanged; no nullability or annotations. Two definitions made apart may be equal.
-     */
-    private record EqualityFieldKey(int owner, String name, int typeId) {
-    }
-
-    // without the enclosing type: a translation encloses a container in the type that owned the field it came from, so
-    // that one container of K and V is Set.§KV in one place and Map.Entry.§KV in another (VFIDENT, 2026-12-03)
-    private record EqualityContainerKey(String name, List<String> names, List<Integer> typeIds) {
-    }
 
     /*
-     VFIDENT=position: a virtual field by its owner, its slot ('M' the modification, 'H' the hidden content; 'N' a
+     The key a virtual field is compared by: its owner, its slot ('M' the modification, 'H' the hidden content; 'N' a
      field of a synthetic owner, which keeps its name), the type parameter whose content it holds (tp, a TypeShape
      number, 0 for none: P's and R's content on one owner are two positions, whatever they are bound to) and its shape
      (equalityTypeId). The modification of an array of a type parameter ('§mT') keeps its name: it is not '§m'.
@@ -289,17 +199,15 @@ public final class CanonicalVirtuals {
     }
 
     /*
-     VFIDENT=position: a container by its layout, the shapes of its components. A component's index is its position:
+     The key a container is compared by: its layout, the shapes of its components. A component's index is its position:
      the index of the type parameter of the type whose content the container is, also for a translated container,
      which keeps the components in the order of the one it translates.
      */
     private record PositionContainerKey(List<Integer> typeIds) {
     }
 
+    // kind: who made it, 'C' a computation (its components named as a computation names them), 'T' a translation
     private record UnifiedContainerKey(char kind, Id enclosing, String name, List<Component> components) {
-    }
-
-    private record ContainerKey(char kind, Id enclosing, String name, List<FieldKey> components) {
     }
 
     private static final class Ref<T> extends WeakReference<T> {
@@ -312,13 +220,12 @@ public final class CanonicalVirtuals {
     }
 
     /**
-     * The objects of one model (VFCANON, D3: per model, as long as the model) or of the running analyses (the static
-     * table, emptied when the last ends).
+     * The objects of one model (D3: per model, as long as the model).
      */
     private static final class Table {
         final ReferenceQueue<Object> queue = new ReferenceQueue<>();
         final Map<Object, Ref<?>> cache = new ConcurrentHashMap<>();
-        // VFCANON: an id per type or method named (a real one by its name, a synthetic one, whose name is not unique,
+        // an id per type or method named (a real one by its name, a synthetic one, whose name is not unique,
         // by identity), and per type shape (TypeShape); the numbers are creation order: they never reach output
         final Map<Object, Integer> infoIds = new ConcurrentHashMap<>();
         final Map<TypeShape, Integer> typeIds = new ConcurrentHashMap<>();
@@ -394,8 +301,6 @@ public final class CanonicalVirtuals {
                         sb.append("[]".repeat(arrays));
                         yield sb.toString();
                     }
-                    case EqualityFieldKey(int owner, String name, int typeId) ->
-                            token(owner, visiting) + "." + name + ":" + token(typeId, visiting);
                     case PositionFieldKey(int owner, char slot, String name, int tp, int typeId) ->
                             token(owner, visiting) + "." + slot + (name == null ? "" : name)
                             + (tp == 0 ? "" : "@" + token(tp, visiting)) + ":" + token(typeId, visiting);
@@ -407,14 +312,6 @@ public final class CanonicalVirtuals {
                         }
                         yield sb.append('}').toString();
                     }
-                    case EqualityContainerKey(String name, List<String> names, List<Integer> typeIds) -> {
-                        StringBuilder sb = new StringBuilder(name).append('{');
-                        for (int i = 0; i < names.size(); i++) {
-                            if (i > 0) sb.append(',');
-                            sb.append(names.get(i)).append(':').append(token(typeIds.get(i), visiting));
-                        }
-                        yield sb.append('}').toString();
-                    }
                     case null, default -> "?" ;
                 };
             } finally {
@@ -422,20 +319,20 @@ public final class CanonicalVirtuals {
             }
         }
 
-        // VFCANON, stage 3: a type parameter to the topmost supertype parameter it is handed to unchanged
+        // stage 3: a type parameter to the topmost supertype parameter it is handed to unchanged
         final Map<Id, TypeParameter> roots = new ConcurrentHashMap<>();
-        // VFCANON, stage 3: the identity of a definition, by the key it is made by and by the key it is compared by
+        // the identity of a definition, by the key it is compared by; for the census also by the key it is made by
         final Map<Object, Integer> exactIds = new ConcurrentHashMap<>();
         final Map<Object, Integer> equalityIds = new ConcurrentHashMap<>();
-        // a container's equality number, for the types that name it (looseTypeId)
+        // a container's equality number, for the types that name it (equalityTypeId)
         final Map<Id, Integer> containerEqualityIds = new ConcurrentHashMap<>();
-        // VFCANON: a re-owned real field, to the declaration it was made from
+        // a re-owned real field, to the declaration it was made from
         final Map<Id, FieldInfo> declarations = new ConcurrentHashMap<>();
-        // VFIDENT=position: the type parameter of each tp number (PositionFieldKey.tp), for its name
+        // the type parameter of each tp number (PositionFieldKey.tp), for its name
         final Map<Integer, TypeParameter> slotTypeParameters = new ConcurrentHashMap<>();
-        // VFIDENT=position: the slots of an owner's whole hierarchy (hierarchySlots)
+        // the slots of an owner's whole hierarchy (hierarchySlots)
         final Map<Id, java.util.Set<Integer>> hierarchySlots = new ConcurrentHashMap<>();
-        // VFIDENT=position: a supertype's slot to the owner's own type parameter's that it is bound to (ownSlots)
+        // a supertype's slot to the owner's own type parameter's that it is bound to (ownSlots)
         final Map<Id, Map<Integer, Integer>> ownSlots = new ConcurrentHashMap<>();
 
         void clear() {
@@ -470,29 +367,25 @@ public final class CanonicalVirtuals {
             // made outside the map's lock: making may make other virtual fields and containers (re-entrant)
             T made = make.get();
             if (equalityKey != null) {
-                // its identity, before it is published (stage 4 gives it to the object here); a racing maker of the
-                // same key gets the same numbers
-                // fresh[0]: a new exact identity (not one made again after its object was collected); fresh[1]: a new
+                // its identity, before it is published; a racing maker of the same key gets the same numbers
+                // fresh[0]: a new key made by (not one made again after its object was collected); fresh[1]: a new
                 // equality identity
                 boolean[] fresh = new boolean[2];
-                exactIds.computeIfAbsent(key, _ -> {
-                    fresh[0] = true;
-                    return counter.incrementAndGet();
-                });
+                if (VirtualNameCensus.ON) {
+                    exactIds.computeIfAbsent(key, _ -> {
+                        fresh[0] = true;
+                        return counter.incrementAndGet();
+                    });
+                }
                 Object eq = equalityKey.get();
                 equalityIds.computeIfAbsent(eq, _ -> {
                     fresh[1] = true;
                     return number(eq);
                 });
                 if (VirtualNameCensus.ON && fresh[0]) VirtualNameCensus.identity(!fresh[1], made);
-                if (made instanceof TypeInfo container) containerEqualityIds.put(new Id(container), equalityIds.get(eq));
-                if (IDENT) {
-                    // the token of the equality key, also for an exact identity: one exact key has one equality key
-                    int eqId = equalityIds.get(eq);
-                    String token = tokens.computeIfAbsent(eqId, this::token);
-                    if (IDENT_POSITION) givePositionIdentity(made, eqId, token, eq);
-                    else giveIdentity(made, IDENT_LOOSE ? eqId : exactIds.get(key), token);
-                }
+                int eqId = equalityIds.get(eq);
+                if (made instanceof TypeInfo container) containerEqualityIds.put(new Id(container), eqId);
+                givePositionIdentity(made, eqId, tokens.computeIfAbsent(eqId, this::token), eq);
             }
             Ref<?> raced = cache.compute(key, (_, current) -> {
                 Object value = current == null ? null : current.get();
@@ -502,23 +395,8 @@ public final class CanonicalVirtuals {
             return winner != null ? winner : made;
         }
 
-        // VFIDENT: before the object is published, so that no hash of it was taken before
-        private static void giveIdentity(Object made, int id, String token) {
-            if (made instanceof FieldInfo fi) {
-                if (fi.identity() == null) fi.setIdentity(new VirtualIdentity(id, token));
-            } else if (made instanceof TypeInfo ti && ti.identity() == null) {
-                ti.setIdentity(new VirtualIdentity(id, token));
-                List<FieldInfo> fields = ti.fields();
-                for (int i = 0; i < fields.size(); i++) {
-                    if (fields.get(i).identity() == null) {
-                        fields.get(i).setIdentity(new ComponentIdentity(id, i, token));
-                    }
-                }
-            }
-        }
-
         /*
-         VFIDENT=position: the name of a position, from its key alone: the modification's own ('§m', '§mT'); for hidden
+         The name of a position, from its key alone: the modification's own ('§m', '§mT'); for hidden
          content '§', the type parameter whose content it is, its shape and an 's' per array. The type parameter is
          written as a computed field writes it ('p', 'r'; exactly as declared when two of one owner lower-case alike)
          when it is one of the field's owner (of a container's enclosing type), else that and its owner in '‹›'; a
@@ -527,6 +405,7 @@ public final class CanonicalVirtuals {
          String arrays' '§$ss', P's content '§p'). A component is named so too, with the repeat mark for the second
          and later of one name ('§$', '§$~2'). Two positions of one owner never share a name.
          */
+        // before the object is published, so that no hash of it was taken before
         private void givePositionIdentity(Object made, int id, String token, Object eq) {
             if (made instanceof FieldInfo fi) {
                 if (fi.identity() == null) {
@@ -666,19 +545,9 @@ public final class CanonicalVirtuals {
     private record MethodName(String fqn) {
     }
 
-    private static final Table STATIC = new Table();
-
-    /**
-     * VFCANON, stage 2 (D3): one table per model, kept by its runtime ({@link Runtime#modelLocal}), always on: objects
-     * made while loading stored summaries, or outside the analyzer, are canonical too, two models never share one,
-     * and the table goes when the model goes. VFCANON_OFF=permodel keeps the static table.
-     */
-    public static final boolean PER_MODEL = UNIFIED && !VFCANON_OFF.contains("permodel");
-
+    // D3: one table per model, kept by its runtime
     private static Table table(Runtime runtime) {
-        if (OFF) return null;
-        if (PER_MODEL) return runtime.modelLocal(CanonicalVirtuals.class, Table::new);
-        return ANALYSES.get() > 0 ? STATIC : null;
+        return runtime.modelLocal(CanonicalVirtuals.class, Table::new);
     }
 
     private static final java.util.concurrent.atomic.AtomicInteger ANALYSES = new java.util.concurrent.atomic.AtomicInteger();
@@ -686,29 +555,22 @@ public final class CanonicalVirtuals {
     private CanonicalVirtuals() {
     }
 
-    /** an analysis starts: from now on, until it ends, virtual fields and containers are shared */
+    /** an analysis starts: the census (VFNAMECHECK) counts from the first running one */
     public static void beginAnalysis() {
         if (ANALYSES.incrementAndGet() == 1) VirtualNameCensus.begin();
     }
 
-    /** an analysis ends; when no other one runs, nothing of any model stays in the cache */
+    /** an analysis ends; when no other one runs, the census reports */
     public static void endAnalysis() {
         if (ANALYSES.decrementAndGet() <= 0) {
             ANALYSES.set(0);
             VirtualNameCensus.report();
-            STATIC.clear();
         }
     }
 
-    /** for tests: the number of entries of the static table */
-    public static int size() {
-        return STATIC.cache.size();
-    }
-
-    /** for tests: the number of entries of the table this model uses (its own under VFCANON, else the static one) */
+    /** for tests: the number of entries of the table this model uses */
     public static int size(Runtime runtime) {
-        Table t = table(runtime);
-        return t == null ? 0 : t.cache.size();
+        return table(runtime).cache.size();
     }
 
     static FieldInfo field(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
@@ -732,7 +594,7 @@ public final class CanonicalVirtuals {
 
     /**
      * A virtual field made by a translation (method call, varargs), one per owner, name and type. {@code source} is
-     * the field it translates: under VFIDENT=position, it holds the content of the type parameter that one holds.
+     * the field it translates: it holds the content of the type parameter that one holds.
      */
     public static FieldInfo translatedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                                             FieldInfo source, Supplier<FieldInfo> make) {
@@ -740,14 +602,14 @@ public final class CanonicalVirtuals {
     }
 
     /**
-     * A container made by a translation, one per enclosing type, name and fields. Under VFCANON, when the components
-     * carry the names a computed container gives them, it is the computed container ({@code makeAsComputed}).
+     * A container made by a translation, one per enclosing type, name and fields. When the components carry the
+     * names a computed container gives them, it is the computed container ({@code makeAsComputed}).
      */
     public static TypeInfo translatedContainer(Runtime runtime, TypeInfo enclosing, String name,
                                                List<FieldInfo> components, Supplier<TypeInfo> make,
                                                Supplier<TypeInfo> makeAsComputed) {
         Table t = table(runtime);
-        if (UNIFIED && !KEEP_CONTAINER_ORIGIN && !KEEP_TRANSLATED_CONTAINER && components.stream()
+        if (components.stream()
                 .allMatch(fi -> VirtualFieldComputer.baseComponentName(fi.name())
                         .equals(VirtualFieldComputer.computedComponentName(fi)))) {
             return container(t, 'C', enclosing, name, components, makeAsComputed);
@@ -756,7 +618,7 @@ public final class CanonicalVirtuals {
     }
 
     /**
-     * VFCANON: a virtual field decoded from a stored summary, the one of its owner, name and type, as a computation
+     * A virtual field decoded from a stored summary, the one of its owner, name and type, as a computation
      * makes it.
      */
     public static FieldInfo decodedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
@@ -765,29 +627,28 @@ public final class CanonicalVirtuals {
     }
 
     /**
-     * VFIDENT=position: a virtual field decoded with the type parameter whose content it holds ({@link #slot}), as it
+     * A virtual field decoded with the type parameter whose content it holds ({@link #slot}), as it
      * was written: its type alone does not say it (P's content bound to String is a String '§$').
      */
     public static FieldInfo decodedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                                          TypeParameter slot, Supplier<FieldInfo> make) {
-        return DECODED ? field(table(runtime), 'C', owner, name, type, slot, make) : make.get();
+        return field(table(runtime), 'C', owner, name, type, slot, make);
     }
 
     /** as {@link #decodedField}, with what {@link #slots} gave when the field was written */
     public static FieldInfo decodedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                                          List<TypeParameter> slots, Supplier<FieldInfo> make) {
         Object source = slots.isEmpty() ? null : slots.size() == 1 ? slots.getFirst() : new DecodedSlots(slots);
-        return DECODED ? field(table(runtime), 'C', owner, name, type, source, make) : make.get();
+        return field(table(runtime), 'C', owner, name, type, source, make);
     }
 
     /**
-     * VFIDENT=position: what is to be written with a virtual field for its slot: nothing, the type parameter whose
+     * What is to be written with a virtual field for its slot: nothing, the type parameter whose
      * content it holds ({@link #slot}), or, for a container field of a supertype's type parameters, those.
      */
     public static List<TypeParameter> slots(Runtime runtime, FieldInfo field) {
-        if (!IDENT_POSITION) return List.of();
         Table t = table(runtime);
-        if (t != null && field.identity() instanceof PositionIdentity p
+        if (field.identity() instanceof PositionIdentity p
             && t.sources.get(p.id()) instanceof PositionFieldKey key) {
             List<Integer> tuple = t.tuple(key.tp());
             if (tuple != null) return tuple.stream().map(t.slotTypeParameters::get).toList();
@@ -797,13 +658,12 @@ public final class CanonicalVirtuals {
     }
 
     /**
-     * VFIDENT=position: the type parameter (a root) whose content a virtual field holds, to be written with it; null
-     * when it holds none, when its type says it already, or without the gate.
+     * The type parameter (a root) whose content a virtual field holds, to be written with it; null
+     * when it holds none, or when its type says it already.
      */
     public static TypeParameter slot(Runtime runtime, FieldInfo field) {
-        if (!IDENT_POSITION) return null;
         Table t = table(runtime);
-        if (t == null || !(field.identity() instanceof PositionIdentity p)
+        if (!(field.identity() instanceof PositionIdentity p)
             || !(t.sources.get(p.id()) instanceof PositionFieldKey key) || key.tp() == 0) {
             return null;
         }
@@ -812,19 +672,18 @@ public final class CanonicalVirtuals {
     }
 
     /**
-     * VFCANON: a container decoded from a stored summary, exchanged for the one of its definition, keyed as a
+     * A container decoded from a stored summary, exchanged for the one of its definition, keyed as a
      * computation keys it when its components carry the names a computation gives them, else as a translation does;
      * itself when it is the first. It is made before it is keyed, as its fields' types may name it; such a container
      * names a type of its own in its key and so never matches another.
      */
     public static TypeInfo decodedContainer(Runtime runtime, TypeInfo made) {
-        Table t = DECODED ? table(runtime) : null;
-        if (t == null) return made;
+        Table t = table(runtime);
         TypeInfo enclosing = made.compilationUnitOrEnclosingType().getRight();
         String simpleName = made.simpleName();
         String name = simpleName.startsWith("§") ? simpleName.substring(1) : simpleName;
         List<FieldInfo> fields = made.fields();
-        boolean computed = !KEEP_CONTAINER_ORIGIN && fields.stream().allMatch(fi ->
+        boolean computed = fields.stream().allMatch(fi ->
                 VirtualFieldComputer.baseComponentName(fi.name()).equals(VirtualFieldComputer.computedComponentName(fi)));
         return container(t, computed ? 'C' : 'T', enclosing, name, fields, () -> made);
     }
@@ -835,24 +694,24 @@ public final class CanonicalVirtuals {
      * on fernflower 16M of them, 255k still live at the end of the analysis, each a distinct object under equal link
      * ends (2026-11-13). Every field, not only a virtual one, as every field is re-owned there.
      * <p>
-     * VFCANON: a virtual field re-owned is the virtual field of that name and type on its new owner, made as a
+     * A virtual field re-owned is the virtual field of that name and type on its new owner, made as a
      * computation makes it ({@link VirtualFieldComputer#newFieldKeepName}), so that the object does not depend on
      * which came first. A real field stays keyed by its declaration (a copy re-owned again by the declaration it was
      * made from): two declarations of one name and type (one hiding the other) are two fields on any owner.
      */
     public static FieldInfo reowned(Runtime runtime, FieldInfo field, TypeInfo newOwner) {
         Table t = table(runtime);
-        if (t == null || field.owner() == newOwner) return field.withOwner(newOwner);
+        if (field.owner() == newOwner) return field.withOwner(newOwner);
         FieldInfo r;
-        if (UNIFIED && !KEEP_REOWNED && field.name().startsWith(VirtualFieldComputer.VF_CHAR)) {
+        if (field.name().startsWith(VirtualFieldComputer.VF_CHAR)) {
             String name = field.name();
             ParameterizedType type = field.type();
-            Object key = new UnifiedFieldKey(new Id(newOwner), name, typeId(t, type, true), type);
-            if (IDENT_POSITION) key = new SlottedKey(key, typeParameterSlot(t, newOwner, name, type, field));
+            Object key = new SlottedKey(new UnifiedFieldKey(new Id(newOwner), name, typeId(t, type, true), type),
+                    typeParameterSlot(t, newOwner, name, type, field));
             r = t.get(key,
                     () -> equalityFieldKey(t, newOwner, name, type, field),
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, newOwner));
-        } else if (UNIFIED && !KEEP_REOWNED) {
+        } else {
             // a copy re-owned again is its declaration re-owned: one object per declaration and owner
             FieldInfo declaration = t.declarations.getOrDefault(new Id(field), field);
             if (declaration.owner() == newOwner) return declaration;
@@ -861,8 +720,6 @@ public final class CanonicalVirtuals {
                 t.declarations.put(new Id(copy), declaration);
                 return copy;
             });
-        } else {
-            r = t.get(new ReownedKey(new Id(field), new Id(newOwner)), () -> field.withOwner(newOwner));
         }
         if (VirtualNameCensus.ON) VirtualNameCensus.field('R', r);
         return r;
@@ -870,52 +727,36 @@ public final class CanonicalVirtuals {
 
     private static FieldInfo field(Table t, char kind, TypeInfo owner, String name, ParameterizedType type,
                                    Object source, Supplier<FieldInfo> make) {
-        if (t == null) return make.get();
-        Object key = UNIFIED ? new UnifiedFieldKey(new Id(owner), (KEEP_ORIGIN ? kind + ":" : "") + name,
-                typeId(t, type, true), type)
-                : new FieldKey(kind, new Id(owner), name, TypeKey.of(type));
-        // VFIDENT=position: the type parameter whose content it holds is part of what it is: one name and type (a
-        // String '§$') can hold P's content and R's, two objects
-        if (IDENT_POSITION && UNIFIED) key = new SlottedKey(key, typeParameterSlot(t, owner, name, type, source));
-        FieldInfo r = t.get(key, UNIFIED ? () -> equalityFieldKey(t, owner, name, type, source) : null, make);
+        // the type parameter whose content it holds is part of what it is: one name and type (a String '§$') can hold
+        // P's content and R's, two objects
+        Object key = new SlottedKey(new UnifiedFieldKey(new Id(owner), name, typeId(t, type, true), type),
+                typeParameterSlot(t, owner, name, type, source));
+        FieldInfo r = t.get(key, () -> equalityFieldKey(t, owner, name, type, source), make);
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
         return r;
     }
 
     private static TypeInfo container(Table t, char kind, TypeInfo enclosing, String name, List<FieldInfo> components,
                                       Supplier<TypeInfo> make) {
-        if (t == null) return make.get();
-        Object key;
-        if (UNIFIED) {
-            // a computed container makes its fields from the components' types alone (their names follow): the
-            // components' owners are not part of it; a translated one adopts the components themselves
-            List<Component> parts = components.stream()
-                    .map(fi -> kind == 'C' && !KEEP_CONTAINER_ORIGIN
-                            // a type parameter's component is made anew, without the wildcard: '? extends E' is 'E'
-                            ? new Component(VirtualFieldComputer.computedComponentName(fi), 0,
-                            typeId(t, fi.type(), fi.type().typeParameter() == null),
-                            fi.type().typeParameter() == null ? fi.type() : null)
-                            : new Component(fi.name(), OWN_CONTAINER_FIELDS ? 0 : t.infoId(fi.owner()),
-                            typeId(t, fi.type(), true), fi.type()))
-                    .toList();
-            key = new UnifiedContainerKey(kind, new Id(enclosing), name, parts);
-        } else {
-            List<FieldKey> parts = components.stream()
-                    .map(fi -> new FieldKey('F', new Id(fi.owner()), fi.name(), TypeKey.of(fi.type())))
-                    .toList();
-            key = new ContainerKey(kind, new Id(enclosing), name, parts);
-        }
-        TypeInfo r = t.get(key, IDENT_POSITION ? () -> new PositionContainerKey(components.stream().map(fi -> equalityTypeId(t, fi.type())).toList())
-                : UNIFIED ? () -> new EqualityContainerKey(name,
-                components.stream().map(fi -> VirtualFieldComputer.baseComponentName(fi.name())).toList(),
-                components.stream().map(fi -> equalityTypeId(t, fi.type())).toList()) : null, make);
+        // a computed container makes its fields from the components' types alone (their names follow): the
+        // components' owners are not part of it; a translated one adopts the components themselves
+        List<Component> parts = components.stream()
+                .map(fi -> kind == 'C'
+                        // a type parameter's component is made anew, without the wildcard: '? extends E' is 'E'
+                        ? new Component(VirtualFieldComputer.computedComponentName(fi),
+                        typeId(t, fi.type(), fi.type().typeParameter() == null),
+                        fi.type().typeParameter() == null ? fi.type() : null)
+                        : new Component(fi.name(), typeId(t, fi.type(), true), fi.type()))
+                .toList();
+        Object key = new UnifiedContainerKey(kind, new Id(enclosing), name, parts);
+        TypeInfo r = t.get(key, () -> new PositionContainerKey(components.stream()
+                .map(fi -> equalityTypeId(t, fi.type())).toList()), make);
         if (VirtualNameCensus.ON) VirtualNameCensus.container(kind, r);
         return r;
     }
 
     private static Object equalityFieldKey(Table t, TypeInfo owner, String name, ParameterizedType type,
                                            Object source) {
-        if (!IDENT_POSITION) return new EqualityFieldKey(t.infoId(owner), name, equalityTypeId(t, type));
         char slot = owner.isSynthetic() ? 'N' : isModification(name, type) ? 'M' : 'H';
         int tp = slot != 'H' ? 0 : typeParameterSlot(t, owner, name, type, source);
         return new PositionFieldKey(t.infoId(owner), slot, slot == 'H' ? null : name, tp, equalityTypeId(t, type));
@@ -1091,7 +932,7 @@ public final class CanonicalVirtuals {
     }
 
     /*
-     VFIDENT=position: the type parameter whose content a field holds: the one of its key when it has a position
+     The type parameter whose content a field holds: the one of its key when it has a position
      (a field made by a translation inherits it from the field it translates, see translatedField), else its own
      type's, when that is a type parameter
      */
@@ -1126,7 +967,7 @@ public final class CanonicalVirtuals {
     }
 
     /**
-     * The identity of the types a type names, as a key part (VFCANON), next to the type itself: a type parameter is
+     * The identity of the types a type names, as a key part, next to the type itself: a type parameter is
      * its owner (a type or a method) and index, a synthetic type (a container) a number of its own, as its name is
      * not unique. Nullability and annotations are left to the type's equals.
      *
@@ -1157,65 +998,18 @@ public final class CanonicalVirtuals {
         return t.typeId(shape);
     }
 
-    /**
-     * VFCANON, stage 3: a type as equality sees it: a wildcard '? extends X' is X and '?' Object ('? super X' stays),
-     * a type's type parameter is the topmost supertype parameter it is handed to unchanged; nullability and annotations
-     * do not count.
-     */
     /*
-     VFIDENT=slot: a virtual field or component whose type is a concrete type (not a type parameter, not a container)
-     is a slot, whatever the payload's static type: a list's elements are one thing seen as ChatMessage or as
-     SystemMessage (langchain4j SystemMessage.findAll: under 'loose' the result's elements were no longer a subset of
-     the argument's, 2026-12-03). Only the arrays count.
-     */
-    /*
-     VFIDENT=shape: only the structure counts: whether the type is a container, which one (by its own equality: the
-     layout of its components), and the arrays. A type parameter is a view as much as a concrete payload is: Guava's
-     Ordering.max lost 'max ∈ iterable.§es' under 'slot', §es typed by Iterable's E in one place, by the method's E in
-     the other (2026-12-03).
+     A type as equality sees it: only the structure counts: whether the type is a container, which one (by its own
+     equality: the layout of its components), and the arrays. A type parameter is a view as much as a concrete payload
+     is: Guava's Ordering.max lost 'max ∈ iterable.§es' when a concrete type counted, §es typed by Iterable's E in one
+     place, by the method's E in the other; a list's elements are one thing seen as ChatMessage or as SystemMessage
+     (langchain4j SystemMessage.findAll, 2026-12-03).
      */
     private static int equalityTypeId(Table t, ParameterizedType pt) {
-        if (IDENT_SHAPE) {
-            TypeInfo ti = pt.typeInfo();
-            Integer container = ti != null && ti.isSynthetic() ? t.containerEqualityIds.get(new Id(ti)) : null;
-            return container != null ? t.typeId(new TypeShape(3, container, 0, null, List.of(), pt.arrays()))
-                    : t.typeId(new TypeShape(5, 0, 0, null, List.of(), pt.arrays()));
-        }
-        // '?' (no type named) is a slot too: requireStringList's 'List<?>' elements are its result's String ones
-        if (IDENT_SLOT && pt.typeParameter() == null && (pt.typeInfo() == null || !pt.typeInfo().isSynthetic())) {
-            return t.typeId(new TypeShape(5, 0, 0, null, List.of(), pt.arrays()));
-        }
-        return looseTypeId(t, pt);
-    }
-
-    private static int looseTypeId(Table t, ParameterizedType pt) {
-        TypeParameter tp = pt.typeParameter();
-        String w = pt.wildcard() != null && pt.wildcard().isSuper() ? pt.wildcard().toString() : null;
-        TypeShape shape;
-        if (tp != null) {
-            TypeParameter root = root(t, tp);
-            int owner = root.getOwner().isLeft() ? t.infoId(root.getOwner().getLeft())
-                    : t.methodId(root.getOwner().getRight().fullyQualifiedName());
-            shape = new TypeShape(1, owner, root.getIndex(), w, List.of(), pt.arrays());
-        } else if (pt.typeInfo() == null) {
-            int object = t.infoIds.computeIfAbsent("java.lang.Object", t::number);
-            shape = new TypeShape(0, object, 0, w, List.of(), pt.arrays());
-        } else {
-            List<ParameterizedType> ps = pt.parameters();
-            List<Integer> parameters;
-            if (ps.isEmpty()) {
-                parameters = List.of();
-            } else {
-                Integer[] ids = new Integer[ps.size()];
-                for (int i = 0; i < ids.length; i++) ids[i] = looseTypeId(t, ps.get(i));
-                parameters = List.of(ids);
-            }
-            // a container by its equality number: two containers of one definition for equality are one type
-            Integer container = pt.typeInfo().isSynthetic() ? t.containerEqualityIds.get(new Id(pt.typeInfo())) : null;
-            shape = container != null ? new TypeShape(3, container, 0, w, parameters, pt.arrays())
-                    : new TypeShape(0, t.infoId(pt.typeInfo()), 0, w, parameters, pt.arrays());
-        }
-        return t.typeId(shape);
+        TypeInfo ti = pt.typeInfo();
+        Integer container = ti != null && ti.isSynthetic() ? t.containerEqualityIds.get(new Id(ti)) : null;
+        return container != null ? t.typeId(new TypeShape(3, container, 0, null, List.of(), pt.arrays()))
+                : t.typeId(new TypeShape(5, 0, 0, null, List.of(), pt.arrays()));
     }
 
     // a type's type parameter handed on unchanged to a supertype ('class B<E> extends A<E>') is that supertype's;

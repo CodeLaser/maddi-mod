@@ -393,28 +393,20 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
                     return translated;
                 }
                 int sliceIndex = -1 - correspondingField.index;
-                TypeInfo enclosing = frKv.fieldInfo().type().typeInfo().compilationUnitOrEnclosingType().getRight();
-                String newTypeName = frKv.fieldInfo().simpleName().toUpperCase().replace("§", "")
-                                     + "S".repeat(arrays);
-                // VFIDENT: '§xys' is an array of the container §xy has ('XY[] §xys', above), not a container of its
-                // own: a second container 'XYS' was a second type for one variable, two variables under identity
+                // '§xys' is an array of the container §xy has ('XY[] §xys', above), not a container of its own: a
+                // second container 'XYS' was a second type for one variable, two variables under identity
                 ParameterizedType kvType = frKv.fieldInfo().type();
-                TypeInfo newContainerType = CanonicalVirtuals.IDENT ? kvType.typeInfo()
-                        : virtualFieldComputer.makeContainerType(enclosing, newTypeName, kvType.typeInfo().fields());
-                ParameterizedType newType = CanonicalVirtuals.IDENT
-                        ? runtime.newParameterizedType(newContainerType, kvType.arrays() + arrays)
-                        : newContainerType.asParameterizedType().copyWithArrays(arrays);
+                TypeInfo newContainerType = kvType.typeInfo();
+                ParameterizedType newType = runtime.newParameterizedType(newContainerType, kvType.arrays() + arrays);
                 String newFieldName = frKv.fieldInfo().simpleName().replace("§", "")
                                       + "s".repeat(arrays);
                 TypeInfo owner = VariableTranslationMap.owner(runtime, frKv.scope().parameterizedType());
                 FieldInfo newFieldInfo = virtualFieldComputer.newField(newFieldName, newType, owner);
                 FieldReference scope = runtime.newFieldReference(newFieldInfo, frKv.scope(), newFieldInfo.type());
                 // make a slice
-                // VFIDENT=position: the container is the one the component was found in, by its index
-                SliceFactory.FF ff = CanonicalVirtuals.IDENT_POSITION
-                        ? new SliceFactory.FF(correspondingField.fieldInfo, correspondingField.index)
-                        : SliceFactory.findField(frK.parameterizedType(), newContainerType);
-                assert ff != null && ff.fieldInfo() != null;
+                // the container is the one the component was found in, by its index
+                SliceFactory.FF ff = new SliceFactory.FF(correspondingField.fieldInfo, correspondingField.index);
+                assert ff.fieldInfo() != null;
                 upscaled = SliceFactory.create(runtime, scope, sliceIndex, ff.fieldInfo());
             } else if (arrays > 0) {
                 // TestFunction,2
@@ -423,9 +415,7 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
                 // TestStream,1
                 TypeInfo owner = VariableTranslationMap.owner(runtime, frK.scope().parameterizedType());
                 VirtualFields vf = dimensionsFromMapSource ? vfMapSource : vfMapTarget;
-                FieldInfo newField = CanonicalVirtuals.LFI_REOWNED
-                        ? CanonicalVirtuals.reowned(runtime, vf.hiddenContent(), owner)
-                        : vf.hiddenContent().withOwner(owner);
+                FieldInfo newField = CanonicalVirtuals.reowned(runtime, vf.hiddenContent(), owner);
                 upscaled = runtime.newFieldReference(newField, frK.scope(), newField.type());
             } else {
                 //TestStaticBiFunction,3
@@ -463,11 +453,9 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
     private static FI correspondingField(FieldReference frKv, FieldInfo sub) {
         int i = 0;
         // the component itself, where the container has it: the first of an equal type is K's for a V of K's type
-        if (CanonicalVirtuals.IDENT_POSITION) {
-            List<FieldInfo> fields = frKv.fieldInfo().type().typeInfo().fields();
-            for (int j = 0; j < fields.size(); j++) {
-                if (fields.get(j) == sub || fields.get(j).equals(sub)) return new FI(fields.get(j), j);
-            }
+        List<FieldInfo> fields = frKv.fieldInfo().type().typeInfo().fields();
+        for (int j = 0; j < fields.size(); j++) {
+            if (fields.get(j) == sub || fields.get(j).equals(sub)) return new FI(fields.get(j), j);
         }
         for (FieldInfo fi : frKv.fieldInfo().type().typeInfo().fields()) {
             if (fi.type().equals(sub.type())) {

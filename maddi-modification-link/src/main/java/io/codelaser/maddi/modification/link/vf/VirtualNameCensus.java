@@ -99,11 +99,11 @@ public final class VirtualNameCensus {
     /** the variables of a link graph just built: every field reference among them and in their scope chains */
     public static void references(java.util.Collection<? extends Variable> variables) {
         for (Variable v : variables) reference(v, 0);
-        if (CanonicalVirtuals.IDENT) views(variables);
+        views(variables);
     }
 
     /*
-     VFIDENT: what the active equality does on one scope. MERGED: distinct field objects (distinct definitions) that
+     What the equality does on one scope. MERGED: distinct field objects (distinct definitions) that
      compare equal: every one must be one position seen twice, or equality confounds two things. SPLIT: two
      hidden-content fields of one owner on one scope that compare different: one position seen two ways, kept apart
      (a link between them can be lost). Keyed by the names and types involved; a sample method each.

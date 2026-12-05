@@ -178,7 +178,7 @@ public class LinkGraph {
      that fires fifty thousand times and names nothing cannot be acted on, so it now names the collision.
      */
     private Map<String, List<Variable>> duplicateNames() {
-        // VFIDENT (stage 5): two of one name are two when their identities differ; the tokens tell them apart
+        // stage 5: two of one name are two when their identities differ; the tokens tell them apart
         Map<String, List<Variable>> byName = graph.variables().stream()
                 .collect(Collectors.groupingBy(v -> stringForDuplicate(v)
                         + io.codelaser.maddi.modification.link.vf.CanonicalVirtuals.chainToken(v)));
@@ -195,7 +195,7 @@ public class LinkGraph {
                        .sorted().collect(Collectors.joining(" | "));
     }
 
-    // under VFIDENT, two variables of one name differ in a field's identity: say which, and in what
+    // two variables of one name differ in a field's identity: say which, and in what
     private static String identityDetail(Variable v) {
         if (!(v instanceof io.codelaser.maddi.cst.api.variable.FieldReference fr)) return "";
         var fi = fr.fieldInfo();

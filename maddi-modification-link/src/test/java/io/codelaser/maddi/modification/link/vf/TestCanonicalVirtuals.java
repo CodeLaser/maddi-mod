@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.List;
 
@@ -38,8 +37,7 @@ import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.modification.link.CommonTest;
 
 /**
- * One object per definition (docs/design/virtual-identity-plan.md, stage 0). The tests marked gated hold only under
- * {@code VFCANON} and are skipped without it; the others hold either way.
+ * One object per definition, and equality by position (docs/design/virtual-identity-plan.md, stages 0 to 4).
  */
 public class TestCanonicalVirtuals extends CommonTest {
 
@@ -82,21 +80,18 @@ public class TestCanonicalVirtuals extends CommonTest {
             assertNotSame(psOnD, csOnD);
             assertSame(psOnD, CanonicalVirtuals.reowned(runtime, ps, d));
             assertSame(d, psOnD.owner());
-            if (CanonicalVirtuals.UNIFIED) {
-                // gated: a copy re-owned again is its declaration re-owned
-                FieldInfo psOnC = CanonicalVirtuals.reowned(runtime, ps, c);
-                assertSame(psOnD, CanonicalVirtuals.reowned(runtime, psOnC, d));
-                assertSame(ps, CanonicalVirtuals.reowned(runtime, psOnC, p));
-            }
+            // a copy re-owned again is its declaration re-owned
+            FieldInfo psOnC = CanonicalVirtuals.reowned(runtime, ps, c);
+            assertSame(psOnD, CanonicalVirtuals.reowned(runtime, psOnC, d));
+            assertSame(ps, CanonicalVirtuals.reowned(runtime, psOnC, p));
         } finally {
             CanonicalVirtuals.endAnalysis();
         }
     }
 
-    @DisplayName("gated: a computed and a translated virtual field of one owner, name and type are one object")
+    @DisplayName("a computed and a translated virtual field of one owner, name and type are one object")
     @Test
     public void computedAndTranslatedAreOne() {
-        assumeTrue(CanonicalVirtuals.UNIFIED);
         TypeInfo d = type(parse(), "D");
         ParameterizedType string = runtime.stringParameterizedType();
         CanonicalVirtuals.beginAnalysis();
@@ -111,10 +106,9 @@ public class TestCanonicalVirtuals extends CommonTest {
         }
     }
 
-    @DisplayName("gated: a re-owned virtual field is the one made on its new owner, whichever comes first")
+    @DisplayName("a re-owned virtual field is the one made on its new owner, whichever comes first")
     @Test
     public void reownedVirtualIsTheDirectOne() {
-        assumeTrue(CanonicalVirtuals.UNIFIED);
         TypeInfo p = parse();
         TypeInfo d = type(p, "D");
         ParameterizedType string = runtime.stringParameterizedType();
@@ -144,10 +138,9 @@ public class TestCanonicalVirtuals extends CommonTest {
         }
     }
 
-    @DisplayName("gated: a computed container carries its components' type parameters, as a translated one does")
+    @DisplayName("a computed container carries its components' type parameters, as a translated one does")
     @Test
     public void computedContainerHasTypeParameters() {
-        assumeTrue(CanonicalVirtuals.CONTAINER_TYPE_PARAMETERS);
         TypeInfo g = type(parse(), "G");
         FieldInfo k = g.getFieldByName("k", true);
         TypeInfo computed = VirtualFieldComputer.makeComputedContainer(runtime, g, "K", java.util.List.of(k));
@@ -156,10 +149,9 @@ public class TestCanonicalVirtuals extends CommonTest {
         assertEquals(translated.typeParameters(), computed.typeParameters());
     }
 
-    @DisplayName("gated: a translated container has fields of its own, made as a computed one's are")
+    @DisplayName("a translated container has fields of its own, made as a computed one's are")
     @Test
     public void translatedContainerOwnsItsFields() {
-        assumeTrue(CanonicalVirtuals.OWN_CONTAINER_FIELDS);
         TypeInfo g = type(parse(), "G");
         FieldInfo k = g.getFieldByName("k", true);
         TypeInfo translated = VirtualFieldComputer.makeContainer(runtime, g, "K", java.util.List.of(k));
@@ -171,10 +163,9 @@ public class TestCanonicalVirtuals extends CommonTest {
         assertEquals(computed.fields().getFirst().modifiers(), own.modifiers());
     }
 
-    @DisplayName("gated: computed containers of 'E' and of '? extends E' are one, as they are made alike")
+    @DisplayName("computed containers of 'E' and of '? extends E' are one, as they are made alike")
     @Test
     public void computedContainerIgnoresComponentWildcard() {
-        assumeTrue(CanonicalVirtuals.UNIFIED);
         TypeInfo g = type(parse(), "G");
         FieldInfo k = g.getFieldByName("k", true);
         ParameterizedType kType = k.type();
@@ -192,10 +183,9 @@ public class TestCanonicalVirtuals extends CommonTest {
         }
     }
 
-    @DisplayName("gated: equally named components of one container get a repeat mark, before the array 's'es")
+    @DisplayName("equally named components of one container get a repeat mark, before the array 's'es")
     @Test
     public void repeatedComponentNames() {
-        assumeTrue(CanonicalVirtuals.UNIQUE_COMPONENT_NAMES);
         TypeInfo g = type(parse(), "G");
         ParameterizedType string = runtime.stringParameterizedType();
         ParameterizedType strings = string.copyWithArrays(1);
@@ -221,10 +211,9 @@ public class TestCanonicalVirtuals extends CommonTest {
                 runtime.newFieldReference(computed.fields().get(1), scope, string));
     }
 
-    @DisplayName("gated: a decoded container is exchanged for the one computed before, and a decoded field likewise")
+    @DisplayName("a decoded container is exchanged for the one computed before, and a decoded field likewise")
     @Test
     public void decodedIsCanonical() {
-        assumeTrue(CanonicalVirtuals.UNIFIED);
         TypeInfo g = type(parse(), "G");
         FieldInfo k = g.getFieldByName("k", true);
         ParameterizedType string = runtime.stringParameterizedType();
@@ -246,23 +235,20 @@ public class TestCanonicalVirtuals extends CommonTest {
         }
     }
 
-    @DisplayName("gated, per model: one object per definition outside an analysis too")
+    @DisplayName("per model: one object per definition outside an analysis too")
     @Test
     public void perModelOutsideAnAnalysis() {
-        assumeTrue(CanonicalVirtuals.PER_MODEL);
         TypeInfo d = type(parse(), "D");
         ParameterizedType string = runtime.stringParameterizedType();
         FieldInfo a = CanonicalVirtuals.field(runtime, d, "§v", string,
                 () -> VirtualFieldComputer.newFieldKeepName(runtime, "§v", string, d));
         assertSame(a, CanonicalVirtuals.field(runtime, d, "§v", string,
                 () -> VirtualFieldComputer.newFieldKeepName(runtime, "§v", string, d)));
-        assertEquals(0, CanonicalVirtuals.size(), "the static table is not used");
     }
 
-    @DisplayName("VFIDENT: two virtual fields of one name are two variables through one scope; one definition is one")
+    @DisplayName("two virtual fields of one name are two variables through one scope; one definition is one")
     @Test
     public void identityEquality() {
-        assumeTrue(CanonicalVirtuals.IDENT);
         TypeInfo d = type(parse(), "D");
         ParameterizedType string = runtime.stringParameterizedType();
         // a container's field and a plain one: two under every rule ('slot' makes concrete types one slot, 'shape'
@@ -286,7 +272,6 @@ public class TestCanonicalVirtuals extends CommonTest {
     @DisplayName("gated, stage 5: hash and order of an identity do not depend on the order things are made in")
     @Test
     public void identityTokenIsCanonical() throws java.io.IOException {
-        assumeTrue(CanonicalVirtuals.IDENT);
         List<Object> first = twoOfOneName(true);
         beforeEach(); // a new model, a new table: numbers start again
         List<Object> second = twoOfOneName(false);
@@ -317,17 +302,15 @@ public class TestCanonicalVirtuals extends CommonTest {
         var scope = runtime.newVariableExpression(runtime.newLocalVariable("v", d.asParameterizedType()));
         var r0 = runtime.newFieldReference(made[0], scope, made[0].type());
         var r1 = runtime.newFieldReference(made[1], scope, made[1].type());
-        // under 'position' each is named by its position: '§$' and '§<$>'
-        if (!CanonicalVirtuals.IDENT_POSITION) assertEquals(r0.fullyQualifiedName(), r1.fullyQualifiedName());
+        // each is named by its position: '§$' and '§<$>'
         return List.of(CanonicalVirtuals.token(made[0].identity()), CanonicalVirtuals.token(made[1].identity()),
                 made[0].identity().hashCode(), made[1].identity().hashCode(), r0.hashCode(), r1.hashCode(),
                 Integer.signum(CanonicalVirtuals.VARIABLE_ORDER.compare(r0, r1)));
     }
 
-    @DisplayName("VFIDENT=position: equal by owner, slot and shape, named by the position, never by the field's name")
+    @DisplayName("equal by owner, slot and shape, named by the position, never by the field's name")
     @Test
     public void positionEquality() {
-        assumeTrue(CanonicalVirtuals.IDENT_POSITION);
         TypeInfo d = type(parse(), "D");
         TypeInfo g = type(d, "G");
         ParameterizedType string = runtime.stringParameterizedType();
@@ -374,10 +357,9 @@ public class TestCanonicalVirtuals extends CommonTest {
         assertEquals("v.§k", vk.toString());
     }
 
-    @DisplayName("VFIDENT=position: the contents of two type parameters stay two, also when both are bound to String")
+    @DisplayName("the contents of two type parameters stay two, also when both are bound to String")
     @Test
     public void positionKeepsTypeParametersApart() {
-        assumeTrue(CanonicalVirtuals.IDENT_POSITION);
         TypeInfo h = type(parse(), "H");
         ParameterizedType string = runtime.stringParameterizedType();
         FieldInfo p = field(h, "§p", h.typeParameters().get(0).asParameterizedType());
@@ -398,10 +380,9 @@ public class TestCanonicalVirtuals extends CommonTest {
         assertEquals("§rs", rStrings.variableName());
     }
 
-    @DisplayName("VFIDENT=position: a field read from a stored summary with its slot is the one the analysis made")
+    @DisplayName("a field read from a stored summary with its slot is the one the analysis made")
     @Test
     public void positionDecodedWithSlot() {
-        assumeTrue(CanonicalVirtuals.IDENT_POSITION);
         TypeInfo h = type(parse(), "H");
         ParameterizedType string = runtime.stringParameterizedType();
         TypeParameter tpP = h.typeParameters().get(0);
@@ -437,10 +418,9 @@ public class TestCanonicalVirtuals extends CommonTest {
                 () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, owner));
     }
 
-    @DisplayName("gated: virtual fields whose types differ only in nullability are two objects")
+    @DisplayName("virtual fields whose types differ only in nullability are two objects")
     @Test
     public void nullabilityIsPartOfTheKey() {
-        assumeTrue(CanonicalVirtuals.UNIFIED);
         TypeInfo d = type(parse(), "D");
         ParameterizedType string = runtime.stringParameterizedType();
         ParameterizedType nullableString = string.withNullable(NullableState.NULLABLE);

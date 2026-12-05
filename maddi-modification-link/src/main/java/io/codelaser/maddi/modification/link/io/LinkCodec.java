@@ -487,7 +487,7 @@ public class LinkCodec {
             }
             if (info instanceof FieldInfo fi && Util.virtual(fi)) {
                 String s = "V" + fi.name();
-                // VFIDENT=position: the type parameter whose content it holds, when its type does not say it
+                // the type parameter whose content it holds, when its type does not say it
                 // (one), or those of a container's components (several)
                 List<TypeParameter> slots = CanonicalVirtuals.slots(runtime, fi);
                 Stream<EncodedValue> details = streamSyntheticFieldDetails(context, fi, s);
@@ -587,23 +587,19 @@ public class LinkCodec {
                         virtualTypes.put(owner.fullyQualifiedName() + "." + name, containerType);
                         virtualTypes.put(containerType.fullyQualifiedName(), containerType);
                         List<FieldInfo> fields = new ArrayList<>(numFields);
-                        // VFCANON, D1: fields as a computed container makes them (the header first: their access asks)
-                        boolean own = CanonicalVirtuals.OWN_CONTAINER_FIELDS;
-                        if (own) {
-                            containerType.builder().setTypeNature(TypeNatureEnum.CLASS).setSynthetic(true)
-                                    .setParentClass(runtime.objectParameterizedType())
-                                    .setAccess(runtime.accessPublic());
-                        }
+                        // D1: fields as a computed container makes them (the header first: their access asks)
+                        containerType.builder().setTypeNature(TypeNatureEnum.CLASS).setSynthetic(true)
+                                .setParentClass(runtime.objectParameterizedType())
+                                .setAccess(runtime.accessPublic());
                         for (EncodedValue spec : tail.subList(1, 1 + numFields)) {
                             List<EncodedValue> parts = decodeList(context, spec);
                             String fieldName = decodeString(context, parts.get(1));
                             ParameterizedType fieldType = decodeType(context, parts.get(2));
-                            fields.add(own
-                                    ? VirtualFieldComputer.newContainerComponent(runtime, fieldName, fieldType, containerType)
-                                    : VirtualFieldComputer.newFieldKeepName(runtime, fieldName, fieldType, containerType));
+                            fields.add(VirtualFieldComputer.newContainerComponent(runtime, fieldName, fieldType,
+                                    containerType));
                         }
                         VirtualFieldComputer.completeContainer(runtime, containerType, fields);
-                        // VFCANON: the container of this definition, when one was made before (stage 2)
+                        // the container of this definition, when one was made before (stage 2)
                         TypeInfo canonical = CanonicalVirtuals.decodedContainer(runtime, containerType);
                         if (canonical != containerType) {
                             containersByDefinition.put(key, canonical);
@@ -633,7 +629,7 @@ public class LinkCodec {
             if ('V' == type || 'G' == type) {
                 // decode synthetic field (virtual, or created via makeComparableSub)
                 TypeInfo owner = currentType.typeInfo();
-                // pre, this, the type; for a virtual field under VFIDENT=position, the slot's type parameter
+                // pre, this, the type; for a virtual field the slot's type parameter
                 assert list.size() == pos + 2 || 'V' == type && list.size() > pos + 2;
                 ParameterizedType fieldType = decodeType(context, list.get(pos + 1));
                 List<TypeParameter> slot = new java.util.ArrayList<>();

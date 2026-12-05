@@ -77,13 +77,12 @@ public class TestAnalysedModelRelease extends CommonTest {
         List<WeakReference<TypeInfo>> model;
         try {
             model = analyse();
-            // not vacuous: the analysis filled the cache, and while an analysis runs it holds the model (under VFCANON
-            // the model's own table, which holds it as long as the model lives, and goes with it)
+            // not vacuous: the analysis filled the cache, the model's own table, which holds it as long as the model
+            // lives, and goes with it
             assertTrue(CanonicalVirtuals.size(runtime) > 0, "the analysis left nothing in the cache");
         } finally {
             CanonicalVirtuals.endAnalysis();
         }
-        assertEquals(0, CanonicalVirtuals.size(), "the static cache keeps entries after the last analysis ended");
 
         // drop every holder of the model this test has
         javaInspector = null;
