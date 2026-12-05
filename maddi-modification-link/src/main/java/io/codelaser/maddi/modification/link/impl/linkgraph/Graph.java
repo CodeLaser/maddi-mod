@@ -770,6 +770,7 @@ public class Graph {
 
     private static final boolean NO_OG_REAL_VIRTUAL = Gate.isSet("NOOGRV");
     private static final boolean NO_COULD_MEMBER = Gate.isSet("NOCOULDMEMBER");
+    private static final boolean NO_ARRAY_SHARE = Gate.isSet("NOARRAYSHARE");
 
 
     private boolean invalidEdge(Variable from, LinkNature label, Variable to) {
@@ -802,6 +803,15 @@ public class Graph {
         // 2c). Gate NOOGRV.
         if (!NO_OG_REAL_VIRTUAL
             && (label == LinkNatureImpl.IS_IN_OBJECT_GRAPH || label == LinkNatureImpl.OBJECT_GRAPH_CONTAINS)) {
+            return false;
+        }
+        // and for shared elements (~) between an array and a hidden content: an array stands for its elements, and a
+        // callee's summary says so ('copy(Object[] dst) { for (E e : this) dst[i++] = e; }' gives
+        // '0:dst ~ this.§es'). Refused at the call site, the argument kept no link to the receiver's elements:
+        // 'this.copy(other)' made 'toArray(other)' independent of what it copied (Guava's
+        // ImmutableCollection.toArray, CodeLaser/maddi-mod#188). Gate NOARRAYSHARE.
+        if (!NO_ARRAY_SHARE && label == LinkNatureImpl.SHARES_ELEMENTS
+            && (Util.virtual(from) ? to : from).parameterizedType().arrays() > 0) {
             return false;
         }
         // The owner ≻ own-virtual-field spine (the old engine's AddEdge.addField added it unconditionally): a
