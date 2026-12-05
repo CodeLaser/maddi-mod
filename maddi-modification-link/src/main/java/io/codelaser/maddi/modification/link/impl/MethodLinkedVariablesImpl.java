@@ -257,6 +257,16 @@ public class MethodLinkedVariablesImpl implements MethodLinkedVariables, Value {
                || ofParameters.stream().anyMatch(Links::containsVirtualFields);
     }
 
+    /** without the links to, and the modifications of, variables the predicate accepts */
+    static MethodLinkedVariables removeIf(MethodLinkedVariables mlv, java.util.function.Predicate<Variable> drop) {
+        Links rv = mlv.ofReturnValue().isEmpty() ? mlv.ofReturnValue() : mlv.ofReturnValue().removeIfTo(drop);
+        List<Links> params = mlv.ofParameters().stream().map(l -> l.isEmpty() ? l : l.removeIfTo(drop)).toList();
+        return new MethodLinkedVariablesImpl(rv, params,
+                mlv.modified().stream().filter(v -> !drop.test(v)).collect(Collectors.toUnmodifiableSet()),
+                mlv.assigned().stream().filter(v -> !drop.test(v)).collect(Collectors.toUnmodifiableSet()),
+                mlv.deepOnlyModified().stream().filter(v -> !drop.test(v)).collect(Collectors.toUnmodifiableSet()));
+    }
+
     @Override
     public MethodLinkedVariables removeSomeValue() {
         return new MethodLinkedVariablesImpl(

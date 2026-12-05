@@ -1029,6 +1029,15 @@ public record ExpressionVisitor(Runtime runtime,
      dropped the result as unknown in the caller: 's.fix()' did not modify what 's.p' holds (CodeLaser/maddi-mod#150,
      the fixpoint's mkSub). Gate NOSUPERTHIS (presence): the callee's own type only, as before.
      */
+    private static final boolean NO_ORPHAN_THIS = Gate.isSet("NOORPHANTHIS");
+
+    private static MethodLinkedVariables withoutCalleeThis(MethodLinkedVariables mlv, MethodInfo callee) {
+        Set<TypeInfo> hierarchy = new HashSet<>(callee.typeInfo().superTypesExcludingJavaLangObject());
+        hierarchy.add(callee.typeInfo());
+        return MethodLinkedVariablesImpl.removeIf(mlv, v -> Util.primary(v) instanceof This t
+                                                            && hierarchy.contains(t.typeInfo()));
+    }
+
     private void putSuperThis(MethodCall mc, VariableTranslationMap tm, Variable objectPrimary) {
         if (NO_SUPER_THIS) return;
         for (TypeInfo superType : mc.methodInfo().typeInfo().superTypesExcludingJavaLangObject()) {
@@ -1106,6 +1115,12 @@ public record ExpressionVisitor(Runtime runtime,
                 mlvTranslated2 = mlvTranslated1;
             }
         } else {
+            // an instance method on an object without a primary (the result of a call whose summary returns nothing,
+            // 'newBuilder().context(c)'): what the callee says of its own 'this', or of a supertype's ('super'),
+            // concerns that unknown object. Left in, the callee's 'this' and 'super' reached the caller as its own:
+            // a builder chain stored into the caller's 'super.context' (langchain4j's fireObservabilityEvent,
+            // whose verdict then varied by run). Gate NOORPHANTHIS
+            if (!NO_ORPHAN_THIS && !mc.methodInfo().isStatic()) mlv = withoutCalleeThis(mlv, mc.methodInfo());
             // static method, without object; but there may be method type parameters involved
             TranslationMap vfTm = new VirtualFieldTranslationMapForMethodParameters(virtualFieldComputer, runtime)
                     .staticCall(mc);
