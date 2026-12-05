@@ -167,6 +167,7 @@ class LinkToField {
     private static final boolean NO_STATIC_INDEP = Gate.isSet("NOSTATICINDEP");
 
     private static final boolean NO_OBJECT_GRAPH_INDEP = Gate.isSet("NOOBJECTGRAPHINDEP");
+    private static final boolean NO_ARRAY_OVERLAP = Gate.isSet("NOARRAYOVERLAP");
 
     private static final boolean NO_OG_CONTAINS_FIELD = Gate.isSet("NOOGCONTAINSFIELD");
     private static final boolean NO_COULD_MEMBER = Gate.isSet("NOCOULDMEMBER");
@@ -288,6 +289,10 @@ class LinkToField {
             // ('t ≤ this.events.§$s') is dependent too: it sits in accessible content (#119). Gate NOOBJECTGRAPHINDEP
             return link.from().parameterizedType().copyWithoutArrays();
         }
+        if (link.linkNature().equals(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS)) {
+            ParameterizedType hidden = hiddenArrayComponent(link.from(), link.to());
+            if (hidden != null) return hidden;
+        }
         if (!NO_OBJECT_GRAPH_INDEP && link.linkNature().equals(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS)
             && elementSet(link.from()) && elementSet(link.to())) {
             // 'res.§$s ∩ this.map.§$$s[-2]': 'res.addAll(map.get(k))', or 'res.add(e)' for each e of it, fills a new
@@ -346,6 +351,29 @@ class LinkToField {
     // a hidden content that is a set of elements ('l.§$s', 'm.§$$s[-2]'), not a single object ('h.§$') nor '§m'
     private static boolean elementSet(Variable v) {
         return Util.virtual(v) && !Util.isVirtualModification(v) && v.parameterizedType().arrays() > 0;
+    }
+
+    /*
+     A real array is the set of its elements, facing an element set: 'dst ∩ this.multimap.map.values.§ess' (Guava's
+     ImmutableMultimap.Values.copyIntoArray, 'offset = valueCollection.copyIntoArray(dst, offset)' for each of the
+     map's collections) fills the argument array with elements of the field's values, as 'dst ~ this.§es' does for the
+     receiver's own (Graph.invalidEdge). What the two can share is the array's component, and only hidden content
+     (a type parameter, Object) is judged: an int[] ('collinstr.§es ∩ StructMethod.opr_iconst', fernflower's
+     parseBytecode) shares nothing, and an Entry[] filled with new entries around a map's keys and values
+     ('0:map.§<$S$>s ∩ this.mapBuilder.entries') shares the keys and values, not the entries. Two real arrays
+     ('copy.elements ∩ this.elements', TestCopyLoopDependence) stay an unjudged overlap between variables.
+     CodeLaser/maddi-mod#188, gate NOARRAYOVERLAP.
+     */
+    private static ParameterizedType hiddenArrayComponent(Variable from, Variable to) {
+        if (NO_ARRAY_OVERLAP) return null;
+        Variable array = realArray(from) && elementSet(to) ? from : elementSet(from) && realArray(to) ? to : null;
+        if (array == null) return null;
+        ParameterizedType component = array.parameterizedType().copyWithoutArrays();
+        return component.isTypeParameter() || component.isJavaLangObject() ? component : null;
+    }
+
+    private static boolean realArray(Variable v) {
+        return !Util.virtual(v) && v.parameterizedType().arrays() > 0;
     }
 
     /**

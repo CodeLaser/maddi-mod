@@ -35,6 +35,7 @@ import io.codelaser.maddi.modification.analyzer.FieldAnalyzer;
 import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
 import io.codelaser.maddi.modification.common.util.TolerantWrite;
+import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.LinkVariable;
 import io.codelaser.maddi.modification.prepwork.Util;
@@ -532,6 +533,8 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                                           : dv.parameterizedType()
                                         : fieldInfo.type().arrays() > 0
                                         ? fieldInfo.type().copyWithOneFewerArrays()
+                                        : sharesElementsWithArray(link)
+                                        ? link.to().parameterizedType().copyWithOneFewerArrays()
                                         : link.to().parameterizedType();
                         Value.Immutable transportedImm = analysisHelper.typeImmutable(transported);
                         if (transportedImm != null && transportedImm.isImmutable()) {
@@ -567,6 +570,19 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
             }
             return independentOfType.max(independent);
         }
+
+        /*
+         'this.unmappedLines.§es ~ 0:tracer.lineNumberTable.myLineInfo': the field's content shares elements with a real
+         array (Graph.invalidEdge admits '~' between an array and a hidden content, #188). What it transports is the
+         array's elements, ints here, not the int[] itself: read as the array, fernflower's
+         BytecodeSourceMapper.unmappedLines, a private Set<Integer>, became @Dependent. Gate NOARRAYSHAREFIELD.
+         */
+        private static boolean sharesElementsWithArray(Link link) {
+            return !NO_ARRAY_SHARE_FIELD && link.linkNature().equals(LinkNatureImpl.SHARES_ELEMENTS)
+                   && !Util.virtual(link.to()) && link.to().parameterizedType().arrays() > 0;
+        }
+
+        private static final boolean NO_ARRAY_SHARE_FIELD = Gate.isSet("NOARRAYSHAREFIELD");
 
         private static final int MAX_CONTENT_DEPTH = 4;
 

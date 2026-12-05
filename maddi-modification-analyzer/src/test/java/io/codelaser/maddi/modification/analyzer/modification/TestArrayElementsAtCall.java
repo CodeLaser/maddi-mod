@@ -18,6 +18,7 @@
 package io.codelaser.maddi.modification.analyzer.modification;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
@@ -49,6 +50,13 @@ public class TestArrayElementsAtCall extends CommonTest {
             import java.util.Iterator;
             public abstract class X<E> implements Iterable<E> {
                 public abstract Iterator<E> iterator();
+                private final java.util.Map<String, X<E>> parts = new java.util.HashMap<>();
+                int copyNested(Object[] dst, int offset) {
+                    for (X<E> part : parts.values()) {
+                        offset = part.copyIntoArray(dst, offset);
+                    }
+                    return offset;
+                }
                 int copyIntoArray(Object[] dst, int offset) {
                     for (E e : this) {
                         dst[offset++] = e;
@@ -91,6 +99,65 @@ public class TestArrayElementsAtCall extends CommonTest {
         assertEquals("[0:other*~this.§es] --> toArray←0:other*,toArray~this.§es",
                 links(X.findUniqueMethod("toArray", 1)));
         assertEquals("@Independent(hc=true)", independent(X.findUniqueMethod("toArray", 1)));
+
+        // the elements of the field's values: Guava's ImmutableMultimap.Values.copyIntoArray (NOARRAYOVERLAP)
+        String nested = links(X.findUniqueMethod("copyNested", 2));
+        assertTrue(nested.startsWith("[0:dst*∩this.parts*.§<$$S>s,0:dst*∩this.parts*.§<$$S>s[-2], -] --> "), nested);
+        assertEquals("@Independent(hc=true)", independent(X.findUniqueMethod("copyNested", 2)));
+    }
+
+    @Language("java")
+    private static final String INPUT2 = """
+            package a.b;
+            import java.util.*;
+            public class Y {
+                static class Table {
+                    private int[] info = new int[0];
+                    void read(int n) { info = new int[n]; for (int i = 0; i < n; i++) info[i] = i * 2; }
+                    int[] raw() { return info; }
+                }
+                static class Tracer {
+                    private final Table table = new Table();
+                    private final Set<Integer> unmapped = new HashSet<>();
+                    private final Map<Integer, Integer> mapping = new HashMap<>();
+                    Map<Integer, Integer> lines() {
+                        Map<Integer, Integer> res = new HashMap<>();
+                        int[] data = table.raw();
+                        for (int i = 0; i < data.length; i += 2) {
+                            int offset = data[i];
+                            int line = data[i + 1];
+                            Integer newLine = mapping.get(offset);
+                            if (newLine != null) res.put(line, newLine);
+                            else unmapped.add(line);
+                        }
+                        return res;
+                    }
+                    Set<Integer> unmapped() { return unmapped; }
+                }
+                private final Set<Integer> unmappedLines = new TreeSet<>();
+                public void addTracer(Tracer tracer) {
+                    tracer.lines();
+                    unmappedLines.addAll(tracer.unmapped());
+                }
+                public boolean has(int i) { return unmappedLines.contains(i); }
+            }
+            """;
+
+    /*
+     The field's content shares elements with an int[] of the argument's (fernflower's
+     BytecodeSourceMapper.unmappedLines): the shared objects are ints, and the private Set<Integer> stays independent
+     (#188, gate NOARRAYSHAREFIELD).
+     */
+    @Test
+    public void testFieldSharesWithIntArray() {
+        TypeInfo Y = javaInspector.parse("a.b.Y", INPUT2);
+        List<Info> ao = prepWork(Y);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(10).build()).analyze(ao);
+        String links = links(Y.findUniqueMethod("addTracer", 1));
+        assertTrue(links.contains("0:tracer*.table.info~this.unmappedLines*.§es"), links);
+        assertEquals("@Independent", String.valueOf(Y.getFieldByName("unmappedLines", true).analysis()
+                .getOrNull(PropertyImpl.INDEPENDENT_FIELD, ValueImpl.IndependentImpl.class)));
     }
 
     private static String links(MethodInfo m) {
