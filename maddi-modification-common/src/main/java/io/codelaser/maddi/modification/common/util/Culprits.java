@@ -56,7 +56,8 @@ public final class Culprits {
     /** A step at element {@code e}, which lies in {@code in}'s compilation unit. */
     public static Value.Culprit.Step step(Info in, Element e, String text) {
         Source source = e == null ? null : e.source();
-        URI uri = in.compilationUnit() == null ? null : in.compilationUnit().uri();
+        // its member's file: the compilation unit's, except in a C# partial type declared over several files
+        URI uri = in.declaredIn();
         return new Value.Culprit.Step(uri == null ? null : uri.toString(),
                 source == null ? 0 : source.beginLine(), source == null ? 0 : source.beginPos(), text);
     }
