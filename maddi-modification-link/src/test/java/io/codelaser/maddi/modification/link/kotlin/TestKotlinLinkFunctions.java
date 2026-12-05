@@ -135,7 +135,7 @@ public class TestKotlinLinkFunctions extends CommonKotlinLinkTest {
         assertEquals("[-] --> capturedRef1∈0:xs.§es", p.javaLinks("capturedRef1"));
         assertEquals("[0:xs.§es∋$_ce1] --> capturedRef←$_ce1,capturedRef∈0:xs.§es,capturedRef.§m~0:xs.§m",
                 p.javaLinks("capturedRef"));
-        assertEquals("[-] --> capturedArr[0]∈0:xs.§es,capturedArr[0].§m~0:xs.§m", p.javaLinks("capturedArr"));
+        assertEquals("[-] --> capturedArr~0:xs.§es,capturedArr[0]∈0:xs.§es,capturedArr[0].§m~0:xs.§m", p.javaLinks("capturedArr"));
         assertEquals("[0:xs.§es∋1:a, 1:a∈0:xs.§es] --> capturedLoopInit←1:a,capturedLoopInit∈0:xs.§es," +
                      "capturedLoopInit.§m≡1:a.§m", p.javaLinks("capturedLoopInit"));
         assertEquals("[0:xs.§es∋1:a,0:xs.§m~1:a.§m, 1:a∈0:xs.§es,1:a.§m~0:xs.§m] --> capturedRefInit←1:a," +
