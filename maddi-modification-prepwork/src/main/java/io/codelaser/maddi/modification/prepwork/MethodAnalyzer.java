@@ -633,8 +633,9 @@ public class MethodAnalyzer {
                     hasMerge && localComponents(v).isEmpty());
             vdBuilder.put(v, vic);
             String limitedScope = readWriteData.restrictToScope.get(v);
-            if (limitedScope != null) {
-                assert iv.parent != null;
+            // the flow scope is for the statements after this one; a field's initializer (iv without a parent) is one
+            // expression, which the pattern variable's scope cannot outlive
+            if (limitedScope != null && iv.parent != null) {
                 iv.parent.limitedScopeOfPatternVariablesPut(v, i, limitedScope);
             }
         });
