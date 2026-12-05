@@ -62,15 +62,15 @@ public class TestInstanceOf extends CommonTest {
             Statement s000 = setAdd.methodBody().statements().getFirst().block().statements().getFirst();
             VariableData vd000 = VariableDataImpl.of(s000);
             VariableInfo viS000 = vd000.variableInfo(s);
-            assertEquals("1:s∈0:object.§es,1:s∈set.§es", viS000.linkedVariables().toString());
+            assertEquals("1:s∈0:object.§$s,1:s∈set.§es", viS000.linkedVariables().toString());
             assertFalse(viS000.isModified());
             VariableInfo viObject000 = vd000.variableInfo(object);
-            assertEquals("0:object→set,0:object.§es∋1:s,0:object.§es→set.§es,0:object.§m≡set.§m",
+            assertEquals("0:object→set,0:object.§$s∋1:s,0:object.§$s→set.§es,0:object.§m≡set.§m",
                     viObject000.linkedVariables().toString());
             assertTrue(viObject000.isModified());
         }
         assertTrue(object.isModified());
-        assertEquals("[0:object*.§es∋1:s, 1:s∈0:object*.§es] --> -", mlv.toString());
+        assertEquals("[0:object*.§$s∋1:s, 1:s∈0:object*.§$s] --> -", mlv.toString());
     }
 
     @Language("java")
@@ -123,22 +123,22 @@ public class TestInstanceOf extends CommonTest {
 
         VariableInfo vi000Set = vd000.variableInfo("set");
         assertTrue(vi000Set.isModified());
-        assertEquals("set.§es≺0:i,set.§es∋1:s,set.§es←o.§es,set.§m≡o.§m,set≺0:i,set←o",
+        assertEquals("set.§es≺0:i,set.§es∋1:s,set.§es←o.§$s,set.§m≡o.§m,set≺0:i,set←o",
                 vi000Set.linkedVariables().toString()); // set←o dropped
 
         VariableInfo vi000O = vd000.variableInfo("o");
-        assertEquals("o.§es∩0:i,o.§es∋1:s,o.§es→set.§es,o.§m≡set.§m,o≺0:i,o→set", vi000O.linkedVariables().toString());
+        assertEquals("o.§$s∩0:i,o.§$s∋1:s,o.§$s→set.§es,o.§m≡set.§m,o≺0:i,o→set", vi000O.linkedVariables().toString());
         // o ≺ 0:i is not visible
         assertTrue(vi000O.isModified());
 
         VariableInfo vi000I = vd000.variableInfo(i);
-        assertEquals("0:i≥1:s,0:i∩o.§es,0:i≻set.§es,0:i≻o,0:i≻set", vi000I.linkedVariables().toString());
+        assertEquals("0:i≥1:s,0:i∩o.§$s,0:i≻set.§es,0:i≻o,0:i≻set", vi000I.linkedVariables().toString());
         // o ≺ 0:i is not visible
         assertTrue(vi000I.isModified());
         assertEquals("[a.b.X.R]", vi000I.downcast().toString());
 
         VariableInfo viI0M = vd0.variableInfo(i, Stage.MERGE);
-        assertEquals("0:i≻o,0:i≻set,0:i≥1:s,0:i∩o.§es,0:i≻set.§es", viI0M.linkedVariables().toString());
+        assertEquals("0:i≻o,0:i≻set,0:i≥1:s,0:i∩o.§$s,0:i≻set.§es", viI0M.linkedVariables().toString());
         assertTrue(viI0M.isModified());
         assertEquals("[a.b.X.R]", viI0M.downcast().toString());
 

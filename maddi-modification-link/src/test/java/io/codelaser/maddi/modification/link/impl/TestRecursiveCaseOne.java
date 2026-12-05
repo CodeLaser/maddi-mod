@@ -53,9 +53,9 @@ public class TestRecursiveCaseOne extends CommonTest {
         }
         // without it (gate NORECURSIONRETURNSUMMARIES): leaf2=[-] --> leaf2←0:n
         assertEquals("""
-                leaf=[-] --> leaf←0:n,leaf∈0:n.kids.§$s,leaf.kids.§$s≤0:n.kids.§$s,leaf.kids.§$s←0:n.kids.§$s,leaf.kids.§m☷0:n.kids.§m
-                leaf2=[-] --> leaf2.kids≤0:n.kids,leaf2.kids≡0:n.kids,leaf2.kids←0:n.kids,leaf2←0:n,leaf2.kids.§$s∋0:n,leaf2.kids.§$s≤0:n.kids.§$s,leaf2.kids.§$s≡0:n.kids.§$s,leaf2.kids.§$s←0:n.kids.§$s,leaf2.kids.§$s→0:n.kids.§$s,leaf2.kids.§m≡0:n.kids.§m
-                leaf1=[-] --> leaf1←0:n,leaf1∈0:n.kids.§$s,leaf1.kids.§$s≤0:n.kids.§$s,leaf1.kids.§$s←0:n.kids.§$s,leaf1.kids.§m☷0:n.kids.§m
+                leaf=[-] --> leaf←0:n,leaf∈0:n.kids.§es,leaf.kids.§es≤0:n.kids.§es,leaf.kids.§es←0:n.kids.§es,leaf.kids.§m☷0:n.kids.§m
+                leaf2=[-] --> leaf2.kids≤0:n.kids,leaf2.kids≡0:n.kids,leaf2.kids←0:n.kids,leaf2←0:n,leaf2.kids.§es∋0:n,leaf2.kids.§es≤0:n.kids.§es,leaf2.kids.§es≡0:n.kids.§es,leaf2.kids.§es←0:n.kids.§es,leaf2.kids.§es→0:n.kids.§es,leaf2.kids.§m≡0:n.kids.§m
+                leaf1=[-] --> leaf1←0:n,leaf1∈0:n.kids.§es,leaf1.kids.§es≤0:n.kids.§es,leaf1.kids.§es←0:n.kids.§es,leaf1.kids.§m☷0:n.kids.§m
                 """, sb.toString());
     }
 }

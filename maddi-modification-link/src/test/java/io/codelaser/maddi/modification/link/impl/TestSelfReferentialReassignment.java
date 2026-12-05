@@ -98,8 +98,8 @@ public class TestSelfReferentialReassignment extends CommonTest {
     @DisplayName("node = node.map.get(s): the return value is a value of root's map, as without the reassignment")
     @Test
     public void viaMap() {
-        assertEquals("[-] --> viaMapNoReassign∈this.root.map.§$$s[-2]  MOD[]", mlv("viaMapNoReassign"));
-        assertEquals("[-] --> viaMap∈this.root.map.§$$s[-2]  MOD[]", mlv("viaMap"));
+        assertEquals("[-] --> viaMapNoReassign∈this.root.map.§<$$>s[-2]  MOD[]", mlv("viaMapNoReassign"));
+        assertEquals("[-] --> viaMap∈this.root.map.§<$$>s[-2]  MOD[]", mlv("viaMap"));
     }
 
     @DisplayName("n = n.next: the return value is root's next; conditionally, root or root's next")
@@ -113,7 +113,7 @@ public class TestSelfReferentialReassignment extends CommonTest {
     @Test
     public void modifyAfterStep() {
         assertEquals("[0:s≤this.root*] --> -  MOD[this, this.root]", mlv("modifyNoReassign"));
-        assertEquals("[0:s≤this.root*,0:s∈this.root*.next.data.§$s] --> -  MOD[this, this.root]",
+        assertEquals("[0:s≤this.root*,0:s∈this.root*.next.data.§es] --> -  MOD[this, this.root]",
                 mlv("modifyAfterStep"));
     }
 
@@ -131,10 +131,9 @@ public class TestSelfReferentialReassignment extends CommonTest {
     @DisplayName("a loop walk that modifies: the modification reaches root")
     @Test
     public void loopsThatModify() {
-        assertEquals("[0:s∈this.root*.data.§$s] --> -  MOD[this, this.root]", mlv("forModify"));
+        assertEquals("[0:s∈this.root*.data.§es] --> -  MOD[this, this.root]", mlv("forModify"));
         assertEquals("""
-                [0:ss.§ts∩this.root*.map.§$$s,0:ss.§ts∩this.root*.map.§$$s[-1],0:ss.§ts∩this.root*.map.§$$s[-2]] \
-                --> -  MOD[this, this.root]\
+                [0:ss.§$s~this.root*.map.§<$$>s[-1],0:ss.§$s∩this.root*.map.§<$$>s[-2]] --> -  MOD[this, this.root]\
                 """, mlv("walkAndModify"));
     }
 }

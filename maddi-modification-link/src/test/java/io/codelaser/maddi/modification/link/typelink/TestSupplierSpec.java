@@ -89,20 +89,20 @@ public class TestSupplierSpec extends CommonTest {
     @DisplayName("supplier captures a field: result is the optional's content OR the field")
     @Test
     public void supField() {
-        assertEquals("[-] --> supField←this.field,supField←0:opt.§x", link("supField"));
+        assertEquals("[-] --> supField←this.field,supField←0:opt.§t", link("supField"));
         assertEquals("", modified("supField"));
     }
 
     @DisplayName("supplier captures a parameter: result is the optional's content OR the parameter")
     @Test
     public void supParam() {
-        assertEquals("[-, -] --> supParam←1:alt,supParam←0:opt.§x", link("supParam"));
+        assertEquals("[-, -] --> supParam←1:alt,supParam←0:opt.§t", link("supParam"));
     }
 
     @DisplayName("supplier returns an element of a captured collection: result relates to those elements")
     @Test
     public void supElement() {
-        assertEquals("[-, -] --> supElement←1:list.§xs,supElement←0:opt.§x", link("supElement"));
+        assertEquals("[-, -] --> supElement←1:list.§es,supElement←0:opt.§t", link("supElement"));
     }
 
     // ---- freshly created values ----------------------------------------------------------------------------
@@ -110,15 +110,15 @@ public class TestSupplierSpec extends CommonTest {
     @DisplayName("supplier returns a fresh object with no capture: adds no link (result is just the optional's content)")
     @Test
     public void supFresh() {
-        assertEquals("[-] --> supFresh←0:opt.§x", link("supFresh"));
+        assertEquals("[-] --> supFresh←0:opt.§t", link("supFresh"));
         assertEquals("", modified("supFresh"));
     }
 
     @DisplayName("supplier returns a fresh object capturing an argument: the argument flows into the new object's field")
     @Test
     public void supFreshCapture() {
-        assertEquals("[-, -] --> supFreshCapture.t≺0:opt,supFreshCapture.t←1:x,supFreshCapture.t≺0:opt.§x,"
-                     + "supFreshCapture←0:opt.§x", link("supFreshCapture"));
+        assertEquals("[-, -] --> supFreshCapture.t≺0:opt,supFreshCapture.t←1:x,supFreshCapture.t≺0:opt.§t," +
+                     "supFreshCapture←0:opt.§t", link("supFreshCapture"));
     }
 
     // ---- method / constructor references -------------------------------------------------------------------
@@ -126,13 +126,13 @@ public class TestSupplierSpec extends CommonTest {
     @DisplayName("bound method reference (this::getField) behaves like the equivalent lambda")
     @Test
     public void supMethodRef() {
-        assertEquals("[-] --> supMethodRef←this.field,supMethodRef←0:opt.§x", link("supMethodRef"));
+        assertEquals("[-] --> supMethodRef←this.field,supMethodRef←0:opt.§t", link("supMethodRef"));
     }
 
     @DisplayName("method reference on another instance: result relates to that instance's field")
     @Test
     public void supMethodRefOther() {
-        assertEquals("[0:opt≈1:other, -] --> supMethodRefOther←1:other.field,supMethodRefOther←0:opt.§x",
+        assertEquals("[0:opt≈1:other, -] --> supMethodRefOther←1:other.field,supMethodRefOther←0:opt.§t",
                 link("supMethodRefOther"));
     }
 
@@ -140,7 +140,7 @@ public class TestSupplierSpec extends CommonTest {
                  + "of the enclosing 'this' (the constructor's own 'this' is the fresh object)")
     @Test
     public void supCtorRef() {
-        assertEquals("[-] --> supCtorRef←0:opt.§x", link("supCtorRef"));
+        assertEquals("[-] --> supCtorRef←0:opt.§t", link("supCtorRef"));
         assertEquals("", modified("supCtorRef")); // used to wrongly report 'this'
     }
 
@@ -155,6 +155,6 @@ public class TestSupplierSpec extends CommonTest {
     @DisplayName("Stream.generate(() -> alt): the stream's elements come from the supplier's produced value")
     @Test
     public void genParam() {
-        assertEquals("[-] --> genParam.§xs⊆0:alt", link("genParam"));
+        assertEquals("[-] --> genParam.§ts⊆0:alt", link("genParam"));
     }
 }

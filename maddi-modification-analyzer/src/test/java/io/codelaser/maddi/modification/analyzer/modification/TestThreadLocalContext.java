@@ -130,7 +130,7 @@ public class TestThreadLocalContext extends CommonTest {
                 String.valueOf(method(x, "startStatic").analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class)));
         assertEquals("[0:c→this.own*.collector] --> -",
                 String.valueOf(method(x, "startInstance").analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class)));
-        assertEquals("[0:c→X.current.§$.collector] --> -",
+        assertEquals("[0:c→X.current.§t.collector] --> -",
                 String.valueOf(method(x, "startTL").analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class)));
         for (String setter : List.of("startTL", "startStatic", "startDirect", "startStaticDirect",
                 "startStaticLocalVoid", "startInstance", "instTLSet")) {

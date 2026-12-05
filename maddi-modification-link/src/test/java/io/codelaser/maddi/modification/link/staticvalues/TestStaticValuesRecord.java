@@ -386,7 +386,7 @@ public class TestStaticValuesRecord extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(rLvc);
         VariableInfo rVi0 = vd0.variableInfo(r);
         assertEquals("""
-                r.§$s←1:rr.§$s,r.§$s⊇0:in.§$s,r.§m≡1:rr.§m,r.§m→0:in.§m\
+                r.§m≡1:rr.§m,r.§m→0:in.§m,r.§ts←1:rr.§ts,r.§ts⊇0:in.§es\
                 """, rVi0.linkedVariables().toString());
         assertFalse(rVi0.isModified());
         VariableInfo rrVi0 = vd0.variableInfo(rr);
@@ -395,7 +395,7 @@ public class TestStaticValuesRecord extends CommonTest {
         VariableData vd1 = VariableDataImpl.of(method.methodBody().statements().getLast());
         VariableInfo rVi1 = vd1.variableInfo(r);
         assertEquals("""
-                r.§$s←1:rr.§$s,r.§$s⊇method.§$s,r.§$s⊇0:in.§$s,r.§m≡1:rr.§m,r.§m→method.§m,r.§m→0:in.§m\
+                r.§m≡1:rr.§m,r.§m→method.§m,r.§m→0:in.§m,r.§ts←1:rr.§ts,r.§ts⊇method.§es,r.§ts⊇0:in.§es\
                 """, rVi1.linkedVariables().toString());
         assertFalse(rVi1.isModified()); // cannot be modified, because it is newly created
         VariableInfo rrVi1 = vd1.variableInfo(rr);
@@ -404,8 +404,7 @@ public class TestStaticValuesRecord extends CommonTest {
         // vs the old engine: + method.§$s⊆1:rr*.§$s (the old re-flip on previouslyModified destroyed this
         // same-statement containment; sv keeps it — precision gain). #92: one '∩', between the hidden contents
         assertEquals("""
-                [0:in.§$s⊆1:rr*.§$s,0:in.§m←1:rr*.§m, 1:rr*.§$s⊇0:in.§$s,1:rr*.§m→0:in.§m] --> \
-                method.§$s⊆1:rr*.§$s,method.§$s∩0:in.§$s,method.§m←1:rr*.§m\
+                [0:in.§es⊆1:rr*.§ts,0:in.§m←1:rr*.§m, 1:rr*.§m→0:in.§m,1:rr*.§ts⊇0:in.§es] --> method.§es⊆1:rr*.§ts,method.§es∩0:in.§es,method.§m←1:rr*.§m\
                 """, mlv.toString());
     }
 
@@ -457,19 +456,19 @@ public class TestStaticValuesRecord extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(rLvc);
         VariableInfo rVi0 = vd0.variableInfo(r);
         assertEquals("""
-                r.§$s←1:rr.§$s,r.§$s←0:in,r.§m≡1:rr.§m\
+                r.§m≡1:rr.§m,r.§ts←1:rr.§ts,r.§ts←0:in\
                 """, rVi0.linkedVariables().toString());
         assertFalse(rVi0.isModified());
 
         VariableData vd1 = VariableDataImpl.of(method.methodBody().statements().getLast());
         VariableInfo rVi1 = vd1.variableInfo(r);
         assertEquals("""
-                r.§$s←1:rr.§$s,r.§$s←0:in,r.§$s⊇method.§$s,r.§m≡1:rr.§m,r.§m→method.§m\
+                r.§m≡1:rr.§m,r.§m→method.§m,r.§ts←1:rr.§ts,r.§ts←0:in,r.§ts⊇method.§es\
                 """, rVi1.linkedVariables().toString());
         assertFalse(rVi1.isModified());
 
         assertEquals("""
-                [0:in~1:rr.§$s, 1:rr.§$s~0:in] --> method.§$s⊆1:rr.§$s,method.§$s⊆0:in,method.§m←1:rr.§m\
+                [0:in~1:rr.§ts, 1:rr.§ts~0:in] --> method.§es⊆1:rr.§ts,method.§es⊆0:in,method.§m←1:rr.§m\
                 """, mlv.toString());
     }
 
@@ -520,7 +519,7 @@ public class TestStaticValuesRecord extends CommonTest {
         //         method.set←0:in*\
         //         """, mlv.toString());
         assertEquals("""
-                [-] --> method.i←$_ce1,method.set←0:in*,method.list.§$s∋$_ce3,method.list.§$s∋$_ce4,method.set.§m≡0:in*.§m\
+                [-] --> method.i←$_ce1,method.set←0:in*,method.list.§es∋$_ce3,method.list.§es∋$_ce4,method.set.§m≡0:in*.§m\
                 """, mlv.toString());
         // NOTE: in* because of delay, in is linked to field
 
@@ -539,7 +538,7 @@ public class TestStaticValuesRecord extends CommonTest {
         // vs the old engine: all facts retained, plus the finer r.i←$_ce1 and cross-spelling spine/containment
         // extras from the one-slot-one-group merge (gate NOSIBFACE)
         assertEquals("""
-                        r.i←$_ce1,r.i←b.j,r.list←b.intList,r.list≻b.intList.§$s,r.set≡b.stringSet,r.set←b.stringSet,r.list.§$s∋$_ce3,r.list.§$s∋$_ce4,r.list.§$s≺b.intList,r.list.§$s≺b,r.list.§$s←b.intList.§$s,r.list.§m≡b.intList.§m,r.set.§m≡b.stringSet.§m,r.set.§m≡0:in.§m,r≈b,r≻b.intList.§$s\
+                        r.i←$_ce1,r.i←b.j,r.list←b.intList,r.list≻b.intList.§es,r.set≡b.stringSet,r.set←b.stringSet,r.list.§es∋$_ce3,r.list.§es∋$_ce4,r.list.§es≺b.intList,r.list.§es≺b,r.list.§es←b.intList.§es,r.list.§m≡b.intList.§m,r.set.§m≡b.stringSet.§m,r.set.§m≡0:in.§m,r≈b,r≻b.intList.§es\
                         """.replace("r.set←b.stringSet,", RECORD_SAME_GROUP
                         ? "r.set←b.stringSet,r.set→b.stringSet," : "r.set←b.stringSet,"),
                 rVi1.linkedVariables().toString());
@@ -549,7 +548,7 @@ public class TestStaticValuesRecord extends CommonTest {
         //        [-] --> method.i←$_ce1,method.list.§$s∋$_ce3,method.list.§$s∋$_ce4,method.set.§m≡0:in*.§m,method.set←0:in*\
         //        """, mlv.toString());
         assertEquals("""
-                [-] --> method.i←$_ce1,method.set←0:in*,method.list.§$s∋$_ce3,method.list.§$s∋$_ce4,method.set.§m≡0:in*.§m\
+                [-] --> method.i←$_ce1,method.set←0:in*,method.list.§es∋$_ce3,method.list.§es∋$_ce4,method.set.§m≡0:in*.§m\
                 """, mlv.toString());
     }
 
@@ -894,13 +893,12 @@ public class TestStaticValuesRecord extends CommonTest {
 
         VariableInfo vi4R = vd4.variableInfo("r");
         assertEquals("""
-                r.l←list,r.s≻set.§ts,r.s≻set2.§ts,r.s←set,r.s→set2,r.l.§m≡list.§m,r.s.§m≡set.§m,r.s.§m≡set2.§m,\
-                r.s.§ts∋0:t,r.s.§ts←set.§ts,r.s.§ts→set2.§ts,r.s.§ts≺set,r.s.§ts≺set2,r≻set.§ts,r≻set2.§ts\
+                r.l←list,r.s≻set.§es,r.s≻set2.§es,r.s←set,r.s→set2,r.l.§m≡list.§m,r.s.§es∋0:t,r.s.§es←set.§es,r.s.§es→set2.§es,r.s.§es≺set,r.s.§es≺set2,r.s.§m≡set.§m,r.s.§m≡set2.§m,r≻set.§es,r≻set2.§es\
                 """, vi4R.linkedVariables().toString()); // r.s.§m≡set2.§m is redundant
         VariableInfo vi4Set = vd4.variableInfo("set");
         // should never link to 'list'!!
         assertEquals("""
-                set.§m≡r.s.§m,set.§ts∋0:t,set.§ts→r.s.§ts,set.§ts≺r,set→r.s\
+                set.§es∋0:t,set.§es→r.s.§es,set.§es≺r,set.§m≡r.s.§m,set→r.s\
                 """, vi4Set.linkedVariables().toString());
 
         VariableInfo vi4List = vd4.variableInfo("list");
@@ -969,15 +967,12 @@ public class TestStaticValuesRecord extends CommonTest {
                     """, vd2.knownVariableNames().toString());
             VariableInfo vi2R = vd2.variableInfo("r");
             assertEquals("""
-                    r.l←1:list,r.s←0:set,r.s≻0:set.§ts,r.s≻set2.§ts,r.s→set2,r.l.§m≡1:list.§m,r.s.§m≡0:set.§m,\
-                    r.s.§m≡set2.§m,r.s.§ts≺0:set,r.s.§ts∋2:t,r.s.§ts←0:set.§ts,r.s.§ts→set2.§ts,r.s.§ts≺set2,r≻0:set.§ts,\
-                    r≻set2.§ts\
+                    r.l←1:list,r.s←0:set,r.s≻0:set.§es,r.s≻set2.§es,r.s→set2,r.l.§m≡1:list.§m,r.s.§es≺0:set,r.s.§es∋2:t,r.s.§es←0:set.§es,r.s.§es→set2.§es,r.s.§es≺set2,r.s.§m≡0:set.§m,r.s.§m≡set2.§m,r≻0:set.§es,r≻set2.§es\
                     """, vi2R.linkedVariables().toString());
 
             VariableInfo vi2Set = vd2.variableInfo(set);
             assertEquals("""
-                    0:set→r.s,0:set→set2,0:set.§m≡r.s.§m,0:set.§m≡set2.§m,0:set.§ts∋2:t,0:set.§ts→r.s.§ts,\
-                    0:set.§ts→set2.§ts,0:set.§ts≺r\
+                    0:set→r.s,0:set→set2,0:set.§es∋2:t,0:set.§es→r.s.§es,0:set.§es→set2.§es,0:set.§es≺r,0:set.§m≡r.s.§m,0:set.§m≡set2.§m\
                     """, vi2Set.linkedVariables().toString());
             // 0:set.§m≡set2.§m is redundant, but because set is a parameter, it is still present
             assertTrue(vi2Set.isModified());
@@ -988,20 +983,20 @@ public class TestStaticValuesRecord extends CommonTest {
 
             VariableInfo vi2Set2 = vd2.variableInfo("set2");
             assertEquals("""
-                    set2.§m≡r.s.§m,set2.§ts∋2:t,set2.§ts←r.s.§ts,set2.§ts≺r,set2←r.s\
+                    set2.§es∋2:t,set2.§es←r.s.§es,set2.§es≺r,set2.§m≡r.s.§m,set2←r.s\
                     """, vi2Set2.linkedVariables().toString()); // 0:set.§m≡set2.§m is redundant
             assertTrue(vi2Set2.isModified());
 
             VariableInfo vi2Rs = vd2.variableInfo("a.b.X.R.s#r");
             assertEquals("""
-                    r.s←0:set,r.s→set2,r.s.§m≡0:set.§m,r.s.§m≡set2.§m,r.s.§ts∋2:t,r.s.§ts←0:set.§ts,r.s.§ts→set2.§ts\
+                    r.s←0:set,r.s→set2,r.s.§es∋2:t,r.s.§es←0:set.§es,r.s.§es→set2.§es,r.s.§m≡0:set.§m,r.s.§m≡set2.§m\
                     """, vi2Rs.linkedVariables().toString());
             assertTrue(vi2Rs.isModified());
 
             VariableInfo vi2T = vd2.variableInfo(t);
-            assertEquals("2:t∈r.s.§ts,2:t∈0:set.§ts,2:t∈set2.§ts,2:t≤r", vi2T.linkedVariables().toString());
+            assertEquals("2:t∈r.s.§es,2:t∈0:set.§es,2:t∈set2.§es,2:t≤r", vi2T.linkedVariables().toString());
             assertFalse(vi2T.isModified());
         }
-        assertEquals("[0:set*.§ts∋2:t, -, 2:t∈0:set*.§ts] --> -", mlv.toString());
+        assertEquals("[0:set*.§es∋2:t, -, 2:t∈0:set*.§es] --> -", mlv.toString());
     }
 }

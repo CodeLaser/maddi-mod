@@ -38,7 +38,7 @@ public class TestPrefix extends CommonTest {
                 }
             }
             """;
-    public static final String EXPECTED12 = "[-, -] --> one.§$s≥0:x,one.§$s≥1:y";
+    public static final String EXPECTED12 = "[-, -] --> one.§ts≥0:x,one.§ts≥1:y";
 
     @Test
     public void test1() {
@@ -68,18 +68,18 @@ public class TestPrefix extends CommonTest {
         assertEquals("java.util.AbstractMap.SimpleEntry.<init>(Object,Object)", constructor1.fullyQualifiedName());
         MethodLinkedVariables tlvConstructor1 = constructor1.analysis()
                 .getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[0:key→this*.§kv.§k, 1:value→this*.§kv.§v] --> -", tlvConstructor1.toString());
+        assertEquals("[0:key→this*.§<$$>.§$, 1:value→this*.§<$$>.§$~2] --> -", tlvConstructor1.toString());
 
         VariableData vd0 = VariableDataImpl.of(one.methodBody().statements().getFirst());
         VariableInfo viEntry = vd0.variableInfo("entry");
         Links tlvEntry = viEntry.linkedVariablesOrEmpty();
-        assertEquals("entry.§xy.§x←0:x,entry.§xy.§y←1:y", tlvEntry.toString());
+        assertEquals("entry.§<$$>.§$←0:x,entry.§<$$>.§$~2←1:y", tlvEntry.toString());
 
         VariableData vd1 = VariableDataImpl.of(one.methodBody().statements().get(1));
         VariableInfo viStream1 = vd1.variableInfo("stream1");
         Links tlvStream1 = viStream1.linkedVariablesOrEmpty();
         assertEquals("""
-                stream1.§$s≥0:x,stream1.§$s≥1:y,stream1.§$s∋entry,stream1.§$s≥entry.§xy.§x,stream1.§$s≥entry.§xy.§y,stream1≥entry.§xy\
+                stream1.§ts≥0:x,stream1.§ts≥1:y,stream1.§ts∋entry,stream1.§ts≥entry.§<$$>,stream1.§ts≥entry.§<$$>.§$,stream1.§ts≥entry.§<$$>.§$~2\
                 """, tlvStream1.toString());
 
         MethodLinkedVariables tlvOne = one.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
@@ -137,7 +137,7 @@ public class TestPrefix extends CommonTest {
             }
             """;
 
-    private static final String EXPECTED_34 = "[0:x∩1:y, 1:y∩0:x] --> oneStatic.§xsys.§xs∋0:x,oneStatic.§xsys.§xs∩1:y,oneStatic.§xsys.§ys∩0:x,oneStatic.§xsys.§ys∋1:y";
+    private static final String EXPECTED_34 = "[0:x∩1:y, 1:y∩0:x] --> oneStatic.§<$S$S>.§$s∋0:x,oneStatic.§<$S$S>.§$s∩1:y,oneStatic.§<$S$S>.§$~2s∩0:x,oneStatic.§<$S$S>.§$~2s∋1:y";
 
     // see also TestShallowPrefix, which computes the shallow version
     @Test

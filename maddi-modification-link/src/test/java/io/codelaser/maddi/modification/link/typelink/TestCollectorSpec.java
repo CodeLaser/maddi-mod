@@ -88,16 +88,16 @@ public class TestCollectorSpec extends CommonTest {
     @DisplayName("collect(toList()): the result's elements are a subset of the stream's (parity with stream().toList())")
     @Test
     public void toList() {
-        assertEquals("[-] --> toList.§m←0:in.§m,toList.§xs⊆0:in.§xs", link("toList"));
-        assertEquals("[-] --> toListDirect.§m←0:in.§m,toListDirect.§xs⊆0:in.§xs", link("toListDirect"));
+        assertEquals("[-] --> toList.§es⊆0:in.§es,toList.§m←0:in.§m", link("toList"));
+        assertEquals("[-] --> toListDirect.§es⊆0:in.§es,toListDirect.§m←0:in.§m", link("toListDirect"));
     }
 
     @DisplayName("collect(toSet()) / toCollection(ArrayList::new) / toUnmodifiableList(): same accumulating shape")
     @Test
     public void toSetCollUnmod() {
-        assertEquals("[-] --> toSet.§m←0:in.§m,toSet.§xs⊆0:in.§xs", link("toSet"));
-        assertEquals("[-] --> toColl.§m←0:in.§m,toColl.§xs⊆0:in.§xs", link("toColl"));
-        assertEquals("[-] --> toUnmod.§m←0:in.§m,toUnmod.§xs⊆0:in.§xs", link("toUnmod"));
+        assertEquals("[-] --> toSet.§es⊆0:in.§es,toSet.§m←0:in.§m", link("toSet"));
+        assertEquals("[-] --> toColl.§es⊆0:in.§es,toColl.§m←0:in.§m", link("toColl"));
+        assertEquals("[-] --> toUnmod.§es⊆0:in.§es,toUnmod.§m←0:in.§m", link("toUnmod"));
     }
 
     // ---- identity / concrete-key map collectors -------------------------------------------------------------
@@ -105,13 +105,13 @@ public class TestCollectorSpec extends CommonTest {
     @DisplayName("collect(toMap(x->x, x->x)): keys and values are the elements, so the map's content ⊆ the stream's")
     @Test
     public void toMapIdentity() {
-        assertEquals("[-] --> toMapId.§m←0:in.§m,toMapId.§xxs⊆0:in.§xs", link("toMapId"));
+        assertEquals("[-] --> toMapId.§<$$>s⊆0:in.§es,toMapId.§m←0:in.§m", link("toMapId"));
     }
 
     @DisplayName("collect(groupingBy(x->x)): keys and (list) values derive from the elements")
     @Test
     public void groupingByIdentity() {
-        assertEquals("[-] --> groupId.§m←0:in.§m,groupId.§xxss⊆0:in.§xs", link("groupId"));
+        assertEquals("[-] --> groupId.§<$$S>s⊆0:in.§es,groupId.§m←0:in.§m", link("groupId"));
     }
 
     // ---- Tier 3: scalar/reducing collectors (must stay empty) ----------------------------------------------

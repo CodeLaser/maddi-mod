@@ -65,9 +65,9 @@ public class TestSupplier extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo viX0 = vd0.variableInfo("x");
         Links tlvX = viX0.linkedVariablesOrEmpty();
-        assertEquals("x←1:alternative,x←0:optional.§x", tlvX.toString());
+        assertEquals("x←1:alternative,x←0:optional.§t", tlvX.toString());
 
-        assertEquals("[-, -] --> method←1:alternative,method←0:optional.§x", mlvMethod.toString());
+        assertEquals("[-, -] --> method←1:alternative,method←0:optional.§t", mlvMethod.toString());
     }
 
     @Test
@@ -88,7 +88,7 @@ public class TestSupplier extends CommonTest {
         FunctionalInterfaceVariable fi0 = (FunctionalInterfaceVariable) viLambda0.linkedVariables()
                 .stream().findFirst().orElseThrow().to();
         assertEquals("Result{links=get←1:alternative, evaluated=lambda}", fi0.result().toString());
-        assertEquals("[-, -] --> method2←1:alternative,method2←0:optional.§x", mlvMethod.toString());
+        assertEquals("[-, -] --> method2←1:alternative,method2←0:optional.§t", mlvMethod.toString());
     }
 
     @Language("java")
@@ -126,9 +126,9 @@ public class TestSupplier extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo viX0 = vd0.variableInfo("x");
         Links tlvX = viX0.linkedVariablesOrEmpty();
-        assertEquals("x←this.alternative,x←0:optional.§x", tlvX.toString());
+        assertEquals("x←this.alternative,x←0:optional.§t", tlvX.toString());
 
-        assertEquals("[-] --> method←this.alternative,method←0:optional.§x", mlv.toString());
+        assertEquals("[-] --> method←this.alternative,method←0:optional.§t", mlv.toString());
     }
 
 
@@ -161,7 +161,7 @@ public class TestSupplier extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo viX0 = vd0.variableInfo("x");
         Links tlvX = viX0.linkedVariablesOrEmpty();
-        assertEquals("x←1:c.alternative,x←0:optional.§x", tlvX.toString());
+        assertEquals("x←1:c.alternative,x←0:optional.§t", tlvX.toString());
     }
 
 
@@ -209,9 +209,9 @@ public class TestSupplier extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo viX0 = vd0.variableInfo("x");
         Links tlvX = viX0.linkedVariablesOrEmpty();
-        assertEquals("x←1:c.alternative,x←0:optional.§x", tlvX.toString());
+        assertEquals("x←1:c.alternative,x←0:optional.§t", tlvX.toString());
 
-        assertEquals("[0:optional≈1:c, -] --> method←1:c.alternative,method←0:optional.§x", mlvMethod.toString());
+        assertEquals("[0:optional≈1:c, -] --> method←1:c.alternative,method←0:optional.§t", mlvMethod.toString());
     }
 
     @Language("java")
@@ -256,12 +256,11 @@ public class TestSupplier extends CommonTest {
         VariableInfo viX0 = vd0.variableInfo("xList");
         Links tlvX = viX0.linkedVariablesOrEmpty();
         assertEquals("""
-                xList.§m←1:main.§m,xList.§m←0:optional.§m,xList.§xs←1:main.§xs,xList.§xs⊆0:optional.§xs\
+                xList.§es←1:main.§es,xList.§es⊆0:optional.§ts,xList.§m←1:main.§m,xList.§m←0:optional.§m\
                 """, tlvX.toString());
 
         assertEquals("""
-                [0:optional.§xs⊇1:main.§xs, 1:main.§xs⊆0:optional.§xs] --> \
-                method.§m←1:main.§m,method.§m←0:optional.§m,method.§xs←1:main.§xs,method.§xs⊆0:optional.§xs\
+                [0:optional.§ts⊇1:main.§es, 1:main.§es⊆0:optional.§ts] --> method.§es←1:main.§es,method.§es⊆0:optional.§ts,method.§m←1:main.§m,method.§m←0:optional.§m\
                 """, mlvMethod.toString());
     }
 
@@ -283,8 +282,7 @@ public class TestSupplier extends CommonTest {
         assertEquals("lambda←Λ$_fi0", viLambda0.linkedVariables().toString());
 
         assertEquals("""
-                [0:optional.§xs⊇1:main.§xs, 1:main.§xs⊆0:optional.§xs] --> \
-                method2.§m←1:main.§m,method2.§m←0:optional.§m,method2.§xs←1:main.§xs,method2.§xs⊆0:optional.§xs\
+                [0:optional.§ts⊇1:main.§es, 1:main.§es⊆0:optional.§ts] --> method2.§es←1:main.§es,method2.§es⊆0:optional.§ts,method2.§m←1:main.§m,method2.§m←0:optional.§m\
                 """, mlvMethod.toString());
     }
 
@@ -329,18 +327,18 @@ public class TestSupplier extends CommonTest {
             VariableInfo viEntry = vd1.variableInfo("entry");
             Links lvEntry = viEntry.linkedVariablesOrEmpty();
             assertEquals("""
-                    entry←0:optional.§xy,entry.§xy.§x≺0:optional,entry.§xy.§x←1:altX,entry.§xy.§x≺0:optional.§xy,entry.§xy.§y≺0:optional,entry.§xy.§y←2:altY,entry.§xy.§y≺0:optional.§xy,entry.§xy≺0:optional,entry.§xy≺0:optional.§xy\
+                    entry←0:optional.§t<$$>,entry.§<$$>≺0:optional,entry.§<$$>≺0:optional.§t<$$>,entry.§<$$>.§$≺0:optional,entry.§<$$>.§$←1:altX,entry.§<$$>.§$≺0:optional.§t<$$>,entry.§<$$>.§$~2≺0:optional,entry.§<$$>.§$~2←2:altY,entry.§<$$>.§$~2≺0:optional.§t<$$>\
                     """, lvEntry.toString());
 
             assertEquals("""
-                    [-, -, -] --> method2←0:optional.§xy,method2.§xy.§x←1:altX,method2.§xy.§y←2:altY\
+                    [-, -, -] --> method2←0:optional.§t<$$>,method2.§<$$>.§$←1:altX,method2.§<$$>.§$~2←2:altY\
                     """, mlv2.toString());
         }
         {
             MethodInfo method = C.findUniqueMethod("method", 3);
             MethodLinkedVariables mlv = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
             assertEquals("""
-                    [-, -, -] --> method←0:optional.§xy,method.§xy.§x←1:altX,method.§xy.§y←2:altY\
+                    [-, -, -] --> method←0:optional.§t<$$>,method.§<$$>.§$←1:altX,method.§<$$>.§$~2←2:altY\
                     """, mlv.toString());
         }
     }

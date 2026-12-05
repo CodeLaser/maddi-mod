@@ -62,9 +62,9 @@ public class TestForEachMethodReference extends CommonTest {
         VariableData vdAdd0 = VariableDataImpl.of(add.methodBody().statements().getFirst());
         VariableInfo set0 = vdAdd0.variableInfoContainerOrNull("a.b.X.set").best(Stage.EVALUATION);
         Links tlvSet0 = set0.linkedVariablesOrEmpty();
-        assertEquals("this.set.§$s∋0:ii", tlvSet0.toString());
+        assertEquals("this.set.§es∋0:ii", tlvSet0.toString());
         MethodLinkedVariables mlvAdd = add.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[0:ii∈this.set*.§$s] --> -", mlvAdd.toString());
+        assertEquals("[0:ii∈this.set*.§es] --> -", mlvAdd.toString());
         assertEquals("this, this.set", mlvAdd.sortedModifiedString());
 
         MethodInfo method = X.findUniqueMethod("method", 1);
@@ -74,7 +74,7 @@ public class TestForEachMethodReference extends CommonTest {
         VariableInfo listVi = VariableDataImpl.of(forEach).variableInfoContainerOrNull(list.fullyQualifiedName())
                 .best(Stage.EVALUATION);
         Links tlvT1 = listVi.linkedVariablesOrEmpty();
-        assertEquals("0:list.§$s~this.set.§$s", tlvT1.toString());
+        assertEquals("0:list.§es~this.set.§es", tlvT1.toString());
 
         // note that "this" in "this::add" points to a.b.X, and not the this of the lambda anonymous type
         MethodCall mc = (MethodCall) forEach.expression();
@@ -85,7 +85,7 @@ public class TestForEachMethodReference extends CommonTest {
 
         MethodLinkedVariablesImpl mlvMethod = method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
         assertEquals("this, this.set", mlvMethod.sortedModifiedString());
-        assertEquals("[0:list.§$s~this.set*.§$s] --> -", mlvMethod.toString());
+        assertEquals("[0:list.§es~this.set*.§es] --> -", mlvMethod.toString());
     }
 
 
@@ -121,7 +121,7 @@ public class TestForEachMethodReference extends CommonTest {
         VariableInfo listVi = VariableDataImpl.of(forEach).variableInfoContainerOrNull(list.fullyQualifiedName())
                 .best(Stage.EVALUATION);
         Links tlvT1 = listVi.linkedVariablesOrEmpty();
-        assertEquals("0:list.§$s~this.set.§es", tlvT1.toString());
+        assertEquals("0:list.§es~this.set.§es", tlvT1.toString());
     }
 
 
@@ -155,7 +155,7 @@ public class TestForEachMethodReference extends CommonTest {
         tlc.doPrimaryType(X);
         MethodInfo add = X.findUniqueMethod("add", 1);
         MethodLinkedVariablesImpl mlvAdd = add.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[0:ii∈this.set*.§$s] --> -", mlvAdd.toString());
+        assertEquals("[0:ii∈this.set*.§es] --> -", mlvAdd.toString());
 
         MethodInfo method = X.findUniqueMethod("method", 2);
         Statement forEach = method.methodBody().statements().getFirst();
@@ -163,9 +163,9 @@ public class TestForEachMethodReference extends CommonTest {
         VariableInfo listVi = VariableDataImpl.of(forEach).variableInfoContainerOrNull(list.fullyQualifiedName())
                 .best(Stage.EVALUATION);
         Links tlvT1 = listVi.linkedVariablesOrEmpty();
-        assertEquals("0:list.§$s~1:x.set.§$s", tlvT1.toString());
+        assertEquals("0:list.§es~1:x.set.§es", tlvT1.toString());
         MethodLinkedVariables mlv = method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[0:list.§$s~1:x.set*.§$s, 1:x.set*.§$s~0:list.§$s] --> -", mlv.toString());
+        assertEquals("[0:list.§es~1:x.set*.§es, 1:x.set*.§es~0:list.§es] --> -", mlv.toString());
     }
 
 

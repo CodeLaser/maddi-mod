@@ -196,7 +196,7 @@ public class TestWriteAnalysis2 extends CommonTest {
         LinkComputer linkComputer = new LinkComputerImpl(javaInspector);
         MethodInfo setAdd = X.findUniqueMethod("setAdd", 1);
         MethodLinkedVariables mlvSetAdd = setAdd.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(setAdd));
-        assertEquals("[0:r*.i∈0:r.set*.§$s] --> -", mlvSetAdd.toString());
+        assertEquals("[0:r*.i∈0:r.set*.§es] --> -", mlvSetAdd.toString());
         assertEquals("a.b.X.setAdd(a.b.X.R):0:r, r.set", mlvSetAdd.sortedModifiedString());
 
         MethodInfo method = X.findUniqueMethod("method", 0);
@@ -224,7 +224,7 @@ public class TestWriteAnalysis2 extends CommonTest {
 
         MethodInfo setAdd2 = X2.findUniqueMethod("setAdd", 1);
         MethodLinkedVariables mlvSetAdd2 = setAdd2.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[0:r*.i∈0:r.set*.§$s] --> -", mlvSetAdd2.toString());
+        assertEquals("[0:r*.i∈0:r.set*.§es] --> -", mlvSetAdd2.toString());
         assertEquals(mlvSetAdd, mlvSetAdd2);
 
         assertEquals(JSON2, written);
@@ -286,7 +286,7 @@ public class TestWriteAnalysis2 extends CommonTest {
 
     private void testLink3(MethodLinkedVariables mlv) {
         String expected = """
-                [] --> reverse.map.§vks~this.map.§kvs,reverse.map.§vks[-1]∩this.map.§kvs,reverse.map.§vks[-2]∩this.map.§kvs\
+                [] --> reverse.map.§<$$>s~this.map.§<$$>s,reverse.map.§<$$>s[-1]∩this.map.§<$$>s,reverse.map.§<$$>s[-2]∩this.map.§<$$>s\
                 """;
         assertEquals(expected, mlv.toString());
 
@@ -423,7 +423,7 @@ public class TestWriteAnalysis2 extends CommonTest {
 
     private void testLink4(MethodLinkedVariables mlvOne) {
         assertEquals("""
-                [0:x∩1:y, 1:y∩0:x] --> oneInstance.§ksvs.§ks∋0:x,oneInstance.§ksvs.§ks∩1:y,oneInstance.§ksvs.§vs∩0:x,oneInstance.§ksvs.§vs∋1:y\
+                [0:x∩1:y, 1:y∩0:x] --> oneInstance.§<$S$S>.§$s∋0:x,oneInstance.§<$S$S>.§$s∩1:y,oneInstance.§<$S$S>.§$~2s∩0:x,oneInstance.§<$S$S>.§$~2s∋1:y\
                 """, mlvOne.toString());
 
         FieldReference ks = (FieldReference) mlvOne.ofReturnValue().link(0).from();

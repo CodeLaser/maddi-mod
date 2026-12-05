@@ -214,7 +214,7 @@ public class TestCapturedDelegate extends CommonTest {
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
                 .setMaxIterations(10).build()).analyze(ao);
         MethodInfo entryList = method(Y.findSubType("BitsMap"), "entryList");
-        assertEquals("[] --> entryList.§$$s∩this.elements.§ts", links(entryList));
+        assertEquals("[] --> entryList.§e<$$>s∩this.elements.§$s", links(entryList));
         assertEquals("@Dependent", independent(entryList), "the entries hold the map's sets");
         // the same as with a named entry class holding the set in a field (the control)
         assertEquals("@Dependent", independent(method(Y.findSubType("BitsMap2"), "entryList")));

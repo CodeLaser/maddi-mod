@@ -138,14 +138,14 @@ public class TestPrimaryOfElementOfCallResult extends CommonTest {
     public void unknownArray() {
         TypeInfo x = x();
         MethodInfo viaGetter = x.findUniqueMethod("iterateLast", 1);
-        assertEquals("last.ids.§$s⊇it.§$s,last.ids.§$s←path.tokens()[path.tokens().length-1].ids.§$s,"
-                     + "last.ids.§m☷it.§m,last←path.tokens()[path.tokens().length-1]", links(viaGetter, 1, "last"));
-        assertEquals("it.§$s⊆path.tokens()[path.tokens().length-1].ids.§$s,it.§$s⊆last.ids.§$s,it.§m☷last.ids.§m",
+        assertEquals("last.ids.§es⊇it.§es,last.ids.§es←path.tokens()[path.tokens().length-1].ids.§es," +
+                     "last.ids.§m☷it.§m,last←path.tokens()[path.tokens().length-1]", links(viaGetter, 1, "last"));
+        assertEquals("it.§es⊆path.tokens()[path.tokens().length-1].ids.§es,it.§es⊆last.ids.§es,it.§m☷last.ids.§m",
                 links(viaGetter, 1, "it"));
         assertEquals("[-] --> -", mlv(x, "iterateLast"));
 
         MethodInfo viaField = x.findUniqueMethod("iterateLastField", 1);
-        assertEquals("it.§$s⊆path.tokens()[path.tokens().length-1].ids.§$s,it.§$s⊆last.ids.§$s,it.§m☷last.ids.§m",
+        assertEquals("it.§es⊆path.tokens()[path.tokens().length-1].ids.§es,it.§es⊆last.ids.§es,it.§m☷last.ids.§m",
                 links(viaField, 1, "it"));
         assertEquals("[-] --> -", mlv(x, "iterateLastField"));
     }
@@ -169,17 +169,18 @@ public class TestPrimaryOfElementOfCallResult extends CommonTest {
     @Test
     public void modified() {
         TypeInfo x = x();
-        assertEquals("first∈0:tokens.tokens,first←0:tokens.tokens[0],first.ids.§$s∋$_ce1,first.ids.§$s≤0:tokens.tokens,"
-                     + "first.ids.§$s←0:tokens.tokens[0].ids.§$s", links(x.findUniqueMethod("addToFirst", 1), 1, "first"));
-        assertEquals("[0:tokens.tokens*[0]*∈0:tokens.tokens*,0:tokens.tokens*[0]*.ids.§$s∋$_ce1,"
-                     + "0:tokens.tokens*[0]*.ids.§$s≤0:tokens.tokens*,0:tokens.tokens*[0]*.ids.§$s≺0:tokens.tokens*[0]*] --> -",
+        assertEquals("first∈0:tokens.tokens,first←0:tokens.tokens[0],first.ids.§es∋$_ce1," +
+                     "first.ids.§es≤0:tokens.tokens,first.ids.§es←0:tokens.tokens[0].ids.§es", links(x.findUniqueMethod("addToFirst", 1), 1, "first"));
+        assertEquals("[0:tokens.tokens*[0]*∈0:tokens.tokens*,0:tokens.tokens*[0]*.ids.§es∋$_ce1," +
+                     "0:tokens.tokens*[0]*.ids.§es≤0:tokens.tokens*," +
+                     "0:tokens.tokens*[0]*.ids.§es≺0:tokens.tokens*[0]*] --> -",
                 mlv(x, "addToFirst"));
         // without the local; with a local for the array
-        assertEquals("[0:tokens.tokens*[0]*∈0:tokens.tokens*,0:tokens.tokens[0].ids*.§$s∋$_ce1] --> -",
+        assertEquals("[0:tokens.tokens*[0]*∈0:tokens.tokens*,0:tokens.tokens[0].ids*.§es∋$_ce1] --> -",
                 mlv(x, "addToFirstDirect"));
         assertEquals("[0:tokens.tokens*[0]∈0:tokens.tokens*] --> -", mlv(x, "addToFirstViaLocal"));
         // a field of a call result through a local
-        assertEquals("[0:hs.holder.token*.ids.§$s∋$_ce0,0:hs.holder.token*.ids.§$s≺0:hs.holder.token*] --> -",
+        assertEquals("[0:hs.holder.token*.ids.§es∋$_ce0,0:hs.holder.token*.ids.§es≺0:hs.holder.token*] --> -",
                 mlv(x, "addToHolder"));
     }
 }

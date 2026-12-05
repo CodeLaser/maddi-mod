@@ -100,8 +100,8 @@ public class TestKotlinLinkFunctions extends CommonKotlinLinkTest {
      */
     @Test
     public void nonLocalReturn() {
-        assertEquals("[0:xs.§$s∋$_ce2] --> find∩$_ce2,find←$_ce2,find∈0:xs.§$s", p.javaLinks("find"));
-        assertEquals("[0:xs.§$s∋$_ce3] --> find∩$_ce3,find←$_ce3,find∈0:xs.§$s", p.kotlinLinks("find"));
+        assertEquals("[0:xs.§es∋$_ce2] --> find∩$_ce2,find←$_ce2,find∈0:xs.§es", p.javaLinks("find"));
+        assertEquals("[0:xs.§es∋$_ce3] --> find∩$_ce3,find←$_ce3,find∈0:xs.§es", p.kotlinLinks("find"));
     }
 
     /*
@@ -116,7 +116,7 @@ public class TestKotlinLinkFunctions extends CommonKotlinLinkTest {
     @Test
     public void nonLocalReturnShapes() {
         // two nested loops since maddi-mod#145: the return lands in the flattened elements of xss
-        assertEquals("[-] --> findNested∩$_ce5,findNested←$_ce5,findNested≤0:xss.§$ss",
+        assertEquals("[-] --> findNested∩$_ce5,findNested←$_ce5,findNested≤0:xss.§ess",
                 p.kotlinLinks("findNested"));
         assertEquals("[-] --> -", p.kotlinLinks("findMap"));
     }
@@ -131,15 +131,15 @@ public class TestKotlinLinkFunctions extends CommonKotlinLinkTest {
      */
     @Test
     public void varAssignedInLambda() {
-        assertEquals("[0:xs.§$s∋$_ce0] --> captured←$_ce0,captured∈0:xs.§$s", p.javaLinks("captured"));
-        assertEquals("[-] --> capturedRef1∈0:xs.§$s", p.javaLinks("capturedRef1"));
-        assertEquals("[0:xs.§$s∋$_ce1] --> capturedRef←$_ce1,capturedRef∈0:xs.§$s,capturedRef.§m~0:xs.§m",
+        assertEquals("[0:xs.§es∋$_ce0] --> captured←$_ce0,captured∈0:xs.§es", p.javaLinks("captured"));
+        assertEquals("[-] --> capturedRef1∈0:xs.§es", p.javaLinks("capturedRef1"));
+        assertEquals("[0:xs.§es∋$_ce1] --> capturedRef←$_ce1,capturedRef∈0:xs.§es,capturedRef.§m~0:xs.§m",
                 p.javaLinks("capturedRef"));
-        assertEquals("[-] --> capturedArr[0]∈0:xs.§$s,capturedArr[0].§m~0:xs.§m", p.javaLinks("capturedArr"));
-        assertEquals("[0:xs.§$s∋1:a, 1:a∈0:xs.§$s] --> capturedLoopInit←1:a,capturedLoopInit∈0:xs.§$s,"
-                     + "capturedLoopInit.§m≡1:a.§m", p.javaLinks("capturedLoopInit"));
-        assertEquals("[0:xs.§$s∋1:a,0:xs.§m~1:a.§m, 1:a∈0:xs.§$s,1:a.§m~0:xs.§m] --> capturedRefInit←1:a,"
-                     + "capturedRefInit∈0:xs.§$s,capturedRefInit.§m←1:a.§m,capturedRefInit.§m~0:xs.§m",
+        assertEquals("[-] --> capturedArr[0]∈0:xs.§es,capturedArr[0].§m~0:xs.§m", p.javaLinks("capturedArr"));
+        assertEquals("[0:xs.§es∋1:a, 1:a∈0:xs.§es] --> capturedLoopInit←1:a,capturedLoopInit∈0:xs.§es," +
+                     "capturedLoopInit.§m≡1:a.§m", p.javaLinks("capturedLoopInit"));
+        assertEquals("[0:xs.§es∋1:a,0:xs.§m~1:a.§m, 1:a∈0:xs.§es,1:a.§m~0:xs.§m] --> capturedRefInit←1:a," +
+                     "capturedRefInit∈0:xs.§es,capturedRefInit.§m←1:a.§m,capturedRefInit.§m~0:xs.§m",
                 p.javaLinks("capturedRefInit"));
     }
 
@@ -158,7 +158,7 @@ public class TestKotlinLinkFunctions extends CommonKotlinLinkTest {
             return true;
         });
         assertEquals("[[0:it.§m≡r*.element.§m,0:it→r*.element] --> -]", lambdaLinks.toString());
-        assertEquals("[0:xs.§$s∋$_ce1] --> capturedFn.§m~0:xs.§m,capturedFn←$_ce1,capturedFn∈0:xs.§$s",
+        assertEquals("[0:xs.§es∋$_ce1] --> capturedFn.§m~0:xs.§m,capturedFn←$_ce1,capturedFn∈0:xs.§es",
                 p.kotlinLinks("capturedFn"));
     }
 }

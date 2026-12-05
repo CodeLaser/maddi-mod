@@ -130,6 +130,6 @@ public class TestSystemArrayCopy extends CommonTest {
         MethodInfo go = X.findUniqueMethod("go", 1);
         MethodLinkedVariables mlvGo = go.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(go));
         // this is not quite what we want, but it is what it is. Blame JDK 1.0
-        assertEquals("[0:input.§$→this*.ts.§$] --> -", mlvGo.toString());
+        assertEquals("[0:input.§t→this*.ts.§t] --> -", mlvGo.toString());
     }
 }

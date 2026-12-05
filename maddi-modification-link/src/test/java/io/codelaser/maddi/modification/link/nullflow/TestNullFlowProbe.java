@@ -209,19 +209,19 @@ public class TestNullFlowProbe extends CommonTest {
                 """;
         TypeInfo t = analyze("a.b.N4", src);
         // List<String?>
-        assertEquals("[0:list*.§$s∋$_ce0] --> -", summary(t, "addNull"));
+        assertEquals("[0:list*.§es∋$_ce0] --> -", summary(t, "addNull"));
         assertEquals("$_ce0=null", markers(t, "addNull"));
 
         // Map<String, String?>: the null is in the VALUE slice [-2], the key in [-1]
-        assertEquals("[0:map*.§$$s[-1]∋1:k,0:map*.§$$s[-2]∋$_ce0, 1:k∈0:map*.§$$s[-1]] --> -",
+        assertEquals("[0:map*.§<$$>s[-1]∋1:k,0:map*.§<$$>s[-2]∋$_ce0, 1:k∈0:map*.§<$$>s[-1]] --> -",
                 summary(t, "putNullValue"));
         // Map<String?, String>
-        assertEquals("[0:map*.§$$s[-1]∋$_ce0,0:map*.§$$s[-2]∋1:v, 1:v∈0:map*.§$$s[-2]] --> -",
+        assertEquals("[0:map*.§<$$>s[-1]∋$_ce0,0:map*.§<$$>s[-2]∋1:v, 1:v∈0:map*.§<$$>s[-2]] --> -",
                 summary(t, "putNullKey"));
 
         // GAP: the return's content link is to a marker only, so the summary is empty
         assertEquals("[] --> -", summary(t, "listOfNull"));
-        assertEquals("listOfNull.§$s∋$_ce1", links(t, "listOfNull", "return listOfNull"));
+        assertEquals("listOfNull.§es∋$_ce1", links(t, "listOfNull", "return listOfNull"));
         assertEquals("$_ce1=null", markers(t, "listOfNull"));
 
         // array initializer: index-precise
@@ -319,7 +319,7 @@ public class TestNullFlowProbe extends CommonTest {
         assertEquals("$_ce0@a09af2c1:0-31:0-38=null", markers(t, "viaCall"));
         // only NULL constants are kept: a returned non-null literal still empties the summary
         assertEquals("[] --> -", summary(t, "emptyString"));
-        assertEquals("[] --> listOfNull.§$s∋$_ce1", summary(t, "listOfNull"));
+        assertEquals("[] --> listOfNull.§es∋$_ce1", summary(t, "listOfNull"));
         assertEquals("[] --> make.t←$_ce1", summary(t, "make"));
         assertEquals("[] --> read←$_ce1", summary(t, "read"));
         // unchanged where the summary was not marker-only
@@ -397,15 +397,15 @@ public class TestNullFlowProbe extends CommonTest {
         assertEquals("""
                 viaLocal y: y→viaLocal,y←x |\s
                 viaLocal: [-] --> viaLocal←0:s
-                safeGet: safeGet←$_ce1 | safeGet∈0:map.§$$s[-2]
-                safeGet: [-, -, -] --> safeGet←$_ce1,safeGet∈0:map.§$$s[-2]
+                safeGet: safeGet←$_ce1 | safeGet∈0:map.§<$$>s[-2]
+                safeGet: [-, -, -] --> safeGet←$_ce1,safeGet∈0:map.§<$$>s[-2]
                 check: [-, -] --> check←$_ce0,check←0:k
                 check: check←$_ce0,check←0:k |\s
                 identity key: 0:key→checked | 0:key→identity
                 identity checked: checked←$_ce0@9c4f4e19:0-52:0-67,checked→identity,checked←0:key |\s
                 viaHolder:  | viaHolder←$_ce1
                 viaHolder: [] --> viaHolder←$_ce1
-                addLocal list: 0:list.§$s∋x |\s
+                addLocal list: 0:list.§es∋x |\s
                 addLocal: [-] --> -
                 join f: this.f←x | this.f←$_ce0
                 arm r: r←$_ce3,r→arm,r←s | r←$_ce2

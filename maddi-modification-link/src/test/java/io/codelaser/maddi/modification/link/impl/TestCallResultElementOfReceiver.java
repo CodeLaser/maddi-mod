@@ -78,8 +78,8 @@ public class TestCallResultElementOfReceiver extends CommonTest {
     @DisplayName("the getters themselves and a method that only reads the element modify nothing")
     @Test
     public void readsOnly() {
-        assertEquals("[-] --> getClass∈this.classes.§$$s[-2]  MOD[]", mlv("getClass"));
-        assertEquals("[] --> first∈this.list.§$s  MOD[]", mlv("first"));
+        assertEquals("[-] --> getClass∈this.classes.§<$$>s[-2]  MOD[]", mlv("getClass"));
+        assertEquals("[] --> first∈this.list.§es  MOD[]", mlv("first"));
         assertEquals("[-] --> -  MOD[]", mlv("reads"));
     }
 }

@@ -119,8 +119,8 @@ public class TestSummaryObjectCreationFaces extends CommonTest {
             // with KEEPOCFACES: [0:keys.§$s~oc:15-31.§$s] --> ..., fillAfter≻oc:15-31.§$s, ..., fillAfter.keys.§m≡oc:15-31.§m
             // collapse at the export (#158, TestExportCollapse): 'fillAfter≻oc:15-31.§$s' and '0:keys.§$s~oc:15-31.§$s'
             // survive on the marker as overlaps; under NOCOLLAPSEEXPORT the two '∩' links are absent
-            String collapsed = ExportCollapse.ON ? "[0:keys.§$s∩oc:15-31] --> " : "[-] --> ";
-            assertEquals(collapsed + "fillAfter.keys←oc:15-31,fillAfter←oc:15-20,fillAfter.keys.§$s~0:keys.§$s"
+            String collapsed = ExportCollapse.ON ? "[0:keys.§es∩oc:15-31] --> " : "[-] --> ";
+            assertEquals(collapsed + "fillAfter.keys←oc:15-31,fillAfter←oc:15-20,fillAfter.keys.§es~0:keys.§es"
                          + (ExportCollapse.ON ? ",fillAfter∩oc:15-31" : ""), summary(X, "fillAfter"));
             // with KEEPOCFACES: ..., withSupplier.first←Λoc:26-20.first, ...; collapse keeps it on the marker as '≤',
             // true and redundant next to 'withSupplier←oc:26-20'

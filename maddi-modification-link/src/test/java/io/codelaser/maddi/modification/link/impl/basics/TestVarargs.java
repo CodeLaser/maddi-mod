@@ -131,19 +131,19 @@ public class TestVarargs extends CommonTest {
 
         VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo viCollection0E = vd0.variableInfo("collection", Stage.EVALUATION);
-        assertEquals("collection∈∈1:collections.§iss", viCollection0E.linkedVariables().toString());
+        assertEquals("collection∈∈1:collections.§ess", viCollection0E.linkedVariables().toString());
 
         VariableData vd000 = VariableDataImpl.of(method.methodBody().statements().getFirst().block().statements().getFirst());
         VariableInfo viTarget000 = vd000.variableInfo(target);
-        assertEquals("0:target.§is~collection.§is,0:target.§is∩1:collections.§iss",
+        assertEquals("0:target.§es~collection.§es,0:target.§es∩1:collections.§ess",
                 viTarget000.linkedVariables().toString());
 
         VariableInfo viTargetM = vd0.variableInfo(target);
-        assertEquals("0:target.§is~collection.§is,0:target.§is∩1:collections.§iss",
+        assertEquals("0:target.§es~collection.§es,0:target.§es∩1:collections.§ess",
                 viTargetM.linkedVariables().toString());
 
         assertEquals("""
-                [0:target*.§is∩1:collections.§iss, 1:collections.§iss∩0:target*.§is] --> combine←0:target*,combine.§is←0:target*.§is,combine.§is∩1:collections.§iss\
+                [0:target*.§es∩1:collections.§ess, 1:collections.§ess∩0:target*.§es] --> combine←0:target*,combine.§es←0:target*.§es,combine.§es∩1:collections.§ess\
                 """, mlv.toString());
     }
 
@@ -176,19 +176,19 @@ public class TestVarargs extends CommonTest {
 
         VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo viCollection0E = vd0.variableInfo("collection", Stage.EVALUATION);
-        assertEquals("collection∈∈1:collections.§iss", viCollection0E.linkedVariables().toString());
+        assertEquals("collection∈∈1:collections.§ess", viCollection0E.linkedVariables().toString());
 
         VariableData vd000 = VariableDataImpl.of(method.methodBody().statements().getFirst().block().statements().getFirst());
         VariableInfo viTarget000 = vd000.variableInfo(target);
-        assertEquals("0:target.§is~collection.§is,0:target.§is∩1:collections.§iss",
+        assertEquals("0:target.§es~collection.§es,0:target.§es∩1:collections.§ess",
                 viTarget000.linkedVariables().toString());
 
         VariableInfo viTargetM = vd0.variableInfo(target);
-        assertEquals("0:target.§is~collection.§is,0:target.§is∩1:collections.§iss",
+        assertEquals("0:target.§es~collection.§es,0:target.§es∩1:collections.§ess",
                 viTargetM.linkedVariables().toString());
 
         assertEquals("""
-                [0:target*.§is∩1:collections.§iss, 1:collections.§iss∩0:target*.§is] --> combine←0:target*,combine.§is←0:target*.§is,combine.§is∩1:collections.§iss\
+                [0:target*.§es∩1:collections.§ess, 1:collections.§ess∩0:target*.§es] --> combine←0:target*,combine.§es←0:target*.§es,combine.§es∩1:collections.§ess\
                 """, mlv.toString());
     }
 
@@ -221,20 +221,20 @@ public class TestVarargs extends CommonTest {
 
         VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo viCollection0E = vd0.variableInfo("collection", Stage.EVALUATION);
-        assertEquals("collection∈∈1:collections.§iss", viCollection0E.linkedVariables().toString());
+        assertEquals("collection∈∈1:collections.§ess", viCollection0E.linkedVariables().toString());
 
         VariableData vd000 = VariableDataImpl.of(method.methodBody().statements().getFirst().block().statements().getFirst());
         VariableInfo viTarget000 = vd000.variableInfo(target);
-        assertEquals("0:target.§is~collection.§is,0:target.§is∩1:collections.§iss",
+        assertEquals("0:target.§es~collection.§es,0:target.§es∩1:collections.§ess",
                 viTarget000.linkedVariables().toString());
 
         VariableInfo viTargetM = vd0.variableInfo(target);
         assertEquals("""
-                0:target.§is~collection.§is,0:target.§is∩1:collections.§iss\
+                0:target.§es~collection.§es,0:target.§es∩1:collections.§ess\
                 """, viTargetM.linkedVariables().toString());
 
         assertEquals("""
-                [0:target*.§is∩1:collections.§iss, 1:collections.§iss∩0:target*.§is] --> combine←0:target*,combine.§is←0:target*.§is,combine.§is∩1:collections.§iss\
+                [0:target*.§es∩1:collections.§ess, 1:collections.§ess∩0:target*.§es] --> combine←0:target*,combine.§es←0:target*.§es,combine.§es∩1:collections.§ess\
                 """, mlv.toString());
     }
 
@@ -280,19 +280,19 @@ public class TestVarargs extends CommonTest {
 
         VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo viCollection0E = vd0.variableInfo("collection", Stage.EVALUATION);
-        assertEquals("collection∈∈1:collections.§iss", viCollection0E.linkedVariables().toString());
+        assertEquals("collection∈∈1:collections.§ess", viCollection0E.linkedVariables().toString());
 
         VariableData vd000 = VariableDataImpl.of(method.methodBody().statements().getFirst().block().statements().getFirst());
         VariableInfo viTarget000 = vd000.variableInfo(target);
-        assertEquals("0:target.§es~collection.§es,0:target.§es∩1:collections.§iss",
+        assertEquals("0:target.§$s~collection.§es,0:target.§$s∩1:collections.§ess",
                 viTarget000.linkedVariables().toString());
 
         VariableInfo viTargetM = vd0.variableInfo(target);
-        assertEquals("0:target.§es~collection.§es,0:target.§es∩1:collections.§iss",
+        assertEquals("0:target.§$s~collection.§es,0:target.§$s∩1:collections.§ess",
                 viTargetM.linkedVariables().toString());
 
         assertEquals("""
-                [0:target*.§es∩1:collections.§iss, 1:collections.§iss∩0:target*.§es] --> combine←0:target*,combine.§es←0:target*.§es,combine.§es∩1:collections.§iss\
+                [0:target*.§$s∩1:collections.§ess, 1:collections.§ess∩0:target*.§$s] --> combine←0:target*,combine.§$s←0:target*.§$s,combine.§$s∩1:collections.§ess\
                 """, mlv.toString());
     }
 }

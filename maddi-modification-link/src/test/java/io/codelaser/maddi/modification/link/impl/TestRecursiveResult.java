@@ -78,11 +78,11 @@ public class TestRecursiveResult extends CommonTest {
                 fe=[-] --> fe←0:n.first,fe←0:n
                 ff=[-] --> ff←$_v,ff←0:n
                 swap=[-, -] --> swap←0:a,swap←1:b
-                fill=[0:a∈1:x*.§$s,0:a.first≤1:x*.§$s,0:a.first∈2:y.§$s, 1:x*.§$s∋0:a,1:x*.§$s≥0:a.first,1:x*.§$s∩2:y.§$s, 2:y.§$s∋0:a.first,2:y.§$s∩1:x*.§$s] --> -
+                fill=[0:a∈1:x*.§es,0:a.first≤1:x*.§es,0:a.first∈2:y.§es, 1:x*.§es∋0:a,1:x*.§es≥0:a.first,1:x*.§es∩2:y.§es, 2:y.§es∋0:a.first,2:y.§es∩1:x*.§es] --> -
                 deep=[-] --> deep←0:n.first,deep←0:n
-                collect=[0:n∈1:out*.§$s,0:n.kids.§$s≤1:out*.§$s,0:n.kids.§$s≤1:out*, 1:out*.§$s∋0:n,1:out*.§$s≥0:n.kids.§$s,1:out*≥0:n.kids.§$s] --> -
-                collect1=[0:n∈1:out*.§$s,0:n.kids.§$s≤1:out*.§$s,0:n.kids.§$s≤1:out*, 1:out*.§$s∋0:n,1:out*.§$s≥0:n.kids.§$s,1:out*≥0:n.kids.§$s] --> -
-                all=[-] --> all.§$s∋0:n,all.§$s~0:n.kids.§$s
+                collect=[0:n∈1:out*.§es,0:n.kids.§es≤1:out*.§es,0:n.kids.§es≤1:out*, 1:out*.§es∋0:n,1:out*.§es≥0:n.kids.§es,1:out*≥0:n.kids.§es] --> -
+                collect1=[0:n∈1:out*.§es,0:n.kids.§es≤1:out*.§es,0:n.kids.§es≤1:out*, 1:out*.§es∋0:n,1:out*.§es≥0:n.kids.§es,1:out*≥0:n.kids.§es] --> -
+                all=[-] --> all.§es∋0:n,all.§es~0:n.kids.§es
                 """, sb.toString());
     }
 }

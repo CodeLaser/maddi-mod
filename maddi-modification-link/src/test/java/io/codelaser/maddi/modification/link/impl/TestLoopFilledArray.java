@@ -95,7 +95,7 @@ public class TestLoopFilledArray extends CommonTest {
     @Test
     public void plainIdx() {
         // was 'plainIdx[0] ∩ 0:in.§$s': the store went to slot 0 (gate NOLOOPVARIED)
-        assertEquals("[-] --> plainIdx∩0:in.§$s  MOD[]", mlv("plainIdx"));
+        assertEquals("[-] --> plainIdx∩0:in.§es  MOD[]", mlv("plainIdx"));
     }
 
     @DisplayName("a[i] = new Entry(in.get(i)) in a for loop, returned")
@@ -103,18 +103,18 @@ public class TestLoopFilledArray extends CommonTest {
     public void forIdx() {
         // was '[-] --> -': 'a[i]' left the graph with 'i' (gate NOSCOPELIFT). With the '∩' of #92 computed as
         // classes, the hidden content is a member: 'a ∩ 0:in.§$s', as in plainIdx
-        assertEquals("[-] --> forIdx∩0:in.§$s  MOD[]", mlv("forIdx"));
+        assertEquals("[-] --> forIdx∩0:in.§es  MOD[]", mlv("forIdx"));
     }
 
     @DisplayName("outside a loop, a constant index stays a constant")
     @Test
     public void constantSlot() {
-        assertEquals("[-] --> constantSlot[0].e∈0:in.§$s  MOD[]", mlv("constantSlot"));
+        assertEquals("[-] --> constantSlot[0].e∈0:in.§es  MOD[]", mlv("constantSlot"));
     }
 
     @DisplayName("a local declared in the body is constant within one iteration")
     @Test
     public void slotPerIteration() {
-        assertEquals("[-] --> slotPerIteration[0]∩0:in.§$s  MOD[]", mlv("slotPerIteration"));
+        assertEquals("[-] --> slotPerIteration[0]∩0:in.§es  MOD[]", mlv("slotPerIteration"));
     }
 }

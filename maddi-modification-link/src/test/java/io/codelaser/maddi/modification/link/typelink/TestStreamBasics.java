@@ -65,23 +65,23 @@ public class TestStreamBasics extends CommonTest {
                 VariableData vd = VariableDataImpl.of(statement);
                 VariableInfo vi = vd.variableInfo("stream");
                 Links tlv = vi.linkedVariablesOrEmpty();
-                assertEquals("stream.§xs⊆0:in.§xs", tlv.toString());
+                assertEquals("stream.§ts⊆0:in.§es", tlv.toString());
             }
             {
                 Statement statement = method.methodBody().statements().get(1);
                 VariableData vd = VariableDataImpl.of(statement);
                 VariableInfo vi = vd.variableInfo("stream1");
                 Links tlv = vi.linkedVariablesOrEmpty();
-                assertEquals("stream1.§xs⊆stream.§xs", tlv.toString()); // stream1.§xs⊆0:in.§xs dropped
+                assertEquals("stream1.§ts⊆stream.§ts", tlv.toString()); // stream1.§xs⊆0:in.§xs dropped
             }
 
             MethodLinkedVariables tlv = method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-            assertEquals("[-, -] --> method1.§m←0:in.§m,method1.§xs⊆0:in.§xs", tlv.toString());
+            assertEquals("[-, -] --> method1.§es⊆0:in.§es,method1.§m←0:in.§m", tlv.toString());
         }
         {
             MethodInfo method = C.findUniqueMethod("method", 2);
             MethodLinkedVariables tlv = method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-            assertEquals("[-, -] --> method.§m←0:in.§m,method.§xs⊆0:in.§xs", tlv.toString());
+            assertEquals("[-, -] --> method.§es⊆0:in.§es,method.§m←0:in.§m", tlv.toString());
         }
     }
 
@@ -123,7 +123,7 @@ public class TestStreamBasics extends CommonTest {
                 VariableData vd = VariableDataImpl.of(statement);
                 VariableInfo vi = vd.variableInfo("optional");
                 Links tlv = vi.linkedVariablesOrEmpty();
-                assertEquals("optional.§x∈0:in.§xs,optional.§x∈stream.§xs,optional.§x∈stream1.§xs",
+                assertEquals("optional.§t∈0:in.§es,optional.§t∈stream.§ts,optional.§t∈stream1.§ts",
                         tlv.toString());
             }
             {
@@ -131,17 +131,17 @@ public class TestStreamBasics extends CommonTest {
                 VariableData vd = VariableDataImpl.of(statement);
                 VariableInfo vi = vd.variableInfo("x");
                 Links tlv = vi.linkedVariablesOrEmpty();
-                assertEquals("x∈0:in.§xs,x←optional.§x,x∈stream.§xs,x∈stream1.§xs", tlv.toString());
+                assertEquals("x∈0:in.§es,x←optional.§t,x∈stream.§ts,x∈stream1.§ts", tlv.toString());
             }
             {
                 MethodLinkedVariables tlv = method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-                assertEquals("[-, -] --> method1∈0:in.§xs", tlv.toString());
+                assertEquals("[-, -] --> method1∈0:in.§es", tlv.toString());
             }
         }
         {
             MethodInfo method = C.findUniqueMethod("method", 2);
             MethodLinkedVariables tlv = method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-            assertEquals("[-, -] --> method∈0:in.§xs", tlv.toString());
+            assertEquals("[-, -] --> method∈0:in.§es", tlv.toString());
         }
     }
 
@@ -184,29 +184,29 @@ public class TestStreamBasics extends CommonTest {
                 VariableData vd = VariableDataImpl.of(statement);
                 VariableInfo vi = vd.variableInfo("stream");
                 Links tlv = vi.linkedVariablesOrEmpty();
-                assertEquals("stream.§xs⊆0:in.§xs", tlv.toString());
+                assertEquals("stream.§ts⊆0:in.§es", tlv.toString());
             }
             {
                 Statement statement = method.methodBody().statements().get(1);
                 VariableData vd = VariableDataImpl.of(statement);
                 VariableInfo vi = vd.variableInfo("sorted");
                 Links tlv = vi.linkedVariablesOrEmpty();
-                assertEquals("sorted.§xs⊆stream.§xs", tlv.toString());
+                assertEquals("sorted.§ts⊆stream.§ts", tlv.toString());
             }
             {
                 Statement statement = method.methodBody().statements().get(2);
                 VariableData vd = VariableDataImpl.of(statement);
                 VariableInfo vi = vd.variableInfo("list");
                 Links tlv = vi.linkedVariablesOrEmpty();
-                assertEquals("list.§xs⊆stream.§xs", tlv.toString());
+                assertEquals("list.§es⊆stream.§ts", tlv.toString());
             }
 
-            assertEquals("[-] --> method1.§m←0:in.§m,method1.§xs⊆0:in.§xs", mlv.toString());
+            assertEquals("[-] --> method1.§es⊆0:in.§es,method1.§m←0:in.§m", mlv.toString());
         }
         {
             MethodInfo method = C.findUniqueMethod("method", 1);
             MethodLinkedVariables mlv = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
-            assertEquals("[-] --> method.§m←0:in.§m,method.§xs⊆0:in.§xs", mlv.toString());
+            assertEquals("[-] --> method.§es⊆0:in.§es,method.§m←0:in.§m", mlv.toString());
         }
     }
 
@@ -245,14 +245,14 @@ public class TestStreamBasics extends CommonTest {
                 VariableData vd = VariableDataImpl.of(statement);
                 VariableInfo vi = vd.variableInfo("stream");
                 Links tlv = vi.linkedVariablesOrEmpty();
-                assertEquals("stream.§$s⊆0:in.§$s", tlv.toString());
+                assertEquals("stream.§ts⊆0:in.§es", tlv.toString());
             }
             {
                 Statement statement = method.methodBody().statements().get(1);
                 VariableData vd = VariableDataImpl.of(statement);
                 VariableInfo vi = vd.variableInfo("stream");
                 Links tlv = vi.linkedVariablesOrEmpty();
-                assertEquals("stream.§$s∋0:ii,stream.§$s⊆0:in.§$s", tlv.toString());
+                assertEquals("stream.§ts∋0:ii,stream.§ts⊆0:in.§es", tlv.toString());
 
                 MethodCall anyMatch = (MethodCall) ((LocalVariableCreation) statement).localVariable().assignmentExpression();
                 Value.VariableBooleanMap tlvEntry = anyMatch.analysis().getOrDefault(VARIABLES_LINKED_TO_OBJECT,
@@ -316,14 +316,14 @@ public class TestStreamBasics extends CommonTest {
                 VariableData vd = VariableDataImpl.of(statement);
                 VariableInfo vi = vd.variableInfo("sorted");
                 Links tlv = vi.linkedVariablesOrEmpty();
-                assertEquals("sorted.§$s⊆stream.§$s", tlv.toString()); // sorted.§$s⊆0:in.§$s dropped
+                assertEquals("sorted.§ts⊆stream.§ts", tlv.toString()); // sorted.§$s⊆0:in.§$s dropped
             }
             {
                 Statement statement = method.methodBody().statements().get(2);
                 VariableData vd = VariableDataImpl.of(statement);
                 VariableInfo vi = vd.variableInfo("sorted");
                 Links tlv = vi.linkedVariablesOrEmpty();
-                assertEquals("sorted.§$s⊆stream.§$s", tlv.toString());
+                assertEquals("sorted.§ts⊆stream.§ts", tlv.toString());
                 // sorted.§$s⊇array.§$s,sorted.§$s⊆0:in.§$s dropped
             }
             {
@@ -332,17 +332,17 @@ public class TestStreamBasics extends CommonTest {
                 VariableInfo vi = vd.variableInfo("array");
                 Links tlv = vi.linkedVariablesOrEmpty();
                 assertEquals("""
-                        array→method1,array.§$s→method1.§$s,array.§$s⊆stream.§$s\
+                        array→method1,array.§$s→method1.§$s,array.§$s⊆stream.§ts\
                         """, tlv.toString()); // array.§$s⊆0:in.§$s,array.§$s⊆sorted.§$s dropped
             }
             // NOTE: because of the "@Independent(hcReturnValue = true)" force annotation, we lose the information of $
-            assertEquals("[-] --> method1.§$s⊆0:in.§$s,method1.§m←0:in.§m", mlv.toString());
+            assertEquals("[-] --> method1.§$s⊆0:in.§es,method1.§m←0:in.§m", mlv.toString());
         }
 
         // NOTE: because of the "@Independent(hcReturnValue = true)" force annotation, we lose the information of $
         MethodInfo method = C.findUniqueMethod("method", 1);
         MethodLinkedVariables tlv = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
-        assertEquals("[-] --> method.§$s⊆0:in.§$s,method.§m←0:in.§m", tlv.toString());
+        assertEquals("[-] --> method.§$s⊆0:in.§es,method.§m←0:in.§m", tlv.toString());
     }
 
 

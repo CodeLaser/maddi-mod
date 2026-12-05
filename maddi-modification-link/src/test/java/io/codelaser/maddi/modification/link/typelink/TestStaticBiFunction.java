@@ -113,7 +113,7 @@ public class TestStaticBiFunction extends CommonTest {
         MethodInfo join = C.findUniqueMethod("extract", 2);
         MethodLinkedVariables tlvJoin = join.analysis().getOrNull(METHOD_LINKS,
                 MethodLinkedVariablesImpl.class);
-        assertEquals("[-, -] --> extract.§xs∋0:x", tlvJoin.toString());
+        assertEquals("[-, -] --> extract.§es∋0:x", tlvJoin.toString());
 
         MethodInfo make = C.findUniqueMethod("make", 1);
         MethodLinkedVariables tlvMake = make.analysis().getOrNull(METHOD_LINKS,
@@ -123,7 +123,7 @@ public class TestStaticBiFunction extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo viEntry0 = vd0.variableInfo("xx");
         Links tlvEntry = viEntry0.linkedVariablesOrEmpty();
-        assertEquals("xx.§xs∋this.ix", tlvEntry.toString());
+        assertEquals("xx.§es∋this.ix", tlvEntry.toString());
     }
 
     @Language("java")
@@ -165,7 +165,7 @@ public class TestStaticBiFunction extends CommonTest {
                 MethodLinkedVariablesImpl.class);
         // TODO §xss∋∋0:x would be better, but it would require not only changing
         //  VirtualFieldTranslationMapForMethodParameters, but also parts of ExpressionVisitor.
-        assertEquals("[-, -] --> extract.§$s≥0:x", tlvJoin.toString());
+        assertEquals("[-, -] --> extract.§es≥0:x", tlvJoin.toString());
 
         MethodInfo make = C.findUniqueMethod("make", 1);
         MethodLinkedVariables tlvMake = make.analysis().getOrNull(METHOD_LINKS,
@@ -178,7 +178,7 @@ public class TestStaticBiFunction extends CommonTest {
         // ix sits inside xx's elements: extract's composed 'extract.§$s≥0:x' is seeded at the call since maddi-mod
         // ba2afed3 (Graph.invalidEdge refused '≥' between a real variable and a hidden content). xx.§xss∋∋this.ix
         // would be more precise still.
-        assertEquals("xx.§$s≥this.ix", tlvEntry.toString());
+        assertEquals("xx.§es≥this.ix", tlvEntry.toString());
     }
 
     @Language("java")
@@ -326,7 +326,7 @@ public class TestStaticBiFunction extends CommonTest {
         MethodInfo join = C.findUniqueMethod("join", 2);
         MethodLinkedVariables tlvJoin = join.analysis().getOrNull(METHOD_LINKS,
                 MethodLinkedVariablesImpl.class);
-        assertEquals("[-, -] --> join.§yx.§x←0:x,join.§yx.§y∈1:ys.§ys", tlvJoin.toString());
+        assertEquals("[-, -] --> join.§<$$>.§$∈1:ys.§es,join.§<$$>.§$~2←0:x", tlvJoin.toString());
 
         MethodInfo make = C.findUniqueMethod("make", 1);
         MethodLinkedVariables tlvMake = make.analysis().getOrNull(METHOD_LINKS,
@@ -336,7 +336,7 @@ public class TestStaticBiFunction extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo viEntry0 = vd0.variableInfo("entry");
         Links tlvEntry = viEntry0.linkedVariablesOrEmpty();
-        assertEquals("entry.§yx.§x←this.ix,entry.§yx.§y∈this.iys.§ys", tlvEntry.toString());
+        assertEquals("entry.§<$$>.§$∈this.iys.§es,entry.§<$$>.§$~2←this.ix", tlvEntry.toString());
     }
 
 
@@ -378,7 +378,7 @@ public class TestStaticBiFunction extends CommonTest {
         MethodInfo join = C.findUniqueMethod("join", 2);
         MethodLinkedVariables tlvJoin = join.analysis().getOrNull(METHOD_LINKS,
                 MethodLinkedVariablesImpl.class);
-        assertEquals("[-, -] --> join.§yx.§x←0:x,join.§yx.§y∈1:ys.§ys", tlvJoin.toString());
+        assertEquals("[-, -] --> join.§<$$>.§$∈1:ys.§es,join.§<$$>.§$~2←0:x", tlvJoin.toString());
 
         MethodInfo make = C.findUniqueMethod("make", 1);
         MethodLinkedVariables tlvMake = make.analysis().getOrNull(METHOD_LINKS,
@@ -389,13 +389,13 @@ public class TestStaticBiFunction extends CommonTest {
         assertEquals("this.ix", fi1.params().getFirst().links().primary().toString());
 
         // note: here $__rv0 is some arbitrary method's return value; we cannot keep track
-        assertEquals("$__rv0.§ys∋this.iy", fi1.params().getLast().links().toString());
+        assertEquals("$__rv0.§es∋this.iy", fi1.params().getLast().links().toString());
 
         VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo viEntry0 = vd0.variableInfo("entry");
         Links tlvEntry = viEntry0.linkedVariablesOrEmpty();
         // TODO would be better: entry.§yx.§x←this.ix,entry.§yx.§y←this.iy
-        assertEquals("entry.§yx.§x←this.ix", tlvEntry.toString());
+        assertEquals("entry.§<$$>.§$~2←this.ix", tlvEntry.toString());
     }
 
 }

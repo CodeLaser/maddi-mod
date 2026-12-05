@@ -44,17 +44,17 @@ public class TestSimpleSharedVariable extends CommonTest {
         LinkComputer tlc = new LinkComputerImpl(javaInspector, (statementIndex, graph) -> {
             if ("1".equals(statementIndex)) {
                 Assertions.assertEquals("""
-                        $__sv_copy ≻ $__sv_copy.§$s   1($__sv_copy ≻ $__sv_copy.§$s)
-                        return method ≤ $__sv_copy   *[return method ∈ $__sv_copy.§$s, $__sv_copy.§$s ≺ $__sv_copy]
-                        return method ∈ $__sv_copy.§$s   1(return method ∈ $__sv_copy.§$s)
-                        $__sv_copy.§$s ≺ $__sv_copy   1($__sv_copy.§$s ≺ $__sv_copy)
-                        $__sv_copy.§$s ∋ return method   1($__sv_copy.§$s ∋ return method)
+                        $__sv_copy ≻ $__sv_copy.§es   1($__sv_copy ≻ $__sv_copy.§es)
+                        return method ≤ $__sv_copy   *[return method ∈ $__sv_copy.§es, $__sv_copy.§es ≺ $__sv_copy]
+                        return method ∈ $__sv_copy.§es   1(return method ∈ $__sv_copy.§es)
+                        $__sv_copy.§es ≺ $__sv_copy   1($__sv_copy.§es ≺ $__sv_copy)
+                        $__sv_copy.§es ∋ return method   1($__sv_copy.§es ∋ return method)
                         """, graph.printClosure());
             }
         });
         MethodInfo method = X.findUniqueMethod("method", 1);
         MethodLinkedVariables mlv = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
-        assertEquals("[-] --> method∈0:in.§$s", mlv.toString());
+        assertEquals("[-] --> method∈0:in.§es", mlv.toString());
     }
 
     @Language("java")
@@ -79,28 +79,28 @@ public class TestSimpleSharedVariable extends CommonTest {
         LinkComputer tlc = new LinkComputerImpl(javaInspector, (statementIndex, graph) -> {
             if ("1".equals(statementIndex)) {
                 Assertions.assertEquals("""
-                        $__sv_copy ≥ first   *[$__sv_copy ≻ $__sv_copy.§$s, $__sv_copy.§$s ∋ first]
-                        $__sv_copy ≻ $__sv_copy.§$s   1($__sv_copy ≻ $__sv_copy.§$s)
-                        first ≤ $__sv_copy   *[first ∈ $__sv_copy.§$s, $__sv_copy.§$s ≺ $__sv_copy]
-                        first ∈ $__sv_copy.§$s   1(first ∈ $__sv_copy.§$s)
-                        $__sv_copy.§$s ≺ $__sv_copy   1($__sv_copy.§$s ≺ $__sv_copy)
-                        $__sv_copy.§$s ∋ first   1($__sv_copy.§$s ∋ first)
+                        $__sv_copy ≥ first   *[$__sv_copy ≻ $__sv_copy.§es, $__sv_copy.§es ∋ first]
+                        $__sv_copy ≻ $__sv_copy.§es   1($__sv_copy ≻ $__sv_copy.§es)
+                        first ≤ $__sv_copy   *[first ∈ $__sv_copy.§es, $__sv_copy.§es ≺ $__sv_copy]
+                        first ∈ $__sv_copy.§es   1(first ∈ $__sv_copy.§es)
+                        $__sv_copy.§es ≺ $__sv_copy   1($__sv_copy.§es ≺ $__sv_copy)
+                        $__sv_copy.§es ∋ first   1($__sv_copy.§es ∋ first)
                         """, graph.printClosure());
             }
             if ("2".equals(statementIndex)) {
                 Assertions.assertEquals("""
-                        $__sv_copy ≥ $__sv_return method   *[$__sv_copy ≻ $__sv_copy.§$s, $__sv_copy.§$s ∋ $__sv_return method]
-                        $__sv_copy ≻ $__sv_copy.§$s   1($__sv_copy ≻ $__sv_copy.§$s)
-                        $__sv_return method ≤ $__sv_copy   *[$__sv_return method ∈ $__sv_copy.§$s, $__sv_copy.§$s ≺ $__sv_copy]
-                        $__sv_return method ∈ $__sv_copy.§$s   2($__sv_return method ∈ $__sv_copy.§$s)
-                        $__sv_copy.§$s ≺ $__sv_copy   1($__sv_copy.§$s ≺ $__sv_copy)
-                        $__sv_copy.§$s ∋ $__sv_return method   2($__sv_copy.§$s ∋ $__sv_return method)
+                        $__sv_copy ≥ $__sv_return method   *[$__sv_copy ≻ $__sv_copy.§es, $__sv_copy.§es ∋ $__sv_return method]
+                        $__sv_copy ≻ $__sv_copy.§es   1($__sv_copy ≻ $__sv_copy.§es)
+                        $__sv_return method ≤ $__sv_copy   *[$__sv_return method ∈ $__sv_copy.§es, $__sv_copy.§es ≺ $__sv_copy]
+                        $__sv_return method ∈ $__sv_copy.§es   2($__sv_return method ∈ $__sv_copy.§es)
+                        $__sv_copy.§es ≺ $__sv_copy   1($__sv_copy.§es ≺ $__sv_copy)
+                        $__sv_copy.§es ∋ $__sv_return method   2($__sv_copy.§es ∋ $__sv_return method)
                         """, graph.printClosure());
             }
         });
         MethodInfo method = X.findUniqueMethod("method", 1);
         MethodLinkedVariables mlv = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
-        assertEquals("[-] --> method∈0:in.§$s", mlv.toString());
+        assertEquals("[-] --> method∈0:in.§es", mlv.toString());
     }
 
 
@@ -128,74 +128,74 @@ public class TestSimpleSharedVariable extends CommonTest {
             if ("0".equals(statementIndex)) {
                 assertEquals("""
                         0:in ∩ copy   implicit
-                        0:in ≻ 0:in.§$s   0(0:in ≻ 0:in.§$s)
-                        0:in ≥ copy.§$s   *[0:in ≻ 0:in.§$s, 0:in.§$s ⊇ copy.§$s]
+                        0:in ≻ 0:in.§es   0(0:in ≻ 0:in.§es)
+                        0:in ≥ copy.§es   *[0:in ≻ 0:in.§es, 0:in.§es ⊇ copy.§es]
                         copy ∩ 0:in   implicit
-                        copy ∩ 0:in.§$s   implicit
-                        copy ≻ copy.§$s   0(copy ≻ copy.§$s)
-                        0:in.§$s ≺ 0:in   0(0:in.§$s ≺ 0:in)
-                        0:in.§$s ∩ copy   implicit
-                        0:in.§$s ⊇ copy.§$s   0(0:in.§$s ⊇ copy.§$s)
-                        copy.§$s ≤ 0:in   *[copy.§$s ⊆ 0:in.§$s, 0:in.§$s ≺ 0:in]
-                        copy.§$s ≺ copy   0(copy.§$s ≺ copy)
-                        copy.§$s ⊆ 0:in.§$s   0(copy.§$s ⊆ 0:in.§$s)
+                        copy ∩ 0:in.§es   implicit
+                        copy ≻ copy.§es   0(copy ≻ copy.§es)
+                        0:in.§es ≺ 0:in   0(0:in.§es ≺ 0:in)
+                        0:in.§es ∩ copy   implicit
+                        0:in.§es ⊇ copy.§es   0(0:in.§es ⊇ copy.§es)
+                        copy.§es ≤ 0:in   *[copy.§es ⊆ 0:in.§es, 0:in.§es ≺ 0:in]
+                        copy.§es ≺ copy   0(copy.§es ≺ copy)
+                        copy.§es ⊆ 0:in.§es   0(copy.§es ⊆ 0:in.§es)
                         """, graph.printClosure());
             }
             // (3 choose 2) = 3 combinations; always x2 because of symmetry
             if ("1".equals(statementIndex)) {
                 assertEquals("""
                         0:in ∩ copy   implicit
-                        0:in ≥ first   *[0:in ≻ 0:in.§$s, 0:in.§$s ∋ first] support: 0:in.§$s ⊇ copy.§$s, copy.§$s ∋ first
-                        0:in ≻ 0:in.§$s   0(0:in ≻ 0:in.§$s)
-                        0:in ≥ copy.§$s   *[0:in ≻ 0:in.§$s, 0:in.§$s ⊇ copy.§$s]
+                        0:in ≥ first   *[0:in ≻ 0:in.§es, 0:in.§es ∋ first] support: 0:in.§es ⊇ copy.§es, copy.§es ∋ first
+                        0:in ≻ 0:in.§es   0(0:in ≻ 0:in.§es)
+                        0:in ≥ copy.§es   *[0:in ≻ 0:in.§es, 0:in.§es ⊇ copy.§es]
                         copy ∩ 0:in   implicit
-                        copy ≥ first   *[copy ≻ copy.§$s, copy.§$s ∋ first]
-                        copy ∩ 0:in.§$s   implicit
-                        copy ≻ copy.§$s   0(copy ≻ copy.§$s)
-                        first ≤ 0:in   *[first ∈ 0:in.§$s, 0:in.§$s ≺ 0:in] support: copy.§$s ⊆ 0:in.§$s, first ∈ copy.§$s
-                        first ≤ copy   *[first ∈ copy.§$s, copy.§$s ≺ copy]
-                        first ∈ 0:in.§$s   *[first ∈ copy.§$s, copy.§$s ⊆ 0:in.§$s]
-                        first ∈ copy.§$s   1(first ∈ copy.§$s)
-                        0:in.§$s ≺ 0:in   0(0:in.§$s ≺ 0:in)
-                        0:in.§$s ∩ copy   implicit
-                        0:in.§$s ∋ first   *[0:in.§$s ⊇ copy.§$s, copy.§$s ∋ first]
-                        0:in.§$s ⊇ copy.§$s   0(0:in.§$s ⊇ copy.§$s)
-                        copy.§$s ≤ 0:in   *[copy.§$s ⊆ 0:in.§$s, 0:in.§$s ≺ 0:in]
-                        copy.§$s ≺ copy   0(copy.§$s ≺ copy)
-                        copy.§$s ∋ first   1(copy.§$s ∋ first)
-                        copy.§$s ⊆ 0:in.§$s   0(copy.§$s ⊆ 0:in.§$s)
+                        copy ≥ first   *[copy ≻ copy.§es, copy.§es ∋ first]
+                        copy ∩ 0:in.§es   implicit
+                        copy ≻ copy.§es   0(copy ≻ copy.§es)
+                        first ≤ 0:in   *[first ∈ 0:in.§es, 0:in.§es ≺ 0:in] support: copy.§es ⊆ 0:in.§es, first ∈ copy.§es
+                        first ≤ copy   *[first ∈ copy.§es, copy.§es ≺ copy]
+                        first ∈ 0:in.§es   *[first ∈ copy.§es, copy.§es ⊆ 0:in.§es]
+                        first ∈ copy.§es   1(first ∈ copy.§es)
+                        0:in.§es ≺ 0:in   0(0:in.§es ≺ 0:in)
+                        0:in.§es ∩ copy   implicit
+                        0:in.§es ∋ first   *[0:in.§es ⊇ copy.§es, copy.§es ∋ first]
+                        0:in.§es ⊇ copy.§es   0(0:in.§es ⊇ copy.§es)
+                        copy.§es ≤ 0:in   *[copy.§es ⊆ 0:in.§es, 0:in.§es ≺ 0:in]
+                        copy.§es ≺ copy   0(copy.§es ≺ copy)
+                        copy.§es ∋ first   1(copy.§es ∋ first)
+                        copy.§es ⊆ 0:in.§es   0(copy.§es ⊆ 0:in.§es)
                         """, graph.printClosure());
             }
             // now comes a new variable, but because it goes into an equivalence group, it remains (3 choose 2)
             // the alternative was 6 instead of 2 related to first+return
             if ("2".equals(statementIndex)) {
                 assertEquals("""
-                        $__sv_return method ≤ 0:in   *[$__sv_return method ∈ 0:in.§$s, 0:in.§$s ≺ 0:in] support: $__sv_return method ∈ copy.§$s, copy.§$s ⊆ 0:in.§$s
-                        $__sv_return method ≤ copy   *[$__sv_return method ∈ copy.§$s, copy.§$s ≺ copy]
-                        $__sv_return method ∈ 0:in.§$s   *[$__sv_return method ∈ copy.§$s, copy.§$s ⊆ 0:in.§$s]
-                        $__sv_return method ∈ copy.§$s   2($__sv_return method ∈ copy.§$s)
-                        0:in ≥ $__sv_return method   *[0:in ≻ 0:in.§$s, 0:in.§$s ∋ $__sv_return method] support: 0:in.§$s ⊇ copy.§$s, copy.§$s ∋ $__sv_return method
+                        $__sv_return method ≤ 0:in   *[$__sv_return method ∈ 0:in.§es, 0:in.§es ≺ 0:in] support: $__sv_return method ∈ copy.§es, copy.§es ⊆ 0:in.§es
+                        $__sv_return method ≤ copy   *[$__sv_return method ∈ copy.§es, copy.§es ≺ copy]
+                        $__sv_return method ∈ 0:in.§es   *[$__sv_return method ∈ copy.§es, copy.§es ⊆ 0:in.§es]
+                        $__sv_return method ∈ copy.§es   2($__sv_return method ∈ copy.§es)
+                        0:in ≥ $__sv_return method   *[0:in ≻ 0:in.§es, 0:in.§es ∋ $__sv_return method] support: 0:in.§es ⊇ copy.§es, copy.§es ∋ $__sv_return method
                         0:in ∩ copy   implicit
-                        0:in ≻ 0:in.§$s   0(0:in ≻ 0:in.§$s)
-                        0:in ≥ copy.§$s   *[0:in ≻ 0:in.§$s, 0:in.§$s ⊇ copy.§$s]
-                        copy ≥ $__sv_return method   *[copy ≻ copy.§$s, copy.§$s ∋ $__sv_return method]
+                        0:in ≻ 0:in.§es   0(0:in ≻ 0:in.§es)
+                        0:in ≥ copy.§es   *[0:in ≻ 0:in.§es, 0:in.§es ⊇ copy.§es]
+                        copy ≥ $__sv_return method   *[copy ≻ copy.§es, copy.§es ∋ $__sv_return method]
                         copy ∩ 0:in   implicit
-                        copy ∩ 0:in.§$s   implicit
-                        copy ≻ copy.§$s   0(copy ≻ copy.§$s)
-                        0:in.§$s ∋ $__sv_return method   *[0:in.§$s ⊇ copy.§$s, copy.§$s ∋ $__sv_return method]
-                        0:in.§$s ≺ 0:in   0(0:in.§$s ≺ 0:in)
-                        0:in.§$s ∩ copy   implicit
-                        0:in.§$s ⊇ copy.§$s   0(0:in.§$s ⊇ copy.§$s)
-                        copy.§$s ∋ $__sv_return method   2(copy.§$s ∋ $__sv_return method)
-                        copy.§$s ≤ 0:in   *[copy.§$s ⊆ 0:in.§$s, 0:in.§$s ≺ 0:in]
-                        copy.§$s ≺ copy   0(copy.§$s ≺ copy)
-                        copy.§$s ⊆ 0:in.§$s   0(copy.§$s ⊆ 0:in.§$s)
+                        copy ∩ 0:in.§es   implicit
+                        copy ≻ copy.§es   0(copy ≻ copy.§es)
+                        0:in.§es ∋ $__sv_return method   *[0:in.§es ⊇ copy.§es, copy.§es ∋ $__sv_return method]
+                        0:in.§es ≺ 0:in   0(0:in.§es ≺ 0:in)
+                        0:in.§es ∩ copy   implicit
+                        0:in.§es ⊇ copy.§es   0(0:in.§es ⊇ copy.§es)
+                        copy.§es ∋ $__sv_return method   2(copy.§es ∋ $__sv_return method)
+                        copy.§es ≤ 0:in   *[copy.§es ⊆ 0:in.§es, 0:in.§es ≺ 0:in]
+                        copy.§es ≺ copy   0(copy.§es ≺ copy)
+                        copy.§es ⊆ 0:in.§es   0(copy.§es ⊆ 0:in.§es)
                         """, graph.printClosure());
             }
         });
         MethodInfo method = X.findUniqueMethod("method", 1);
         MethodLinkedVariables mlv = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
-        assertEquals("[-] --> method∈0:in.§$s", mlv.toString());
+        assertEquals("[-] --> method∈0:in.§es", mlv.toString());
     }
 
 
@@ -227,40 +227,40 @@ public class TestSimpleSharedVariable extends CommonTest {
         LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector, (statementIndex, graph) -> {
             if ("1".equals(statementIndex) || "2".equals(statementIndex)) {
                 Assertions.assertEquals("""
-                        $__sv_copy ≥ this.field   *[$__sv_copy ≻ $__sv_copy.§$s, $__sv_copy.§$s ∋ this.field]
-                        $__sv_copy ≻ $__sv_copy.§$s   1($__sv_copy ≻ $__sv_copy.§$s)
-                        this.field ≤ $__sv_copy   *[this.field ∈ $__sv_copy.§$s, $__sv_copy.§$s ≺ $__sv_copy]
-                        this.field ∈ $__sv_copy.§$s   1(this.field ∈ $__sv_copy.§$s)
-                        $__sv_copy.§$s ≺ $__sv_copy   1($__sv_copy.§$s ≺ $__sv_copy)
-                        $__sv_copy.§$s ∋ this.field   1($__sv_copy.§$s ∋ this.field)
+                        $__sv_copy ≥ this.field   *[$__sv_copy ≻ $__sv_copy.§es, $__sv_copy.§es ∋ this.field]
+                        $__sv_copy ≻ $__sv_copy.§es   1($__sv_copy ≻ $__sv_copy.§es)
+                        this.field ≤ $__sv_copy   *[this.field ∈ $__sv_copy.§es, $__sv_copy.§es ≺ $__sv_copy]
+                        this.field ∈ $__sv_copy.§es   1(this.field ∈ $__sv_copy.§es)
+                        $__sv_copy.§es ≺ $__sv_copy   1($__sv_copy.§es ≺ $__sv_copy)
+                        $__sv_copy.§es ∋ this.field   1($__sv_copy.§es ∋ this.field)
                         """, graph.printClosure());
             }
             if ("3".equals(statementIndex)) {
                 Assertions.assertEquals("""
-                        $__sv_copy ≥ this.field   *[$__sv_copy ≻ $__sv_copy.§$s, $__sv_copy.§$s ∋ this.field]
-                        $__sv_copy ≻ $__sv_copy.§$s   1($__sv_copy ≻ $__sv_copy.§$s)
-                        this.field ≤ $__sv_copy   *[this.field ∈ $__sv_copy.§$s, $__sv_copy.§$s ≺ $__sv_copy]
-                        this.field ∈ $__sv_copy.§$s   1(this.field ∈ $__sv_copy.§$s)
-                        this.second ≤ copy   *[this.second ∈ copy.§$s, copy.§$s ≺ copy]
-                        this.second ∈ copy.§$s   3(this.second ∈ copy.§$s)
-                        copy ≥ this.second   *[copy ≻ copy.§$s, copy.§$s ∋ this.second]
-                        copy ≻ copy.§$s   3(copy ≻ copy.§$s)
-                        $__sv_copy.§$s ≺ $__sv_copy   1($__sv_copy.§$s ≺ $__sv_copy)
-                        $__sv_copy.§$s ∋ this.field   1($__sv_copy.§$s ∋ this.field)
-                        copy.§$s ∋ this.second   3(copy.§$s ∋ this.second)
-                        copy.§$s ≺ copy   3(copy.§$s ≺ copy)
+                        $__sv_copy ≥ this.field   *[$__sv_copy ≻ $__sv_copy.§es, $__sv_copy.§es ∋ this.field]
+                        $__sv_copy ≻ $__sv_copy.§es   1($__sv_copy ≻ $__sv_copy.§es)
+                        this.field ≤ $__sv_copy   *[this.field ∈ $__sv_copy.§es, $__sv_copy.§es ≺ $__sv_copy]
+                        this.field ∈ $__sv_copy.§es   1(this.field ∈ $__sv_copy.§es)
+                        this.second ≤ copy   *[this.second ∈ copy.§es, copy.§es ≺ copy]
+                        this.second ∈ copy.§es   3(this.second ∈ copy.§es)
+                        copy ≥ this.second   *[copy ≻ copy.§es, copy.§es ∋ this.second]
+                        copy ≻ copy.§es   3(copy ≻ copy.§es)
+                        $__sv_copy.§es ≺ $__sv_copy   1($__sv_copy.§es ≺ $__sv_copy)
+                        $__sv_copy.§es ∋ this.field   1($__sv_copy.§es ∋ this.field)
+                        copy.§es ∋ this.second   3(copy.§es ∋ this.second)
+                        copy.§es ≺ copy   3(copy.§es ≺ copy)
                         """, graph.printClosure());
             }
             if ("4".equals(statementIndex)) {
                 Assertions.assertEquals("""
-                        $__sv_copy ≥ this.field   *[$__sv_copy ≻ $__sv_copy.§$s, $__sv_copy.§$s ∋ this.field]
-                        $__sv_copy ≻ $__sv_copy.§$s   1($__sv_copy ≻ $__sv_copy.§$s)
-                        this.field ≤ $__sv_copy   *[this.field ∈ $__sv_copy.§$s, $__sv_copy.§$s ≺ $__sv_copy]
-                        this.field ∈ $__sv_copy.§$s   1(this.field ∈ $__sv_copy.§$s)
-                        this.second ∈ $__sv_return method.§$s   4(this.second ∈ $__sv_return method.§$s)
-                        $__sv_copy.§$s ≺ $__sv_copy   1($__sv_copy.§$s ≺ $__sv_copy)
-                        $__sv_copy.§$s ∋ this.field   1($__sv_copy.§$s ∋ this.field)
-                        $__sv_return method.§$s ∋ this.second   4($__sv_return method.§$s ∋ this.second)
+                        $__sv_copy ≥ this.field   *[$__sv_copy ≻ $__sv_copy.§es, $__sv_copy.§es ∋ this.field]
+                        $__sv_copy ≻ $__sv_copy.§es   1($__sv_copy ≻ $__sv_copy.§es)
+                        this.field ≤ $__sv_copy   *[this.field ∈ $__sv_copy.§es, $__sv_copy.§es ≺ $__sv_copy]
+                        this.field ∈ $__sv_copy.§es   1(this.field ∈ $__sv_copy.§es)
+                        this.second ∈ $__sv_return method.§es   4(this.second ∈ $__sv_return method.§es)
+                        $__sv_copy.§es ≺ $__sv_copy   1($__sv_copy.§es ≺ $__sv_copy)
+                        $__sv_copy.§es ∋ this.field   1($__sv_copy.§es ∋ this.field)
+                        $__sv_return method.§es ∋ this.second   4($__sv_return method.§es ∋ this.second)
                         """, graph.printClosure());
             }
         });
@@ -277,18 +277,18 @@ public class TestSimpleSharedVariable extends CommonTest {
 
         VariableData vd2 = VariableDataImpl.of(method.methodBody().statements().get(2));
         VariableInfo field2 = vd2.variableInfo("a.b.X.field");
-        assertEquals("this.field∈0:in.§$s", field2.linkedVariables().toString());
+        assertEquals("this.field∈0:in.§es", field2.linkedVariables().toString());
         VariableInfo copy2 = vd2.variableInfo("copy");
         // '-' because we're not tracking the intermediary variable
         assertEquals("-", copy2.linkedVariables().toString());
 
         VariableData vd3 = VariableDataImpl.of(method.methodBody().statements().get(3));
         VariableInfo copy3 = vd3.variableInfo("copy");
-        assertEquals("copy.§$s∋this.second", copy3.linkedVariables().toString());
+        assertEquals("copy.§es∋this.second", copy3.linkedVariables().toString());
 
         // important that this.second not part of 0:in
         // also important is that 0:in remains modified...
-        assertEquals("[0:in*.§$s∋this.field] --> method.§$s∋this.second", mlvListAdd.toString());
+        assertEquals("[0:in*.§es∋this.field] --> method.§es∋this.second", mlvListAdd.toString());
     }
 
 }

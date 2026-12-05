@@ -90,14 +90,14 @@ public class TestHolderIsNotElement extends CommonTest {
     @DisplayName("d.set(c.get(0)): d is modified, c is not")
     @Test
     public void ref() {
-        assertEquals("[0:d*.§$∈1:c.§$s, 1:c.§$s∋0:d*.§$] --> -  MOD[0:d]", mod("ref"));
-        assertEquals("[0:d*.§$∈1:c.§$s, 1:c.§$s∋0:d*.§$] --> -  MOD[0:d]", mod("refLocal"));
+        assertEquals("[0:d*.§v∈1:c.§es, 1:c.§es∋0:d*.§v] --> -  MOD[0:d]", mod("ref"));
+        assertEquals("[0:d*.§v∈1:c.§es, 1:c.§es∋0:d*.§v] --> -  MOD[0:d]", mod("refLocal"));
     }
 
     @DisplayName("the same with a list: '~', c not modified")
     @Test
     public void list() {
-        assertEquals("[0:d*.§$s~1:c.§$s, 1:c.§$s~0:d*.§$s] --> -  MOD[0:d]", mod("list"));
+        assertEquals("[0:d*.§es~1:c.§es, 1:c.§es~0:d*.§es] --> -  MOD[0:d]", mod("list"));
     }
 
     @DisplayName("d.set(c.get().text): d shares with c only through its hidden content; d modified, c not")
@@ -115,6 +115,6 @@ public class TestHolderIsNotElement extends CommonTest {
     @DisplayName("d's hidden content modified: one of c's elements is, so c is, deeply")
     @Test
     public void refDeep() {
-        assertEquals("[0:d*.§$∈1:c*.§$s, 1:c*.§$s∋0:d*.§$] --> -  MOD[0:d, 1:c]", mod("refDeep"));
+        assertEquals("[0:d*.§v∈1:c*.§es, 1:c*.§es∋0:d*.§v] --> -  MOD[0:d, 1:c]", mod("refDeep"));
     }
 }

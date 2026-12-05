@@ -75,24 +75,24 @@ public class TestStream extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(method1.methodBody().statements().getFirst());
         VariableInfo viStream10 = vd0.variableInfo("stream1");
         Links lvStream10 = viStream10.linkedVariablesOrEmpty();
-        assertEquals("stream1.§xs⊆0:list.§xs", lvStream10.toString());
+        assertEquals("stream1.§ts⊆0:list.§es", lvStream10.toString());
 
         VariableData vd1 = VariableDataImpl.of(method1.methodBody().statements().get(1));
         VariableInfo viStream21 = vd1.variableInfo("stream2");
         Links lvStream21 = viStream21.linkedVariablesOrEmpty();
-        assertEquals("stream2.§xs⊆0:list.§xs,stream2.§xs←stream1.§xs", lvStream21.toString());
+        assertEquals("stream2.§ts⊆0:list.§es,stream2.§ts←stream1.§ts", lvStream21.toString());
 
         VariableData vd2 = VariableDataImpl.of(method1.methodBody().statements().get(2));
         VariableInfo viResult = vd2.variableInfo("result");
         Links lvResult = viResult.linkedVariablesOrEmpty();
-        assertEquals("result.§xs⊆stream1.§xs", lvResult.toString());
+        assertEquals("result.§es⊆stream1.§ts", lvResult.toString());
         // result.§xs⊆0:list.§xs, result.§xs⊆stream2.§xs dropped
 
-        assertEquals("[-] --> method1.§m←0:list.§m,method1.§xs⊆0:list.§xs", mlv1.toString());
+        assertEquals("[-] --> method1.§es⊆0:list.§es,method1.§m←0:list.§m", mlv1.toString());
 
         MethodInfo method2 = C.findUniqueMethod("method2", 1);
         MethodLinkedVariables mlv2 = method2.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method2));
-        assertEquals("[-] --> method2.§m←0:list.§m,method2.§xs⊆0:list.§xs", mlv2.toString());
+        assertEquals("[-] --> method2.§es⊆0:list.§es,method2.§m←0:list.§m", mlv2.toString());
 
         MethodInfo method3 = C.findUniqueMethod("method3", 1);
         {
@@ -109,13 +109,13 @@ public class TestStream extends CommonTest {
         VariableData vd30 = VariableDataImpl.of(method3.methodBody().statements().getFirst());
         VariableInfo viRes = vd30.variableInfo("res");
         Links lvRes = viRes.linkedVariablesOrEmpty();
-        assertEquals("res.§xs⊆0:list.§xs", lvRes.toString());
+        assertEquals("res.§es⊆0:list.§es", lvRes.toString());
 
-        assertEquals("[-] --> method3.§m←0:list.§m,method3.§xs⊆0:list.§xs", mlv3.toString());
+        assertEquals("[-] --> method3.§es⊆0:list.§es,method3.§m←0:list.§m", mlv3.toString());
 
         MethodInfo method = C.findUniqueMethod("method", 1);
         MethodLinkedVariables mlv = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
-        assertEquals("[-] --> method.§m←0:list.§m,method.§xs⊆0:list.§xs", mlv.toString());
+        assertEquals("[-] --> method.§es⊆0:list.§es,method.§m←0:list.§m", mlv.toString());
 
         int propertiesChanged = tlc.propertiesChanged();
         // was 16: variablesLinkedToObject writes no longer count as property changes (they land on the freshly
@@ -198,20 +198,20 @@ public class TestStream extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(method1.methodBody().statements().getFirst());
         VariableInfo viStream10 = vd0.variableInfo("stream1");
         Links lvStream10 = viStream10.linkedVariablesOrEmpty();
-        assertEquals("stream1.§xss⊆0:list.§xss", lvStream10.toString());
+        assertEquals("stream1.§tss⊆0:list.§ess", lvStream10.toString());
 
         VariableData vd1 = VariableDataImpl.of(method1.methodBody().statements().get(1));
         VariableInfo viStream21 = vd1.variableInfo("stream2");
         Links lvStream21 = viStream21.linkedVariablesOrEmpty();
-        assertEquals("stream2.§xs∈0:list.§xss,stream2.§xs∈stream1.§xss", lvStream21.toString());
+        assertEquals("stream2.§ts∈0:list.§ess,stream2.§ts∈stream1.§tss", lvStream21.toString());
 
         VariableData vd2 = VariableDataImpl.of(method1.methodBody().statements().get(2));
         VariableInfo viResult = vd2.variableInfo("result");
         Links lvResult = viResult.linkedVariablesOrEmpty();
-        assertEquals("result.§xs≤0:list.§xss,result.§xs⊆stream2.§xs,result.§xs≤stream1.§xss",
+        assertEquals("result.§es≤0:list.§ess,result.§es⊆stream2.§ts,result.§es≤stream1.§tss",
                 lvResult.toString());
 
-        assertEquals("[-] --> method1.§xs≤0:list.§xss", mlv1.toString());
+        assertEquals("[-] --> method1.§es≤0:list.§ess", mlv1.toString());
 
         MethodInfo method3 = C.findUniqueMethod("method3", 1);
         MethodLinkedVariables mlv3 = method3.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method3));
@@ -219,13 +219,13 @@ public class TestStream extends CommonTest {
         VariableData vd30 = VariableDataImpl.of(method3.methodBody().statements().getFirst());
         VariableInfo vi3Stream = vd30.variableInfo("stream");
         Links lv3Stream = vi3Stream.linkedVariablesOrEmpty();
-        assertEquals("stream.§xs∈0:list.§xss", lv3Stream.toString());
-        assertEquals("[-] --> method3.§xs≤0:list.§xss", mlv3.toString());
+        assertEquals("stream.§ts∈0:list.§ess", lv3Stream.toString());
+        assertEquals("[-] --> method3.§es≤0:list.§ess", mlv3.toString());
 
         MethodInfo method = C.findUniqueMethod("method", 1);
         MethodLinkedVariables mlv = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
 
-        assertEquals("[-] --> method.§xs≤0:list.§xss", mlv.toString());
+        assertEquals("[-] --> method.§es≤0:list.§ess", mlv.toString());
     }
 
     @Language("java")
@@ -269,25 +269,25 @@ public class TestStream extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(method1.methodBody().statements().getFirst());
         VariableInfo viStream10 = vd0.variableInfo("stream1");
         Links lvStream10 = viStream10.linkedVariablesOrEmpty();
-        assertEquals("stream1.§xs⊆0:list.§xs", lvStream10.toString());
+        assertEquals("stream1.§ts⊆0:list.§es", lvStream10.toString());
 
         VariableData vd1 = VariableDataImpl.of(method1.methodBody().statements().get(1));
         VariableInfo viStream21 = vd1.variableInfo("stream2");
         Links lvStream21 = viStream21.linkedVariablesOrEmpty();
         // wrapping in R is invisible
-        assertEquals("stream2.§xs⊆0:list.§xs,stream2.§xs←stream1.§xs", lvStream21.toString());
+        assertEquals("stream2.§ts⊆0:list.§es,stream2.§ts←stream1.§ts", lvStream21.toString());
 
         VariableData vd2 = VariableDataImpl.of(method1.methodBody().statements().get(2));
         VariableInfo viResult = vd2.variableInfo("result");
         Links lvResult = viResult.linkedVariablesOrEmpty();
-        assertEquals("result.§xs⊆stream1.§xs", lvResult.toString());
+        assertEquals("result.§es⊆stream1.§ts", lvResult.toString());
         // result.§xs⊆0:list.§xs, result.§xs⊆stream2.§xs dropped
 
-        assertEquals("[-] --> method1.§m←0:list.§m,method1.§xs⊆0:list.§xs", mlv1.toString());
+        assertEquals("[-] --> method1.§es⊆0:list.§es,method1.§m←0:list.§m", mlv1.toString());
 
         MethodInfo method = C.findUniqueMethod("method", 1);
         MethodLinkedVariables mlv = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
-        assertEquals("[-] --> method.§m←0:list.§m,method.§xs⊆0:list.§xs", mlv.toString());
+        assertEquals("[-] --> method.§es⊆0:list.§es,method.§m←0:list.§m", mlv.toString());
     }
 
 
@@ -322,7 +322,7 @@ public class TestStream extends CommonTest {
 
         MethodInfo wrap = C.findUniqueMethod("wrap", 1);
         MethodLinkedVariables mlvWrap = wrap.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(wrap));
-        assertEquals("[-] --> wrap.§$s≥0:y", mlvWrap.toString());
+        assertEquals("[-] --> wrap.§es≥0:y", mlvWrap.toString());
 
         MethodInfo method1 = C.findUniqueMethod("method1", 1);
         MethodLinkedVariables mlv1 = method1.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method1));
@@ -330,7 +330,7 @@ public class TestStream extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(method1.methodBody().statements().getFirst());
         VariableInfo viStream10 = vd0.variableInfo("stream1");
         Links lvStream10 = viStream10.linkedVariablesOrEmpty();
-        assertEquals("stream1.§xs⊆0:list.§xs", lvStream10.toString()); // stream1.§xs≤0:list dropped
+        assertEquals("stream1.§ts⊆0:list.§es", lvStream10.toString()); // stream1.§xs≤0:list dropped
 
         VariableData vd1 = VariableDataImpl.of(method1.methodBody().statements().get(1));
         VariableInfo viStream21 = vd1.variableInfo("stream2");
@@ -341,25 +341,25 @@ public class TestStream extends CommonTest {
 
         Links lvStream21 = viStream21.linkedVariablesOrEmpty();
         // wrapping in another list is visible!
-        assertEquals("stream2.§xss∩0:list.§xs,stream2.§xss≥stream1.§xs", lvStream21.toString());
+        assertEquals("stream2.§tss∩0:list.§es,stream2.§tss≥stream1.§ts", lvStream21.toString());
 
         VariableData vd2 = VariableDataImpl.of(method1.methodBody().statements().get(2));
         VariableInfo viResult = vd2.variableInfo("result");
         Links lvResult = viResult.linkedVariablesOrEmpty();
-        assertEquals("result.§xss∩0:list.§xs,result.§xss∩stream1.§xs,result.§xss⊆stream2.§xss", lvResult.toString());
+        assertEquals("result.§ess∩0:list.§es,result.§ess∩stream1.§ts,result.§ess⊆stream2.§tss", lvResult.toString());
         // result.§xss⊆stream2.§xss kept: redundancy is per nature group (RedundantLinks)
 
         VariableInfo viStream22 = vd2.variableInfo("stream2");
         Links lvStream22 = viStream22.linkedVariablesOrEmpty();
         // wrapping in another list is visible!
-        assertEquals("stream2.§xss∩0:list.§xs,stream2.§xss⊇result.§xss,stream2.§xss≥stream1.§xs", lvStream22.toString());
+        assertEquals("stream2.§tss∩0:list.§es,stream2.§tss⊇result.§ess,stream2.§tss≥stream1.§ts", lvStream22.toString());
         // stream2.§xss⊇result.§xss dropped
 
-        assertEquals("[-] --> method1.§xss∩0:list.§xs", mlv1.toString());
+        assertEquals("[-] --> method1.§ess∩0:list.§es", mlv1.toString());
 
         MethodInfo method = C.findUniqueMethod("method", 1);
         MethodLinkedVariables mlv = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
-        assertEquals("[-] --> method.§xss∩0:list.§xs", mlv.toString());
+        assertEquals("[-] --> method.§ess∩0:list.§es", mlv.toString());
     }
 
     @Language("java")
@@ -402,10 +402,10 @@ public class TestStream extends CommonTest {
         assertEquals("java.util.AbstractMap.SimpleEntry.<init>(Object,Object)", constructor1.fullyQualifiedName());
         MethodLinkedVariables tlvConstructor1 = constructor1.analysis().getOrNull(METHOD_LINKS,
                 MethodLinkedVariablesImpl.class);
-        assertEquals("[0:key→this*.§kv.§k, 1:value→this*.§kv.§v] --> -", tlvConstructor1.toString());
+        assertEquals("[0:key→this*.§<$$>.§$, 1:value→this*.§<$$>.§$~2] --> -", tlvConstructor1.toString());
 
         MethodLinkedVariables tlvSwap = swap.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[-] --> swap.§yx.§x≡0:entry.§xy.§x,swap.§yx.§y≡0:entry.§xy.§y,swap.§yx~0:entry.§xy",
+        assertEquals("[-] --> swap.§<$$>~0:entry.§<$$>,swap.§<$$>.§$≡0:entry.§<$$>.§y,swap.§<$$>.§$~2≡0:entry.§<$$>.§x",
                 tlvSwap.toString());
 
         // start reverse
@@ -414,7 +414,7 @@ public class TestStream extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(reverse.methodBody().statements().getFirst());
         VariableInfo viEntries0 = vd0.variableInfo("entries");
         Links tlvEntries0 = viEntries0.linkedVariablesOrEmpty();
-        assertEquals("entries.§m≡0:map.§m,entries.§xys⊆0:map.§xys", tlvEntries0.toString());
+        assertEquals("entries.§e<$$>s⊆0:map.§<$$>s,entries.§m≡0:map.§m", tlvEntries0.toString());
 
         Statement reverse1 = reverse.methodBody().statements().get(1);
         VariableData vd1 = VariableDataImpl.of(reverse1);
@@ -427,12 +427,12 @@ public class TestStream extends CommonTest {
                 nice(tlvMcReverse1.map()));
 
         Links tlvStream1 = viStream1.linkedVariablesOrEmpty();
-        assertEquals("stream1.§xys⊆entries.§xys", tlvStream1.toString()); // stream1.§xys⊆0:map.§xys dropped
+        assertEquals("stream1.§t<$$>s⊆entries.§e<$$>s", tlvStream1.toString()); // stream1.§xys⊆0:map.§xys dropped
 
         TypeInfo stream = javaInspector.compiledTypesManager().typeIfLoaded(Stream.class);
         MethodInfo map = stream.findUniqueMethod("map", 1);
         MethodLinkedVariables tlvMap = map.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(map));
-        assertEquals("[-] --> map.§rs⊆Λ0:function", tlvMap.toString());
+        assertEquals("[-] --> map.§ts⊆Λ0:function", tlvMap.toString());
 
         // method reference this::swap
         Statement reverse2 = reverse.methodBody().statements().get(2);
@@ -440,10 +440,7 @@ public class TestStream extends CommonTest {
         VariableInfo viStream2 = vd2.variableInfo("stream2");
         Links tlvStream2 = viStream2.linkedVariablesOrEmpty();
         assertEquals("""
-                stream2.§yxs~entries.§xys,stream2.§yxs≥stream1.§xys[-1],stream2.§yxs≥stream1.§xys[-2],\
-                stream2.§yxs[-1]≤0:map.§xys,stream2.§yxs[-1]≤entries.§xys,stream2.§yxs[-1]≤stream1.§xys,\
-                stream2.§yxs[-1]≡stream1.§xys[-2],stream2.§yxs[-2]≤0:map.§xys,stream2.§yxs[-2]≤entries.§xys,\
-                stream2.§yxs[-2]≤stream1.§xys,stream2.§yxs[-2]≡stream1.§xys[-1]\
+                stream2.§t<$$>s~entries.§e<$$>s,stream2.§t<$$>s≥stream1.§t<$$>s[-1],stream2.§t<$$>s≥stream1.§t<$$>s[-2],stream2.§t<$$>s[-1]≤0:map.§<$$>s,stream2.§t<$$>s[-1]≤entries.§e<$$>s,stream2.§t<$$>s[-1]≤stream1.§t<$$>s,stream2.§t<$$>s[-1]≡stream1.§t<$$>s[-2],stream2.§t<$$>s[-2]≤0:map.§<$$>s,stream2.§t<$$>s[-2]≤entries.§e<$$>s,stream2.§t<$$>s[-2]≤stream1.§t<$$>s,stream2.§t<$$>s[-2]≡stream1.§t<$$>s[-1]\
                 """, tlvStream2.toString()); // stream2.§yxs~0:map.§xys, stream2.§yxs~stream1.§xys  dropped
 
         // link(0) is now the whole-face 'stream2.§yxs~entries.§xys' (index drift after the string re-pin;
@@ -463,7 +460,7 @@ public class TestStream extends CommonTest {
                 """, tlvMcReverse2.toString());
 
         MethodLinkedVariables mlvReverse = reverse.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[-] --> reverse.§yxs~0:map.§xys,reverse.§yxs[-1]≤0:map.§xys,reverse.§yxs[-2]≤0:map.§xys",
+        assertEquals("[-] --> reverse.§t<$$>s~0:map.§<$$>s,reverse.§t<$$>s[-1]≤0:map.§<$$>s,reverse.§t<$$>s[-2]≤0:map.§<$$>s",
                 mlvReverse.toString());
     }
 }

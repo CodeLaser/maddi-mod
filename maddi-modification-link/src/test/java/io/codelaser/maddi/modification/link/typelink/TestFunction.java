@@ -52,14 +52,14 @@ public class TestFunction extends CommonTest {
         MethodInfo map = optional.findUniqueMethod("map", 1);
         MethodLinkedVariables tlvMap = map.analysis().getOrNull(METHOD_LINKS,
                 MethodLinkedVariablesImpl.class);
-        assertEquals("[-] --> map.§u⊆Λ0:mapper", tlvMap.toString());
+        assertEquals("[-] --> map.§t⊆Λ0:mapper", tlvMap.toString());
 
         VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo viX0 = vd0.variableInfo("optX");
         Links tlvX = viX0.linkedVariablesOrEmpty();
-        assertEquals("optX.§x∈0:optional.§xs", tlvX.toString());
+        assertEquals("optX.§t∈0:optional.§ts", tlvX.toString());
 
-        assertEquals("[-] --> method∈0:optional.§xs",
+        assertEquals("[-] --> method∈0:optional.§ts",
                 method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class).toString());
     }
 
@@ -96,9 +96,9 @@ public class TestFunction extends CommonTest {
         VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo viX0 = vd0.variableInfo("optXY");
         Links tlvX = viX0.linkedVariablesOrEmpty();
-        assertEquals("optXY.§xy∈0:optional.§xys", tlvX.toString());
+        assertEquals("optXY.§t<$$>∈0:optional.§t<$$>s", tlvX.toString());
 
-        assertEquals("[-] --> method∈0:optional.§xys",
+        assertEquals("[-] --> method∈0:optional.§t<$$>s",
                 method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class).toString());
     }
 }

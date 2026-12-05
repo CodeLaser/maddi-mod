@@ -63,18 +63,18 @@ public class TestForEach extends CommonTest {
         Links tlvT1 = t1.linkedVariablesOrEmpty();
         // IMPORTANT: list should not be modified, thanks to keeping track of the cause of the modification
         // The iterator is independent unless remove() is used.
-        assertEquals("t∈0:list.§ts", tlvT1.toString());
+        assertEquals("t∈0:list.§es", tlvT1.toString());
 
         VariableInfo list1 = vd1.variableInfo(list, Stage.EVALUATION);
         Links lvList1 = list1.linkedVariablesOrEmpty();
-        assertEquals("0:list.§ts∋t", lvList1.toString());
+        assertEquals("0:list.§es∋t", lvList1.toString());
         assertTrue(list1.isUnmodified());
 
         Statement append = forEach.block().statements().getFirst();
         VariableData vd100 = VariableDataImpl.of(append);
         VariableInfo t100 = vd100.variableInfo("t");
         Links tlvT100 = t100.linkedVariablesOrEmpty();
-        assertEquals("t∈0:list.§ts", tlvT100.toString());
+        assertEquals("t∈0:list.§es", tlvT100.toString());
     }
 
 
@@ -116,13 +116,13 @@ public class TestForEach extends CommonTest {
         VariableData vd2 = VariableDataImpl.of(forEach);
         VariableInfo ii2 = vd2.variableInfoContainerOrNull("ii").best(Stage.EVALUATION);
         Links tlvT2E = ii2.linkedVariablesOrEmpty();
-        assertEquals("ii∈iis.§$s", tlvT2E.toString());
+        assertEquals("ii∈iis.§es", tlvT2E.toString());
 
         Statement call2 = forEach.block().statements().getFirst();
         VariableData vd200 = VariableDataImpl.of(call2);
         VariableInfo ii200 = vd200.variableInfo("ii");
         Links tlvII200 = ii200.linkedVariablesOrEmpty();
-        assertEquals("ii∈iis.§$s", tlvII200.toString(), "Should have been inherited from previous");
+        assertEquals("ii∈iis.§es", tlvII200.toString(), "Should have been inherited from previous");
         MethodCall methodCall = (MethodCall) call2.expression();
 
         // test writeMethodCall

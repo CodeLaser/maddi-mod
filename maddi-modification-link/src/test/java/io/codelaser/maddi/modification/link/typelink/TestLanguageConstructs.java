@@ -127,7 +127,7 @@ public class TestLanguageConstructs extends CommonTest {
                     List<X> m(List<X> in) { List<X> out = new ArrayList<>(); in.forEach(out::add); return out; }
                 }
                 """;
-        assertEquals("[-] --> m.§es~0:in.§xs", link("a.b.C", src, "m"));
+        assertEquals("[-] --> m.§es~0:in.§es", link("a.b.C", src, "m"));
     }
 
     @DisplayName("labeled break, nested array iteration and array access linking")
@@ -154,7 +154,7 @@ public class TestLanguageConstructs extends CommonTest {
                 public class Coll<X> { X m(List<X> list) { for (X x : list) { return x; } return null; } }
                 """;
         // for-each over a Collection: the loop variable links to the collection's hidden content
-        assertEquals("[0:list.§xs∋$_ce2] --> m∩$_ce2,m←$_ce2,m∈0:list.§xs", link("a.b.Coll", coll, "m"));
+        assertEquals("[0:list.§es∋$_ce2] --> m∩$_ce2,m←$_ce2,m∈0:list.§es", link("a.b.Coll", coll, "m"));
 
         @Language("java") String arr = """
                 package a.b;
@@ -173,7 +173,7 @@ public class TestLanguageConstructs extends CommonTest {
                 import java.util.List;
                 public class C<X> { X m(List<? extends X> list) { return list.get(0); } }
                 """;
-        assertEquals("[-] --> m∈0:list.§xs", link("a.b.C", src, "m"));
+        assertEquals("[-] --> m∈0:list.§es", link("a.b.C", src, "m"));
     }
 
     @DisplayName("wildcard ? super X: add(x) puts x into the list's hidden content and modifies the list")
@@ -184,7 +184,7 @@ public class TestLanguageConstructs extends CommonTest {
                 import java.util.List;
                 public class C<X> { void m(List<? super X> list, X x) { list.add(x); } }
                 """;
-        assertEquals("[0:list*.§xs∋1:x, 1:x∈0:list*.§xs] --> -", link("a.b.C", src, "m"));
+        assertEquals("[0:list*.§es∋1:x, 1:x∈0:list*.§es] --> -", link("a.b.C", src, "m"));
     }
 
     @DisplayName("switch type pattern (case String s) links through the arms")

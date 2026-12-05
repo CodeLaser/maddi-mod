@@ -344,7 +344,7 @@ public class TestVirtualFieldComputer extends CommonTest {
 
         FieldReference fr = runtime.newFieldReference(vfMap.hiddenContent());
         Variable translated = vfTmMapTE.formalToConcrete().translateVariableRecursively(fr);
-        assertEquals("this.§$es", translated.toString());
+        assertEquals("this.§<$$>s", translated.toString());
     }
 
 

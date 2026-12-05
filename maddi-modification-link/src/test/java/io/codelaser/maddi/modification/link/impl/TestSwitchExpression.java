@@ -87,7 +87,7 @@ public class TestSwitchExpression extends CommonTest {
         // was '0:list3, this, this.ints, this.list1, this.list2': only ints.add(t) modifies, see test1
         assertEquals("this, this.ints", mlv.sortedModifiedString());
         assertEquals("""
-                [-, 1:t∈this.ints*.§ts] --> method←$_ce5,method←this*.list1,method←this*.list2,method←0:list3\
+                [-, 1:t∈this.ints*.§es] --> method←$_ce5,method←this*.list1,method←this*.list2,method←0:list3\
                 """, mlv.toString());
     }
 
@@ -128,7 +128,7 @@ public class TestSwitchExpression extends CommonTest {
         // was '0:list3, this, this.ints, this.list1, this.list2': only ints.add(t) modifies, see test1
         assertEquals("this, this.ints", mlv.sortedModifiedString());
         assertEquals("""
-                [-, 1:t∈this.ints*.§ts] --> method←$_ce3,method←this*.list1,method←this*.list2,method←0:list3\
+                [-, 1:t∈this.ints*.§es] --> method←$_ce3,method←this*.list1,method←this*.list2,method←0:list3\
                 """, mlv.toString());
     }
 

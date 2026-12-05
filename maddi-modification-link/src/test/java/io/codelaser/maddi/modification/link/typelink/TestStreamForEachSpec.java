@@ -90,21 +90,21 @@ public class TestStreamForEachSpec extends CommonTest {
     @DisplayName("forEach(field::add): elements flow into the field's collection; the field is modified")
     @Test
     public void feedField() {
-        assertEquals("[0:list.§xs~this.field*.§es] --> -", link("feedField"));
+        assertEquals("[0:list.§es~this.field*.§es] --> -", link("feedField"));
         assertEquals("this.field", modified("feedField"));
     }
 
     @DisplayName("forEach(target::add) on a parameter: elements flow into the target; the target is modified")
     @Test
     public void feedParam() {
-        assertEquals("[0:list.§xs~1:target*.§es, 1:target*.§es~0:list.§xs] --> -", link("feedParam"));
+        assertEquals("[0:list.§es~1:target*.§es, 1:target*.§es~0:list.§es] --> -", link("feedParam"));
         assertEquals("a.b.C.feedParam(java.util.List,java.util.List):1:target", modified("feedParam"));
     }
 
     @DisplayName("forEach(anonymous Consumer): same as the method reference, target modified")
     @Test
     public void feedAnon() {
-        assertEquals("[0:list.§xs~1:target*.§xs, 1:target*.§xs~0:list.§xs] --> -", link("feedAnon"));
+        assertEquals("[0:list.§es~1:target*.§es, 1:target*.§es~0:list.§es] --> -", link("feedAnon"));
         assertEquals("a.b.C.feedAnon(java.util.List,java.util.List):1:target", modified("feedAnon"));
     }
 
@@ -121,7 +121,7 @@ public class TestStreamForEachSpec extends CommonTest {
     @Test
     public void feedLambda() {
         // the lambda's own (void) SAM return variable no longer leaks into the modified set
-        assertEquals("[0:list.§xs~1:target*.§xs, 1:target*.§xs~0:list.§xs] --> -", link("feedLambda"));
+        assertEquals("[0:list.§es~1:target*.§es, 1:target*.§es~0:list.§es] --> -", link("feedLambda"));
         assertEquals("a.b.C.feedLambda(java.util.List,java.util.List):1:target", modified("feedLambda"));
     }
 
@@ -148,7 +148,7 @@ public class TestStreamForEachSpec extends CommonTest {
                  + "terminal .toList() (the object sub-expression's side effects are carried forward)")
     @Test
     public void peek() {
-        assertEquals("[0:list.§xs~1:target*.§es, 1:target*.§es~0:list.§xs] --> -", link("peek"));
+        assertEquals("[0:list.§es~1:target*.§es, 1:target*.§es~0:list.§es] --> -", link("peek"));
         assertEquals("a.b.C.peek(java.util.List,java.util.List):1:target", modified("peek"));
     }
 

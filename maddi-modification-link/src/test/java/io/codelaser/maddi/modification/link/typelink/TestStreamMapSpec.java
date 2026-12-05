@@ -138,9 +138,9 @@ public class TestStreamMapSpec extends CommonTest {
     public void functionRelationships() {
         assertEquals("[-] --> identity←0:y", mlv("identity"));           // Y -> Y            : return is the argument
         assertEquals("[-] --> wrap.v←0:y", mlv("wrap"));                 // Y -> R<Y>         : field holds the argument
-        assertEquals("[-] --> wrapList.§$s≥0:y", mlv("wrapList"));       // Y -> List<R<Y>>   : content contains the argument
+        assertEquals("[-] --> wrapList.§es≥0:y", mlv("wrapList"));       // Y -> List<R<Y>>   : content contains the argument
         assertEquals("[-] --> first∈0:ys,first←0:ys[0]", mlv("first"));  // Y[] -> Y          : an element of the array
-        assertEquals("[-] --> firstOf∈0:l.§ys", mlv("firstOf"));         // List<Y> -> Y      : an element of the collection
+        assertEquals("[-] --> firstOf∈0:l.§es", mlv("firstOf"));         // List<Y> -> Y      : an element of the collection
         assertEquals("[-] --> -", mlv("toStr"));                         // Y -> String       : unrelated (fresh)
         assertEquals("[-] --> -", mlv("constString"));                   // Y -> String       : constant, unrelated
     }
@@ -148,7 +148,7 @@ public class TestStreamMapSpec extends CommonTest {
     @DisplayName("Stream.map's own summary: the result's elements come from the applied function")
     @Test
     public void streamMapOwnSummary() {
-        assertEquals("[-] --> map.§rs⊆Λ0:function", mlv("Stream.map"));
+        assertEquals("[-] --> map.§ts⊆Λ0:function", mlv("Stream.map"));
     }
 
     // ---- relatedness axis ---------------------------------------------------------------------------------
@@ -156,20 +156,20 @@ public class TestStreamMapSpec extends CommonTest {
     @DisplayName("identity (Y->Y): result shares elements with the source (⊆)")
     @Test
     public void identity() {
-        assertEquals("[-] --> mapIdentityMR.§m←0:list.§m,mapIdentityMR.§xs⊆0:list.§xs", mlv("mapIdentityMR"));
-        assertEquals("[-] --> mapIdentityLambda.§m←0:list.§m,mapIdentityLambda.§xs⊆0:list.§xs", mlv("mapIdentityLambda"));
+        assertEquals("[-] --> mapIdentityMR.§es⊆0:list.§es,mapIdentityMR.§m←0:list.§m", mlv("mapIdentityMR"));
+        assertEquals("[-] --> mapIdentityLambda.§es⊆0:list.§es,mapIdentityLambda.§m←0:list.§m", mlv("mapIdentityLambda"));
     }
 
     @DisplayName("transparent wrap (Y->R<Y>, same dimension): the wrapping is invisible, still ⊆")
     @Test
     public void transparentWrap() {
-        assertEquals("[-] --> mapWrap.§m←0:list.§m,mapWrap.§xs⊆0:list.§xs", mlv("mapWrap"));
+        assertEquals("[-] --> mapWrap.§es⊆0:list.§es,mapWrap.§m←0:list.§m", mlv("mapWrap"));
     }
 
     @DisplayName("dimension-adding wrap (Y->List<R<Y>>): a level is added, only object graphs overlap (∩)")
     @Test
     public void dimensionAddingWrap() {
-        assertEquals("[-] --> mapWrapList.§xss∩0:list.§xs", mlv("mapWrapList"));
+        assertEquals("[-] --> mapWrapList.§ess∩0:list.§es", mlv("mapWrapList"));
     }
 
     @DisplayName("unrelated (Y->String): X and Y are unrelated, so there is NO link")
@@ -185,15 +185,15 @@ public class TestStreamMapSpec extends CommonTest {
     @DisplayName("extract from an array element (Y[]->Y): result is inside the source's object graph (≤)")
     @Test
     public void extractFromArray() {
-        assertEquals("[-] --> mapFirstArrayMR.§xs≤0:list.§xss", mlv("mapFirstArrayMR"));
-        assertEquals("[-] --> mapFirstArrayLambda.§xs≤0:list.§xss", mlv("mapFirstArrayLambda"));
+        assertEquals("[-] --> mapFirstArrayMR.§es≤0:list.§ess", mlv("mapFirstArrayMR"));
+        assertEquals("[-] --> mapFirstArrayLambda.§es≤0:list.§ess", mlv("mapFirstArrayLambda"));
     }
 
     @DisplayName("extract from a collection element (List<Y>->Y): result is inside the source's object graph (≤)")
     @Test
     public void extractFromCollection() {
-        assertEquals("[-] --> mapFirstCollMR.§xs≤0:list.§xss", mlv("mapFirstCollMR"));
-        assertEquals("[-] --> mapFirstCollLambda.§xs≤0:list.§xss", mlv("mapFirstCollLambda"));
+        assertEquals("[-] --> mapFirstCollMR.§es≤0:list.§ess", mlv("mapFirstCollMR"));
+        assertEquals("[-] --> mapFirstCollLambda.§es≤0:list.§ess", mlv("mapFirstCollLambda"));
     }
 
     // ---- more receiver / function shapes ----------------------------------------------------------------
@@ -201,45 +201,45 @@ public class TestStreamMapSpec extends CommonTest {
     @DisplayName("record-component accessor (P<X> -> X): result shares elements with the source")
     @Test
     public void accessor() {
-        assertEquals("[-] --> mapAccessorMR.§m←0:list.§m,mapAccessorMR.§xs⊆0:list.§xs", mlv("mapAccessorMR"));
-        assertEquals("[-] --> mapAccessorLambda.§m←0:list.§m,mapAccessorLambda.§xs⊆0:list.§xs", mlv("mapAccessorLambda"));
+        assertEquals("[-] --> mapAccessorMR.§es⊆0:list.§es,mapAccessorMR.§m←0:list.§m", mlv("mapAccessorMR"));
+        assertEquals("[-] --> mapAccessorLambda.§es⊆0:list.§es,mapAccessorLambda.§m←0:list.§m", mlv("mapAccessorLambda"));
     }
 
     @DisplayName("array-typed source, identity (X[]->X[]): elements (arrays) shared, one dimension up")
     @Test
     public void arrayTypedSourceIdentity() {
-        assertEquals("[-] --> mapArrayIdentity.§m←0:list.§m,mapArrayIdentity.§xss⊆0:list.§xss", mlv("mapArrayIdentity"));
+        assertEquals("[-] --> mapArrayIdentity.§ess⊆0:list.§ess,mapArrayIdentity.§m←0:list.§m", mlv("mapArrayIdentity"));
     }
 
     @DisplayName("chained map.map (identity then wrap): the whole chain is transparent, still ⊆")
     @Test
     public void chainedMap() {
-        assertEquals("[-] --> mapChained.§m←0:list.§m,mapChained.§xs⊆0:list.§xs", mlv("mapChained"));
+        assertEquals("[-] --> mapChained.§es⊆0:list.§es,mapChained.§m←0:list.§m", mlv("mapChained"));
     }
 
     @DisplayName("Optional.map (single element): the wrapped content links from the source's content")
     @Test
     public void optionalMap() {
-        assertEquals("[-] --> optionalMap.§x←0:opt.§x", mlv("optionalMap"));
+        assertEquals("[-] --> optionalMap.§t←0:opt.§t", mlv("optionalMap"));
     }
 
     @DisplayName("static method reference (own): behaves like the instance-method / lambda equivalents")
     @Test
     public void staticMethodReference() {
-        assertEquals("[-] --> mapStaticIdentity.§m←0:list.§m,mapStaticIdentity.§xs⊆0:list.§xs", mlv("mapStaticIdentity"));
-        assertEquals("[-] --> mapStaticWrap.§m←0:list.§m,mapStaticWrap.§xs⊆0:list.§xs", mlv("mapStaticWrap"));
+        assertEquals("[-] --> mapStaticIdentity.§es⊆0:list.§es,mapStaticIdentity.§m←0:list.§m", mlv("mapStaticIdentity"));
+        assertEquals("[-] --> mapStaticWrap.§es⊆0:list.§es,mapStaticWrap.§m←0:list.§m", mlv("mapStaticWrap"));
     }
 
     @DisplayName("constructor via lambda (x -> new R<>(x)): the wrapping is transparent, ⊆")
     @Test
     public void constructorViaLambda() {
-        assertEquals("[-] --> mapCtorLambda.§m←0:list.§m,mapCtorLambda.§xs⊆0:list.§xs", mlv("mapCtorLambda"));
+        assertEquals("[-] --> mapCtorLambda.§es⊆0:list.§es,mapCtorLambda.§m←0:list.§m", mlv("mapCtorLambda"));
     }
 
     @DisplayName("unbound instance method reference (List::getFirst) is lifted like the equivalent lambda")
     @Test
     public void unboundMethodReference() {
-        assertEquals("[-] --> mapUnboundGetFirst.§xs≤0:list.§xss", mlv("mapUnboundGetFirst"));
+        assertEquals("[-] --> mapUnboundGetFirst.§es≤0:list.§ess", mlv("mapUnboundGetFirst"));
     }
 
     /*
@@ -252,8 +252,8 @@ public class TestStreamMapSpec extends CommonTest {
     public void unboundAccessorIsNotIdentity() {
         // #138: a field of the element lifts to '≤', the result's elements are in the object graph of the source's
         // (it was '∩', #92's overlap), for the lambda and the method reference alike
-        assertEquals("[-] --> mapCustomerLambda.§$s≤0:orders.§$s", mlv("mapCustomerLambda"));
-        assertEquals("[-] --> mapCustomerMR.§$s≤0:orders.§$s", mlv("mapCustomerMR"));
+        assertEquals("[-] --> mapCustomerLambda.§es≤0:orders.§es", mlv("mapCustomerLambda"));
+        assertEquals("[-] --> mapCustomerMR.§es≤0:orders.§es", mlv("mapCustomerMR"));
     }
 
     // ---- known gaps (to fix) ----------------------------------------------------------------------------
@@ -263,7 +263,7 @@ public class TestStreamMapSpec extends CommonTest {
     public void constructorReference() {
         // the SAM's return value is the new object; the constructor's 'param → this.field' relationship is
         // re-homed onto that return value, so R::new behaves like this::wrap / x -> new R<>(x)
-        assertEquals("[-] --> mapCtorRef.§m←0:list.§m,mapCtorRef.§xs⊆0:list.§xs", mlv("mapCtorRef"));
+        assertEquals("[-] --> mapCtorRef.§es⊆0:list.§es,mapCtorRef.§m←0:list.§m", mlv("mapCtorRef"));
     }
 
     @DisplayName("a JDK static method reference (String::valueOf) returns a fresh, unrelated value: no link")

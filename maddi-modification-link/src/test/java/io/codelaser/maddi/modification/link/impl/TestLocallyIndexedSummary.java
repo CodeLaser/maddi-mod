@@ -87,13 +87,13 @@ public class TestLocallyIndexedSummary extends CommonTest {
     public void postInc() {
         // #72 4a's loop fork makes 'index' non-constant: the element is a vertex of its own, and the lifted link
         // reads on the return value (without the fork: '[0:in.§$s∩postInc] --> -')
-        assertEquals("[-] --> postInc∩0:in.§$s  MOD[]", mlv("postInc"));
+        assertEquals("[-] --> postInc∩0:in.§es  MOD[]", mlv("postInc"));
     }
 
     @DisplayName("arr[i] = .. in a for loop: the parameter array shares the input's elements' content")
     @Test
     public void fill() {
-        assertEquals("[0:arr*∩1:in.§$s, 1:in.§$s∩0:arr*] --> -  MOD[a.b.C.fill(a.b.C.Entry[],java.util.List):0:arr]",
+        assertEquals("[0:arr*∩1:in.§es, 1:in.§es∩0:arr*] --> -  MOD[a.b.C.fill(a.b.C.Entry[],java.util.List):0:arr]",
                 mlv("fill"));
     }
 

@@ -128,14 +128,14 @@ public class TestKotlinLinkTypes extends CommonKotlinLinkTest {
     public void objectSingleton() {
         p.assertSameAsJava("register");
         String links = p.kotlinLinks("register");
-        assertTrue(links.matches("\\[0:s\\*∈.+\\.INSTANCE\\.all\\*\\.§\\$s] --> -"), links);
+        assertTrue(links.matches("\\[0:s\\*∈.+\\.INSTANCE\\.all\\*\\.§es] --> -"), links);
     }
 
     @Test
     public void loopAndTry() {
         p.assertSameAsJava("collect");
         p.assertSameAsJava("tryPick");
-        assertEquals("[-] --> collect.§$s~0:xs.§$s", p.kotlinLinks("collect"));
+        assertEquals("[-] --> collect.§es~0:xs.§es", p.kotlinLinks("collect"));
     }
 
     /*
@@ -166,6 +166,6 @@ public class TestKotlinLinkTypes extends CommonKotlinLinkTest {
     @Test
     public void sequenceFirst() {
         p.assertSameAsJava("seqFirst");
-        assertEquals("[-] --> seqFirst∈0:xs.§$s", p.kotlinLinks("seqFirst"));
+        assertEquals("[-] --> seqFirst∈0:xs.§es", p.kotlinLinks("seqFirst"));
     }
 }

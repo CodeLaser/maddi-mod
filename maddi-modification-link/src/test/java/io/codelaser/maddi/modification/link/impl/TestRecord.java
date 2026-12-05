@@ -48,12 +48,12 @@ public class TestRecord extends CommonTest {
 
         VariableData vd1 = VariableDataImpl.of(wrap1.methodBody().statements().get(1));
         VariableInfo viList = vd1.variableInfo("list");
-        assertEquals("list.§$s≥r.v,list.§$s≥0:y,list.§$s∋r", viList.linkedVariables().toString());
+        assertEquals("list.§es≥r.v,list.§es≥0:y,list.§es∋r", viList.linkedVariables().toString());
 
-        assertEquals("[-] --> wrap1.§$s≥0:y", mlvWrap1.toString());
+        assertEquals("[-] --> wrap1.§es≥0:y", mlvWrap1.toString());
 
         MethodInfo wrap = C.findUniqueMethod("wrap", 1);
         MethodLinkedVariables mlvWrap = wrap.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(wrap));
-        assertEquals("[-] --> wrap.§$s≥0:y", mlvWrap.toString());
+        assertEquals("[-] --> wrap.§es≥0:y", mlvWrap.toString());
     }
 }

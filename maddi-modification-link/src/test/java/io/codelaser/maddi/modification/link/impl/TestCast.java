@@ -58,12 +58,12 @@ public class TestCast extends CommonTest {
             Statement s1 = setAdd.methodBody().statements().get(1);
             VariableData vd1 = VariableDataImpl.of(s1);
             VariableInfo viObject1 = vd1.variableInfo(object);
-            assertEquals("0:object→set,0:object.§$s∋1:s,0:object.§$s→set.§$s,0:object.§m≡set.§m",
+            assertEquals("0:object→set,0:object.§$s∋1:s,0:object.§$s→set.§es,0:object.§m≡set.§m",
                     viObject1.linkedVariables().toString());
             assertTrue(viObject1.isModified());
         }
         assertTrue(object.isModified());
-        assertEquals("[0:object*.§$s∋1:s, 1:s∈0:object*.§$s] --> -", mlv.toString());
+        assertEquals("[0:object*.§$s∋1:s, 1:s∈0:object*.§es] --> -", mlv.toString());
     }
 
     @Language("java")
@@ -104,7 +104,7 @@ public class TestCast extends CommonTest {
             Statement s1 = setAdd.methodBody().statements().get(1);
             VariableData vd1 = VariableDataImpl.of(s1);
             VariableInfo vi1Set = vd1.variableInfo("set");
-            assertEquals("set.§$s≺0:r,set.§$s∋1:s,set.§$s←0:r.object.§$s,set.§m≡0:r.object.§m,set←0:r.object",
+            assertEquals("set.§es≺0:r,set.§es∋1:s,set.§es←0:r.object.§$s,set.§m≡0:r.object.§m,set←0:r.object",
                     vi1Set.linkedVariables().toString());
             assertTrue(vi1Set.isModified());
             VariableInfo vi1R = vd1.variableInfo(r);
@@ -112,6 +112,6 @@ public class TestCast extends CommonTest {
         }
         assertTrue(r.isModified());
         // old version of Util.isPartOf():[0:r.object≥1:s,0:r.object.§$s∋1:s, 1:s∈0:r.object.§$s] --> -
-        assertEquals("[0:r.object*.§$s∋1:s, 1:s≤0:r*,1:s∈0:r.object*.§$s] --> -", mlv.toString());
+        assertEquals("[0:r.object*.§es∋1:s, 1:s≤0:r*,1:s∈0:r.object*.§es] --> -", mlv.toString());
     }
 }

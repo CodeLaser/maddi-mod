@@ -83,8 +83,8 @@ public class TestKotlinLinkFields extends CommonKotlinLinkTest {
         p.assertSameAsJava("get");
         p.assertSameAsJava("add");
         p.assertSameAsJava("sub");
-        assertEquals("[0:s∈this.list*.§$s] --> -", p.kotlinLinks("add"));
-        assertEquals("[-] --> sub.§$s⊆this.list.§$s,sub.§m≡this.list.§m", p.kotlinLinks("sub"));
+        assertEquals("[0:s∈this.list*.§es] --> -", p.kotlinLinks("add"));
+        assertEquals("[-] --> sub.§es⊆this.list.§es,sub.§m≡this.list.§m", p.kotlinLinks("sub"));
     }
 
     @Test

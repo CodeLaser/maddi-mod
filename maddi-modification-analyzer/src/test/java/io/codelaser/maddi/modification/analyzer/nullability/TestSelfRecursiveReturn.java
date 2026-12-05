@@ -87,6 +87,6 @@ public class TestSelfRecursiveReturn extends NullabilityFixtures {
         MethodInfo get = parsed.findUniqueMethod("get", 2);
         String summary = String.valueOf(get.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                 MethodLinkedVariablesImpl.class));
-        assertTrue(summary.contains("0:entity∩this.entityMap*.§e$s[-2]"), summary);
+        assertTrue(summary.contains("0:entity∩this.entityMap*.§<$$>s[-2]"), summary);
     }
 }

@@ -106,7 +106,7 @@ public class TestList extends CommonTest {
 
         MethodInfo method = X.findUniqueMethod("method", 2);
         MethodLinkedVariables tlvMethod = method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[-, -] --> method←1:x*.§k", tlvMethod.toString());
+        assertEquals("[-, -] --> method←1:x*.§t", tlvMethod.toString());
     }
 
     @Language("java")
@@ -193,7 +193,7 @@ public class TestList extends CommonTest {
 
         MethodInfo method = X.findUniqueMethod("method", 3);
         MethodLinkedVariables tlvMethod = method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[-, -, -] --> method∈1:x*.§ks,method←2:k", tlvMethod.toString());
+        assertEquals("[-, -, -] --> method∈1:x*.§ts,method←2:k", tlvMethod.toString());
     }
 
     @Language("java")
@@ -262,7 +262,7 @@ public class TestList extends CommonTest {
 
         MethodInfo method = X.findUniqueMethod("method", 1);
         MethodLinkedVariables tlvMethod = method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[-] --> method.§k←0:x*.§k", tlvMethod.toString());
+        assertEquals("[-] --> method.§t←0:x*.§t", tlvMethod.toString());
     }
 
 
@@ -304,7 +304,7 @@ public class TestList extends CommonTest {
             VariableData vd2 = VariableDataImpl.of(callM2);
             VariableInfo removed = vd2.variableInfoContainerOrNull("removed").best(Stage.EVALUATION);
             Links tlvT1 = removed.linkedVariablesOrEmpty();
-            assertEquals("removed∈iis.§$s", tlvT1.toString());
+            assertEquals("removed∈iis.§es", tlvT1.toString());
         }
         {
             MethodInfo methodA = X.findUniqueMethod("methodA", 0);
@@ -348,7 +348,7 @@ public class TestList extends CommonTest {
 
         MethodInfo method1 = X.findUniqueMethod("method1", 1);
         MethodLinkedVariables mlv1 = method1.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method1));
-        assertEquals("[-] --> method1.§$s⊆0:in.§$s,method1.§m≡0:in.§m", mlv1.toString());
+        assertEquals("[-] --> method1.§es⊆0:in.§es,method1.§m≡0:in.§m", mlv1.toString());
 
         MethodInfo method2 = X.findUniqueMethod("method2", 1);
         ParameterInfo in = method2.parameters().getFirst();
@@ -358,22 +358,17 @@ public class TestList extends CommonTest {
         VariableInfo viIntermediate2 = vd2.variableInfo("intermediate2");
         // the 4th link is created by LinkGraph.makeComparableSub
         assertEquals("""
-                intermediate2←intermediate1,intermediate2.§$s⊆0:in.§$s,intermediate2.§$s←intermediate1.§$s,\
-                intermediate2.§m≡0:in.§m,intermediate2.§m≡intermediate1.§m\
+                intermediate2←intermediate1,intermediate2.§es⊆0:in.§es,intermediate2.§es←intermediate1.§es,intermediate2.§m≡0:in.§m,intermediate2.§m≡intermediate1.§m\
                 """, viIntermediate2.linkedVariables().toString());
         VariableInfo viIntermediate1 = vd2.variableInfo("intermediate1");
         assertEquals("""
-                intermediate1→intermediate2,intermediate1.§$s⊆0:in.§$s,\
-                intermediate1.§$s→intermediate2.§$s,\
-                intermediate1.§m≡0:in.§m,\
-                intermediate1.§m≡intermediate2.§m\
+                intermediate1→intermediate2,intermediate1.§es⊆0:in.§es,intermediate1.§es→intermediate2.§es,intermediate1.§m≡0:in.§m,intermediate1.§m≡intermediate2.§m\
                 """, viIntermediate1.linkedVariables().toString());
         VariableInfo viIn = vd2.variableInfo(in);
         assertEquals("""
-                0:in.§$s⊇intermediate1.§$s,0:in.§$s⊇intermediate2.§$s,\
-                0:in.§m≡intermediate1.§m\
+                0:in.§es⊇intermediate1.§es,0:in.§es⊇intermediate2.§es,0:in.§m≡intermediate1.§m\
                 """, viIn.linkedVariables().toString());
-        assertEquals("[-] --> method2.§$s⊆0:in.§$s,method2.§m≡0:in.§m", mlv2.toString());
+        assertEquals("[-] --> method2.§es⊆0:in.§es,method2.§m≡0:in.§m", mlv2.toString());
     }
 
 }

@@ -112,16 +112,15 @@ public class TestConsumers extends CommonTest {
         MethodInfo variableInfoStream2 = vd.findUniqueMethod("variableInfoStream2", 0);
         VariableData vd0 = VariableDataImpl.of(variableInfoStream2.methodBody().statements().getFirst());
         VariableInfo stream0 = vd0.variableInfo("stream");
-        assertEquals("stream.§$$s⊆this.map.§$$s", stream0.linkedVariables().toString());
+        assertEquals("stream.§t<$$>s⊆this.map.§<$$>s", stream0.linkedVariables().toString());
         VariableData vd1 = VariableDataImpl.of(variableInfoStream2.methodBody().statements().get(1));
         VariableInfo filtered1 = vd1.variableInfo("filtered");
-        assertEquals("filtered.§$$s∩0:e,filtered.§$$s⊆stream.§$$s", filtered1.linkedVariables().toString());
+        assertEquals("filtered.§t<$$>s∩0:e,filtered.§t<$$>s⊆stream.§t<$$>s", filtered1.linkedVariables().toString());
         // filtered.§$$s⊆this.map.§$$s,filtered.§$$s⊆stream.§$$s,filtered∩0:e would be without efficiency dropping
         VariableData vd2 = VariableDataImpl.of(variableInfoStream2.methodBody().statements().get(2));
         VariableInfo mapped2 = vd2.variableInfo("mapped");
         assertEquals("""
-                mapped.§$s≺filtered,mapped.§$s≤this.map.§$$s,mapped.§$s≺filtered.§$$s,mapped.§$s≺filtered.§$$s[-2],\
-                mapped.§$s≤stream.§$$s,mapped≈filtered,mapped≈filtered.§$$s,mapped≈filtered.§$$s[-2]\
+                mapped.§ts≺filtered,mapped.§ts≤this.map.§<$$>s,mapped.§ts≺filtered.§t<$$>s,mapped.§ts≺filtered.§t<$$>s[-2],mapped.§ts≤stream.§t<$$>s,mapped≈filtered,mapped≈filtered.§t<$$>s,mapped≈filtered.§t<$$>s[-2]\
                 """, mapped2.linkedVariables().toString());
 
         VariableData vd3 = VariableDataImpl.of(variableInfoStream2.methodBody().statements().get(3));
@@ -131,30 +130,30 @@ public class TestConsumers extends CommonTest {
         // non-modifying (TestLazyStageElementModification.viaInterface). A modification of the elements only leaves
         // the containment intact (#133: ⊆/⊇ become ~ on a structural modification only), the same shape as the
         // one-expression variableInfoStream below
-        assertEquals("variableInfoStream2∩0:e,variableInfoStream2∩0:e,variableInfoStream2.§$s≤this.map.§$$s",
+        assertEquals("variableInfoStream2∩0:e,variableInfoStream2∩0:e,variableInfoStream2.§ts≤this.map.§<$$>s",
                 rv.linkedVariables().toString());
 
-        assertEquals("[] --> variableInfoStream2.§$s≤this.map*.§$$s",
+        assertEquals("[] --> variableInfoStream2.§ts≤this.map*.§<$$>s",
                 variableInfoStream2.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class).toString());
 
         MethodInfo variableInfoStream = vd.findUniqueMethod("variableInfoStream", 0);
-        assertEquals("[] --> variableInfoStream.§$s≤this.map*.§$$s",
+        assertEquals("[] --> variableInfoStream.§ts≤this.map*.§<$$>s",
                 variableInfoStream.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class).toString());
 
         MethodInfo method = C.findUniqueMethod("method", 1);
 
         VariableData vdM0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
         VariableInfo vis0 = vdM0.variableInfo("variableInfoStream");
-        assertEquals("variableInfoStream.§$s≤0:vd.map.§$$s", vis0.linkedVariables().toString());
+        assertEquals("variableInfoStream.§ts≤0:vd.map.§<$$>s", vis0.linkedVariables().toString());
 
         MethodCall methodCall = (MethodCall) method.methodBody().statements().get(1).expression();
         Lambda lambda = (Lambda) methodCall.parameterExpressions().getFirst();
         ParameterInfo lambda0 = lambda.methodInfo().parameters().getFirst();
         VariableData vd1Lambda = VariableDataImpl.of(lambda.methodInfo().methodBody().statements().get(1));
         VariableInfo vi1Lambda0 = vd1Lambda.variableInfo(lambda0);
-        assertEquals("0:vi∈this.list.§$s", vi1Lambda0.linkedVariables().toString());
+        assertEquals("0:vi∈this.list.§es", vi1Lambda0.linkedVariables().toString());
 
-        assertEquals("[0:vd.map*.§$$s∩this.list*.§$s] --> -",
+        assertEquals("[0:vd.map*.§<$$>s∩this.list*.§es] --> -",
                 method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class).toString());
     }
 

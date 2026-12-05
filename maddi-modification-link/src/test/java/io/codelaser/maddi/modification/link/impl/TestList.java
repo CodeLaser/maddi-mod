@@ -115,7 +115,7 @@ public class TestList extends CommonTest {
         MethodLinkedVariables lvAsShortList = asShortList.analysis().getOrCreate(METHOD_LINKS,
                 () -> tlc.doMethod(asShortList));
 
-        assertEquals("asShortList.§ts~this.ts,asShortList.§ts∋this.ts[0]",
+        assertEquals("asShortList.§es~this.ts,asShortList.§es∋this.ts[0]",
                 lvAsShortList.ofReturnValue().toString());
     }
 
@@ -131,7 +131,7 @@ public class TestList extends CommonTest {
         MethodInfo sub = X.findUniqueMethod("sub", 1);
         MethodLinkedVariables mlvSub = sub.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(sub));
 
-        assertEquals("[-] --> sub.§m≡0:in.§m,sub.§zs⊆0:in.§zs", mlvSub.toString());
+        assertEquals("[-] --> sub.§es⊆0:in.§es,sub.§m≡0:in.§m", mlvSub.toString());
     }
 
 
@@ -245,9 +245,9 @@ public class TestList extends CommonTest {
 
         VariableData vd = VariableDataImpl.of(realStatements(constructor).getFirst());
         VariableInfo viList = vd.variableInfo("a.b.X.list");
-        assertEquals("this.list.§ts⊆0:in.§ts", viList.linkedVariables().toString());
+        assertEquals("this.list.§es⊆0:in.§es", viList.linkedVariables().toString());
 
-        assertEquals("[0:in.§ts⊇this*.list.§ts] --> -", mlvConstructor.toString());
+        assertEquals("[0:in.§es⊇this*.list.§es] --> -", mlvConstructor.toString());
     }
 
     @DisplayName("Analyze constructor, ensure recursive computation")
@@ -260,7 +260,7 @@ public class TestList extends CommonTest {
         LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector);
         MethodInfo constructor = X.findConstructor(1);
         MethodLinkedVariables mlvConstructor = linkComputer.doMethod(constructor);
-        assertEquals("[0:in.§ts⊇this*.list.§ts] --> -", mlvConstructor.toString());
+        assertEquals("[0:in.§es⊇this*.list.§es] --> -", mlvConstructor.toString());
     }
 
     @Language("java")
@@ -286,7 +286,7 @@ public class TestList extends CommonTest {
 
         MethodInfo listAdd = X.findUniqueMethod("listAdd", 1);
         MethodLinkedVariables mlvListAdd = listAdd.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(listAdd));
-        assertEquals("[0:t∈this.list*.§ts] --> -", mlvListAdd.toString());
+        assertEquals("[0:t∈this.list*.§es] --> -", mlvListAdd.toString());
     }
 
     @Language("java")
@@ -311,7 +311,7 @@ public class TestList extends CommonTest {
 
         MethodInfo listAdd = X.findUniqueMethod("listAdd", 2);
         MethodLinkedVariables mlvListAdd = listAdd.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(listAdd));
-        assertEquals("[0:list*.§ts∋1:t, 1:t∈0:list*.§ts] --> -", mlvListAdd.toString());
+        assertEquals("[0:list*.§es∋1:t, 1:t∈0:list*.§es] --> -", mlvListAdd.toString());
     }
 
     @Language("java")
@@ -347,15 +347,15 @@ public class TestList extends CommonTest {
         LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector);
         MethodInfo listAdd = X.findUniqueMethod("listAdd", 2);
         MethodLinkedVariables mlvListAdd = listAdd.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(listAdd));
-        assertEquals("[0:list*.§ts∋1:t, 1:t∈0:list*.§ts] --> -", mlvListAdd.toString());
+        assertEquals("[0:list*.§es∋1:t, 1:t∈0:list*.§es] --> -", mlvListAdd.toString());
 
         MethodInfo add = X.findUniqueMethod("add", 2);
         MethodLinkedVariables mlvAdd = add.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(add));
-        assertEquals("[0:k∈1:in*.§ks, 1:in*.§ks∋0:k] --> -", mlvAdd.toString());
+        assertEquals("[0:k∈1:in*.§es, 1:in*.§es∋0:k] --> -", mlvAdd.toString());
 
         MethodInfo add2 = X.findUniqueMethod("add2", 2);
         MethodLinkedVariables mlvAdd2 = add2.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(add2));
-        assertEquals("[0:l∈1:in*.§ls, 1:in*.§ls∋0:l] --> -", mlvAdd2.toString());
+        assertEquals("[0:l∈1:in*.§es, 1:in*.§es∋0:l] --> -", mlvAdd2.toString());
     }
 
     @Language("java")
@@ -380,7 +380,7 @@ public class TestList extends CommonTest {
         LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector);
         MethodInfo listAdd = X.findUniqueMethod("listAdd", 3);
         MethodLinkedVariables mlvListAdd = listAdd.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(listAdd));
-        assertEquals("[0:list*.§ts∋1:t1,0:list*.§ts∋2:t2, 1:t1∈0:list*.§ts, 2:t2∈0:list*.§ts] --> -",
+        assertEquals("[0:list*.§es∋1:t1,0:list*.§es∋2:t2, 1:t1∈0:list*.§es, 2:t2∈0:list*.§es] --> -",
                 mlvListAdd.toString());
     }
 
@@ -413,15 +413,15 @@ public class TestList extends CommonTest {
         LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector);
         MethodInfo listAdd = X.findUniqueMethod("one", 1);
         MethodLinkedVariables mlvListAdd = listAdd.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(listAdd));
-        assertEquals("[-] --> one.§ts∋0:t", mlvListAdd.toString());
+        assertEquals("[-] --> one.§es∋0:t", mlvListAdd.toString());
         assertEquals("[]", mlvListAdd.modified().toString());
 
         MethodInfo add = X.findUniqueMethod("callOne", 1);
         MethodLinkedVariables mlvAdd = add.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(add));
-        assertEquals("[-] --> callOne.§ks∋0:k", mlvAdd.toString());
+        assertEquals("[-] --> callOne.§es∋0:k", mlvAdd.toString());
 
         MethodInfo add2 = X.findUniqueMethod("callOne2", 1);
         MethodLinkedVariables mlvAdd2 = add2.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(add2));
-        assertEquals("[-] --> callOne2.§ls∋0:l", mlvAdd2.toString());
+        assertEquals("[-] --> callOne2.§es∋0:l", mlvAdd2.toString());
     }
 }

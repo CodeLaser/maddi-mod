@@ -108,7 +108,7 @@ public class TestCastReceiver extends CommonTest {
             assertTrue(out.contains(clean + "\n"), clean + " in\n" + out);
         }
         // ⛔ the alternatives of getVt conflated through T.UNKNOWN; the boolean result itself is clean
-        assertTrue(out.contains("viaCast: [0:o≻T.UNKNOWN,0:o.inferred∈this.processor.types.§$$s[-2],"), out);
+        assertTrue(out.contains("viaCast: [0:o≻T.UNKNOWN,0:o.inferred∈this.processor.types.§<$$>s[-2],"), out);
         assertTrue(out.contains("] --> -\ngetVt: "), out);
     }
 }

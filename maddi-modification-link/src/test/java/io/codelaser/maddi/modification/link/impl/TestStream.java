@@ -70,7 +70,7 @@ public class TestStream extends CommonTest {
         MethodLinkedVariables mlvLarge2 = linkComputer.doMethod(large2);
         VariableData vd0 = VariableDataImpl.of(large2.methodBody().statements().getFirst());
         VariableInfo viStream = vd0.variableInfo("stream");
-        assertEquals("stream.§ts⊆this.list.§ts", viStream.linkedVariables().toString());
+        assertEquals("stream.§ts⊆this.list.§es", viStream.linkedVariables().toString());
 
         VariableData vd1 = VariableDataImpl.of(large2.methodBody().statements().get(1));
         VariableInfo viFiltered = vd1.variableInfo("filtered");
@@ -79,28 +79,28 @@ public class TestStream extends CommonTest {
 
         VariableData vd2 = VariableDataImpl.of(large2.methodBody().statements().get(2));
         VariableInfo viFirst = vd2.variableInfo("first");
-        assertEquals("first.§t∩0:t,first.§t∈this.list.§ts,first.§t∈filtered.§ts,first.§t∈stream.§ts",
+        assertEquals("first.§t∩0:t,first.§t∈this.list.§es,first.§t∈filtered.§ts,first.§t∈stream.§ts",
                 viFirst.linkedVariables().toString());
 
         VariableData vd3 = VariableDataImpl.of(large2.methodBody().statements().get(3));
         VariableInfo viOrElse = vd3.variableInfo("orElse");
         assertEquals("""
-                orElse∩0:t,orElse∈this.list.§ts,orElse←first.§t,orElse∈filtered.§ts,orElse∈stream.§ts\
+                orElse∩0:t,orElse∈this.list.§es,orElse←first.§t,orElse∈filtered.§ts,orElse∈stream.§ts\
                 """, viOrElse.linkedVariables().toString());
 
-        assertEquals("[-] --> large2∈this.list.§ts", mlvLarge2.toString());
+        assertEquals("[-] --> large2∈this.list.§es", mlvLarge2.toString());
 
         MethodInfo large1 = X.findUniqueMethod("large1", 1);
         MethodLinkedVariables mlvLarge1 = linkComputer.doMethod(large1);
-        assertEquals("[-] --> large1∈this.list.§ts", mlvLarge1.toString());
+        assertEquals("[-] --> large1∈this.list.§es", mlvLarge1.toString());
 
         MethodInfo large4 = X.findUniqueMethod("large4", 1);
         MethodLinkedVariables mlvLarge4 = linkComputer.doMethod(large4);
-        assertEquals("[-] --> large4∈this.list.§ts", mlvLarge4.toString());
+        assertEquals("[-] --> large4∈this.list.§es", mlvLarge4.toString());
 
         MethodInfo large3 = X.findUniqueMethod("large3", 1);
         MethodLinkedVariables mlvLarge3 = linkComputer.doMethod(large3);
-        assertEquals("[-] --> large3∈this.list.§ts", mlvLarge3.toString());
+        assertEquals("[-] --> large3∈this.list.§es", mlvLarge3.toString());
 
     }
 }

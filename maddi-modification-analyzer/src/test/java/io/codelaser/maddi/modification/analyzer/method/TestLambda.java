@@ -56,7 +56,7 @@ public class TestLambda extends CommonTest {
 
         VariableData vd0 = VariableDataImpl.of(lvc);
         VariableInfo vi0In = vd0.variableInfo(in);
-        assertEquals("0:in.§$s∋0:ii", vi0In.linkedVariables().toString());
+        assertEquals("0:in.§es∋0:ii", vi0In.linkedVariables().toString());
 
         MethodCall anyMatch = (MethodCall) lvc.localVariable().assignmentExpression();
         Lambda lambda = (Lambda) anyMatch.parameterExpressions().getFirst();

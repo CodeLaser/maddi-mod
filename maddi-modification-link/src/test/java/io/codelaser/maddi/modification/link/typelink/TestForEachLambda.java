@@ -61,13 +61,13 @@ public class TestForEachLambda extends CommonTest {
 
         MethodInfo add = X.findUniqueMethod("add", 1);
         MethodLinkedVariables mtlAdd = add.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(add));
-        assertEquals("[0:ii∈this.set*.§$s] --> -", mtlAdd.toString());
+        assertEquals("[0:ii∈this.set*.§es] --> -", mtlAdd.toString());
         assertEquals("this, this.set", mtlAdd.sortedModifiedString());
 
         // propagation of modifications of the parameter
         MethodInfo add2 = X.findUniqueMethod("add2", 1);
         MethodLinkedVariables add2Mtl = add2.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(add2));
-        assertEquals("[0:ii*∈this.set*.§$s] --> -", add2Mtl.toString());
+        assertEquals("[0:ii*∈this.set*.§es] --> -", add2Mtl.toString());
 
         MethodInfo method = X.findUniqueMethod("method", 1);
         MethodLinkedVariables mlv = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
@@ -82,19 +82,19 @@ public class TestForEachLambda extends CommonTest {
         assertEquals("a.b.X.$0.accept(a.b.X.II), a.b.X.$0.accept(a.b.X.II):0:j, a.b.X.this",
                 vdLambda.knownVariableNamesToString());
         VariableInfo viJ = vdLambda.variableInfo(lambdaMethod.parameters().getFirst());
-        assertEquals("0:j∈this.set.§$s", viJ.linkedVariables().toString());
+        assertEquals("0:j∈this.set.§es", viJ.linkedVariables().toString());
 
         ParameterInfo list = method.parameters().getFirst();
         VariableInfo listVi = VariableDataImpl.of(forEach).variableInfoContainerOrNull(list.fullyQualifiedName())
                 .best(Stage.EVALUATION);
         Links tlvT1 = listVi.linkedVariablesOrEmpty();
-        assertEquals("0:list.§$s~this.set.§$s", tlvT1.toString());
+        assertEquals("0:list.§es~this.set.§es", tlvT1.toString());
 
         // list starred (CodeLaser/maddi-mod#99): this harness runs no field analysis, so add's parameter stays
         // undecided, read as modified; the lambda then modifies the element it is handed ('0:ii*' in add2 above:
         // "modification must survive a lambda"), and forEach hands it the list's elements. The full analyzer decides
         // add's parameter unmodified and the list with it (TestModificationOfElementThroughLibraryFunction.storeForEach)
-        assertEquals("[0:list*.§$s~this.set*.§$s] --> -", mlv.toString());
+        assertEquals("[0:list*.§es~this.set*.§es] --> -", mlv.toString());
     }
 
 
@@ -134,7 +134,7 @@ public class TestForEachLambda extends CommonTest {
                 a.b.X.$0.accept(a.b.X.II), a.b.X.$0.accept(a.b.X.II):0:j, a.b.X.set, a.b.X.this\
                 """, vdLambda.knownVariableNamesToString());
         VariableInfo viJ = vdLambda.variableInfo(lambdaMethod.parameters().getFirst());
-        assertEquals("0:j∈this.set.§$s", viJ.linkedVariables().toString());
+        assertEquals("0:j∈this.set.§es", viJ.linkedVariables().toString());
         VariableInfo viSet = vdLambda.variableInfo("a.b.X.set");
         assertTrue(viSet.isModified()); // this now needs to travel to the enclosing method
 
@@ -142,8 +142,8 @@ public class TestForEachLambda extends CommonTest {
         VariableInfo listVi = VariableDataImpl.of(forEach).variableInfoContainerOrNull(list.fullyQualifiedName())
                 .best(Stage.EVALUATION);
         Links tlvT1 = listVi.linkedVariablesOrEmpty();
-        assertEquals("0:list.§$s~this.set.§$s", tlvT1.toString());
-        assertEquals("[0:list.§$s~this.set*.§$s] --> -", mlv.toString());
+        assertEquals("0:list.§es~this.set.§es", tlvT1.toString());
+        assertEquals("[0:list.§es~this.set*.§es] --> -", mlv.toString());
     }
 
 
@@ -177,7 +177,7 @@ public class TestForEachLambda extends CommonTest {
         LinkComputer tlc = new LinkComputerImpl(javaInspector);
         tlc.doPrimaryType(X);
         MethodLinkedVariablesImpl mlvAdd = add.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[0:ii∈this.set*.§$s] --> -", mlvAdd.toString());
+        assertEquals("[0:ii∈this.set*.§es] --> -", mlvAdd.toString());
         assertTrue(add.isModifying());
 
         MethodInfo method = X.findUniqueMethod("method", 2);
@@ -192,7 +192,7 @@ public class TestForEachLambda extends CommonTest {
                 a.b.X.$0.accept(a.b.X.II), a.b.X.$0.accept(a.b.X.II):0:j, a.b.X.method(java.util.List,a.b.X):1:x\
                 """, vdLambda.knownVariableNamesToString());
         VariableInfo viJ = vdLambda.variableInfo(lambdaMethod.parameters().getFirst());
-        assertEquals("0:j∈1:x.set.§$s", viJ.linkedVariables().toString());
+        assertEquals("0:j∈1:x.set.§es", viJ.linkedVariables().toString());
         VariableInfo viX = vdLambda.variableInfo(method.parameters().getLast());
         assertTrue(viX.isModified()); // this now needs to travel to the enclosing method
 
@@ -200,9 +200,9 @@ public class TestForEachLambda extends CommonTest {
         VariableInfo listVi = VariableDataImpl.of(forEach).variableInfoContainerOrNull(list.fullyQualifiedName())
                 .best(Stage.EVALUATION);
         Links tlvT1 = listVi.linkedVariablesOrEmpty();
-        assertEquals("0:list.§$s~1:x.set.§$s", tlvT1.toString());
+        assertEquals("0:list.§es~1:x.set.§es", tlvT1.toString());
         assertEquals("""
-                [0:list*.§$s~1:x.set*.§$s, 1:x.set*.§$s~0:list*.§$s] --> -\
+                [0:list*.§es~1:x.set*.§es, 1:x.set*.§es~0:list*.§es] --> -\
                 """, method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class).toString());
     }
 
@@ -299,11 +299,11 @@ public class TestForEachLambda extends CommonTest {
         MethodInfo put = X.findUniqueMethod("put", 2);
 
         MethodLinkedVariables mlvPut = put.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(put));
-        assertEquals("[0:i∈this.map*.§$$s[-1], 1:ii∈this.map*.§$$s[-2]] --> -", mlvPut.toString());
+        assertEquals("[0:i∈this.map*.§<$$>s[-1], 1:ii∈this.map*.§<$$>s[-2]] --> -", mlvPut.toString());
 
         MethodInfo put2 = X.findUniqueMethod("put2", 2);
         MethodLinkedVariables mlvPut2 = put2.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(put2));
-        assertEquals("[0:i*∈this.map*.§$$s[-1], 1:ii*∈this.map*.§$$s[-2]] --> -", mlvPut2.toString());
+        assertEquals("[0:i*∈this.map*.§<$$>s[-1], 1:ii*∈this.map*.§<$$>s[-2]] --> -", mlvPut2.toString());
 
         MethodInfo method = X.findUniqueMethod("method", 1);
         MethodLinkedVariables mlv = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
@@ -315,25 +315,22 @@ public class TestForEachLambda extends CommonTest {
         Links tlvT1 = listVi.linkedVariablesOrEmpty();
 
         Link link = tlvT1.stream().findFirst().orElseThrow();
-        assertEquals("map.§$$s", link.from().toString());
+        assertEquals("map.§<$$>s", link.from().toString());
         assertEquals("Type java.util.Map.§$$[]", link.from().parameterizedType().toString());
 
         // keys to keys ([-1] ~ [-1]) and values to values, as method2's direct put: the lambda parameter's own index
         // chooses the slice (CodeLaser/maddi#94; its position among the linked parameters had the two swapped)
         assertEquals("""
-                0:map.§$$s~this.map.§$$s,0:map.§$$s[-1]~this.map.§$$s[-1],0:map.§$$s[-1]∩this.map.§$$s[-2],\
-                0:map.§$$s[-2]∩this.map.§$$s[-1],0:map.§$$s[-2]~this.map.§$$s[-2]\
+                0:map.§<$$>s~this.map.§<$$>s,0:map.§<$$>s[-1]~this.map.§<$$>s[-1],0:map.§<$$>s[-1]∩this.map.§<$$>s[-2],0:map.§<$$>s[-2]∩this.map.§<$$>s[-1],0:map.§<$$>s[-2]~this.map.§<$$>s[-2]\
                 """, tlvT1.toString());
         assertEquals("""
-                [0:map*.§$$s~this.map*.§$$s,0:map*.§$$s[-1]~this.map*.§$$s[-1],0:map*.§$$s[-1]∩this.map*.§$$s[-2],\
-                0:map*.§$$s[-2]∩this.map*.§$$s[-1],0:map*.§$$s[-2]~this.map*.§$$s[-2]] --> -\
+                [0:map*.§<$$>s~this.map*.§<$$>s,0:map*.§<$$>s[-1]~this.map*.§<$$>s[-1],0:map*.§<$$>s[-1]∩this.map*.§<$$>s[-2],0:map*.§<$$>s[-2]∩this.map*.§<$$>s[-1],0:map*.§<$$>s[-2]~this.map*.§<$$>s[-2]] --> -\
                 """, mlv.toString());
 
         MethodInfo method2 = X.findUniqueMethod("method2", 1);
         MethodLinkedVariables mlv2 = method2.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method2));
         assertEquals("""
-                [0:map.§$$s~this.map*.§$$s,0:map.§$$s[-1]~this.map*.§$$s[-1],0:map.§$$s[-1]∩this.map*.§$$s[-2],\
-                0:map.§$$s[-2]∩this.map*.§$$s[-1],0:map.§$$s[-2]~this.map*.§$$s[-2]] --> -\
+                [0:map.§<$$>s~this.map*.§<$$>s,0:map.§<$$>s[-1]~this.map*.§<$$>s[-1],0:map.§<$$>s[-1]∩this.map*.§<$$>s[-2],0:map.§<$$>s[-2]∩this.map*.§<$$>s[-1],0:map.§<$$>s[-2]~this.map*.§<$$>s[-2]] --> -\
                 """, mlv2.toString());
     }
 
@@ -371,16 +368,15 @@ public class TestForEachLambda extends CommonTest {
         tlc.doPrimaryType(X);
         MethodInfo add = X.findUniqueMethod("put", 2);
         MethodLinkedVariables mtlAdd = add.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[0:h∈this.map*.§$$s[-1], 1:ii∈this.map*.§$$s[-2]] --> -", mtlAdd.toString());
+        assertEquals("[0:h∈this.map*.§<$$>s[-1], 1:ii∈this.map*.§<$$>s[-2]] --> -", mtlAdd.toString());
 
         MethodInfo add2 = X.findUniqueMethod("put2", 2);
         MethodLinkedVariables add2Mtl = add2.analysis().getOrNull(METHOD_LINKS,
                 MethodLinkedVariablesImpl.class);
-        assertEquals("[0:h*∈this.map*.§$$s[-1], 1:ii*∈this.map*.§$$s[-2]] --> -", add2Mtl.toString());
+        assertEquals("[0:h*∈this.map*.§<$$>s[-1], 1:ii*∈this.map*.§<$$>s[-2]] --> -", add2Mtl.toString());
 
         final String LINKS_MAP_PUT = """
-                [0:map*.§$$s~this.map*.§$$s,0:map*.§$$s[-1]~this.map*.§$$s[-1],0:map*.§$$s[-1]∩this.map*.§$$s[-2],\
-                0:map*.§$$s[-2]∩this.map*.§$$s[-1],0:map*.§$$s[-2]~this.map*.§$$s[-2]] --> -\
+                [0:map*.§<$$>s~this.map*.§<$$>s,0:map*.§<$$>s[-1]~this.map*.§<$$>s[-1],0:map*.§<$$>s[-1]∩this.map*.§<$$>s[-2],0:map*.§<$$>s[-2]∩this.map*.§<$$>s[-1],0:map*.§<$$>s[-2]~this.map*.§<$$>s[-2]] --> -\
                 """;
 
         MethodInfo method = X.findUniqueMethod("method", 1);
@@ -419,13 +415,12 @@ public class TestForEachLambda extends CommonTest {
 
         MethodInfo put = X.findUniqueMethod("put", 2);
         MethodLinkedVariables mlvPut = put.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(put));
-        assertEquals("[0:ii∈this.map*.§$$s[-1], 1:h∈this.map*.§$$s[-2]] --> -", mlvPut.toString());
+        assertEquals("[0:ii∈this.map*.§<$$>s[-1], 1:h∈this.map*.§<$$>s[-2]] --> -", mlvPut.toString());
 
         MethodInfo method = X.findUniqueMethod("method", 1);
         MethodLinkedVariables mlvMethod = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
         assertEquals("""
-                [0:map*.§$$s~this.map*.§$$s,0:map*.§$$s[-1]∩this.map*.§$$s[-1],0:map*.§$$s[-1]~this.map*.§$$s[-2],\
-                0:map*.§$$s[-2]~this.map*.§$$s[-1],0:map*.§$$s[-2]∩this.map*.§$$s[-2]] --> -\
+                [0:map*.§<$$>s~this.map*.§<$$>s,0:map*.§<$$>s[-1]∩this.map*.§<$$>s[-1],0:map*.§<$$>s[-1]~this.map*.§<$$>s[-2],0:map*.§<$$>s[-2]~this.map*.§<$$>s[-1],0:map*.§<$$>s[-2]∩this.map*.§<$$>s[-2]] --> -\
                 """, mlvMethod.toString());
     }
 
@@ -467,13 +462,12 @@ public class TestForEachLambda extends CommonTest {
 
         MethodInfo put = X.findUniqueMethod("put", 2);
         MethodLinkedVariables mlvPut = put.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(put));
-        assertEquals("[0:ii∈this.map*.§$$s[-1], 1:h∈this.map*.§$$s[-2]] --> -", mlvPut.toString());
+        assertEquals("[0:ii∈this.map*.§<$$>s[-1], 1:h∈this.map*.§<$$>s[-2]] --> -", mlvPut.toString());
 
         MethodInfo method = X.findUniqueMethod("method", 1);
         MethodLinkedVariables mlvMethod = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
         assertEquals("""
-                [0:map.§$$s~this.map*.§$$s,0:map.§$$s[-1]∩this.map*.§$$s[-1],0:map.§$$s[-1]~this.map*.§$$s[-2],\
-                0:map.§$$s[-2]~this.map*.§$$s[-1],0:map.§$$s[-2]∩this.map*.§$$s[-2]] --> -\
+                [0:map.§<$$>s~this.map*.§<$$>s,0:map.§<$$>s[-1]∩this.map*.§<$$>s[-1],0:map.§<$$>s[-1]~this.map*.§<$$>s[-2],0:map.§<$$>s[-2]~this.map*.§<$$>s[-1],0:map.§<$$>s[-2]∩this.map*.§<$$>s[-2]] --> -\
                 """, mlvMethod.toString());
     }
 

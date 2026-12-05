@@ -49,7 +49,7 @@ public class TestKotlinLinkIsolation extends CommonKotlinLinkTest {
         String kotlin = second.kotlinLinks("register");
         String java = second.javaLinks("register");
         // fixed 2026-09-28: Result.setEvaluated no longer writes into the shared EMPTY result
-        assertEquals("[0:s*∈Registry.INSTANCE.all*.§$s] --> -", kotlin);
-        assertEquals("[0:s*∈Registry.INSTANCE.all*.§$s] --> -", java);
+        assertEquals("[0:s*∈Registry.INSTANCE.all*.§es] --> -", kotlin);
+        assertEquals("[0:s*∈Registry.INSTANCE.all*.§es] --> -", java);
     }
 }

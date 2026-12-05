@@ -67,10 +67,10 @@ public class TestToArrayFaceLink extends CommonTest {
         // 'this' is not modified: toArray only reads delegate, as genericParam's 0:l (maddi-mod#138, 0a86c17b: the
         // array written into no longer passes its modification to the owner of its elements)
         assertEquals("""
-                generic: [-] --> generic.§m←this.delegate.§m,generic.§mT≡0:a*.§mT,generic.§ts⊆this.delegate.§es
-                genericParam: [-, -] --> genericParam.§m←0:l.§m,genericParam.§mT≡1:a*.§mT,genericParam.§ts⊆0:l.§$s
-                concrete: [-, -] --> concrete.§$s⊆0:l.§$s,concrete.§m←0:l.§m,concrete.§mT≡1:a*.§mT
-                sync: [-] --> sync.§$s⊆0:l.§$s,sync.§m≡0:l.§m
+                generic: [-] --> generic.§es⊆this.delegate.§es,generic.§m←this.delegate.§m,generic.§mT≡0:a*.§mT
+                genericParam: [-, -] --> genericParam.§es⊆0:l.§es,genericParam.§m←0:l.§m,genericParam.§mT≡1:a*.§mT
+                concrete: [-, -] --> concrete.§$s⊆0:l.§es,concrete.§m←0:l.§m,concrete.§mT≡1:a*.§mT
+                sync: [-] --> sync.§es⊆0:l.§es,sync.§m≡0:l.§m
                 """, sb.toString());
     }
 }

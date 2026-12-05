@@ -67,8 +67,8 @@ public class TestExportCollapse extends CommonTest {
         // fillAfter: 'fillAfter≻oc.§$s', '0:keys.§$s~oc.§$s' and the §m link went (TestSummaryObjectCreationFaces);
         // the first two survive on the marker as overlaps, the §m link cannot be spelled on the marker and still goes
         assertEquals("[-] --> deep≤0:n.next", summary(X, "deep"));
-        assertEquals("[0:keys.§$s∩oc:10-31] --> fillAfter.keys←oc:10-31,fillAfter←oc:10-20,"
-                     + "fillAfter.keys.§$s~0:keys.§$s,fillAfter∩oc:10-31", summary(X, "fillAfter"));
+        assertEquals("[0:keys.§es∩oc:10-31] --> fillAfter.keys←oc:10-31,fillAfter←oc:10-20," +
+                     "fillAfter.keys.§es~0:keys.§es,fillAfter∩oc:10-31", summary(X, "fillAfter"));
     }
 
     @Test
@@ -76,7 +76,7 @@ public class TestExportCollapse extends CommonTest {
         ExportCollapse.ON = false;
         TypeInfo X = analyze();
         assertEquals("[-] --> -", summary(X, "deep"));
-        assertEquals("[-] --> fillAfter.keys←oc:10-31,fillAfter←oc:10-20,fillAfter.keys.§$s~0:keys.§$s",
+        assertEquals("[-] --> fillAfter.keys←oc:10-31,fillAfter←oc:10-20,fillAfter.keys.§es~0:keys.§es",
                 summary(X, "fillAfter"));
     }
 

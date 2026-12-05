@@ -74,8 +74,8 @@ public class TestAssignToField extends CommonTest {
         Statement s1 = method1.methodBody().statements().get(1);
         VariableData vd1 = VariableDataImpl.of(s1);
         VariableInfo viA = vd1.variableInfo("a");
-        assertEquals("a.list1.§$s∋0:in1", viA.linkedVariables().toString());
-        assertEquals("[-, -] --> method1.list1.§$s∋0:in1,method1.list2.§$s∋1:in2", mlv.toString());
+        assertEquals("a.list1.§es∋0:in1", viA.linkedVariables().toString());
+        assertEquals("[-, -] --> method1.list1.§es∋0:in1,method1.list2.§es∋1:in2", mlv.toString());
     }
 
     @Language("java")
@@ -114,7 +114,7 @@ public class TestAssignToField extends CommonTest {
         Statement s1 = method1.methodBody().statements().get(1);
         VariableData vd1 = VariableDataImpl.of(s1);
         VariableInfo viA = vd1.variableInfo("a");
-        assertEquals("a.list1.§ts∋0:in1", viA.linkedVariables().toString());
+        assertEquals("a.list1.§es∋0:in1", viA.linkedVariables().toString());
 
         Statement s2 = method1.methodBody().statements().get(2);
         VariableData vd2 = VariableDataImpl.of(s2);
@@ -124,9 +124,9 @@ public class TestAssignToField extends CommonTest {
         Statement s3 = method1.methodBody().statements().get(3);
         VariableData vd3 = VariableDataImpl.of(s3);
         VariableInfo viA3 = vd3.variableInfo("a");
-        assertEquals("a.list1.§ts∋0:in1,a.list2.§ts∋1:in2", viA3.linkedVariables().toString());
+        assertEquals("a.list1.§es∋0:in1,a.list2.§es∋1:in2", viA3.linkedVariables().toString());
 
-        assertEquals("[-, -] --> method1.list1.§ts∋0:in1,method1.list2.§ts∋1:in2", mlv.toString());
+        assertEquals("[-, -] --> method1.list1.§es∋0:in1,method1.list2.§es∋1:in2", mlv.toString());
     }
 
 }

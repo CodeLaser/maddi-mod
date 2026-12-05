@@ -86,7 +86,7 @@ public class TestKotlinLinkLambdas extends CommonKotlinLinkTest {
         p.assertSameAsJava("dropEmpty");
         p.assertSameAsJava("bucket");
         p.assertSameAsJava("firstMatch");
-        assertEquals("[0:xs.§$s∋$_ce6] --> firstMatch←$_ce6,firstMatch∈0:xs.§$s", p.kotlinLinks("firstMatch"));
+        assertEquals("[0:xs.§es∋$_ce6] --> firstMatch←$_ce6,firstMatch∈0:xs.§es", p.kotlinLinks("firstMatch"));
     }
 
     @Language("kotlin")

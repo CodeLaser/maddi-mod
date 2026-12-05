@@ -66,14 +66,14 @@ public class TestKotlinLinkCollections extends CommonKotlinLinkTest {
     public void indexAndCopy() {
         p.assertSameAsJava("first");
         p.assertSameAsJava("copyOf");
-        assertEquals("[-] --> copyOf.§$s⊆0:xs.§$s,copyOf.§m←0:xs.§m", p.kotlinLinks("copyOf"));
+        assertEquals("[-] --> copyOf.§es⊆0:xs.§es,copyOf.§m←0:xs.§m", p.kotlinLinks("copyOf"));
     }
 
     @Test
     public void maps() {
         p.assertSameAsJava("mapGet");
         p.assertSameAsJava("mapPut");
-        assertEquals("[-, -] --> mapGet∈0:m.§$$s[-2]", p.kotlinLinks("mapGet"));
+        assertEquals("[-, -] --> mapGet∈0:m.§<$$>s[-2]", p.kotlinLinks("mapGet"));
     }
 
     @Test
@@ -86,8 +86,8 @@ public class TestKotlinLinkCollections extends CommonKotlinLinkTest {
     public void stdlibAgrees() {
         p.assertSameAsJava("listOfIt");
         p.assertSameAsJava("firstOf");
-        assertEquals("[-] --> listOfIt.§$s∋0:a", p.kotlinLinks("listOfIt"));
-        assertEquals("[-] --> firstOf∈0:xs.§$s", p.kotlinLinks("firstOf"));
+        assertEquals("[-] --> listOfIt.§es∋0:a", p.kotlinLinks("listOfIt"));
+        assertEquals("[-] --> firstOf∈0:xs.§es", p.kotlinLinks("firstOf"));
     }
 
     /*
@@ -99,7 +99,7 @@ public class TestKotlinLinkCollections extends CommonKotlinLinkTest {
     public void stdlibCopies() {
         for (String name : new String[]{"toListOf", "toSetOf", "filtered"}) {
             p.assertSameAsJava(name);
-            assertEquals("[-] --> " + name + ".§$s⊆0:xs.§$s," + name + ".§m←0:xs.§m", p.kotlinLinks(name), name);
+            assertEquals("[-] --> " + name + ".§es⊆0:xs.§es," + name + ".§m←0:xs.§m", p.kotlinLinks(name), name);
         }
     }
 
@@ -111,8 +111,8 @@ public class TestKotlinLinkCollections extends CommonKotlinLinkTest {
     @Test
     public void stdlibVararg() {
         p.assertSameAsJava("mutableListOfIt");
-        assertEquals("[-] --> mutableListOfIt.§$s∋0:a", p.kotlinLinks("mutableListOfIt"));
+        assertEquals("[-] --> mutableListOfIt.§es∋0:a", p.kotlinLinks("mutableListOfIt"));
         p.assertSameAsJava("mutableListOf2");
-        assertEquals("[-, -] --> mutableListOf2.§$s∋0:a,mutableListOf2.§$s∋1:b", p.kotlinLinks("mutableListOf2"));
+        assertEquals("[-, -] --> mutableListOf2.§es∋0:a,mutableListOf2.§es∋1:b", p.kotlinLinks("mutableListOf2"));
     }
 }

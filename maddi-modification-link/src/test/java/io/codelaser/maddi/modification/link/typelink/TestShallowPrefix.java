@@ -57,9 +57,9 @@ public class TestShallowPrefix extends CommonTest {
         assertEquals("§m - §XY[] §xys", vfOneInstance.toString());
 
         MethodLinkedVariables tlv1Static = oneStatic.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(oneStatic));
-        assertEquals("[-, -] --> oneStatic.§xys[-1]∋0:x,oneStatic.§xys[-2]∋1:y", tlv1Static.toString());
+        assertEquals("[-, -] --> oneStatic.§t<$$>s[-1]∋0:x,oneStatic.§t<$$>s[-2]∋1:y", tlv1Static.toString());
         Link l1 = tlv1Static.ofReturnValue().stream().findFirst().orElseThrow();
-        assertEquals("return oneStatic.§xys[-1]", l1.from().toString());
+        assertEquals("return oneStatic.§t<$$>s[-1]", l1.from().toString());
         assertEquals("Type param X[]", l1.from().parameterizedType().toString());
 
         VirtualFields vfThis = vfc.compute(C);
@@ -68,7 +68,7 @@ public class TestShallowPrefix extends CommonTest {
 
         MethodLinkedVariables tlv1Instance = oneInstance.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(oneInstance));
         assertEquals("""
-                [0:x→this*.§xy.§x, 1:y→this*.§xy.§y] --> oneInstance.§xys∋this*.§xy,oneInstance.§m≡this*.§m\
+                [0:x→this*.§<$$>.§$, 1:y→this*.§<$$>.§$~2] --> oneInstance.§t<$$>s∋this*.§<$$>,oneInstance.§m≡this*.§m\
                 """, tlv1Instance.toString());
     }
 
@@ -109,7 +109,7 @@ public class TestShallowPrefix extends CommonTest {
                 vfc.compute(oneInstance.returnType(), false).virtualFields().toString());
 
         MethodLinkedVariables mlv1Static = oneStatic.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(oneStatic));
-        assertEquals("[-, -] --> oneStatic.§xsys.§xs∋0:x,oneStatic.§xsys.§ys∋1:y", mlv1Static.toString());
+        assertEquals("[-, -] --> oneStatic.§<$S$S>.§$s∋0:x,oneStatic.§<$S$S>.§$~2s∋1:y", mlv1Static.toString());
 
         VirtualFields vfThis = vfc.compute(C);
         // see TestVirtualFieldComputer,10
@@ -117,8 +117,7 @@ public class TestShallowPrefix extends CommonTest {
 
         MethodLinkedVariables tlv1Instance = oneInstance.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(oneInstance));
         assertEquals("""
-                [0:x→this*.§xy.§x, 1:y→this*.§xy.§y] --> \
-                oneInstance.§xsys.§xs∋this*.§xy.§x,oneInstance.§xsys.§ys∋this*.§xy.§y,oneInstance.§m≡this*.§m\
+                [0:x→this*.§<$$>.§$, 1:y→this*.§<$$>.§$~2] --> oneInstance.§<$S$S>.§$s∋this*.§<$$>.§$,oneInstance.§<$S$S>.§$~2s∋this*.§<$$>.§$~2,oneInstance.§m≡this*.§m\
                 """, tlv1Instance.toString());
     }
 
@@ -159,11 +158,11 @@ public class TestShallowPrefix extends CommonTest {
 
         MethodLinkedVariables tlv1Instance = oneInstance.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(oneInstance));
         assertEquals("""
-                [0:x→this*.§xy.§x, 1:y→this*.§xy.§y] --> oneInstance.§xy←this*.§xy,oneInstance.§m≡this*.§m\
+                [0:x→this*.§<$$>.§$, 1:y→this*.§<$$>.§$~2] --> oneInstance.§t<$$>←this*.§<$$>,oneInstance.§m≡this*.§m\
                 """, tlv1Instance.toString());
 
         MethodLinkedVariables tlv1Static = oneStatic.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(oneStatic));
-        assertEquals("[-, -] --> oneStatic.§xy.§x←0:x,oneStatic.§xy.§y←1:y", tlv1Static.toString());
+        assertEquals("[-, -] --> oneStatic.§t<$$>.§$←0:x,oneStatic.§t<$$>.§$~2←1:y", tlv1Static.toString());
     }
 
 

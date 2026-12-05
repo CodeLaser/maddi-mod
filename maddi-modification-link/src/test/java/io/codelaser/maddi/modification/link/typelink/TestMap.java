@@ -80,10 +80,10 @@ public class TestMap extends CommonTest {
             VariableInfo y0 = vd0.variableInfo("y");
             Links tlvY0 = y0.linkedVariablesOrEmpty();
             // NOTE: kvs and not xys because it is a real field, not a virtual one
-            assertEquals("y∈1:c.map.§kvs[-2]", tlvY0.toString());
+            assertEquals("y∈1:c.map.§<$$>s[-2]", tlvY0.toString());
             VariableInfo x0 = vd0.variableInfo(staticGet.parameters().getFirst());
 
-            assertEquals("[-, -] --> staticGet∈1:c.map.§kvs[-2]", mlvSGet.toString());
+            assertEquals("[-, -] --> staticGet∈1:c.map.§<$$>s[-2]", mlvSGet.toString());
 
             Links lX0 = x0.linkedVariablesOrEmpty();
             assertEquals("-", lX0.toString());
@@ -95,15 +95,14 @@ public class TestMap extends CommonTest {
             VariableData vd0 = VariableDataImpl.of(staticPut.methodBody().statements().getFirst());
             VariableInfo yy0 = vd0.variableInfo("yy");
             Links tlvY0 = yy0.linkedVariablesOrEmpty();
-            assertEquals("yy∈2:c.map.§kvs[-2]", tlvY0.toString());
+            assertEquals("yy∈2:c.map.§<$$>s[-2]", tlvY0.toString());
             ParameterInfo x = staticPut.parameters().getFirst();
             VariableInfo x0 = vd0.variableInfo(x);
             Links tlvX0 = x0.linkedVariablesOrEmpty();
-            assertEquals("0:x∈2:c.map.§kvs[-1]", tlvX0.toString());
+            assertEquals("0:x∈2:c.map.§<$$>s[-1]", tlvX0.toString());
             assertEquals("Type param K[]", tlvX0.link(0).to().parameterizedType().toString());
             assertEquals("""
-                    [0:x*∈2:c.map*.§kvs[-1], 1:y*∈2:c.map*.§kvs[-2], 2:c.map*.§kvs[-1]∋0:x*,2:c.map*.§kvs[-2]∋1:y*] --> \
-                    staticPut∈2:c.map*.§kvs[-2]\
+                    [0:x*∈2:c.map*.§<$$>s[-1], 1:y*∈2:c.map*.§<$$>s[-2], 2:c.map*.§<$$>s[-1]∋0:x*,2:c.map*.§<$$>s[-2]∋1:y*] --> staticPut∈2:c.map*.§<$$>s[-2]\
                     """, mlvSPut.toString());
         }
 
@@ -114,15 +113,14 @@ public class TestMap extends CommonTest {
             VariableData vd0 = VariableDataImpl.of(staticPut2.methodBody().statements().getFirst());
             VariableInfo yy0 = vd0.variableInfo("yy");
             Links tlvY0 = yy0.linkedVariablesOrEmpty();
-            assertEquals("yy∈0:c.map.§kvs[-2]", tlvY0.toString());
+            assertEquals("yy∈0:c.map.§<$$>s[-2]", tlvY0.toString());
             ParameterInfo x = staticPut2.parameters().get(1);
             VariableInfo x0 = vd0.variableInfo(x);
             Links tlvX0 = x0.linkedVariablesOrEmpty();
-            assertEquals("1:x∈0:c.map.§kvs[-1]", tlvX0.toString());
+            assertEquals("1:x∈0:c.map.§<$$>s[-1]", tlvX0.toString());
 
             assertEquals("""
-                    [0:c.map*.§kvs[-1]∋1:x*,0:c.map*.§kvs[-2]∋2:y*, 1:x*∈0:c.map*.§kvs[-1], 2:y*∈0:c.map*.§kvs[-2]] --> \
-                    staticPut2∈0:c.map*.§kvs[-2]\
+                    [0:c.map*.§<$$>s[-1]∋1:x*,0:c.map*.§<$$>s[-2]∋2:y*, 1:x*∈0:c.map*.§<$$>s[-1], 2:y*∈0:c.map*.§<$$>s[-2]] --> staticPut2∈0:c.map*.§<$$>s[-2]\
                     """, tlvSPut.toString());
         }
     }
@@ -138,26 +136,26 @@ public class TestMap extends CommonTest {
         // NOTE: we need map to have multiplicity 2, so we've added the keyset and values methods
         MethodInfo get = X.findUniqueMethod("get", 1);
         MethodLinkedVariables tlvGet = get.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(get));
-        assertEquals("[0:k∈this*.§kvs[-1]] --> get∈this*.§kvs[-2]", tlvGet.toString());
+        assertEquals("[0:k∈this*.§<$$>s[-1]] --> get∈this*.§<$$>s[-2]", tlvGet.toString());
 
         MethodInfo put = X.findUniqueMethod("put", 2);
         MethodLinkedVariables tlvPut = put.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(put));
-        assertEquals("[0:k∈this*.§kvs[-1], 1:v∈this*.§kvs[-2]] --> put∈this*.§kvs[-2]", tlvPut.toString());
+        assertEquals("[0:k∈this*.§<$$>s[-1], 1:v∈this*.§<$$>s[-2]] --> put∈this*.§<$$>s[-2]", tlvPut.toString());
 
         // NOTE: links between parameters need to be marked using the @Independent annotation
         // that's why there are no links from x into c
 
         MethodInfo staticGet = X.findUniqueMethod("staticGet", 2);
         MethodLinkedVariables tlvSGet = staticGet.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(staticGet));
-        assertEquals("[-, -] --> staticGet∈1:c*.§xys[-2]", tlvSGet.toString());
+        assertEquals("[-, -] --> staticGet∈1:c*.§<$$>s[-2]", tlvSGet.toString());
 
         MethodInfo staticPut = X.findUniqueMethod("staticPut", 3);
         MethodLinkedVariables tlvSPut = staticPut.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(staticPut));
-        assertEquals("[-, -, -] --> staticPut←1:y,staticPut∈2:c*.§xys[-2]", tlvSPut.toString());
+        assertEquals("[-, -, -] --> staticPut←1:y,staticPut∈2:c*.§<$$>s[-2]", tlvSPut.toString());
 
         MethodInfo staticPut2 = X.findUniqueMethod("staticPut2", 3);
         MethodLinkedVariables tlvS2Put = staticPut2.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(staticPut2));
-        assertEquals("[-, -, -] --> staticPut2∈0:c*.§xys[-2],staticPut2←2:y", tlvS2Put.toString());
+        assertEquals("[-, -, -] --> staticPut2∈0:c*.§<$$>s[-2],staticPut2←2:y", tlvS2Put.toString());
     }
 
     @Language("java")
@@ -194,19 +192,18 @@ public class TestMap extends CommonTest {
 
         VariableData vd1 = VariableDataImpl.of(init.methodBody().statements().getLast());
         VariableInfo keys1 = vd1.variableInfo(keys);
-        assertEquals("0:keys.§ks∋key,0:keys.§ks∩1:values.§vs,0:keys.§ks~this.map.§kvs[-1],0:keys.§ks∩this.map.§kvs[-2],0:keys.§ks∩value", keys1.linkedVariables().toString());
+        assertEquals("0:keys.§es∋key,0:keys.§es∩1:values.§es,0:keys.§es~this.map.§<$$>s[-1],0:keys.§es∩this.map.§<$$>s[-2],0:keys.§es∩value", keys1.linkedVariables().toString());
 
         VariableInfo values1 = vd1.variableInfo(values);
-        assertEquals("1:values.§vs∩0:keys.§ks,1:values.§vs~this.map.§kvs[-2],1:values.§vs∩key,1:values.§vs∋value", values1.linkedVariables().toString());
+        assertEquals("1:values.§es∩0:keys.§es,1:values.§es~this.map.§<$$>s[-2],1:values.§es∩key,1:values.§es∋value", values1.linkedVariables().toString());
 
         VariableInfo map1 = vd1.variableInfo("a.b.C.map");
         assertEquals("""
-                this.map.§kvs[-1]~0:keys.§ks,this.map.§kvs[-1]∋key,this.map.§kvs[-2]∩0:keys.§ks,\
-                this.map.§kvs[-2]~1:values.§vs,this.map.§kvs[-2]∩key,this.map.§kvs[-2]∋value\
+                this.map.§<$$>s[-1]~0:keys.§es,this.map.§<$$>s[-1]∋key,this.map.§<$$>s[-2]∩0:keys.§es,this.map.§<$$>s[-2]~1:values.§es,this.map.§<$$>s[-2]∩key,this.map.§<$$>s[-2]∋value\
                 """, map1.linkedVariables().toString());
 
-        assertEquals("[0:keys.§ks∩1:values.§vs,0:keys.§ks~this.map*.§kvs[-1],0:keys.§ks∩this.map*.§kvs[-2],"
-                     + " 1:values.§vs∩0:keys.§ks,1:values.§vs~this.map*.§kvs[-2]] --> -",
+        assertEquals("[0:keys.§es∩1:values.§es,0:keys.§es~this.map*.§<$$>s[-1],0:keys.§es∩this.map*.§<$$>s[-2]," +
+                     " 1:values.§es∩0:keys.§es,1:values.§es~this.map*.§<$$>s[-2]] --> -",
                 mlv.toString());
     }
 
@@ -262,7 +259,7 @@ public class TestMap extends CommonTest {
         VariableData vd1 = VariableDataImpl.of(s1);
         VariableInfo entries = vd1.variableInfo("entries");
         Links entriesLinks = entries.linkedVariablesOrEmpty();
-        assertEquals("entries.§kvs⊆this.map.§kvs,entries.§m≡this.map.§m",
+        assertEquals("entries.§e<$$>s⊆this.map.§<$$>s,entries.§m≡this.map.§m",
                 entriesLinks.toString());
 
         VariableInfo thisMap1 = vd1.variableInfo("a.b.C.map");
@@ -280,13 +277,13 @@ public class TestMap extends CommonTest {
 
         VariableInfo entries2E = vd2.variableInfo("entries", Stage.EVALUATION);
         assertEquals("""
-                entries.§kvs∋entry,entries.§kvs⊆this.map.§kvs,entries.§m≡this.map.§m\
+                entries.§e<$$>s∋entry,entries.§e<$$>s⊆this.map.§<$$>s,entries.§m≡this.map.§m\
                 """, entries2E.linkedVariables().toString());
         assertFalse(entries2E.isModified());
 
         VariableInfo thisMap2E = vd2.variableInfo("a.b.C.map", Stage.EVALUATION);
         assertEquals("""
-                this.map.§kvs∋entry,this.map.§kvs⊇entries.§kvs,this.map.§m≡entries.§m\
+                this.map.§<$$>s∋entry,this.map.§<$$>s⊇entries.§e<$$>s,this.map.§m≡entries.§m\
                 """, thisMap2E.linkedVariables().toString());
         assertFalse(thisMap2E.isModified());
 
@@ -302,21 +299,19 @@ public class TestMap extends CommonTest {
 
         VariableInfo map200 = vd200.variableInfo("map");
         assertEquals("""
-                map.§vks∋entry,map.§vks≥entry.§kv,map.§vks~this.map.§kvs,map.§vks~entries.§kvs,\
-                map.§vks[-1]∩entry.§kv.§k,map.§vks[-1]∋entry.§kv.§v,map.§vks[-1]∩this.map.§kvs,map.§vks[-1]∩entries.§kvs,\
-                map.§vks[-2]∋entry.§kv.§k,map.§vks[-2]∩entry.§kv.§v,map.§vks[-2]∩this.map.§kvs,map.§vks[-2]∩entries.§kvs\
+                map.§<$$>s∋entry,map.§<$$>s≥entry.§<$$>,map.§<$$>s~this.map.§<$$>s,map.§<$$>s~entries.§e<$$>s,map.§<$$>s[-1]∩entry.§<$$>.§k,map.§<$$>s[-1]∋entry.§<$$>.§v,map.§<$$>s[-1]∩this.map.§<$$>s,map.§<$$>s[-1]∩entries.§e<$$>s,map.§<$$>s[-2]∋entry.§<$$>.§k,map.§<$$>s[-2]∩entry.§<$$>.§v,map.§<$$>s[-2]∩this.map.§<$$>s,map.§<$$>s[-2]∩entries.§e<$$>s\
                 """, map200.linkedVariables().toString());
         assertTrue(map200.isModified());
 
         VariableInfo entries200 = vd200.variableInfo("entries");
         assertEquals("""
-                entries≥entry.§kv,entries.§kvs∋entry,entries.§kvs~map.§vks,entries.§kvs∩map.§vks[-1],entries.§kvs∩map.§vks[-2],entries.§m≡this.map.§m\
+                entries.§e<$$>s∋entry,entries.§e<$$>s≥entry.§<$$>,entries.§e<$$>s~map.§<$$>s,entries.§e<$$>s∩map.§<$$>s[-1],entries.§e<$$>s∩map.§<$$>s[-2],entries.§m≡this.map.§m\
                 """, entries200.linkedVariables().toString());
         assertFalse(entries200.isModified());
 
         VariableInfo thisMap200 = vd200.variableInfo("a.b.C.map");
         assertEquals("""
-                this.map≥entry.§kv,this.map.§kvs∋entry,this.map.§kvs~map.§vks,this.map.§kvs∩map.§vks[-1],this.map.§kvs∩map.§vks[-2],this.map.§m≡entries.§m\
+                this.map.§<$$>s∋entry,this.map.§<$$>s~map.§<$$>s,this.map.§<$$>s∩map.§<$$>s[-1],this.map.§<$$>s∩map.§<$$>s[-2],this.map.§m≡entries.§m\
                 """, thisMap200.linkedVariables().toString());
         assertFalse(thisMap200.isModified());
 
@@ -326,9 +321,7 @@ public class TestMap extends CommonTest {
 
         VariableInfo entry200 = vd200.variableInfo("entry");
         assertEquals("""
-                entry∈this.map.§kvs,entry∈map.§vks,entry∈entries.§kvs,entry.§kv.§k∩map.§vks[-1],\
-                entry.§kv.§k∈map.§vks[-2],entry.§kv.§v∈map.§vks[-1],entry.§kv.§v∩map.§vks[-2],entry.§kv≤this.map,\
-                entry.§kv≤entries,entry.§kv≤map.§vks\
+                entry∈this.map.§<$$>s,entry∈map.§<$$>s,entry∈entries.§e<$$>s,entry.§<$$>≤this.map,entry.§<$$>≤entries,entry.§<$$>≤map.§<$$>s,entry.§<$$>.§k∩map.§<$$>s[-1],entry.§<$$>.§k∈map.§<$$>s[-2],entry.§<$$>.§v∈map.§<$$>s[-1],entry.§<$$>.§v∩map.§<$$>s[-2]\
                 """, entry200.linkedVariables().toString());
         assertFalse(entry200.isModified());
 
@@ -339,21 +332,19 @@ public class TestMap extends CommonTest {
 
         VariableInfo map2 = vd2.variableInfo("map");
         assertEquals("""
-                map.§vks∋entry,map.§vks≥entry.§kv,map.§vks~this.map.§kvs,map.§vks~entries.§kvs,\
-                map.§vks[-1]∩entry.§kv.§k,map.§vks[-1]∋entry.§kv.§v,map.§vks[-1]∩this.map.§kvs,map.§vks[-1]∩entries.§kvs,\
-                map.§vks[-2]∋entry.§kv.§k,map.§vks[-2]∩entry.§kv.§v,map.§vks[-2]∩this.map.§kvs,map.§vks[-2]∩entries.§kvs\
+                map.§<$$>s∋entry,map.§<$$>s≥entry.§<$$>,map.§<$$>s~this.map.§<$$>s,map.§<$$>s~entries.§e<$$>s,map.§<$$>s[-1]∩entry.§<$$>.§k,map.§<$$>s[-1]∋entry.§<$$>.§v,map.§<$$>s[-1]∩this.map.§<$$>s,map.§<$$>s[-1]∩entries.§e<$$>s,map.§<$$>s[-2]∋entry.§<$$>.§k,map.§<$$>s[-2]∩entry.§<$$>.§v,map.§<$$>s[-2]∩this.map.§<$$>s,map.§<$$>s[-2]∩entries.§e<$$>s\
                 """, map2.linkedVariables().toString());
         assertTrue(map2.isModified());
 
         VariableInfo entries2 = vd2.variableInfo("entries");
         assertEquals("""
-                entries.§kvs∋entry,entries.§kvs⊆this.map.§kvs,entries.§m≡this.map.§m,entries≥entry.§kv,entries.§kvs~map.§vks,entries.§kvs∩map.§vks[-1],entries.§kvs∩map.§vks[-2]\
+                entries.§e<$$>s∋entry,entries.§e<$$>s⊆this.map.§<$$>s,entries.§m≡this.map.§m,entries.§e<$$>s≥entry.§<$$>,entries.§e<$$>s~map.§<$$>s,entries.§e<$$>s∩map.§<$$>s[-1],entries.§e<$$>s∩map.§<$$>s[-2]\
                 """, entries2.linkedVariables().toString());
         assertFalse(entries2.isModified());
 
         VariableInfo thisMap2 = vd2.variableInfo("a.b.C.map");
         assertEquals("""
-                this.map.§kvs∋entry,this.map.§kvs⊇entries.§kvs,this.map.§m≡entries.§m,this.map≥entry.§kv,this.map.§kvs~map.§vks,this.map.§kvs∩map.§vks[-1],this.map.§kvs∩map.§vks[-2]\
+                this.map.§<$$>s∋entry,this.map.§<$$>s⊇entries.§e<$$>s,this.map.§m≡entries.§m,this.map.§<$$>s~map.§<$$>s,this.map.§<$$>s∩map.§<$$>s[-1],this.map.§<$$>s∩map.§<$$>s[-2]\
                 """, thisMap2.linkedVariables().toString());
 
         VariableInfo this2 = vd2.variableInfo("a.b.C.this");
@@ -414,7 +405,7 @@ public class TestMap extends CommonTest {
         VariableInfo thisMap1 = vd1.variableInfo("a.b.C.map");
         Links thisMap1Links = thisMap1.linkedVariablesOrEmpty();
         assertEquals("""
-                this.map.§kvs∋entry,this.map≥entry.§kv,this.map.§kvs~map.§vks,this.map.§kvs∩map.§vks[-1],this.map.§kvs∩map.§vks[-2]\
+                this.map.§<$$>s∋entry,this.map.§<$$>s≥entry.§<$$>,this.map.§<$$>s~map.§<$$>s,this.map.§<$$>s∩map.§<$$>s[-1],this.map.§<$$>s∩map.§<$$>s[-2]\
                 """, thisMap1Links.toString());
 
         // reverse.map∩this.map.§kvs is lost due to new version of Util.isPartOf()
@@ -424,8 +415,7 @@ public class TestMap extends CommonTest {
         Links entry100Links = viEntry100.linkedVariablesOrEmpty();
         // note: the last entry is due to ExpandSlice.completeSliceInformation
         assertEquals("""
-                entry∈this.map.§kvs,entry∈map.§vks,entry.§kv.§k∩map.§vks[-1],entry.§kv.§k∈map.§vks[-2],\
-                entry.§kv.§v∈map.§vks[-1],entry.§kv.§v∩map.§vks[-2],entry.§kv≤this.map,entry.§kv≤map.§vks\
+                entry∈this.map.§<$$>s,entry∈map.§<$$>s,entry.§<$$>≤this.map,entry.§<$$>≤map.§<$$>s,entry.§<$$>.§k∩map.§<$$>s[-1],entry.§<$$>.§k∈map.§<$$>s[-2],entry.§<$$>.§v∈map.§<$$>s[-1],entry.§<$$>.§v∩map.§<$$>s[-2]\
                 """, entry100Links.toString());
 
         Statement s2 = reverse.methodBody().statements().getLast();
@@ -433,7 +423,7 @@ public class TestMap extends CommonTest {
         assertFalse(vd2.isKnown("entry"));
 
         assertEquals("""
-                [] --> reverse.map.§vks~this.map.§kvs,reverse.map.§vks[-1]∩this.map.§kvs,reverse.map.§vks[-2]∩this.map.§kvs\
+                [] --> reverse.map.§<$$>s~this.map.§<$$>s,reverse.map.§<$$>s[-1]∩this.map.§<$$>s,reverse.map.§<$$>s[-2]∩this.map.§<$$>s\
                 """, mlvReverse.toString());
 
         MethodInfo staticReverse = C.findUniqueMethod("staticReverse", 1);
@@ -445,11 +435,11 @@ public class TestMap extends CommonTest {
         Links tlvR0 = r0.linkedVariablesOrEmpty();
         // Not as correct as could be
         assertEquals("""
-                r.map.§vks~0:c.map.§kvs,r.map.§vks[-1]∩0:c.map.§kvs,r.map.§vks[-2]∩0:c.map.§kvs\
+                r.map.§<$$>s~0:c.map.§<$$>s,r.map.§<$$>s[-1]∩0:c.map.§<$$>s,r.map.§<$$>s[-2]∩0:c.map.§<$$>s\
                 """, tlvR0.toString());
 
         assertEquals("""
-                [-] --> staticReverse.map.§vks~0:c.map.§kvs,staticReverse.map.§vks[-1]∩0:c.map.§kvs,staticReverse.map.§vks[-2]∩0:c.map.§kvs\
+                [-] --> staticReverse.map.§<$$>s~0:c.map.§<$$>s,staticReverse.map.§<$$>s[-1]∩0:c.map.§<$$>s,staticReverse.map.§<$$>s[-2]∩0:c.map.§<$$>s\
                 """, tlvSReverse.toString());
     }
 
@@ -464,11 +454,11 @@ public class TestMap extends CommonTest {
         // note: * (modification) due to shallow
         MethodInfo reverse = X.findUniqueMethod("reverse", 0);
         MethodLinkedVariables tlvReverse = reverse.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(reverse));
-        assertEquals("[] --> reverse.§vk←this*.§kv,reverse.§m≡this*.§m", tlvReverse.toString());
+        assertEquals("[] --> reverse.§<$$>←this*.§<$$>,reverse.§m≡this*.§m", tlvReverse.toString());
 
         MethodInfo method = X.findUniqueMethod("staticReverse", 1);
         MethodLinkedVariables tlvSReverse = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
-        assertEquals("[-] --> staticReverse.§yx←0:c*.§xy", tlvSReverse.toString());
+        assertEquals("[-] --> staticReverse.§<$$>←0:c*.§<$$>", tlvSReverse.toString());
     }
 
 }

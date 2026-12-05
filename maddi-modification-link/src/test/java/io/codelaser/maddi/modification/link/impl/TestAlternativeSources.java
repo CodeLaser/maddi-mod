@@ -130,20 +130,21 @@ public class TestAlternativeSources extends CommonTest {
     public void modifyEither() {
         // the modification travels over the plain edges; the §m equivalence and the ≈ between the alternatives
         // remain (the §m groups are transitive): a modification of one still counts for the other, conservatively
-        assertEquals("[0:a*≈1:b*,0:a*.§$s∋$_ce1,0:a*.§m≡1:b*.§m, 1:b*≈0:a*,1:b*.§$s∋$_ce1,1:b*.§m≡0:a*.§m, -] --> -"
-                     + "  MOD[a.b.C.modifyEither(java.util.List,java.util.List,boolean):0:a,"
-                     + " a.b.C.modifyEither(java.util.List,java.util.List,boolean):1:b]", mlv("modifyEither"));
+        assertEquals("[0:a*≈1:b*,0:a*.§es∋$_ce1,0:a*.§m≡1:b*.§m, 1:b*≈0:a*,1:b*.§es∋$_ce1,1:b*.§m≡0:a*.§m," +
+                     " -] --> -  MOD[a.b.C.modifyEither(java.util.List,java.util.List,boolean):0:a," +
+                     " a.b.C.modifyEither(java.util.List,java.util.List,boolean):1:b]", mlv("modifyEither"));
     }
 
     @DisplayName("a conditional's recipient modified and returned")
     @Test
     public void modifyEitherThenReturn() {
-        assertEquals("[0:a*≈1:b*,0:a*.§$s∋$_ce1,0:a*.§m≡1:b*.§m, 1:b*≈0:a*,1:b*.§$s∋$_ce1,1:b*.§m≡0:a*.§m, -] --> "
-                     + "modifyEitherThenReturn←0:a*,modifyEitherThenReturn←1:b*,modifyEitherThenReturn.§$s∋$_ce1,"
-                     + "modifyEitherThenReturn.§$s←0:a*.§$s,modifyEitherThenReturn.§$s←1:b*.§$s,"
-                     + "modifyEitherThenReturn.§m≡0:a*.§m,modifyEitherThenReturn.§m≡1:b*.§m"
-                     + "  MOD[a.b.C.modifyEitherThenReturn(java.util.List,java.util.List,boolean):0:a,"
-                     + " a.b.C.modifyEitherThenReturn(java.util.List,java.util.List,boolean):1:b]",
+        assertEquals("[0:a*≈1:b*,0:a*.§es∋$_ce1,0:a*.§m≡1:b*.§m, 1:b*≈0:a*,1:b*.§es∋$_ce1,1:b*.§m≡0:a*.§m," +
+                     " -] --> modifyEitherThenReturn←0:a*,modifyEitherThenReturn←1:b*," +
+                     "modifyEitherThenReturn.§es∋$_ce1,modifyEitherThenReturn.§es←0:a*.§es," +
+                     "modifyEitherThenReturn.§es←1:b*.§es,modifyEitherThenReturn.§m≡0:a*.§m," +
+                     "modifyEitherThenReturn.§m≡1:b*.§m  MOD[a.b.C.modifyEitherThenReturn(java.util.List," +
+                     "java.util.List,boolean):0:a, a.b.C.modifyEitherThenReturn(java.util.List,java.util.List," +
+                     "boolean):1:b]",
                 mlv("modifyEitherThenReturn"));
     }
 
@@ -179,7 +180,7 @@ public class TestAlternativeSources extends CommonTest {
         try {
             MethodLinkedVariables mlv = new LinkComputerImpl(javaInspector).doMethod(modifyEither);
             // the summary without alternatives (NOALTSOURCES), not modifyEither()'s, nor a degraded one
-            assertEquals("[0:a*.§$s∋$_ce1, 1:b*.§$s∋$_ce1, -] --> -", mlv.toString());
+            assertEquals("[0:a*.§es∋$_ce1, 1:b*.§es∋$_ce1, -] --> -", mlv.toString());
             assertFalse(modifyEither.analysis().getOrDefault(PropertyImpl.DEGRADED_ANALYSIS_METHOD,
                     ValueImpl.BoolImpl.FALSE).isTrue());
         } finally {

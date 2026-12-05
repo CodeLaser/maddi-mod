@@ -176,7 +176,7 @@ public class TestShallow extends CommonTest {
         assertEquals("java.util.List.toArray(Object[])", toArrayTs.fullyQualifiedName());
         MethodLinkedVariables mlvToArrayTs = linkComputer.doMethod(toArrayTs);
         // the result may be the argument (CodeLaser/maddi#211): a view link from the return value to it, none into this
-        assertEquals("[-] --> toArray.§ts⊆this.§es,toArray.§mT≡0:t.§mT", mlvToArrayTs.toString());
+        assertEquals("[-] --> toArray.§es⊆this.§es,toArray.§mT≡0:t.§mT", mlvToArrayTs.toString());
 
         MethodInfo toArray = list.findUniqueMethod("toArray", 0);
         MethodLinkedVariables mlvToArray = linkComputer.doMethod(toArray);
@@ -250,7 +250,7 @@ public class TestShallow extends CommonTest {
                 toArrayFunction.fullyQualifiedName());
         MethodLinkedVariables mlvToArrayFunction = linkComputer.doMethod(toArrayFunction);
         // NOTE: this.§es rather than §ts, because of "force"  @Independent(hcReturnValue = true) on the method
-        assertEquals("[-] --> toArray.§ts⊆this.§es", mlvToArrayFunction.toString());
+        assertEquals("[-] --> toArray.§es⊆this.§es", mlvToArrayFunction.toString());
     }
 
     @Test
@@ -270,7 +270,7 @@ public class TestShallow extends CommonTest {
         MethodLinkedVariables mlvIterator = linkComputer.doMethod(iterator);
         // iterator.§m ☷ this.§m (pass: remove): removing through the iterator modifies the Iterable. Iterable is
         // @Container again since 2026-09-25; as @ImmutableContainer it had no §m and this link was lost (EC work list O4)
-        assertEquals("[] --> iterator.§ts⊆this.§ts,iterator.§m☷this.§m", mlvIterator.toString());
+        assertEquals("[] --> iterator.§es⊆this.§ts,iterator.§m☷this.§m", mlvIterator.toString());
     }
 
     @DisplayName("Analyze 'Map', multiplicity 2, 2 type parameters")
@@ -283,7 +283,7 @@ public class TestShallow extends CommonTest {
 
         MethodInfo entrySet = map.findUniqueMethod("entrySet", 0);
         MethodLinkedVariables mlvEntrySet = linkComputer.doMethod(entrySet);
-        assertEquals("[] --> entrySet.§kvs⊆this.§kvs,entrySet.§m≡this.§m", mlvEntrySet.toString());
+        assertEquals("[] --> entrySet.§e<$$>s⊆this.§<$$>s,entrySet.§m≡this.§m", mlvEntrySet.toString());
         Link l1 = mlvEntrySet.ofReturnValue().stream().findFirst().orElseThrow();
         assertEquals("Type java.util.Map.Entry.§KV[]", l1.from().parameterizedType().toString());
 
@@ -291,34 +291,34 @@ public class TestShallow extends CommonTest {
 
         MethodInfo getOrDefault = map.findUniqueMethod("getOrDefault", 2);
         MethodLinkedVariables mlvGetOrDefault = linkComputer.doMethod(getOrDefault);
-        assertEquals("[-, -] --> getOrDefault∈this.§kvs[-2],getOrDefault←1:defaultValue",
+        assertEquals("[-, -] --> getOrDefault∈this.§<$$>s[-2],getOrDefault←1:defaultValue",
                 mlvGetOrDefault.toString());
 
         Link l2 = mlvGetOrDefault.ofReturnValue().stream().findFirst().orElseThrow();
         assertEquals("Type param V", l2.from().parameterizedType().toString());
-        assertEquals("this.§kvs[-2]", l2.to().toString());
+        assertEquals("this.§<$$>s[-2]", l2.to().toString());
         assertEquals("Type param V[]", l2.to().parameterizedType().toString());
 
         // ---
 
         MethodInfo get = map.findUniqueMethod("get", 1);
         MethodLinkedVariables mlvGet = linkComputer.doMethod(get);
-        assertEquals("[-] --> get∈this.§kvs[-2]", mlvGet.toString());
+        assertEquals("[-] --> get∈this.§<$$>s[-2]", mlvGet.toString());
 
         // ---
 
         MethodInfo keySet = map.findUniqueMethod("keySet", 0);
         MethodLinkedVariables mlvKeySet = linkComputer.doMethod(keySet);
-        assertEquals("[] --> keySet.§ks⊆this.§kvs[-1],keySet.§m≡this.§m", mlvKeySet.toString());
+        assertEquals("[] --> keySet.§es⊆this.§<$$>s[-1],keySet.§m≡this.§m", mlvKeySet.toString());
         Link l3 = mlvKeySet.ofReturnValue().stream().findFirst().orElseThrow();
-        assertEquals("this.§kvs[-1]", l3.to().toString());
+        assertEquals("this.§<$$>s[-1]", l3.to().toString());
         assertEquals("Type param K[]", l3.to().parameterizedType().toString());
 
         // ---
 
         MethodInfo values = map.findUniqueMethod("values", 0);
         MethodLinkedVariables mlvValues = linkComputer.doMethod(values);
-        assertEquals("[] --> values.§vs⊆this.§kvs[-2],values.§m≡this.§m", mlvValues.toString());
+        assertEquals("[] --> values.§es⊆this.§<$$>s[-2],values.§m≡this.§m", mlvValues.toString());
 
         // ---
 
@@ -326,7 +326,7 @@ public class TestShallow extends CommonTest {
         assertEquals("java.util.Map.forEach(java.util.function.BiConsumer)",
                 forEachBi.fullyQualifiedName());
         MethodLinkedVariables mlvForEachBi = linkComputer.doMethod(forEachBi);
-        assertEquals("[this.§kvs⊇Λ0:action] --> -", mlvForEachBi.toString());
+        assertEquals("[this.§<$$>s⊇Λ0:action] --> -", mlvForEachBi.toString());
     }
 
     @DisplayName("Analyze 'Stream', multiplicity 2, 1 type parameter")
@@ -351,7 +351,7 @@ public class TestShallow extends CommonTest {
         MethodInfo collect = stream.findUniqueMethod("collect", 1);
         MethodLinkedVariables mlvCollect = linkComputer.doMethod(collect);
         // too complicated, not a functional interface
-        assertEquals("[0:collector.§tars[-1]⊆this.§ts] --> -", mlvCollect.toString());
+        assertEquals("[0:collector.§<$$$>s[-1]⊆this.§ts] --> -", mlvCollect.toString());
 
         MethodInfo generate = stream.findUniqueMethod("generate", 1);
         MethodLinkedVariables mlvGenerate = linkComputer.doMethod(generate);
@@ -372,11 +372,11 @@ public class TestShallow extends CommonTest {
                 toArrayFunction.fullyQualifiedName());
         MethodLinkedVariables mlvToArrayFunction = linkComputer.doMethod(toArrayFunction);
         // NOTE: this.§ts rather than §as, because of "force"  @Independent(hcReturnValue = true) on the method
-        assertEquals("[-] --> toArray.§as⊆this.§ts", mlvToArrayFunction.toString());
+        assertEquals("[-] --> toArray.§ts⊆this.§ts", mlvToArrayFunction.toString());
 
         MethodInfo map = stream.findUniqueMethod("map", 1);
         MethodLinkedVariables mlvMap = linkComputer.doMethod(map);
-        assertEquals("[-] --> map.§rs⊆Λ0:function", mlvMap.toString());
+        assertEquals("[-] --> map.§ts⊆Λ0:function", mlvMap.toString());
     }
 
     @DisplayName("Analyze 'ArrayList' constructors, multiplicity 2, 1 type parameter")
@@ -420,7 +420,7 @@ public class TestShallow extends CommonTest {
         LinkComputer linkComputer = new LinkComputerImpl(javaInspector);
 
         MethodLinkedVariables mlvAdd = linkComputer.doMethod(add);
-        assertEquals("[-, 1:t∈0:c*.§ts] --> -", mlvAdd.toString());
+        assertEquals("[-, 1:t∈0:c*.§es] --> -", mlvAdd.toString());
     }
 
     @DisplayName("Analyze 'Collections.addAll(...), extra complication: varargs")
@@ -432,7 +432,7 @@ public class TestShallow extends CommonTest {
         assertEquals("java.util.Collections.addAll(java.util.Collection,Object[])",
                 addAll.fullyQualifiedName());
         MethodLinkedVariables mlvC1 = addAll.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(addAll));
-        assertEquals("[-, 1:elements.§ts⊆0:c*.§ts] --> -", mlvC1.toString());
+        assertEquals("[-, 1:elements.§$s⊆0:c*.§es] --> -", mlvC1.toString());
     }
 
     @DisplayName("Analyze 'Collections.sort(List<T>,Comparator<? superT>)")
@@ -446,7 +446,7 @@ public class TestShallow extends CommonTest {
         MethodLinkedVariables mlvC1 = sort.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(sort));
         // the comparator is applied to the list's elements, as Stream.filter's predicate is to the stream's: a static
         // method's first parameter plays 'this' (CodeLaser/maddi#94)
-        assertEquals("[-, 0:list*.§ts⊇Λ1:c] --> -", mlvC1.toString());
+        assertEquals("[-, 0:list*.§$s⊇Λ1:c] --> -", mlvC1.toString());
     }
 
     @Language("java")
@@ -481,7 +481,7 @@ public class TestShallow extends CommonTest {
         LinkComputer linkComputer = new LinkComputerImpl(javaInspector);
 
         MethodLinkedVariables mlv = linkComputer.doMethod(method);
-        assertEquals("[0:list*.§xs~this*.§xs] --> method.§xs⊆this*.§xs", mlv.toString());
+        assertEquals("[0:list*.§es~this*.§xs] --> method.§es⊆this*.§xs", mlv.toString());
     }
 
 
@@ -517,7 +517,7 @@ public class TestShallow extends CommonTest {
         LinkComputer linkComputer = new LinkComputerImpl(javaInspector);
 
         MethodLinkedVariables mlv = linkComputer.doMethod(method);
-        assertEquals("[-] --> method.§xs⊆0:list.§xs", mlv.toString());
+        assertEquals("[-] --> method.§es⊆0:list.§es", mlv.toString());
     }
 
 

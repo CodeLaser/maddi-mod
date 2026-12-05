@@ -61,9 +61,9 @@ public class TestVirtualFieldTable extends CommonTest {
         LinkComputer lc = new LinkComputerImpl(javaInspector);
 
         // singletons: correctly sliced out of the container
-        assertEquals("[-, -] --> get∈this.§rcvs[-3]", link(lc, table, "get"));          // V
-        assertEquals("[] --> rowKeySet.§rs⊆this.§rcvs[-1]", link(lc, table, "rowKeySet")); // R
-        assertEquals("[0:r∈this*.§rcvs[-1], 1:c∈this*.§rcvs[-2], 2:v∈this*.§rcvs[-3]] --> put∈this*.§rcvs[-3]",
+        assertEquals("[-, -] --> get∈this.§<$$$>s[-3]", link(lc, table, "get"));          // V
+        assertEquals("[] --> rowKeySet.§es⊆this.§<$$$>s[-1]", link(lc, table, "rowKeySet")); // R
+        assertEquals("[0:r∈this*.§<$$$>s[-1], 1:c∈this*.§<$$$>s[-2], 2:v∈this*.§<$$$>s[-3]] --> put∈this*.§<$$$>s[-3]",
                 link(lc, table, "put"));
 
         // GAP (#1): proper sub-tuples of a 3-parameter type cannot be expressed by the flat container, so these
@@ -72,7 +72,7 @@ public class TestVirtualFieldTable extends CommonTest {
         assertEquals("[-] --> -", link(lc, table, "row"));       // Map<C,V>  -- should link (C,V), but does not
         assertEquals("[-] --> -", link(lc, table, "column"));    // Map<R,V>  -- should link (R,V), but does not
         // rowMap(): only the outer R is linked; the nested (C,V) is collapsed to a concrete '$' and lost
-        assertEquals("[] --> rowMap.§r$s⊆this.§rcvs[-1]", link(lc, table, "rowMap"));
+        assertEquals("[] --> rowMap.§<$$>s⊆this.§<$$$>s[-1]", link(lc, table, "rowMap"));
     }
 
     private static String link(LinkComputer lc, TypeInfo table, String name) {

@@ -55,37 +55,37 @@ public class TestDependent extends CommonTest {
 
         MethodInfo extract1 = X.findUniqueMethod("extract1", 1);
         MethodLinkedVariables mlv1 = extract1.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(extract1));
-        assertEquals("[-] --> extract1∈0:list.§ts", mlv1.toString());
+        assertEquals("[-] --> extract1∈0:list.§es", mlv1.toString());
 
         MethodInfo extract2 = X.findUniqueMethod("extract2", 1);
         MethodLinkedVariables mlv2 = extract2.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(extract2));
-        assertEquals("[-] --> extract2∈0:list*.§ts", mlv2.toString());
+        assertEquals("[-] --> extract2∈0:list*.§es", mlv2.toString());
 
         MethodInfo extract3 = X.findUniqueMethod("extract3", 1);
         MethodLinkedVariables mlv3 = extract3.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(extract3));
         VariableData vd03 = VariableDataImpl.of(extract3.methodBody().statements().getFirst());
         VariableInfo vi03copy = vd03.variableInfo("copy");
-        assertEquals("copy.§ts⊆0:list.§ts", vi03copy.linkedVariables().toString());
+        assertEquals("copy.§es⊆0:list.§es", vi03copy.linkedVariables().toString());
         VariableData vd13 = VariableDataImpl.of(extract3.methodBody().statements().get(1));
         VariableInfo vi13copy = vd13.variableInfo("copy");
-        assertEquals("copy.§ts∋extract3,copy.§ts~0:list.§ts", vi13copy.linkedVariables().toString());
+        assertEquals("copy.§es∋extract3,copy.§es~0:list.§es", vi13copy.linkedVariables().toString());
         VariableInfo vi13list = vd13.variableInfo(extract3.parameters().getFirst());
-        assertEquals("0:list≥extract3,0:list.§ts∋extract3,0:list.§ts~copy.§ts", vi13list.linkedVariables().toString());
-        assertEquals("[-] --> extract3∈0:list.§ts", mlv3.toString());
+        assertEquals("0:list≥extract3,0:list.§es∋extract3,0:list.§es~copy.§es", vi13list.linkedVariables().toString());
+        assertEquals("[-] --> extract3∈0:list.§es", mlv3.toString());
 
         MethodInfo extract4 = X.findUniqueMethod("extract4", 1);
         MethodLinkedVariables mlv4 = extract4.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(extract4));
         VariableData vd04 = VariableDataImpl.of(extract4.methodBody().statements().getFirst());
         VariableInfo vi04copy = vd04.variableInfo("copy");
         assertEquals("copy←0:list,copy.§m≡0:list.§m", vi04copy.linkedVariables().toString());
-        assertEquals("[-] --> extract4∈0:list*.§ts", mlv4.toString());
+        assertEquals("[-] --> extract4∈0:list*.§es", mlv4.toString());
 
         MethodInfo extract5 = X.findUniqueMethod("extract5", 1);
         MethodLinkedVariables mlv5 = extract5.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(extract5));
         VariableData vd05 = VariableDataImpl.of(extract5.methodBody().statements().getFirst());
         VariableInfo vi05sub = vd05.variableInfo("sub");
-        assertEquals("sub.§m≡0:list.§m,sub.§ts⊆0:list.§ts", vi05sub.linkedVariables().toString());
-        assertEquals("[-] --> extract5∈0:list*.§ts", mlv5.toString());
+        assertEquals("sub.§es⊆0:list.§es,sub.§m≡0:list.§m", vi05sub.linkedVariables().toString());
+        assertEquals("[-] --> extract5∈0:list*.§es", mlv5.toString());
     }
 
 
@@ -117,9 +117,9 @@ public class TestDependent extends CommonTest {
 
         VariableData add0 = VariableDataImpl.of(add.methodBody().statements().getFirst());
         VariableInfo viIterator0 = add0.variableInfo("iterator");
-        assertEquals("iterator.§m☷0:list.§m,iterator.§ts⊆0:list.§ts", viIterator0.linkedVariables().toString());
+        assertEquals("iterator.§es⊆0:list.§es,iterator.§m☷0:list.§m", viIterator0.linkedVariables().toString());
         // make sure that list is not modified!
-        assertEquals("[-] --> method≤0:list,method∈?0:list.§ts", mlvAdd.toString());
+        assertEquals("[-] --> method≤0:list,method∈?0:list.§es", mlvAdd.toString());
     }
 
 
@@ -153,8 +153,8 @@ public class TestDependent extends CommonTest {
 
         VariableData add0 = VariableDataImpl.of(add.methodBody().statements().getFirst());
         VariableInfo viIterator0 = add0.variableInfo("iterator");
-        assertEquals("iterator.§m☷0:list.§m,iterator.§ts⊆0:list.§ts", viIterator0.linkedVariables().toString());
+        assertEquals("iterator.§es⊆0:list.§es,iterator.§m☷0:list.§m", viIterator0.linkedVariables().toString());
         // make sure that list is modified! we must pass the .remove() method
-        assertEquals("[-] --> method≤0:list*,method∈?0:list*.§ts", mlvAdd.toString());
+        assertEquals("[-] --> method≤0:list*,method∈?0:list*.§es", mlvAdd.toString());
     }
 }
