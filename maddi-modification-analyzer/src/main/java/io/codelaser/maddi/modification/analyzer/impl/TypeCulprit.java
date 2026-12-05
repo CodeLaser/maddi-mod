@@ -395,7 +395,7 @@ final class TypeCulprit {
 
     private static Value.Culprit.Step step(GuardAnalyzerImpl.Culprit culprit) {
         Source source = culprit.source();
-        URI uri = culprit.method().compilationUnit() == null ? null : culprit.method().compilationUnit().uri();
+        URI uri = culprit.method().declaredIn(); // its own file in a C# partial type, else its compilation unit's
         return new Value.Culprit.Step(uri == null ? null : uri.toString(), source == null ? 0 : source.beginLine(),
                 source == null ? 0 : source.beginPos(), culprit.what());
     }
