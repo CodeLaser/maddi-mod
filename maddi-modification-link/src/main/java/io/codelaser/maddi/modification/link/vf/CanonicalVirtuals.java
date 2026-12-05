@@ -330,6 +330,9 @@ public final class CanonicalVirtuals {
         final Map<Id, FieldInfo> declarations = new ConcurrentHashMap<>();
         // the type parameter of each tp number (PositionFieldKey.tp), for its name
         final Map<Integer, TypeParameter> slotTypeParameters = new ConcurrentHashMap<>();
+        // a field a translation made from a container's component, on that container: the component's index
+        // (componentOf)
+        final Map<Id, Integer> componentIndex = new ConcurrentHashMap<>();
         // the slots of an owner's whole hierarchy (hierarchySlots)
         final Map<Id, java.util.Set<Integer>> hierarchySlots = new ConcurrentHashMap<>();
         // a supertype's slot to the owner's own type parameter's that it is bound to (ownSlots)
@@ -346,6 +349,7 @@ public final class CanonicalVirtuals {
             equalityIds.clear();
             containerEqualityIds.clear();
             declarations.clear();
+            componentIndex.clear();
             slotTypeParameters.clear();
             hierarchySlots.clear();
             ownSlots.clear();
@@ -704,6 +708,8 @@ public final class CanonicalVirtuals {
         if (field.owner() == newOwner) return field.withOwner(newOwner);
         FieldInfo r;
         if (field.name().startsWith(VirtualFieldComputer.VF_CHAR)) {
+            FieldInfo component = componentOf(t, field, newOwner);
+            if (component != null) return component;
             String name = field.name();
             ParameterizedType type = field.type();
             Object key = new SlottedKey(new UnifiedFieldKey(new Id(newOwner), name, typeId(t, type, true), type),
@@ -732,8 +738,44 @@ public final class CanonicalVirtuals {
         Object key = new SlottedKey(new UnifiedFieldKey(new Id(owner), name, typeId(t, type, true), type),
                 typeParameterSlot(t, owner, name, type, source));
         FieldInfo r = t.get(key, () -> equalityFieldKey(t, owner, name, type, source), make);
+        if (source instanceof FieldInfo s && s.owner() == owner && isContainerType(owner)) {
+            int index = indexOf(owner.fields(), s);
+            if (index >= 0 && r != s) t.componentIndex.putIfAbsent(new Id(r), index);
+        }
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
         return r;
+    }
+
+    /*
+     A field re-owned onto a container is one of its components. A translation of a container's component ('§k' of
+     SimpleEntry's §KV, its K now a Stream<K>[]) makes a field on the container it came from ('§ks'), and the
+     translated container (§KSVS) makes its own components from it; re-owned onto §KSVS by the scope chain, that
+     field became a field of §KSVS beside its components, keyed by name: one position, two variables. The analysis
+     named one ('oneInstance.§ksvs.§ks'), the summary read back the other ('§$s', the component), and the two
+     summaries differed (TestWriteAnalysis2.test4). The component at the index the field came from, or at the
+     field's own index when it is a component of a container of the same position; null otherwise. Never by name:
+     equal names on containers of other layouts are other positions.
+     */
+    private static FieldInfo componentOf(Table t, FieldInfo field, TypeInfo newOwner) {
+        if (!isContainerType(newOwner)) return null;
+        List<FieldInfo> components = newOwner.fields();
+        Integer index = t.componentIndex.get(new Id(field));
+        if (index == null && isContainerType(field.owner()) && field.owner().identity() != null
+            && field.owner().identity().equals(newOwner.identity())) {
+            int own = indexOf(field.owner().fields(), field);
+            if (own >= 0) index = own;
+        }
+        return index != null && index < components.size() ? components.get(index) : null;
+    }
+
+    private static int indexOf(List<FieldInfo> fields, FieldInfo field) {
+        for (int i = 0; i < fields.size(); i++) if (fields.get(i) == field) return i;
+        return -1;
+    }
+
+    private static boolean isContainerType(TypeInfo typeInfo) {
+        return typeInfo != null && typeInfo.isSynthetic()
+               && typeInfo.simpleName().startsWith(VirtualFieldComputer.VF_CHAR) && !typeInfo.fields().isEmpty();
     }
 
     private static TypeInfo container(Table t, char kind, TypeInfo enclosing, String name, List<FieldInfo> components,
