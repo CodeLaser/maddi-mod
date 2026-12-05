@@ -79,10 +79,10 @@ public class TestTwoDimensionalArrayLoop extends CommonTest {
                 .setMaxIterations(10).build()).analyze(ao);
         MethodInfo one = X.methods().stream().filter(x -> x.name().equals("oneDimensional")).findFirst().orElseThrow();
         MethodInfo two = X.methods().stream().filter(x -> x.name().equals("twoDimensional")).findFirst().orElseThrow();
-        assertEquals("[] --> oneDimensional.§$s∩this.flat.§ts", links(one), "the control");
+        assertEquals("[] --> oneDimensional.§es~this.flat.§$s", links(one), "the control");
         assertEquals("@Dependent", independent(one), "the control");
         // the row's face, lifted past the loop index to the array's own (LinkComputerImpl.liftHiddenContentFace)
-        assertEquals("[] --> twoDimensional.§$s∩this.elements.§$ss", links(two));
+        assertEquals("[] --> twoDimensional.§es∩this.elements.§$ss", links(two));
         assertEquals("@Dependent", independent(two));
     }
 

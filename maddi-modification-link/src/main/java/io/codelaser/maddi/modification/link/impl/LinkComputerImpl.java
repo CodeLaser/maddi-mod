@@ -1575,8 +1575,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     }
                     for (Link original : links) {
                         if (!locallyIndexed(original.from()) || !rootedAtReturn(original.to())) continue;
-                        Link link = liftOne(original, null, Set.of());
-                        if (link == null) link = liftHiddenContentFace(original);
+                        // a row's hidden-content face first: lifted field by field, a '~' composes to an overlap
+                        // with the whole array ('this.elements ∩ x'), which says less than the array's own face
+                        Link link = liftHiddenContentFace(original);
+                        if (link == null) link = liftOne(original, null, Set.of());
                         if (link == null || !LinkVariable.acceptForLinkedVariables(link.to())
                             || !LinkVariable.acceptForLinkedVariables(link.from())) {
                             continue;

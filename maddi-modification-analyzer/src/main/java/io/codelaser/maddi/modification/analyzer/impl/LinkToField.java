@@ -239,7 +239,7 @@ class LinkToField {
             // for the same pair depending on combination order (run-to-run): judging one while skipping
             // the other manufactured a verdict fork out of a cosmetic emission choice
             // (docs/design/eventual-info-hierarchy.md §"The independence sampling round").
-            return link.to().parameterizedType().copyWithoutArrays();
+            return declaredContentType(link.to());
         }
         if (sharesModification(link)) {
             // view.§m ≡ this.list.§m: a view of the field (Collections.unmodifiableList, synchronizedList), whatever
@@ -317,6 +317,30 @@ class LinkToField {
         // would re-open the variance fork from the other side; ∩ is a speculative overlap, present
         // identically in both measured worlds. Extend only with a concrete variance witness in hand.
         return null;
+    }
+
+    /*
+     The type of the elements a content variable holds, by its scope's declared type where the variable's own type is a
+     type parameter: equal virtual fields are one position whatever binding made them, and the one at hand may carry
+     another binding's type ('this.flat.§$s' typed 'T[]', made by a generic translation, for the content of an
+     'FSet[]' field), which judged FSet's elements as hidden content (virtual-identity-plan D5,
+     TestTwoDimensionalArrayLoop). The scope's type says what they are: an array's element type, or the type argument
+     at that type parameter's index.
+     */
+    private static ParameterizedType declaredContentType(Variable v) {
+        ParameterizedType own = v.parameterizedType().copyWithoutArrays();
+        if (own.typeParameter() == null || !(v instanceof FieldReference fr) || !Util.virtual(fr)
+            || fr.scopeVariable() == null) {
+            return own;
+        }
+        ParameterizedType scope = fr.scopeVariable().parameterizedType();
+        if (scope.arrays() > 0) return scope.copyWithoutArrays();
+        var tp = own.typeParameter();
+        if (scope.typeInfo() != null && tp.getOwner().isLeft() && tp.getOwner().getLeft() == scope.typeInfo()
+            && tp.getIndex() < scope.parameters().size()) {
+            return scope.parameters().get(tp.getIndex()).copyWithoutArrays();
+        }
+        return own;
     }
 
     // a hidden content that is a set of elements ('l.§$s', 'm.§$$s[-2]'), not a single object ('h.§$') nor '§m'
