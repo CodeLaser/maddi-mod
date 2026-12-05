@@ -577,6 +577,25 @@ public final class CanonicalVirtuals {
         return table(runtime).cache.size();
     }
 
+    /**
+     * For tests (stage 6, the census as a check): the names that unequal virtual fields of this model's table give the
+     * variables through them, as {@code FieldReference} writes a field's part of a name (its identity's owner name or
+     * its owner's, and its identity's name), each with the identities behind it. Two positions never print alike, so
+     * the list is empty; a field named otherwise than by its position shows here.
+     */
+    public static List<String> sharedNames(Runtime runtime) {
+        Map<String, java.util.Set<Object>> byName = new java.util.TreeMap<>();
+        for (Ref<?> ref : table(runtime).cache.values()) {
+            if (!(ref.get() instanceof FieldInfo fi)) continue;
+            String ownerName = fi.identity() instanceof FieldInfo.NamedIdentity named ? named.ownerName() : null;
+            String name = (ownerName != null ? ownerName : fi.owner().fullyQualifiedName()) + "." + fi.variableName();
+            byName.computeIfAbsent(name, _ -> new java.util.HashSet<>())
+                    .add(fi.identity() != null ? fi.identity() : new Id(fi));
+        }
+        return byName.entrySet().stream().filter(e -> e.getValue().size() > 1)
+                .map(e -> e.getKey() + " " + e.getValue()).toList();
+    }
+
     static FieldInfo field(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                            Supplier<FieldInfo> make) {
         return field(table(runtime), 'C', owner, name, type, null, make);
@@ -801,7 +820,20 @@ public final class CanonicalVirtuals {
                                            Object source) {
         char slot = owner.isSynthetic() ? 'N' : isModification(name, type) ? 'M' : 'H';
         int tp = slot != 'H' ? 0 : typeParameterSlot(t, owner, name, type, source);
-        return new PositionFieldKey(t.infoId(owner), slot, slot == 'H' ? null : name, tp, equalityTypeId(t, type));
+        return new PositionFieldKey(ownerId(t, owner), slot, slot == 'H' ? null : name, tp, equalityTypeId(t, type));
+    }
+
+    /*
+     The owner's number in a field's position. A container is one by its position, its identity's number: by the
+     object (an Id), two equal containers numbered apart when one was numbered before it had its identity, and a field
+     of one name on each, kept by name ('N'), became two positions printing alike ('Map.Entry.§KV.§k' twice, the
+     translations of K to another K; TestVirtualNameUnicity). Gate NOCONTAINEROWNERID.
+     */
+    private static final boolean NO_CONTAINER_OWNER_ID = System.getenv("NOCONTAINEROWNERID") != null;
+
+    private static int ownerId(Table t, TypeInfo owner) {
+        if (!NO_CONTAINER_OWNER_ID && owner.identity() instanceof VirtualIdentity(int id, String _)) return id;
+        return t.infoId(owner);
     }
 
     private record SlottedKey(Object key, int tp) {
