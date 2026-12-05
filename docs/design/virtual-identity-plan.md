@@ -548,6 +548,58 @@ elements (9 reflect), gated vs gated 18 (16 reflect, #195).
 2. The gate becomes the default; the old keys, the origin kinds and the opt-in switches go.
 3. The census stays as a regression check: a new name with two definitions fails a test.
 
+### Built (Bart, 2026-12-05: "proceed to stage 6")
+
+- `VFCANON` and `VFIDENT=position` are the default; the switches go (`NOCANONICALVF`, `VFCANON_OFF`, the `KEEP_*`
+  flags), with the static table, `giveIdentity`, the name keys (`FieldKey`, `TypeKey`, `ContainerKey`, the equality
+  keys) and `looseTypeId`. `equalityTypeId` is shape only. The exact ids are filled only while the census runs;
+  `begin/endAnalysis` stay for it.
+- Three fixes that the default exposed:
+  - a content link (`~`, `⊆`, `⊇`) on a type parameter's content is judged by its scope's type: the scope array's
+    element type, or the scope's type argument at that parameter (#148; this builds D5 for `LinkToField` only);
+  - a row's face lifts to the array's face only when the plain lift gives no virtual source;
+  - a translation's leftover of a container's component, re-owned onto a container, is that container's component
+    by index (`componentIndex`), never by name. Without it the analysis named a map's key component `§ks` and the
+    decoded summary `§$s`, which looked like run-to-run variation in `TestWriteAnalysis2.test4`; by name, the fix
+    turned `values()` into `keys` (`TestConsumers`).
+- In `maddi`, a rewired type or field copy carries its original's identity (the StackOverflow in
+  `TestWarmAnalysisWithCarry`, maddi#238).
+- The test expectations change spelling and order; four files change beyond that (commit "Stage 6: test
+  expectations under position identity").
+
+Tier 3 (old default against position, both arms in one script on the Mac): all corpora pass; changed verdict lines
+Jenkins 72, Timefold 33, Guava about 77, Elasticsearch 18, fernflower 4, langchain4j 1, each the same on a repeat.
+Time Timefold +4%, Jenkins +10%, Elasticsearch and fernflower level; heap after GC lower or level. Guava census:
+merged views 185 kinds / 26193 occurrences before the fixes, 138 / 17794 after; split views unchanged (546 / 69443).
+
+Final run (Mac, 2026-12-05, maddi-mod 13f307c71 with devel merged, without #188): maddi cst-impl, cst-io,
+java-openjdk 0 failures; maddi-mod suites 0 failures except TestMap.test2Reverse0, whose later statements the
+round-6 rewrite had not reached (updated since). Against round 6: fernflower, Timefold, Jenkins, Elasticsearch 0
+changed lines; Guava 1 (`SortedIterable` `@Independent` → `@Dependent`, the same in a second run, back to
+`@Independent` with the container owner fix); langchain4j 1 (`fireObservabilityEvent` parameter 0 `@Dependent`,
+`@Independent` in a second run of the same code: run-to-run variation, open). Guava census: merged views 138 kinds /
+17747 occurrences, split views 546 / 69813. Times are not comparable: two runs shared the Mac.
+
+The container owner fix, A/B in one script (gate `NOCONTAINEROWNERID` on against off): suites 0 failures apart from
+that TestMap; langchain4j, fernflower, Elasticsearch, Timefold 0 changed lines; Jenkins 4
+(`BuildWrapper.setUp`, both overloads and their `listener`: `@Independent` → `@Independent(hc=true)`); Guava 1
+(`SortedIterable`, as above).
+
+Item 3, the census as a check: `TestVirtualNameUnicity` analyses a type that gathers the shapes that confused
+names before (K and V bound to one type, containers of containers, rows of arrays, entries and streams, varargs, a
+subtype binding its supertype's parameters, three type parameters) and asks the table for names that unequal
+virtual fields print alike (`CanonicalVirtuals.sharedNames`, the name `FieldReference` writes). The census's own
+counts can't serve: it counts objects per name, and one position has many objects, of many types. The test found
+one case: a field kept by name ('N') on a container was keyed by the container object, numbered once before the
+container had its identity, so `Map.Entry.§KV.§k`, from translating `K` to another `K`, was two positions on two
+equal containers. A container is now numbered by its identity (gate `NOCONTAINEROWNERID`).
+
+Open:
+- `fireObservabilityEvent` in langchain4j: one verdict differs between two runs of the same code.
+- maddi-mod#188's fix (an element at a side-effecting index treated as one at a local index) is kept off this
+  stage: on Guava it loses hidden content at calls on `this` (`ImmutableCollection.toArray(other)` drops `hc`),
+  through an older gap where an argument's link to the receiver's own hidden content does not survive the call.
+
 ## Decisions needed
 
 | id | question                                                                          | needed by | proposal                                              |
@@ -556,7 +608,7 @@ elements (9 reflect), gated vs gated 18 (16 reflect, #195).
 | D2 | May printed virtual names change (the second `§$` of a container)                 | stage 1   | decided 2026-12-02 (Bart): a mark on repeats only, `§$~2` |
 | D3 | The table outside an analysis                                                     | stage 2   | decided 2026-12-02 (Bart): per model, `Runtime.modelLocal` |
 | D4 | The seam in `maddi`: an optional identity on a field and a type                   | stage 3   | decided 2026-12-03 (Bart): yes                        |
-| D5 | Hidden or accessible content judged by the scope's declared type (`ExpressionStack` → `Exprent`, accessible; `Object[]` → `Object`, hidden), not by the type of the field object a structure holds | when a case shows it | deferred 2026-12-04 (Bart): position makes fields of different types one variable, and any check that reads the held field's type depends on which object is held; tier 2 showed no such case (the differences were links the default lost by name, see "Tier 2"), so it is not built. Candidates: LinkFunctionalInterface, ShallowMethodLinkComputer and the analyzer's content checks read `fieldInfo().type()` |
+| D5 | Hidden or accessible content judged by the scope's declared type (`ExpressionStack` → `Exprent`, accessible; `Object[]` → `Object`, hidden), not by the type of the field object a structure holds | when a case shows it | built for `LinkToField`'s content links at stage 6 (#148); otherwise deferred 2026-12-04 (Bart): position makes fields of different types one variable, and any check that reads the held field's type depends on which object is held; tier 2 showed no such case (the differences were links the default lost by name, see "Tier 2"), so it is not built. Candidates: LinkFunctionalInterface, ShallowMethodLinkComputer and the analyzer's content checks read `fieldInfo().type()` |
 
 ## Risks
 
