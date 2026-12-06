@@ -35,12 +35,15 @@ import io.codelaser.maddi.modification.link.impl.localvar.IntermediateVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.MarkerVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.SharedVariable;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.*;
 import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 
 class WriteLinksAndModification {
+    private static final Logger LOGGER = LoggerFactory.getLogger(WriteLinksAndModification.class);
     private final Runtime runtime;
     private final VirtualFieldComputer virtualFieldComputer;
     private final FollowGraph followGraph;
@@ -644,7 +647,7 @@ class WriteLinksAndModification {
                                + " b=" + builder.linkSet());
             System.out.println("RVTRACE groups " + followGraph.graph().printShared(Object::toString).replace("\n", " | "));
         }
-        if (!NO_SCOPE_ALIAS) addScopeAliases(builder);
+        if (!NO_SCOPE_ALIAS) addScopeAliases(variable, builder);
         dedupReversePairs(builder);
         List<Link> toRemove = new ArrayList<>();
         if (variable instanceof ReturnVariable rv) {
@@ -1167,15 +1170,21 @@ class WriteLinksAndModification {
      */
     private static final boolean NO_SCOPE_ALIAS = Gate.isSet("NOSCOPEALIAS");
 
-    private void addScopeAliases(Links.Builder builder) {
+    private void addScopeAliases(Variable variable, Links.Builder builder) {
         List<Link> added = new ArrayList<>();
         for (Link link : builder.linkSet()) {
             if (!(link.to() instanceof FieldReference fr) || !rootedInLocal(link.to()) || Util.virtual(link.to())) {
                 continue;
             }
             // one longer-lived member only: a group joining alternatives ('x = c ? a : b') does not make 'x.f' both
-            // 'a.f' and 'b.f'
-            List<Variable> aliases = scopeAliases(link.to()).stream()
+            // 'a.f' and 'b.f'. More spellings than MAX_SCOPE_ALIASES: more than one, so none is chosen
+            Collection<Variable> all = scopeAliases(link.to());
+            if (all == null) {
+                LOGGER.info("SCOPEALIAS more than {} spellings of {} while writing {}", MAX_SCOPE_ALIASES, link.to(),
+                        variable instanceof ReturnVariable rv ? rv.methodInfo().fullyQualifiedName()
+                                : variable.fullyQualifiedName());
+            }
+            List<Variable> aliases = all == null ? List.of() : all.stream()
                     .filter(alias -> !alias.equals(link.to()) && !rootedInLocal(alias)).toList();
             if (aliases.size() == 1) {
                 Variable alias = aliases.getFirst();
@@ -1222,9 +1231,71 @@ class WriteLinksAndModification {
         return root instanceof io.codelaser.maddi.cst.api.variable.LocalVariable;
     }
 
-    // 'variable' spelled through every member of the groups along its scope chain (itself included)
-    private List<Variable> scopeAliases(Variable variable) {
-        return scopeAliases(variable, new HashSet<>());
+    /*
+     trino hung for hours in here (2026-12-06): an element's array has elements in its own group, whose arrays have
+     elements in theirs, and every path through those groups was walked again, each new spelling checked against a
+     list. The walk below memoizes an array's spellings (unless a cycle cut them short) and keeps them in a set; past
+     MAX_SCOPE_ALIASES spellings it gives up, which addScopeAliases reads as "more than one". Gate NOSCOPEALIASMEMO
+     restores the plain walk (without the bound).
+     */
+    private static final boolean NO_SCOPE_ALIAS_MEMO = Gate.isSet("NOSCOPEALIASMEMO");
+    static final int MAX_SCOPE_ALIASES = 512;
+
+    private static final class ScopeAliasWalk {
+        final Set<Variable> visiting = new HashSet<>();
+        final Map<Variable, Set<Variable>> memo = new HashMap<>();
+        int cuts;
+        boolean overflow;
+    }
+
+    // 'variable' spelled through every member of the groups along its scope chain (itself included); null when
+    // there are more than MAX_SCOPE_ALIASES spellings
+    private Collection<Variable> scopeAliases(Variable variable) {
+        if (NO_SCOPE_ALIAS_MEMO) return scopeAliases(variable, new HashSet<>());
+        ScopeAliasWalk walk = new ScopeAliasWalk();
+        Set<Variable> result = scopeAliases(variable, walk);
+        return walk.overflow ? null : result;
+    }
+
+    private Set<Variable> scopeAliases(Variable variable, ScopeAliasWalk walk) {
+        if (variable instanceof FieldReference fr && fr.scopeVariable() != null) {
+            Set<Variable> result = new LinkedHashSet<>();
+            for (Variable scope : scopeAliases(fr.scopeVariable(), walk)) {
+                result.add(scope.equals(fr.scopeVariable()) ? fr
+                        : runtime.newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(scope),
+                        fr.parameterizedType()));
+            }
+            return result;
+        }
+        Set<Variable> memoized = walk.memo.get(variable);
+        if (memoized != null) return memoized;
+        Collection<Variable> shared = followGraph.graph().allShared(variable);
+        Set<Variable> result = new LinkedHashSet<>();
+        if (!shared.contains(variable)) result.add(variable);
+        result.addAll(shared);
+        if (NO_ELEMENT_FIELD) return result;
+        if (!walk.visiting.add(variable)) {
+            walk.cuts++;
+            return result;
+        }
+        int cutsBefore = walk.cuts;
+        for (Variable member : List.copyOf(result)) {
+            if (walk.overflow) break;
+            if (member instanceof DependentVariable dv && dv.arrayVariable() != null) {
+                for (Variable array : scopeAliases(dv.arrayVariable(), walk)) {
+                    if (array.equals(dv.arrayVariable())) continue;
+                    result.add(runtime.newDependentVariable(runtime.newVariableExpression(array),
+                            dv.indexExpression(), dv.parameterizedType()));
+                    if (result.size() > MAX_SCOPE_ALIASES) {
+                        walk.overflow = true;
+                        break;
+                    }
+                }
+            }
+        }
+        walk.visiting.remove(variable);
+        if (walk.cuts == cutsBefore && !walk.overflow) walk.memo.put(variable, result);
+        return result;
     }
 
     /*
