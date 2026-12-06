@@ -573,7 +573,6 @@ class WriteLinksAndModification {
             boolean fromRecipient = link.linkNature().isAssignedFrom();
             boolean toRecipient = link.linkNature() == IS_ASSIGNED_TO;
             expandShared(link.from(), fromRecipient).forEach(from -> expandShared(link.to(), toRecipient)
-                    .filter(to -> NO_SKIP_INTERMEDIATE_FACES || !insideIntermediate(to))
                     .forEach(to -> {
                         // Expanding a shared-variable rep can surface two bad links that the rep previously masked:
                         // (1) an internal self-field link ('choose ≻ $__sv_s1' → 'choose ≻ choose.s1'), which
@@ -1247,18 +1246,6 @@ class WriteLinksAndModification {
     }
 
     private static final int LARGE_LINK_SET = 20_000;
-
-    /*
-     CodeLaser/maddi-mod#209: a field or element of an intermediate ('$__c3.values[0]') is never a target of a stored
-     link (notInLinkedVariables), but the expansion through group members made them first and dropped them last: on
-     trino, 66% and 80% of the links of the two arrays that hit the link-volume ceiling. The whole intermediate stays
-     a target: the fresh-object facts read 'method ← $__c'. Gate NOSKIPINTERMEDIATEFACES.
-     */
-    private static final boolean NO_SKIP_INTERMEDIATE_FACES = Gate.isSet("NOSKIPINTERMEDIATEFACES");
-
-    private static boolean insideIntermediate(Variable v) {
-        return !(v instanceof IntermediateVariable) && Util.lvPrimaryOrNull(v) instanceof IntermediateVariable;
-    }
 
     /*
      trino (2026-12-06): writing 'blocks' in BenchmarkUnnestOperator.BenchmarkContext.createInputPages expanded
