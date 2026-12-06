@@ -893,10 +893,20 @@ public class Graph {
         return true;
     }
 
+    /*
+     Diagnostic (CodeLaser/maddi-mod#209): what one sharedAssignmentEdgeStream produced, per rule, before the caller's
+     filters: [0] the assignment chains, [1] sibling recipients (NOSIBR), [2] co-recipient identity (NOSIBEQ), [3] the
+     field mirrors, [4] member fields of the source and their sources. Read by the LARGELINKS line; per thread.
+     */
+    public static final ThreadLocal<long[]> GROUP_EDGE_COUNTS = ThreadLocal.withInitial(() -> new long[5]);
+
     public Stream<Link> sharedAssignmentEdgeStream(Variable primary) {
         List<Link> result = new ArrayList<>();
+        long[] counts = GROUP_EDGE_COUNTS.get();
+        Arrays.fill(counts, 0);
         sharedVariables.assignmentEdgeStream(primary, this::isMediatedPair).forEach(link -> {
             result.add(link);
+            counts[0]++;
             // Field-level mirrors of a reconstructed whole-object assignment: the collapse hides the ← edge from
             // the engine, so the field projections the old engine's sub-propagation derived (combine.§is ←
             // target.§is for 'return target'; setI.i ← this.i for a fluent setter) never arise. The group's field
@@ -919,6 +929,7 @@ public class Graph {
                             // content copied, see Link.derived())
                             if (direct) markDirect(fromSub, link.linkNature(), toSub);
                             result.add(new LinksImpl.LinkImpl(fromSub, link.linkNature(), toSub, link.mediated()));
+                            counts[3]++;
                         }
                     }
                 }
@@ -933,6 +944,7 @@ public class Graph {
                             && LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(m)) {
                             if (direct) markDirect(rehomed, link.linkNature(), m);
                             result.add(new LinksImpl.LinkImpl(rehomed, link.linkNature(), m, link.mediated()));
+                            counts[4]++;
                             // ... and what that member-field was itself assigned from in its own group: 'h.first ←
                             // $__rv1' with '$__rv1.id ← 0:x.relocationId' collapsed into {$__rv1.id, 0:x.relocationId,
                             // ..} gives 'h.first.id ← 0:x.relocationId'. The mirror alone stops at the intermediate,
@@ -944,6 +956,7 @@ public class Graph {
                                     if (s.equals(m) || s.equals(rehomed)) continue;
                                     if (LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(s)) {
                                         result.add(new LinksImpl.LinkImpl(rehomed, link.linkNature(), s, link.mediated()));
+                                        counts[4]++;
                                     }
                                 }
                             }
@@ -952,6 +965,7 @@ public class Graph {
                 }
             }
         });
+        counts[0] -= counts[1] + counts[2];
         // LINKTRACE (#158): the reconstructed links, and for each the group and the sources of its recipient;
         // then, once per group, its recorded assignments (the reconstruction walks records, not memberships)
         if (IncrementalFixpointEngine.TRACE) {

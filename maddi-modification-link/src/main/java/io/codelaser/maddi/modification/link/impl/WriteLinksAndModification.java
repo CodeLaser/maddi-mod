@@ -660,9 +660,12 @@ class WriteLinksAndModification {
         if (builder.linkSet().size() > LARGE_LINK_SET) {
             long intoIntermediate = builder.linkSet().stream()
                     .filter(l -> Util.lvPrimaryOrNull(l.to()) instanceof IntermediateVariable).count();
+            long[] g = Graph.GROUP_EDGE_COUNTS.get();
             LOGGER.info("LARGELINKS {} links writing {}: followed {}, expanded {}, group edges {}, before scope aliases"
-                        + " {}; {} into an intermediate", builder.linkSet().size(), nameForLog(variable),
-                    builder2.size(), afterExpansion, afterGroupEdges, beforeScopeAliases, intoIntermediate);
+                        + " {}; {} into an intermediate; group edges made: chain {}, sibling recipients {},"
+                        + " co-recipients {}, mirrors {}, member fields {}", builder.linkSet().size(),
+                    nameForLog(variable), builder2.size(), afterExpansion, afterGroupEdges, beforeScopeAliases,
+                    intoIntermediate, g[0], g[1], g[2], g[3], g[4]);
         }
         dedupReversePairs(builder);
         List<Link> toRemove = new ArrayList<>();

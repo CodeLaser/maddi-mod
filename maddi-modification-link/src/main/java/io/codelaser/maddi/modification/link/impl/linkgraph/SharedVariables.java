@@ -472,6 +472,7 @@ public class SharedVariables {
                                          && dvS.arrayVariable() != null
                                          && dvS.arrayVariable().equals(dvM.arrayVariable()))) {
                                     builder.add(new LinksImpl.LinkImpl(emitM, LinkNatureImpl.IS_ASSIGNED_TO, sib));
+                                    Graph.GROUP_EDGE_COUNTS.get()[1]++;
                                 }
                             }
                         }
@@ -492,6 +493,7 @@ public class SharedVariables {
                                      && dvS.arrayVariable().equals(dvM.arrayVariable()))) {
                                 builder.add(new LinksImpl.LinkImpl(emitM,
                                         LinkNatureImpl.makeIdenticalTo(null), sib));
+                                Graph.GROUP_EDGE_COUNTS.get()[2]++;
                             }
                         }
                     }
