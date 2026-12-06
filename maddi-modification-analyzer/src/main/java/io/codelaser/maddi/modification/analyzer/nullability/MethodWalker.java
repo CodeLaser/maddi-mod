@@ -680,6 +680,13 @@ final class MethodWalker {
                 if (sameVariable(ve.variable(), source)) {
                     return known.contains(source) ? Guard.GUARDED : Guard.UNGUARDED;
                 }
+                // 'names()[0]': an element of a call's result is not seen through, as the call is not. The link
+                // engine names it by its evaluated form ('this.names[0]', the getter inlined), which no read in
+                // the statement matches (#197). Gate NOCALLELEMENT: ABSENT, the element's null was dropped.
+                if (ve.variable() instanceof DependentVariable dv && dv.arrayVariable() == null
+                    && !Nodes.CALL_ELEMENT_OFF.get()) {
+                    return Guard.OPAQUE;
+                }
                 return ve.variable() instanceof FieldReference fr
                        && !fr.scopeIsRecursivelyThis() ? Guard.OPAQUE : Guard.ABSENT;
             }

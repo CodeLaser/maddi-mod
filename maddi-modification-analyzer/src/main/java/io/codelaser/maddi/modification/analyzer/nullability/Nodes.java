@@ -74,6 +74,7 @@ final class Nodes {
     final Set<ParameterInfo> shadowed = new HashSet<>(); // walk state: reads resolve to the shadow from here on
 
     static final Switches.Gate SUPERTYPE_SLOTS_OFF = Switches.gate("NOSUPERTYPESLOTS");
+    static final Switches.Gate CALL_ELEMENT_OFF = Switches.gate("NOCALLELEMENT");
 
     /*
      a class whose superclass has a type argument that is not a type variable: its 'this' has slots of its own. A
@@ -141,6 +142,13 @@ final class Nodes {
                 Object base = node(mi, scope, fr.scopeVariable());
                 int slice = sliceIndex(dv);
                 yield base == null || slice < 0 ? null : argSlot(base, slice);
+            }
+            case DependentVariable dv when dv.arrayVariable() == null -> {
+                // 'names()[0]': an element of the array a call returns (its own primary since #197) is an element
+                // of that result, as 'for (x : names())' is. Gate NOCALLELEMENT: no node, the element read non-null.
+                if (CALL_ELEMENT_OFF.get()) yield null;
+                Object array = argumentNode(mi, scope, dv.arrayExpression());
+                yield array == null ? null : new Content(array);
             }
             case DependentVariable dv -> {
                 Object array = node(mi, scope, dv.arrayVariable());

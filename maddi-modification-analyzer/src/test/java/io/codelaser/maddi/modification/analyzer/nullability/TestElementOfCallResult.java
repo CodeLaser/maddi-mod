@@ -23,7 +23,7 @@ public class TestElementOfCallResult extends NullabilityFixtures {
             class EC {
                 private final String[] names = new String[2];
                 String[] names() { return names; }
-                String[] copy() { return names.clone(); }
+                String[] fresh(int n) { return new String[n]; }
                 String first() {
                     String s = names()[0];
                     return s;
@@ -34,8 +34,8 @@ public class TestElementOfCallResult extends NullabilityFixtures {
                     return s;
                 }
                 String firstOfFieldDirect() { return names[0]; }
-                String firstOfCopy() {
-                    String s = copy()[0];
+                String firstOfFresh() {
+                    String s = fresh(2)[0];
                     return s;
                 }
                 int length() {
@@ -46,11 +46,10 @@ public class TestElementOfCallResult extends NullabilityFixtures {
             """;
 
     /*
-     Not asserted: first(), firstDirect() and firstOfCopy() come out 'String', although names() is 'String?[]'. The
-     pass does not carry a call result's element nulls to a read of 'f()[i]'; that holds with gate NOEVALELEMENT too,
-     so it is older than #197 and apart from the crash. The field controls show what they should read.
+     'names()[0]' is an element of what names() returns, as the field's 'names[0]' is an element of the field: both
+     nullable. Before, the element of a call's result had no node and read non-null (gate NOCALLELEMENT).
      */
-    @DisplayName("an element of a call's result read into a local: no crash; an element of the field is nullable")
+    @DisplayName("an element of a call's result: no crash, and nullable as an element of the field is")
     @Test
     public void elementOfCallResult() {
         Report report = run("a.b.EC", INPUT, Policy.KOTLIN);
@@ -59,5 +58,8 @@ public class TestElementOfCallResult extends NullabilityFixtures {
         assertEquals("String?[]", s.get("a.b.EC.names()"), s.toString());
         assertEquals("String?", s.get("a.b.EC.firstOfField()"), s.toString());
         assertEquals("String?", s.get("a.b.EC.firstOfFieldDirect()"), s.toString());
+        assertEquals("String?", s.get("a.b.EC.first()"), s.toString());
+        assertEquals("String?", s.get("a.b.EC.firstDirect()"), s.toString());
+        assertEquals("String?", s.get("a.b.EC.firstOfFresh()"), s.toString());
     }
 }
