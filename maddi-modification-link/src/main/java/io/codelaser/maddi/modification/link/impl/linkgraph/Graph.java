@@ -902,12 +902,12 @@ public class Graph {
     public static final ThreadLocal<long[]> GROUP_EDGE_COUNTS = ThreadLocal.withInitial(() -> new long[7]);
 
     /*
-     Opt-in (MIRRORDEDUP) since an A/B on trino (2026-12-06): with the skip, the QueryInfo getters' returns lost about
-     11,000 of 198,000 distinct links. A repeated link's mirrors are not the first one's, by something besides (from,
-     nature, to) and its directness, not found yet. Run-wide, the skip saved 70% of the mirrors (9.1M -> 2.7M) in 1.6%
-     of the calls. CodeLaser/maddi-mod#209.
+     CodeLaser/maddi-mod#209. Keyed on equal endpoints, the skip lost about 11,000 of 198,000 distinct links on trino's
+     QueryInfo getters (equal variables of different types make different mirrors, see RepeatKey). Keyed on the
+     endpoint objects, MIRRORDEDUPCHECK found no repeat whose mirrors differ, and those writes are byte for byte the
+     size they were; the mirrors made there fell from 1.27M to 195,000. Gate NOMIRRORDEDUP.
      */
-    private static final boolean NO_MIRROR_DEDUP = !Gate.isSet("MIRRORDEDUP");
+    private static final boolean NO_MIRROR_DEDUP = Gate.isSet("NOMIRRORDEDUP");
 
     // GROUPEDGESTATS (presence-only): run-wide totals of sharedAssignmentEdgeStream, printed at exit
     private static final AtomicLong GE_LINKS = new AtomicLong(), GE_REPEATS = new AtomicLong(),
@@ -1037,7 +1037,7 @@ public class Graph {
         // a link of the stream seen before ('from', nature, 'to') adds nothing: the caller keeps the first of equal
         // links, and its mirrors and member fields are the first one's. Unless it became direct in between (a
         // mirror's markDirect composed through an intermediate onto it): then its mirrors are marked direct now, as
-        // they were when every repeat was processed (opt-in, gate MIRRORDEDUP: not exact, see NO_MIRROR_DEDUP)
+        // they were when every repeat was processed (gate NOMIRRORDEDUP)
         Map<RepeatKey, Boolean> seenDirect = new HashMap<>();
         Map<RepeatKey, Set<List<Object>>> firstMirrors = MIRROR_DEDUP_CHECK ? new HashMap<>() : null;
         sharedVariables.assignmentEdgeStream(primary, this::isMediatedPair).forEach(link -> {
@@ -1070,6 +1070,14 @@ public class Graph {
                 firstMirrors.putIfAbsent(key, mirrorKeys(mirrors));
             }
         });
+        counts[0] -= counts[1] + counts[2] + counts[5]; // the chain: what is not a sibling, co-recipient or repeat
+        counts[6] = result.size() < 20_000 ? -1 // the count costs a set: only for a write LARGELINKS reports
+                : new HashSet<>(result.stream().map(l -> List.of(l.from(), l.linkNature(), l.to())).toList()).size();
+        GE_CALLS.incrementAndGet();
+        if (counts[5] > 0) GE_CALLS_WITH_REPEATS.incrementAndGet();
+        GE_LINKS.addAndGet(counts[0] + counts[1] + counts[2] + counts[5]);
+        GE_REPEATS.addAndGet(counts[5]);
+        GE_MIRRORS.addAndGet(counts[3]);
         // LINKTRACE (#158): the reconstructed links, and for each the group and the sources of its recipient;
         // then, once per group, its recorded assignments (the reconstruction walks records, not memberships)
         if (IncrementalFixpointEngine.TRACE) {
