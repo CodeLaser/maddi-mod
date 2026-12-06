@@ -59,6 +59,8 @@
 # returns on a null key or checks it ('hash(checkNotNull(key))'); before, the null came through checkNotNull's
 # summary from its other callers. guava's @Nullable there is what Equivalence.hash tolerates, not what reaches it.
 # The same run with NONONNULLRETURNARGS measured 224 unsafe, 1,778 noise (the Mac).
-unsafe	225
+# 2026-12-06, maddi 07b393586 / maddi-mod 96f560ab2: unsafe 225 -> 224, the same on laser1 (slowTest gate 47652332512)
+# and twice on the Mac at maddi-mod cf702b3a3; noise within its slack. Three runs alike, so not the #157 rows.
+unsafe	224
 noise	1756
 noiseSlack	20
