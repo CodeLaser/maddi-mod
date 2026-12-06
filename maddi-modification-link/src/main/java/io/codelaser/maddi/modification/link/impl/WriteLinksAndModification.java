@@ -45,12 +45,15 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 class WriteLinksAndModification {
     private static final Logger LOGGER = LoggerFactory.getLogger(WriteLinksAndModification.class);
     private final Runtime runtime;
+    private final MethodInfo methodInfo; // for the log only
     private final VirtualFieldComputer virtualFieldComputer;
     private final FollowGraph followGraph;
 
     WriteLinksAndModification(JavaInspector javaInspector,
                               VirtualFieldComputer virtualFieldComputer,
-                              FollowGraph followGraph) {
+                              FollowGraph followGraph,
+                              MethodInfo methodInfo) {
+        this.methodInfo = methodInfo;
         this.runtime = javaInspector.runtime();
         this.virtualFieldComputer = virtualFieldComputer;
         this.followGraph = followGraph;
@@ -647,7 +650,12 @@ class WriteLinksAndModification {
                                + " b=" + builder.linkSet());
             System.out.println("RVTRACE groups " + followGraph.graph().printShared(Object::toString).replace("\n", " | "));
         }
+        int beforeScopeAliases = builder.linkSet().size();
         if (!NO_SCOPE_ALIAS) addScopeAliases(variable, builder);
+        if (builder.linkSet().size() > LARGE_LINK_SET) {
+            LOGGER.info("LARGELINKS {} links ({} before scope aliases) writing {}", builder.linkSet().size(),
+                    beforeScopeAliases, nameForLog(variable));
+        }
         dedupReversePairs(builder);
         List<Link> toRemove = new ArrayList<>();
         if (variable instanceof ReturnVariable rv) {
@@ -1173,6 +1181,8 @@ class WriteLinksAndModification {
     private void addScopeAliases(Variable variable, Links.Builder builder) {
         List<Link> added = new ArrayList<>();
         ScopeAliasWalk walk = new ScopeAliasWalk(); // the graph does not change here: one memo for all links
+        int overflows = 0;
+        Variable firstOverflow = null;
         for (Link link : builder.linkSet()) {
             if (!(link.to() instanceof FieldReference fr) || !rootedInLocal(link.to()) || Util.virtual(link.to())) {
                 continue;
@@ -1180,11 +1190,7 @@ class WriteLinksAndModification {
             // one longer-lived member only: a group joining alternatives ('x = c ? a : b') does not make 'x.f' both
             // 'a.f' and 'b.f'. More spellings than MAX_SCOPE_ALIASES: more than one, so none is chosen
             Collection<Variable> all = scopeAliases(link.to(), walk);
-            if (all == null) {
-                LOGGER.info("SCOPEALIAS more than {} spellings of {} while writing {}", MAX_SCOPE_ALIASES, link.to(),
-                        variable instanceof ReturnVariable rv ? rv.methodInfo().fullyQualifiedName()
-                                : variable.fullyQualifiedName());
-            }
+            if (all == null && overflows++ == 0) firstOverflow = link.to();
             List<Variable> aliases = all == null ? List.of() : all.stream()
                     .filter(alias -> !alias.equals(link.to()) && !rootedInLocal(alias)).toList();
             if (aliases.size() == 1) {
@@ -1225,6 +1231,16 @@ class WriteLinksAndModification {
                 builder.add(link.from(), link.linkNature(), link.to(), link.mediated());
             }
         }
+        if (overflows > 0) {
+            LOGGER.info("SCOPEALIAS {} links with more than {} spellings, the first {}, writing {}; {} links added",
+                    overflows, MAX_SCOPE_ALIASES, firstOverflow, nameForLog(variable), added.size());
+        }
+    }
+
+    private static final int LARGE_LINK_SET = 20_000;
+
+    private String nameForLog(Variable variable) {
+        return variable.simpleName() + " in " + methodInfo.fullyQualifiedName();
     }
 
     private static boolean rootedInLocal(Variable variable) {

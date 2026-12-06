@@ -1003,7 +1003,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             MakeGraph makeGraph = new MakeGraph(javaInspector, javaInspector.runtime(), graph);
             this.linkGraph = new LinkGraph(javaInspector.runtime(), options.checkDuplicateNames(), graph, makeGraph);
             this.writeLinksAndModification = new WriteLinksAndModification(javaInspector, virtualFieldComputer,
-                    followGraph);
+                    followGraph, methodInfo);
         }
 
         // both methods called from ExpressionVisitor.evaluateSwitchEntry
