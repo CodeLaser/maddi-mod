@@ -23,7 +23,9 @@ public class DegradedAnalysisException extends UnsupportedOperationException {
         /** the per-method edge-visit budget in {@link IncrementalFixpointEngine} ran out. */
         WORK_CEILING("work ceiling"),
         /** the method's summary kept alternating between a few states, pass after pass (CodeLaser/maddi-mod#158). */
-        OSCILLATION("oscillating summary");
+        OSCILLATION("oscillating summary"),
+        /** one variable's links passed {@code -Dmaddi.linkVolumeCeiling} while they were written out. */
+        LINK_VOLUME("link volume");
 
         private final String label;
 

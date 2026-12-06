@@ -35,6 +35,7 @@ import io.codelaser.maddi.modification.link.impl.localvar.IntermediateVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.MarkerVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.SharedVariable;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
+import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
@@ -587,6 +588,7 @@ class WriteLinksAndModification {
                             builder.add(from, link.linkNature(), to,
                                     link.mediated() || followGraph.graph().isMediatedPair(from, to),
                                     !followGraph.graph().isDirect(from, link.linkNature(), to));
+                            checkLinkVolume(builder);
                         }
                     }));
         }
@@ -652,6 +654,7 @@ class WriteLinksAndModification {
         }
         int beforeScopeAliases = builder.linkSet().size();
         if (!NO_SCOPE_ALIAS) addScopeAliases(variable, builder);
+        checkLinkVolume(builder);
         if (builder.linkSet().size() > LARGE_LINK_SET) {
             LOGGER.info("LARGELINKS {} links ({} before scope aliases) writing {}", builder.linkSet().size(),
                     beforeScopeAliases, nameForLog(variable));
@@ -1238,6 +1241,22 @@ class WriteLinksAndModification {
     }
 
     private static final int LARGE_LINK_SET = 20_000;
+
+    /*
+     trino (2026-12-06): writing 'blocks' in BenchmarkUnnestOperator.BenchmarkContext.createInputPages expanded
+     every link through the members of both its endpoints' groups, 53.8 million links for one variable, and a 16 GB
+     heap ran out. The shared expansion is the cause; this ceiling only stops one write from taking the heap: past
+     it the method degrades to its shallow summary, as on the work ceiling. -Dmaddi.linkVolumeCeiling, gate
+     NOLINKVOLUME.
+     */
+    private static final int LINK_VOLUME_CEILING = Integer.getInteger("maddi.linkVolumeCeiling", 1_000_000);
+    private static final boolean NO_LINK_VOLUME = Gate.isSet("NOLINKVOLUME");
+
+    private static void checkLinkVolume(Links.Builder builder) {
+        if (!NO_LINK_VOLUME && builder.size() > LINK_VOLUME_CEILING) {
+            throw new DegradedAnalysisException(DegradedAnalysisException.Reason.LINK_VOLUME);
+        }
+    }
 
     private String nameForLog(Variable variable) {
         return variable.simpleName() + " in " + methodInfo.fullyQualifiedName();
