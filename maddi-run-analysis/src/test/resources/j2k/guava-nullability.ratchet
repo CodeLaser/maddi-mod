@@ -63,12 +63,14 @@
 # blocks, a declaration and its next-statement assignment as one, @BeforeEach fixtures as non-null lateinit), maddi-mod
 # devel 46cf4ece, on the Mac, compilingFiles 610: 342 test files to class files, 861,747 tests pass with the Kotlin
 # classes, 861,720 with the translated tests.
+# 2026-12-06, the maddi slowTest gate 47621084390 on laser1 (maddi 1bdf2fd27, maddi-mod 78806f75), then on laser1 at
+# maddi-mod e043bddb6: one more test passes, with the Kotlin classes (861,748) and with the translated tests (861,721).
 types	610
 printerCrashes	0
 syntaxErrors	0
 syntaxCleanFiles	610
 compilingFiles	610
 bytecodeFiles	494
-testsPassing	861747
+testsPassing	861748
 testBytecodeFiles	342
-translatedTestsPassing	861720
+translatedTestsPassing	861721
