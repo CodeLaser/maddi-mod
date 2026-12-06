@@ -908,13 +908,19 @@ public class Graph {
         long[] counts = GROUP_EDGE_COUNTS.get();
         Arrays.fill(counts, 0);
         // a link of the stream seen before ('from', nature, 'to') adds nothing: the caller keeps the first of equal
-        // links, and its mirrors and member fields are the same as the first one's (gate NOMIRRORDEDUP)
-        Set<List<Object>> seen = new HashSet<>();
+        // links, and its mirrors and member fields are the first one's. Unless it became direct in between (a
+        // mirror's markDirect composed through an intermediate onto it): then its mirrors are marked direct now, as
+        // they were when every repeat was processed (gate NOMIRRORDEDUP)
+        Map<List<Object>, Boolean> seenDirect = new HashMap<>();
         sharedVariables.assignmentEdgeStream(primary, this::isMediatedPair).forEach(link -> {
             counts[0]++;
-            if (!NO_MIRROR_DEDUP && !seen.add(List.of(link.from(), link.linkNature(), link.to()))) {
-                counts[5]++;
-                return;
+            if (!NO_MIRROR_DEDUP) {
+                boolean directNow = isDirect(link.from(), link.linkNature(), link.to());
+                Boolean before = seenDirect.put(List.of(link.from(), link.linkNature(), link.to()), directNow);
+                if (before != null && (before || !directNow)) {
+                    counts[5]++;
+                    return;
+                }
             }
             result.add(link);
             // Field-level mirrors of a reconstructed whole-object assignment: the collapse hides the ← edge from
