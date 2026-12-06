@@ -926,6 +926,23 @@ public class Graph {
     private record Mirror(Link link, boolean markDirect, int kind) {
     }
 
+    /*
+     A repeat is the same 'from' and 'to' OBJECTS with an equal nature. Equal variables are not enough: equality is by
+     name, and the mirrors are built from the endpoints' types ('unwrapped' as an Iterable and as a List gives
+     'unwrapped.§t‹java.lang.Iterable›s' and 'unwrapped.§es'), which is how the skip by equality lost links on trino.
+     */
+    private record RepeatKey(Variable from, LinkNature linkNature, Variable to) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof RepeatKey k && k.from == from && k.to == to && k.linkNature.equals(linkNature);
+        }
+
+        @Override
+        public int hashCode() {
+            return (System.identityHashCode(from) * 31 + linkNature.hashCode()) * 31 + System.identityHashCode(to);
+        }
+    }
+
     private static final boolean MIRROR_DEDUP_CHECK = Gate.isSet("MIRRORDEDUPCHECK");
     private static final AtomicLong MIRROR_DEDUP_CHECK_REPORTS = new AtomicLong();
 
@@ -1021,11 +1038,11 @@ public class Graph {
         // links, and its mirrors and member fields are the first one's. Unless it became direct in between (a
         // mirror's markDirect composed through an intermediate onto it): then its mirrors are marked direct now, as
         // they were when every repeat was processed (opt-in, gate MIRRORDEDUP: not exact, see NO_MIRROR_DEDUP)
-        Map<List<Object>, Boolean> seenDirect = new HashMap<>();
-        Map<List<Object>, Set<List<Object>>> firstMirrors = MIRROR_DEDUP_CHECK ? new HashMap<>() : null;
+        Map<RepeatKey, Boolean> seenDirect = new HashMap<>();
+        Map<RepeatKey, Set<List<Object>>> firstMirrors = MIRROR_DEDUP_CHECK ? new HashMap<>() : null;
         sharedVariables.assignmentEdgeStream(primary, this::isMediatedPair).forEach(link -> {
             counts[0]++;
-            List<Object> key = List.of(link.from(), link.linkNature(), link.to());
+            RepeatKey key = new RepeatKey(link.from(), link.linkNature(), link.to());
             if (!NO_MIRROR_DEDUP || MIRROR_DEDUP_CHECK) {
                 boolean directNow = isDirect(link.from(), link.linkNature(), link.to());
                 Boolean before = seenDirect.put(key, directNow);
