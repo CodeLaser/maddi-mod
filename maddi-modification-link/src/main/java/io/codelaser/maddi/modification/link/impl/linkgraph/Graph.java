@@ -631,23 +631,87 @@ public class Graph {
         return List.of(from, linkNature.rank(), to);
     }
 
+    /*
+     trino (2026-12-06): composing through intermediates recursed once per composed edge, and each step scanned
+     every direct edge for the ones leaving 'via': hundreds of StackOverflowErrors, then all eight threads in here
+     on io.trino.testing.PlanTester.<init>. A worklist replaces the recursion, and 'directOut' indexes the edges by
+     their source. The index belongs to the map it was built for; one replaced (restore) or resized behind its
+     back (join, forgetDirect) is indexed again. Gate NODIRECTINDEX: the recursion and the scan.
+     */
+    private static final boolean NO_DIRECT_INDEX = Gate.isSet("NODIRECTINDEX");
+    private Map<Variable, List<List<Object>>> directOut;
+    private Map<List<Object>, LinkNature> directOutFor;
+    private int directOutSize;
+
+    private Map<Variable, List<List<Object>>> directOut() {
+        if (directOut == null || directOutFor != directEdges || directOutSize != directEdges.size()) {
+            directOut = new HashMap<>();
+            for (List<Object> key : directEdges.keySet()) {
+                directOut.computeIfAbsent((Variable) key.getFirst(), _ -> new ArrayList<>()).add(key);
+            }
+            directOutFor = directEdges;
+            directOutSize = directEdges.size();
+        }
+        return directOut;
+    }
+
+    private void putDirect(List<Object> key, LinkNature linkNature) {
+        Map<Variable, List<List<Object>>> index = directOut();
+        if (directEdges.put(key, linkNature) == null) {
+            index.computeIfAbsent((Variable) key.getFirst(), _ -> new ArrayList<>()).add(key);
+            directOutSize = directEdges.size();
+        }
+    }
+
     public void markDirect(Variable from, LinkNature linkNature, Variable to) {
-        if (from.equals(to) || directEdges.containsKey(directKey(from, linkNature, to))) return;
-        directEdges.put(directKey(from, linkNature, to), linkNature);
-        directEdges.put(directKey(to, linkNature.reverse(), from), linkNature.reverse());
-        if (to instanceof IntermediateVariable) composeDirect(from, linkNature, to);
-        if (from instanceof IntermediateVariable) composeDirect(to, linkNature.reverse(), from);
+        if (NO_DIRECT_INDEX) {
+            markDirectRecursively(from, linkNature, to);
+            return;
+        }
+        Deque<Object[]> work = new ArrayDeque<>();
+        work.add(new Object[]{from, linkNature, to});
+        while (!work.isEmpty()) {
+            Object[] w = work.poll();
+            Variable f = (Variable) w[0];
+            LinkNature ln = (LinkNature) w[1];
+            Variable t = (Variable) w[2];
+            if (f.equals(t) || directEdges.containsKey(directKey(f, ln, t))) continue;
+            putDirect(directKey(f, ln, t), ln);
+            putDirect(directKey(t, ln.reverse(), f), ln.reverse());
+            if (t instanceof IntermediateVariable) composeDirect(f, ln, t, work);
+            if (f instanceof IntermediateVariable) composeDirect(t, ln.reverse(), f, work);
+        }
     }
 
     // every direct edge leaving the intermediate 'via' continues the edge 'from -ln-> via'
-    private void composeDirect(Variable from, LinkNature linkNature, Variable via) {
+    private void composeDirect(Variable from, LinkNature linkNature, Variable via, Deque<Object[]> work) {
+        List<List<Object>> onward = directOut().get(via);
+        if (onward == null) return;
+        for (List<Object> key : List.copyOf(onward)) {
+            Variable target = (Variable) key.get(2);
+            LinkNature combined = linkNature.combine(directEdges.get(key));
+            if (combined != null && combined.valid() && engine.isValid(combined) && !target.equals(from)) {
+                work.add(new Object[]{from, combined, target});
+            }
+        }
+    }
+
+    private void markDirectRecursively(Variable from, LinkNature linkNature, Variable to) {
+        if (from.equals(to) || directEdges.containsKey(directKey(from, linkNature, to))) return;
+        directEdges.put(directKey(from, linkNature, to), linkNature);
+        directEdges.put(directKey(to, linkNature.reverse(), from), linkNature.reverse());
+        if (to instanceof IntermediateVariable) composeDirectRecursively(from, linkNature, to);
+        if (from instanceof IntermediateVariable) composeDirectRecursively(to, linkNature.reverse(), from);
+    }
+
+    private void composeDirectRecursively(Variable from, LinkNature linkNature, Variable via) {
         List<Map.Entry<List<Object>, LinkNature>> onward = directEdges.entrySet().stream()
                 .filter(e -> via.equals(e.getKey().getFirst())).toList();
         for (Map.Entry<List<Object>, LinkNature> e : onward) {
             Variable target = (Variable) e.getKey().get(2);
             LinkNature combined = linkNature.combine(e.getValue());
             if (combined != null && combined.valid() && engine.isValid(combined) && !target.equals(from)) {
-                markDirect(from, combined, target);
+                markDirectRecursively(from, combined, target);
             }
         }
     }
