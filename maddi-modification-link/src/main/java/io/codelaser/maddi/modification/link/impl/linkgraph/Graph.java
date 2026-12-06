@@ -923,6 +923,96 @@ public class Graph {
         }
     }
 
+    private record Mirror(Link link, boolean markDirect, int kind) {
+    }
+
+    private static final boolean MIRROR_DEDUP_CHECK = Gate.isSet("MIRRORDEDUPCHECK");
+    private static final AtomicLong MIRROR_DEDUP_CHECK_REPORTS = new AtomicLong();
+
+    private static Set<List<Object>> mirrorKeys(List<Mirror> mirrors) {
+        Set<List<Object>> keys = new LinkedHashSet<>();
+        for (Mirror m : mirrors) keys.add(List.of(m.link().from(), m.link().linkNature(), m.link().to()));
+        return keys;
+    }
+
+    // MIRRORDEDUPCHECK: a repeated link's mirrors against its first occurrence's; the first 50 differences printed
+    private void checkRepeat(Variable primary, Link link, Set<List<Object>> first) {
+        if (first == null) return;
+        Set<List<Object>> now = mirrorKeys(mirrorsOf(link));
+        if (now.equals(first)) return;
+        if (MIRROR_DEDUP_CHECK_REPORTS.incrementAndGet() > 50) return;
+        Set<List<Object>> onlyNow = new LinkedHashSet<>(now);
+        onlyNow.removeAll(first);
+        Set<List<Object>> onlyFirst = new LinkedHashSet<>(first);
+        onlyFirst.removeAll(now);
+        System.out.println("MIRRORDEDUPCHECK primary=" + primary + " link=" + link + " rep="
+                           + sharedVariables.translateForward(link.from()) + " first=" + first.size() + " now="
+                           + now.size() + " onlyNow=" + onlyNow.stream().limit(3).toList() + " onlyFirst="
+                           + onlyFirst.stream().limit(3).toList());
+    }
+
+    /*
+     Field-level mirrors of a reconstructed whole-object assignment: the collapse hides the ← edge from the engine, so
+     the field projections the old engine's sub-propagation derived (combine.§is ← target.§is for 'return target';
+     setI.i ← this.i for a fluent setter) never arise. The group's field vertices live re-keyed on the rep; project
+     each onto both endpoints of the intra-group link. Then the member fields of the source (see below). No side
+     effects: the caller marks the 'markDirect' ones direct when the link is.
+     */
+    private List<Mirror> mirrorsOf(Link link) {
+        List<Mirror> out = new ArrayList<>();
+        Variable from = link.from(), to = link.to();
+        Variable repFrom = sharedVariables.translateForward(from);
+        if (Gate.isSet("NOMIRROR")
+            || !(repFrom instanceof SharedVariable) || !repFrom.equals(sharedVariables.translateForward(to))) {
+            return out;
+        }
+        for (Variable v : verticesPartOf(repFrom)) {
+            if (!v.equals(repFrom)) {
+                Variable fromSub = rehome(v, repFrom, from);
+                Variable toSub = rehome(v, repFrom, to);
+                // rehoming a §m member onto an endpoint that is itself x.§m stacks §m.§m — not representable as a
+                // Link; skip (same policy as vmiDirectionalFacts)
+                if (LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(fromSub)
+                    && LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(toSub)) {
+                    // a field-level mirror of a mediated whole-object link inherits the provenance; of a statement's
+                    // own link, its directness ('return out' gives 'ret.§$s ⊆ out.§$s', the content copied, see
+                    // Link.derived())
+                    out.add(new Mirror(new LinksImpl.LinkImpl(fromSub, link.linkNature(), toSub, link.mediated()),
+                            true, 3));
+                }
+            }
+        }
+        // A field of the SOURCE face may itself be collapsed into a DIFFERENT group ('this.i' lives in {this.i, 0:i}),
+        // so its vertex sits under that group's rep and is invisible above. Project such member-fields of the source
+        // onto the recipient: 'setI ← this' mirrors to 'setI.i ← this.i' (source knowledge transfers to the
+        // recipient, techniques §1.2; never the reverse).
+        if (link.linkNature().isAssignedFrom()) {
+            sharedVariables.memberFieldsOf(to).forEach(m -> {
+                Variable rehomed = rehome(m, to, from);
+                if (LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(rehomed)
+                    && LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(m)) {
+                    out.add(new Mirror(new LinksImpl.LinkImpl(rehomed, link.linkNature(), m, link.mediated()), true, 4));
+                    // ... and what that member-field was itself assigned from in its own group: 'h.first ← $__rv1'
+                    // with '$__rv1.id ← 0:x.relocationId' collapsed into {$__rv1.id, 0:x.relocationId, ..} gives
+                    // 'h.first.id ← 0:x.relocationId'. The mirror alone stops at the intermediate, which the summary
+                    // drops: elasticsearch's ShardRouting lost 'ret.allocationId.id ← this.allocationId.relocationId'
+                    // exactly when a richer input collapsed the field into a group, and the cycle swung between the
+                    // two summaries (CodeLaser/maddi-mod#23).
+                    if (!MIRROR_SOURCES_OFF && link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM) {
+                        for (Variable s : sharedVariables.assignmentSources(m)) {
+                            if (s.equals(m) || s.equals(rehomed)) continue;
+                            if (LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(s)) {
+                                out.add(new Mirror(new LinksImpl.LinkImpl(rehomed, link.linkNature(), s,
+                                        link.mediated()), false, 4));
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        return out;
+    }
+
     public Stream<Link> sharedAssignmentEdgeStream(Variable primary) {
         List<Link> result = new ArrayList<>();
         long[] counts = GROUP_EDGE_COUNTS.get();
@@ -932,87 +1022,37 @@ public class Graph {
         // mirror's markDirect composed through an intermediate onto it): then its mirrors are marked direct now, as
         // they were when every repeat was processed (opt-in, gate MIRRORDEDUP: not exact, see NO_MIRROR_DEDUP)
         Map<List<Object>, Boolean> seenDirect = new HashMap<>();
+        Map<List<Object>, Set<List<Object>>> firstMirrors = MIRROR_DEDUP_CHECK ? new HashMap<>() : null;
         sharedVariables.assignmentEdgeStream(primary, this::isMediatedPair).forEach(link -> {
             counts[0]++;
-            if (!NO_MIRROR_DEDUP) {
+            List<Object> key = List.of(link.from(), link.linkNature(), link.to());
+            if (!NO_MIRROR_DEDUP || MIRROR_DEDUP_CHECK) {
                 boolean directNow = isDirect(link.from(), link.linkNature(), link.to());
-                Boolean before = seenDirect.put(List.of(link.from(), link.linkNature(), link.to()), directNow);
+                Boolean before = seenDirect.put(key, directNow);
                 if (before != null && (before || !directNow)) {
-                    counts[5]++;
-                    Variable rep = sharedVariables.translateForward(link.from());
-                    if (rep instanceof SharedVariable && rep.equals(sharedVariables.translateForward(link.to()))) {
-                        GE_MIRRORS_SAVED.addAndGet(verticesPartOf(rep).size() - 1);
+                    if (MIRROR_DEDUP_CHECK) checkRepeat(primary, link, firstMirrors.get(key));
+                    if (!NO_MIRROR_DEDUP) {
+                        counts[5]++;
+                        Variable rep = sharedVariables.translateForward(link.from());
+                        if (rep instanceof SharedVariable && rep.equals(sharedVariables.translateForward(link.to()))) {
+                            GE_MIRRORS_SAVED.addAndGet(verticesPartOf(rep).size() - 1);
+                        }
+                        return;
                     }
-                    return;
                 }
             }
             result.add(link);
-            // Field-level mirrors of a reconstructed whole-object assignment: the collapse hides the ← edge from
-            // the engine, so the field projections the old engine's sub-propagation derived (combine.§is ←
-            // target.§is for 'return target'; setI.i ← this.i for a fluent setter) never arise. The group's field
-            // vertices live re-keyed on the rep; project each onto both endpoints of the intra-group link.
-            Variable from = link.from(), to = link.to();
-            boolean direct = isDirect(from, link.linkNature(), to);
-            Variable repFrom = sharedVariables.translateForward(from);
-            if (!Gate.isSet("NOMIRROR")
-                && repFrom instanceof SharedVariable && repFrom.equals(sharedVariables.translateForward(to))) {
-                for (Variable v : verticesPartOf(repFrom)) {
-                    if (!v.equals(repFrom)) {
-                        Variable fromSub = rehome(v, repFrom, from);
-                        Variable toSub = rehome(v, repFrom, to);
-                        // rehoming a §m member onto an endpoint that is itself x.§m stacks §m.§m — not
-                        // representable as a Link; skip (same policy as vmiDirectionalFacts)
-                        if (LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(fromSub)
-                            && LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(toSub)) {
-                            // a field-level mirror of a mediated whole-object link inherits the provenance; of a
-                            // statement's own link, its directness ('return out' gives 'ret.§$s ⊆ out.§$s', the
-                            // content copied, see Link.derived())
-                            if (direct) markDirect(fromSub, link.linkNature(), toSub);
-                            result.add(new LinksImpl.LinkImpl(fromSub, link.linkNature(), toSub, link.mediated()));
-                            counts[3]++;
-                        }
-                    }
-                }
-                // A field of the SOURCE face may itself be collapsed into a DIFFERENT group ('this.i' lives in
-                // {this.i, 0:i}), so its vertex sits under that group's rep and is invisible above. Project such
-                // member-fields of the source onto the recipient: 'setI ← this' mirrors to 'setI.i ← this.i'
-                // (source knowledge transfers to the recipient, techniques §1.2; never the reverse).
-                if (link.linkNature().isAssignedFrom()) {
-                    sharedVariables.memberFieldsOf(to).forEach(m -> {
-                        Variable rehomed = rehome(m, to, from);
-                        if (LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(rehomed)
-                            && LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(m)) {
-                            if (direct) markDirect(rehomed, link.linkNature(), m);
-                            result.add(new LinksImpl.LinkImpl(rehomed, link.linkNature(), m, link.mediated()));
-                            counts[4]++;
-                            // ... and what that member-field was itself assigned from in its own group: 'h.first ←
-                            // $__rv1' with '$__rv1.id ← 0:x.relocationId' collapsed into {$__rv1.id, 0:x.relocationId,
-                            // ..} gives 'h.first.id ← 0:x.relocationId'. The mirror alone stops at the intermediate,
-                            // which the summary drops: elasticsearch's ShardRouting lost 'ret.allocationId.id ←
-                            // this.allocationId.relocationId' exactly when a richer input collapsed the field into a
-                            // group, and the cycle swung between the two summaries (CodeLaser/maddi-mod#23).
-                            if (!MIRROR_SOURCES_OFF && link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM) {
-                                for (Variable s : sharedVariables.assignmentSources(m)) {
-                                    if (s.equals(m) || s.equals(rehomed)) continue;
-                                    if (LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(s)) {
-                                        result.add(new LinksImpl.LinkImpl(rehomed, link.linkNature(), s, link.mediated()));
-                                        counts[4]++;
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
+            boolean direct = isDirect(link.from(), link.linkNature(), link.to());
+            List<Mirror> mirrors = mirrorsOf(link);
+            for (Mirror m : mirrors) {
+                if (direct && m.markDirect()) markDirect(m.link().from(), m.link().linkNature(), m.link().to());
+                result.add(m.link());
+                counts[m.kind()]++;
+            }
+            if (firstMirrors != null) {
+                firstMirrors.putIfAbsent(key, mirrorKeys(mirrors));
             }
         });
-        counts[0] -= counts[1] + counts[2];
-        GE_CALLS.incrementAndGet();
-        if (counts[5] > 0) GE_CALLS_WITH_REPEATS.incrementAndGet();
-        GE_LINKS.addAndGet(counts[0] + counts[1] + counts[2] + counts[5]);
-        GE_REPEATS.addAndGet(counts[5]);
-        GE_MIRRORS.addAndGet(counts[3]);
-        counts[6] = result.size() < 20_000 ? -1 // the count costs a set: only for a write LARGELINKS reports
-                : new HashSet<>(result.stream().map(l -> List.of(l.from(), l.linkNature(), l.to())).toList()).size();
         // LINKTRACE (#158): the reconstructed links, and for each the group and the sources of its recipient;
         // then, once per group, its recorded assignments (the reconstruction walks records, not memberships)
         if (IncrementalFixpointEngine.TRACE) {
