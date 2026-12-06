@@ -903,6 +903,20 @@ public class Graph {
 
     private static final boolean NO_MIRROR_DEDUP = Gate.isSet("NOMIRRORDEDUP");
 
+    // GROUPEDGESTATS (presence-only): run-wide totals of sharedAssignmentEdgeStream, printed at exit
+    private static final AtomicLong GE_LINKS = new AtomicLong(), GE_REPEATS = new AtomicLong(),
+            GE_MIRRORS = new AtomicLong(), GE_MIRRORS_SAVED = new AtomicLong(), GE_CALLS = new AtomicLong(),
+            GE_CALLS_WITH_REPEATS = new AtomicLong();
+
+    static {
+        if (System.getenv("GROUPEDGESTATS") != null) {
+            java.lang.Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("GROUPEDGESTATS calls="
+                    + GE_CALLS + " callsWithRepeats=" + GE_CALLS_WITH_REPEATS + " streamLinks=" + GE_LINKS
+                    + " repeatsSkipped=" + GE_REPEATS + " mirrorsMade=" + GE_MIRRORS
+                    + " mirrorsSavedEstimate=" + GE_MIRRORS_SAVED)));
+        }
+    }
+
     public Stream<Link> sharedAssignmentEdgeStream(Variable primary) {
         List<Link> result = new ArrayList<>();
         long[] counts = GROUP_EDGE_COUNTS.get();
@@ -919,6 +933,10 @@ public class Graph {
                 Boolean before = seenDirect.put(List.of(link.from(), link.linkNature(), link.to()), directNow);
                 if (before != null && (before || !directNow)) {
                     counts[5]++;
+                    Variable rep = sharedVariables.translateForward(link.from());
+                    if (rep instanceof SharedVariable && rep.equals(sharedVariables.translateForward(link.to()))) {
+                        GE_MIRRORS_SAVED.addAndGet(verticesPartOf(rep).size() - 1);
+                    }
                     return;
                 }
             }
@@ -982,6 +1000,11 @@ public class Graph {
             }
         });
         counts[0] -= counts[1] + counts[2];
+        GE_CALLS.incrementAndGet();
+        if (counts[5] > 0) GE_CALLS_WITH_REPEATS.incrementAndGet();
+        GE_LINKS.addAndGet(counts[0] + counts[1] + counts[2] + counts[5]);
+        GE_REPEATS.addAndGet(counts[5]);
+        GE_MIRRORS.addAndGet(counts[3]);
         counts[6] = result.size() < 20_000 ? -1 // the count costs a set: only for a write LARGELINKS reports
                 : new HashSet<>(result.stream().map(l -> List.of(l.from(), l.linkNature(), l.to())).toList()).size();
         // LINKTRACE (#158): the reconstructed links, and for each the group and the sources of its recipient;
