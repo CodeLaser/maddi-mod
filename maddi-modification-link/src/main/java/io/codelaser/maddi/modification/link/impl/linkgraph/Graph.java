@@ -896,17 +896,27 @@ public class Graph {
     /*
      Diagnostic (CodeLaser/maddi-mod#209): what one sharedAssignmentEdgeStream produced, per rule, before the caller's
      filters: [0] the assignment chains, [1] sibling recipients (NOSIBR), [2] co-recipient identity (NOSIBEQ), [3] the
-     field mirrors, [4] member fields of the source and their sources. Read by the LARGELINKS line; per thread.
+     field mirrors, [4] member fields of the source and their sources; [5] the links of the stream that repeat one
+     already seen, [6] the distinct links returned. Read by the LARGELINKS line; per thread.
      */
-    public static final ThreadLocal<long[]> GROUP_EDGE_COUNTS = ThreadLocal.withInitial(() -> new long[5]);
+    public static final ThreadLocal<long[]> GROUP_EDGE_COUNTS = ThreadLocal.withInitial(() -> new long[7]);
+
+    private static final boolean NO_MIRROR_DEDUP = Gate.isSet("NOMIRRORDEDUP");
 
     public Stream<Link> sharedAssignmentEdgeStream(Variable primary) {
         List<Link> result = new ArrayList<>();
         long[] counts = GROUP_EDGE_COUNTS.get();
         Arrays.fill(counts, 0);
+        // a link of the stream seen before ('from', nature, 'to') adds nothing: the caller keeps the first of equal
+        // links, and its mirrors and member fields are the same as the first one's (gate NOMIRRORDEDUP)
+        Set<List<Object>> seen = new HashSet<>();
         sharedVariables.assignmentEdgeStream(primary, this::isMediatedPair).forEach(link -> {
-            result.add(link);
             counts[0]++;
+            if (!NO_MIRROR_DEDUP && !seen.add(List.of(link.from(), link.linkNature(), link.to()))) {
+                counts[5]++;
+                return;
+            }
+            result.add(link);
             // Field-level mirrors of a reconstructed whole-object assignment: the collapse hides the ← edge from
             // the engine, so the field projections the old engine's sub-propagation derived (combine.§is ←
             // target.§is for 'return target'; setI.i ← this.i for a fluent setter) never arise. The group's field
@@ -966,6 +976,8 @@ public class Graph {
             }
         });
         counts[0] -= counts[1] + counts[2];
+        counts[6] = result.size() < 20_000 ? -1 // the count costs a set: only for a write LARGELINKS reports
+                : new HashSet<>(result.stream().map(l -> List.of(l.from(), l.linkNature(), l.to())).toList()).size();
         // LINKTRACE (#158): the reconstructed links, and for each the group and the sources of its recipient;
         // then, once per group, its recorded assignments (the reconstruction walks records, not memberships)
         if (IncrementalFixpointEngine.TRACE) {

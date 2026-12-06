@@ -655,6 +655,7 @@ class WriteLinksAndModification {
             System.out.println("RVTRACE groups " + followGraph.graph().printShared(Object::toString).replace("\n", " | "));
         }
         int beforeScopeAliases = builder.linkSet().size();
+        boolean largeWrite = false;
         if (!NO_SCOPE_ALIAS) addScopeAliases(variable, builder);
         checkLinkVolume(builder, variable, "scope aliases", builder2.size());
         if (builder.linkSet().size() > LARGE_LINK_SET) {
@@ -663,9 +664,10 @@ class WriteLinksAndModification {
             long[] g = Graph.GROUP_EDGE_COUNTS.get();
             LOGGER.info("LARGELINKS {} links writing {}: followed {}, expanded {}, group edges {}, before scope aliases"
                         + " {}; {} into an intermediate; group edges made: chain {}, sibling recipients {},"
-                        + " co-recipients {}, mirrors {}, member fields {}", builder.linkSet().size(),
-                    nameForLog(variable), builder2.size(), afterExpansion, afterGroupEdges, beforeScopeAliases,
-                    intoIntermediate, g[0], g[1], g[2], g[3], g[4]);
+                        + " co-recipients {}, mirrors {}, member fields {}; {} repeated, {} distinct",
+                    builder.linkSet().size(), nameForLog(variable), builder2.size(), afterExpansion, afterGroupEdges,
+                    beforeScopeAliases, intoIntermediate, g[0], g[1], g[2], g[3], g[4], g[5], g[6]);
+            largeWrite = true;
         }
         dedupReversePairs(builder);
         List<Link> toRemove = new ArrayList<>();
@@ -677,6 +679,7 @@ class WriteLinksAndModification {
             if (!RV_COMPLETE) suppressRedundantScopeUps(builder);
             // return variables will always be complete
             handleReturnVariable(rv, builder);
+            if (largeWrite) LOGGER.info("LARGELINKS {} links kept for the return of {}", builder.size(), nameForLog(rv));
             returnSideModificationCompanions(rv, builder);
             if (rvTrace) System.out.println("RVTRACE " + variable + " final=" + builder.linkSet());
         } else {
