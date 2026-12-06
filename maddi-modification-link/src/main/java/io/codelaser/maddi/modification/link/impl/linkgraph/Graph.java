@@ -901,7 +901,13 @@ public class Graph {
      */
     public static final ThreadLocal<long[]> GROUP_EDGE_COUNTS = ThreadLocal.withInitial(() -> new long[7]);
 
-    private static final boolean NO_MIRROR_DEDUP = Gate.isSet("NOMIRRORDEDUP");
+    /*
+     Opt-in (MIRRORDEDUP) since an A/B on trino (2026-12-06): with the skip, the QueryInfo getters' returns lost about
+     11,000 of 198,000 distinct links. A repeated link's mirrors are not the first one's, by something besides (from,
+     nature, to) and its directness, not found yet. Run-wide, the skip saved 70% of the mirrors (9.1M -> 2.7M) in 1.6%
+     of the calls. CodeLaser/maddi-mod#209.
+     */
+    private static final boolean NO_MIRROR_DEDUP = !Gate.isSet("MIRRORDEDUP");
 
     // GROUPEDGESTATS (presence-only): run-wide totals of sharedAssignmentEdgeStream, printed at exit
     private static final AtomicLong GE_LINKS = new AtomicLong(), GE_REPEATS = new AtomicLong(),
@@ -924,7 +930,7 @@ public class Graph {
         // a link of the stream seen before ('from', nature, 'to') adds nothing: the caller keeps the first of equal
         // links, and its mirrors and member fields are the first one's. Unless it became direct in between (a
         // mirror's markDirect composed through an intermediate onto it): then its mirrors are marked direct now, as
-        // they were when every repeat was processed (gate NOMIRRORDEDUP)
+        // they were when every repeat was processed (opt-in, gate MIRRORDEDUP: not exact, see NO_MIRROR_DEDUP)
         Map<List<Object>, Boolean> seenDirect = new HashMap<>();
         sharedVariables.assignmentEdgeStream(primary, this::isMediatedPair).forEach(link -> {
             counts[0]++;
