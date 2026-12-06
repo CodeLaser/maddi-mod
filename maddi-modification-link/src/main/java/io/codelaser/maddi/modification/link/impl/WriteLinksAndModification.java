@@ -588,10 +588,11 @@ class WriteLinksAndModification {
                             builder.add(from, link.linkNature(), to,
                                     link.mediated() || followGraph.graph().isMediatedPair(from, to),
                                     !followGraph.graph().isDirect(from, link.linkNature(), to));
-                            checkLinkVolume(builder);
+                            checkLinkVolume(builder, variable, "expansion", builder2.size());
                         }
                     }));
         }
+        int afterExpansion = builder.size();
         // reconstruct intra-group shared-variable assignment edges (the collapse stores 'field ← param' once;
         // e.g. a record constructor's this.s1 ← 0:s1). Unlike the §m fold below we do not gate on
         // containsPrimaryOf: the summary of a both-fresh group has no external edge yet to anchor to.
@@ -630,6 +631,7 @@ class WriteLinksAndModification {
                         }
                     }
                 });
+        int afterGroupEdges = builder.size();
         // finally, modification edges
         // a pass-carrying ☷ edge is kept on its own: it IS the relation between the two objects (an inner-class
         // instance and its outer 'this', 'it.§m ☷{remove} this.§m'); nothing else links them
@@ -654,10 +656,13 @@ class WriteLinksAndModification {
         }
         int beforeScopeAliases = builder.linkSet().size();
         if (!NO_SCOPE_ALIAS) addScopeAliases(variable, builder);
-        checkLinkVolume(builder);
+        checkLinkVolume(builder, variable, "scope aliases", builder2.size());
         if (builder.linkSet().size() > LARGE_LINK_SET) {
-            LOGGER.info("LARGELINKS {} links ({} before scope aliases) writing {}", builder.linkSet().size(),
-                    beforeScopeAliases, nameForLog(variable));
+            long intoIntermediate = builder.linkSet().stream()
+                    .filter(l -> Util.lvPrimaryOrNull(l.to()) instanceof IntermediateVariable).count();
+            LOGGER.info("LARGELINKS {} links writing {}: followed {}, expanded {}, group edges {}, before scope aliases"
+                        + " {}; {} into an intermediate", builder.linkSet().size(), nameForLog(variable),
+                    builder2.size(), afterExpansion, afterGroupEdges, beforeScopeAliases, intoIntermediate);
         }
         dedupReversePairs(builder);
         List<Link> toRemove = new ArrayList<>();
@@ -1252,8 +1257,12 @@ class WriteLinksAndModification {
     private static final int LINK_VOLUME_CEILING = Integer.getInteger("maddi.linkVolumeCeiling", 1_000_000);
     private static final boolean NO_LINK_VOLUME = Gate.isSet("NOLINKVOLUME");
 
-    private static void checkLinkVolume(Links.Builder builder) {
+    private void checkLinkVolume(Links.Builder builder, Variable variable, String stage, int followed) {
         if (!NO_LINK_VOLUME && builder.size() > LINK_VOLUME_CEILING) {
+            long intoIntermediate = builder.linkSet().stream()
+                    .filter(l -> Util.lvPrimaryOrNull(l.to()) instanceof IntermediateVariable).count();
+            LOGGER.info("LINKVOLUME {} links writing {}, in the {}: followed {}; {} into an intermediate",
+                    builder.size(), nameForLog(variable), stage, followed, intoIntermediate);
             throw new DegradedAnalysisException(DegradedAnalysisException.Reason.LINK_VOLUME);
         }
     }
