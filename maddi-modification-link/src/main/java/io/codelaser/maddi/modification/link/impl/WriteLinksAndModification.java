@@ -1172,13 +1172,14 @@ class WriteLinksAndModification {
 
     private void addScopeAliases(Variable variable, Links.Builder builder) {
         List<Link> added = new ArrayList<>();
+        ScopeAliasWalk walk = new ScopeAliasWalk(); // the graph does not change here: one memo for all links
         for (Link link : builder.linkSet()) {
             if (!(link.to() instanceof FieldReference fr) || !rootedInLocal(link.to()) || Util.virtual(link.to())) {
                 continue;
             }
             // one longer-lived member only: a group joining alternatives ('x = c ? a : b') does not make 'x.f' both
             // 'a.f' and 'b.f'. More spellings than MAX_SCOPE_ALIASES: more than one, so none is chosen
-            Collection<Variable> all = scopeAliases(link.to());
+            Collection<Variable> all = scopeAliases(link.to(), walk);
             if (all == null) {
                 LOGGER.info("SCOPEALIAS more than {} spellings of {} while writing {}", MAX_SCOPE_ALIASES, link.to(),
                         variable instanceof ReturnVariable rv ? rv.methodInfo().fullyQualifiedName()
@@ -1244,23 +1245,27 @@ class WriteLinksAndModification {
     private static final class ScopeAliasWalk {
         final Set<Variable> visiting = new HashSet<>();
         final Map<Variable, Set<Variable>> memo = new HashMap<>();
+        final Set<Variable> overflowed = new HashSet<>();
         int cuts;
         boolean overflow;
     }
 
     // 'variable' spelled through every member of the groups along its scope chain (itself included); null when
-    // there are more than MAX_SCOPE_ALIASES spellings
-    private Collection<Variable> scopeAliases(Variable variable) {
+    // there are more than MAX_SCOPE_ALIASES spellings. 'walk' carries the memo from one call to the next.
+    private Collection<Variable> scopeAliases(Variable variable, ScopeAliasWalk walk) {
         if (NO_SCOPE_ALIAS_MEMO) return scopeAliases(variable, new HashSet<>());
-        ScopeAliasWalk walk = new ScopeAliasWalk();
-        Set<Variable> result = scopeAliases(variable, walk);
+        walk.overflow = false;
+        walk.cuts = 0;
+        walk.visiting.clear();
+        Set<Variable> result = scopeAliasesWalk(variable, walk);
         return walk.overflow ? null : result;
     }
 
-    private Set<Variable> scopeAliases(Variable variable, ScopeAliasWalk walk) {
+    private Set<Variable> scopeAliasesWalk(Variable variable, ScopeAliasWalk walk) {
         if (variable instanceof FieldReference fr && fr.scopeVariable() != null) {
             Set<Variable> result = new LinkedHashSet<>();
-            for (Variable scope : scopeAliases(fr.scopeVariable(), walk)) {
+            for (Variable scope : scopeAliasesWalk(fr.scopeVariable(), walk)) {
+                if (walk.overflow) return result;
                 result.add(scope.equals(fr.scopeVariable()) ? fr
                         : runtime.newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(scope),
                         fr.parameterizedType()));
@@ -1269,6 +1274,10 @@ class WriteLinksAndModification {
         }
         Set<Variable> memoized = walk.memo.get(variable);
         if (memoized != null) return memoized;
+        if (walk.overflowed.contains(variable)) {
+            walk.overflow = true;
+            return Set.of();
+        }
         Collection<Variable> shared = followGraph.graph().allShared(variable);
         Set<Variable> result = new LinkedHashSet<>();
         if (!shared.contains(variable)) result.add(variable);
@@ -1282,7 +1291,8 @@ class WriteLinksAndModification {
         for (Variable member : List.copyOf(result)) {
             if (walk.overflow) break;
             if (member instanceof DependentVariable dv && dv.arrayVariable() != null) {
-                for (Variable array : scopeAliases(dv.arrayVariable(), walk)) {
+                for (Variable array : scopeAliasesWalk(dv.arrayVariable(), walk)) {
+                    if (walk.overflow) break;
                     if (array.equals(dv.arrayVariable())) continue;
                     result.add(runtime.newDependentVariable(runtime.newVariableExpression(array),
                             dv.indexExpression(), dv.parameterizedType()));
@@ -1294,7 +1304,8 @@ class WriteLinksAndModification {
             }
         }
         walk.visiting.remove(variable);
-        if (walk.cuts == cutsBefore && !walk.overflow) walk.memo.put(variable, result);
+        if (walk.overflow) walk.overflowed.add(variable);
+        else if (walk.cuts == cutsBefore) walk.memo.put(variable, result);
         return result;
     }
 
