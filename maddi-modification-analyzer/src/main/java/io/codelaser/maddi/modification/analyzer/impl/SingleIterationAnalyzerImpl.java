@@ -718,9 +718,13 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         if (linkCacheEnabled()) {
             Map<String, Integer> misses = new TreeMap<>();
             linkCacheMisses.forEach((k, v) -> misses.put(k, v.get()));
-            LOGGER.debug("Link cache: {} hit(s), {} check failure(s), {} moved input(s), misses by first changed "
-                         + "property {}", linkCacheHits.getAndSet(0), linkCacheCheckFailures.getAndSet(0),
-                    linkCacheCheckMoved.getAndSet(0), misses);
+            // INFO since 2026-12-06: on a large run the recordings were most of what still grew in the heap, and
+            // whether they paid for it was invisible
+            long slots = linkRecordings.values().stream().mapToLong(AnalysisAccessRecorder.Recording::size).sum();
+            LOGGER.info("Link cache: {} hit(s), {} check failure(s), {} moved input(s), {} recording(s) of {} slot(s) "
+                        + "kept; misses by first changed property {}", linkCacheHits.getAndSet(0),
+                    linkCacheCheckFailures.getAndSet(0), linkCacheCheckMoved.getAndSet(0), linkRecordings.size(),
+                    slots, misses);
             linkCacheMisses.clear();
         }
         unionInWriteTargets();
