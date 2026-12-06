@@ -716,9 +716,40 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
         Map<NamedType, ParameterizedType> map;
         if (sam.typeInfo() == best) {
             map = fiType.initialTypeParameterMap();
-        } else {
+        } else if (NO_SAM_TWIN || !isTwin(sam.typeInfo(), best)) {
             map = new GenericsHelperImpl(runtime).mapInTermsOfParametersOfSuperType(best, sam.typeInfo().asParameterizedType());
+        } else {
+            map = twinTypeParameterMap(sam.typeInfo(), fiType);
         }
+        // null: the SAM's type is not in the functional type's hierarchy at all; leave its type parameters as they are
+        if (map == null) return sam.returnType().withWildcard(null);
         return sam.returnType().withWildcard(null).applyTranslation(runtime, map).withWildcard(null);
     }
+
+    /*
+    The same class twice on a class path: IntelliJ's util-8.jar carries kotlin.jvm.functions.Function0 as the
+    stdlib does, and the stdlib's TypeInfo came out with the other copy's SAM (and no methods of its own). The SAM's
+    type is then a different TypeInfo of the same name, outside the functional type's hierarchy, where
+    mapInTermsOfParametersOfSuperType answers null; expandSToU threw on it (maddi's own tree, 2026-12-06,
+    NOSAMTWIN). Its type parameters are the twin's, so they are translated by position. The duplicate itself is
+    the parser's: CodeLaser/maddi#246.
+     */
+    private static boolean isTwin(TypeInfo samType, TypeInfo best) {
+        return samType.fullyQualifiedName().equals(best.fullyQualifiedName())
+               && samType.typeParameters().size() == best.typeParameters().size();
+    }
+
+    private static Map<NamedType, ParameterizedType> twinTypeParameterMap(TypeInfo samType, ParameterizedType fiType) {
+        List<TypeParameter> twinTps = samType.typeParameters();
+        Map<NamedType, ParameterizedType> map = new HashMap<>();
+        Map<NamedType, ParameterizedType> own = fiType.initialTypeParameterMap();
+        List<TypeParameter> ownTps = fiType.bestTypeInfo().typeParameters();
+        for (int i = 0; i < twinTps.size(); i++) {
+            ParameterizedType value = own.get(ownTps.get(i));
+            if (value != null) map.put(twinTps.get(i), value);
+        }
+        return map;
+    }
+
+    private static final boolean NO_SAM_TWIN = Gate.isSet("NOSAMTWIN");
 }
