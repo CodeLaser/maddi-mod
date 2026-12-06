@@ -55,7 +55,11 @@ public class ElementSummary {
         if (info instanceof MethodInfo mi) {
             for (ParameterInfo pi : mi.parameters()) append(sb, pi.index() + ":", pi.analysis());
         }
-        return POSITION.matcher(sb).replaceAll("");
+        return withoutPositions(sb);
+    }
+
+    static String withoutPositions(CharSequence summary) {
+        return POSITION.matcher(summary).replaceAll("");
     }
 
     /*
@@ -63,8 +67,12 @@ public class ElementSummary {
      line added above it: after an edit, every method whose summary links to a literal read as moved, and the seeded
      run fell back to the cold analysis (fernflower's Statement.toString(int), maddi-mod#128). The position goes;
      which literal it is makes no difference to a dependent.
+     Since #198 (6fd1ea947) a field of a scope that is no variable prints with the scope's short position as well,
+     'stringConstant@853-70:853-73@853-70.§m' (Util.nonVariableScope): the '@853-70' was left, and the same method
+     read as moved again (TestIncrementalFernflower, slowTest gate 47621084390). Both forms go.
      */
-    private static final java.util.regex.Pattern POSITION = java.util.regex.Pattern.compile("@\\d+-\\d+:\\d+-\\d+");
+    private static final java.util.regex.Pattern POSITION =
+            java.util.regex.Pattern.compile("@\\d+-\\d+(?::\\d+-\\d+)?");
 
     /**
      * The summaries of every element of {@code primaryTypes}, theirs and their nested types', anonymous and local
