@@ -2459,6 +2459,8 @@ public class ShadowModificationPass {
             case FieldReference fr when fr.scopeVariable() != null ->
                     fr.scopeVariable().simpleName() + "." + fr.fieldInfo().name();
             case FieldReference fr -> fr.fieldInfo().name();
+            // 'f()[i] = x': an element of a call's result has no array variable (#197)
+            case DependentVariable dv when dv.arrayVariable() == null -> dv.simpleName();
             case DependentVariable dv -> dv.arrayVariable().simpleName() + "[..]";
             default -> v.simpleName();
         };

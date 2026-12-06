@@ -199,11 +199,17 @@ final class Types {
      same variable whatever the index: the pass keeps one Content per array anyway. Without it the direct link
      'val ← arr[1]' was never observed in its statement, and the element's null did not reach 'val' (fernflower
      SFormsFastMapDirect.removeAllFields, 'val val = arr!![i]!!', after 23f8bf65 dropped the derived 'val ∈ arr').
+     An element of an array a call returns ('names()[0]') has no array variable: it is its own primary
+     (CodeLaser/maddi-mod#197). Its array is then the same when it is the same expression; one with an array variable
+     and one without are not elements of the same array.
      */
     static boolean sameVariable(Variable read, Variable linked) {
         if (read.equals(linked)) return true;
-        return read instanceof DependentVariable r && linked instanceof DependentVariable l
-               && sameVariable(r.arrayVariable(), l.arrayVariable());
+        if (!(read instanceof DependentVariable r) || !(linked instanceof DependentVariable l)) return false;
+        Variable readArray = r.arrayVariable();
+        Variable linkedArray = l.arrayVariable();
+        if (readArray != null && linkedArray != null) return sameVariable(readArray, linkedArray);
+        return readArray == null && linkedArray == null && r.arrayExpression().equals(l.arrayExpression());
     }
 
     // a return, throw, yield, break or continue anywhere in the statement, outside lambdas and nested classes
