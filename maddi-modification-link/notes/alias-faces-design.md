@@ -457,3 +457,24 @@ Tests, both gates: 9 of 618 fail. `TestEngine.test1` (another witness for the sa
 `TestFieldOfElementOfLocalArray`, `TestPrimaryOfElementOfCallResult` (`tokens[0] ∈ tokens` lost);
 `TestReassignedLocalFaces`, `TestRecursiveCaseOne`, `TestRecursiveResult`, `TestStaticValuesRecord` (2),
 `TestLanguageConstructs` (links gained, among them `b.variables ∋ 0:s` and `0:g ∋∋ $_ce3`). Not triaged.
+
+## 18. The order of a statement's variables is not free: `STATEMENTORDER=pair`
+
+Six of section 17's nine failures have one cause. In `Token first = array[0];` the links are `first ← array[0]`
+and `array[0] ∈ array`. Sorted by label, the `←` comes first, and the group of shared variables gets `first` as
+its representative where it had `array[0]`: the fact becomes `first ∈ array` and the summary loses
+`tokens[0] ∈ tokens`. Which variable stands for a group depends on the order of arrival: a third order
+dependence, above the engine.
+
+`STATEMENTORDER=pair` keeps the order of the pairs and brings only the links of one pair (either direction)
+together, strongest first. With `STRONGFIRST`, link suite against the fixpoint, without the engine's unit tests:
+
+| | pairs different | only in the closure | only in the fixpoint | other label | tests failing |
+|---|---|---|---|---|---|
+| today | 8,912 (0.534%) | 6,533 | 1,441 | 938 | 0 |
+| all links by label | 1,506 (0.094%) | 113 | 1,161 | 232 | 9 |
+| links of one pair by label | 2,824 (0.177%) | 177 | 1,801 | 846 | 3 |
+
+The three: `TestEngine.test1` (another witness), and `TestRecursiveResult`, `TestRecursiveCaseOne` (#127), which
+fail with `STRONGFIRST` alone since the raw edge keeps the best label of its pair: `fa.first ≺ 0:n` expected,
+`fa.first ← 0:n` now, on a pair that holds both during the computation. Open: which one is right.
