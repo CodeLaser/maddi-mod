@@ -1134,7 +1134,9 @@ public final class IncrementalFixpointEngine<V, L> {
             V target = edge.getKey();
             if (!WORK_OPS) {
             } else if (!acceptForComposite.test(target) || source.equals(target)) detail(optimize, 'f', "target", null);
-            else if (!derivable(nextLabel)) detail(optimize, 'f', "label", nextLabel);
+            else if (!derivable(nextLabel)) {
+                detail(optimize, 'f', "label " + fact.label() + " . " + edge.getValue() + " =", nextLabel);
+            }
             if (acceptForComposite.test(target) && !source.equals(target) && derivable(nextLabel)) {
                 Fact<V, L> next = new Fact<>(source, target, nextLabel);
                 if (!acceptComposite.test(next, fact.target())) {
@@ -1235,7 +1237,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 L label = edge.getValue();
                 L predLabel = reverse.apply(label); // because we're following the successors!
                 L combined = combine.apply(predLabel, fact.label());
-                if (!derivable(combined)) detail(optimize, 'b', "label", combined);
+                if (!derivable(combined)) detail(optimize, 'b', "label " + predLabel + " . " + fact.label() + " =", combined);
                 if (derivable(combined)) {
                     Fact<V, L> next = new Fact<>(p, target, combined);
                     if (!acceptComposite.test(next, source)) {
