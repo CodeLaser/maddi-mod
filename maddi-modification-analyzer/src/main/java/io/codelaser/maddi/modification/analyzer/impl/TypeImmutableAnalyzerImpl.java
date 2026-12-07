@@ -155,7 +155,10 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
         // cache); its assignability does not bear on the level the type reaches after its marks. The
         // UNCONDITIONAL verdict keeps the honest @Mutable -- the slot IS assignable -- so the plain layer
         // is untouched; only the eventual relaxation looks past it, exactly like afterMark.fields().
-        boolean fieldsAssignable = typeInfo.fields().stream().anyMatch(fi -> !fi.isPropertyFinal()
+        // a C# inline array ([InlineArray(N)], maddi#239): its elements are fields written in place through its
+        // indexer, 'four[i] = v', which no method of the type does
+        boolean fieldsAssignable = typeInfo.inlineArrayLength() > 0
+                || typeInfo.fields().stream().anyMatch(fi -> !fi.isPropertyFinal()
                 && !(EventualCluster.ENABLED && !afterMark.isNone() && fi.isIgnoreModifications()));
         if (fieldsAssignable) {
             if (dbg) System.out.println("ECTYPE " + typeInfo.fullyQualifiedName() + " MUTABLE: assignable fields "
