@@ -168,6 +168,13 @@ public final class IncrementalFixpointEngine<V, L> {
     private void recordGhostRows(Set<V> dead) {
         pendingDead.addAll(dead);
         for (V d : dead) {
+            if (reachImplicit()) {
+                refreshReach();
+                reachRow(d).forEach((to, label) -> {
+                    addGhost(d, to, label);
+                    if (!dead.contains(to)) addGhost(to, d, reverse.apply(label));
+                });
+            }
             for (Map.Entry<V, L> e : closure.successors(d)) {
                 addGhost(d, e.getKey(), e.getValue());
                 // a vertex no composite targets has no incoming row: its reversed row stands in (see buildOverlap)
@@ -202,12 +209,48 @@ public final class IncrementalFixpointEngine<V, L> {
         this.reachDown = down;
     }
 
-    private void checkReach() {
+    /*
+     REACHIMPLICIT: '≤'/'≥' implicit, as '∩' is (maddi-mod#92). Their composites are not derived or stored; direct
+     edges stay. The pairs are computed once per closure version (computeReach) and read through implicitSuccessors,
+     which the extraction, the overlap classes and the dirty tracking use. A pair between two survivors that held
+     only through a vertex that is removed is kept as a raw edge (removeVertices), as materializeWitnessOrphans
+     keeps a stored composite.
+     */
+    private static final boolean REACH_IMPLICIT = Gate.isSet("REACHIMPLICIT");
+    private Map<V, Set<V>> reachGe = Map.of();
+    private Map<V, Set<V>> reachGeReverse = Map.of();
+    private long reachVersion = -1;
+
+    private boolean reachImplicit() {
+        return REACH_IMPLICIT && reachDown != null;
+    }
+
+    private void refreshReach() {
+        if (reachVersion == closure.modCount()) return;
+        computeReach();
+        reachVersion = closure.modCount();
+    }
+
+    // the row of 'v' with the computed pairs the closure has no label for
+    private Map<V, L> reachRow(V v) {
+        Set<V> down = reachGe.getOrDefault(v, Set.of());
+        Set<V> up = reachGeReverse.getOrDefault(v, Set.of());
+        if (down.isEmpty() && up.isEmpty()) return Map.of();
+        L upLabel = reverse.apply(reachDown);
+        Map<V, L> row = new HashMap<>();
+        for (V b : down) if (closure.label(v, b) == null) row.put(b, reachDown);
+        for (V a : up) if (closure.label(v, a) == null) row.putIfAbsent(a, upLabel);
+        return row;
+    }
+
+    private void computeReach() {
         L down = reachDown;
         L up = reverse.apply(down);
         Predicate<L> other = l -> !l.equals(down) && !l.equals(up) && (implicit == null || !implicit.equals(l));
         Map<V, Set<V>> ge = new HashMap<>();
         Map<V, Set<V>> geReverse = new HashMap<>();
+        reachGe = ge;
+        reachGeReverse = geReverse;
         Deque<Fact<V, L>> work = new ArrayDeque<>();
         BiConsumer<Fact<V, L>, V> add = (f, middle) -> {
             if (f.source().equals(f.target())) return;
@@ -220,8 +263,8 @@ public final class IncrementalFixpointEngine<V, L> {
         boolean transitive = down.equals(combine.apply(down, down));
         for (V v : graph.vertices()) {
             for (Map.Entry<V, L> e : graph.edges(v).entrySet()) {
-                if (e.getValue().equals(down)) add.accept(new Fact<>(v, e.getKey(), down), null);
-                else if (e.getValue().equals(up)) add.accept(new Fact<>(e.getKey(), v, down), null);
+                if (e.getValue().equals(down)) if (!v.equals(e.getKey())) add.accept(new Fact<>(v, e.getKey(), down), null);
+                else if (e.getValue().equals(up)) if (!e.getKey().equals(v)) add.accept(new Fact<>(e.getKey(), v, down), null);
             }
         }
         for (V m : closure.sources()) {
@@ -231,7 +274,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 L x = reverse.apply(in.getValue());
                 for (Map.Entry<V, L> out : row) {
                     if (down.equals(combine.apply(x, out.getValue()))) {
-                        add.accept(new Fact<>(in.getKey(), out.getKey(), down), m);
+                        if (!in.getKey().equals(out.getKey())) add.accept(new Fact<>(in.getKey(), out.getKey(), down), m);
                     }
                 }
             }
@@ -241,19 +284,25 @@ public final class IncrementalFixpointEngine<V, L> {
             V a = f.source(), b = f.target();
             for (Map.Entry<V, L> e : closure.successors(b)) {
                 if (other.test(e.getValue()) && down.equals(combine.apply(down, e.getValue()))) {
-                    add.accept(new Fact<>(a, e.getKey(), down), b);
+                    if (!a.equals(e.getKey())) add.accept(new Fact<>(a, e.getKey(), down), b);
                 }
             }
             for (Map.Entry<V, L> e : closure.successors(a)) {
                 if (other.test(e.getValue()) && down.equals(combine.apply(reverse.apply(e.getValue()), down))) {
-                    add.accept(new Fact<>(e.getKey(), b, down), a);
+                    if (!e.getKey().equals(b)) add.accept(new Fact<>(e.getKey(), b, down), a);
                 }
             }
             if (transitive) {
-                for (V c : List.copyOf(ge.getOrDefault(b, Set.of()))) add.accept(new Fact<>(a, c, down), b);
-                for (V x : List.copyOf(geReverse.getOrDefault(a, Set.of()))) add.accept(new Fact<>(x, b, down), a);
+                for (V c : List.copyOf(ge.getOrDefault(b, Set.of()))) if (!a.equals(c)) add.accept(new Fact<>(a, c, down), b);
+                for (V x : List.copyOf(geReverse.getOrDefault(a, Set.of()))) if (!x.equals(b)) add.accept(new Fact<>(x, b, down), a);
             }
         }
+    }
+
+    private void checkReach() {
+        computeReach();
+        L down = reachDown;
+        Map<V, Set<V>> ge = reachGe;
         REACH_CHECKS.incrementAndGet();
         List<String> missing = new ArrayList<>();
         List<String> extra = new ArrayList<>();
@@ -290,6 +339,7 @@ public final class IncrementalFixpointEngine<V, L> {
             && pendingDead.isEmpty()) return;
         Set<V> alive = graph.vertices();
         reversedRows = null;
+        if (reachImplicit()) refreshReach();
         // with the frozen groups as they are: a group of a removed vertex still joins what that vertex linked
         ImplicitOverlap<V, L> before = ghostRows.isEmpty() ? null : buildOverlap(ghostRows);
         if (!pendingDead.isEmpty()) {
@@ -339,11 +389,12 @@ public final class IncrementalFixpointEngine<V, L> {
         refreshedAt = closure.modCount();
         implicitCache.clear();
         implicitCacheVersion = closure.modCount();
-        if (reachDown != null) checkReach();
+        if (reachDown != null && !REACH_IMPLICIT) checkReach();
     }
 
     private boolean derivable(L label) {
-        return valid.test(label) && (implicit == null || !implicit.equals(label));
+        return valid.test(label) && (implicit == null || !implicit.equals(label))
+               && !(reachImplicit() && (label.equals(reachDown) || label.equals(reverse.apply(reachDown))));
     }
 
     private boolean isImplicit(L label) {
@@ -460,6 +511,7 @@ public final class IncrementalFixpointEngine<V, L> {
         copy.touched.addAll(touched);
         copy.implicit = implicit;
         copy.reachDown = reachDown;
+        copy.reachVersion = -1;
         copy.implicitMiddleOk = implicitMiddleOk;
         copy.implicitPairOk = implicitPairOk;
         copy.frozenGroups = new ArrayList<>(frozenGroups);
@@ -628,9 +680,46 @@ public final class IncrementalFixpointEngine<V, L> {
         }
         // dirty tracking: the removed vertices' knowledge vanishes, and surviving rows that lost a
         // fact to the column sweep changed content too
+        List<Fact<V, L>> reachBefore = null;
+        if (reachImplicit()) {
+            refreshReach();
+            reachBefore = new ArrayList<>();
+            for (Map.Entry<V, Set<V>> e : reachGe.entrySet()) {
+                if (vertices.contains(e.getKey())) continue;
+                for (V b : e.getValue()) {
+                    if (!vertices.contains(b) && closure.label(e.getKey(), b) == null) {
+                        reachBefore.add(new Fact<>(e.getKey(), b, reachDown));
+                    }
+                }
+            }
+        }
         touched.addAll(closure.removeVertices(vertices));
         touched.addAll(vertices);
-        return graph.removeVertices(vertices);
+        boolean removed = graph.removeVertices(vertices);
+        if (reachBefore != null && !reachBefore.isEmpty()) {
+            computeReach();
+            L up = reverse.apply(reachDown);
+            List<Fact<V, L>> lost = new ArrayList<>();
+            for (Fact<V, L> f : reachBefore) {
+                if (!reachGe.getOrDefault(f.source(), Set.of()).contains(f.target())) lost.add(f);
+            }
+            lost.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
+                    .thenComparing(f -> vertexPrinter.apply(f.target()))
+                    .thenComparing(Fact::source, vertexComparator)
+                    .thenComparing(Fact::target, vertexComparator));
+            for (Fact<V, L> f : lost) {
+                if (closure.label(f.source(), f.target()) != null || closure.label(f.target(), f.source()) != null) continue;
+                graph.addSymmetricEdge(f.source(), f.target(), reachDown, up);
+                closure.add(f.source(), f.target(), reachDown);
+                closure.add(f.target(), f.source(), up);
+                touch(f);
+                witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, "mat"));
+                Fact<V, L> r = new Fact<>(f.target(), f.source(), up);
+                witnessIndex.putIfBetter(r, new Witness.DirectWitness<>(r, "mat"));
+            }
+            reachVersion = -1;
+        }
+        return removed;
     }
 
     /*
@@ -693,16 +782,22 @@ public final class IncrementalFixpointEngine<V, L> {
         }
         Map<V, L> cached = implicitCache.get(a);
         if (cached != null) return cached;
+        Map<V, L> reach = Map.of();
+        if (reachImplicit()) {
+            refreshReach();
+            reach = reachRow(a);
+        }
         List<V> targets = new ArrayList<>();
         for (V b : currentOverlap.partners(a)) {
             if (acceptForComposite.test(b) && closure.label(a, b) == null && implicitPairOk.test(a, b)
-                && graph.vertices().contains(b)) {
+                && graph.vertices().contains(b) && !reach.containsKey(b)) {
                 targets.add(b);
             }
         }
+        for (V b : reach.keySet()) if (graph.vertices().contains(b)) targets.add(b);
         targets.sort(vertexComparator);
         Map<V, L> result = new LinkedHashMap<>();
-        targets.forEach(v -> result.put(v, implicit));
+        for (V v : targets) result.put(v, reach.getOrDefault(v, implicit));
         Map<V, L> frozen = Collections.unmodifiableMap(result);
         implicitCache.put(a, frozen);
         return frozen;
@@ -746,6 +841,7 @@ public final class IncrementalFixpointEngine<V, L> {
             @Override
             public L stored(V from, V to) {
                 L label = closure.label(from, to);
+                if (label == null && reachImplicit()) label = reachRow(from).get(to);
                 return label != null ? label : ghosts.getOrDefault(from, Map.of()).get(to);
             }
 
@@ -774,8 +870,10 @@ public final class IncrementalFixpointEngine<V, L> {
     // closure rows, plus the reversed rows of vertices no composite targets: propagateBackward composes through them
     private Iterable<Map.Entry<V, L>> searchEdges(V v) {
         Map<V, L> extra = reversedRows.get(v);
-        if (extra == null) return closure.successors(v);
-        List<Map.Entry<V, L>> all = new ArrayList<>(extra.entrySet());
+        Map<V, L> reach = reachImplicit() ? reachRow(v) : Map.of();
+        if (extra == null && reach.isEmpty()) return closure.successors(v);
+        List<Map.Entry<V, L>> all = new ArrayList<>(reach.entrySet());
+        if (extra != null) all.addAll(extra.entrySet());
         closure.successors(v).forEach(all::add);
         return all;
     }

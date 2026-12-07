@@ -1010,7 +1010,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         v -> !(v instanceof MarkerVariable mv && mv.isConstant()),
                         (a, b) -> !nullTerminal || !isNullConstant(a) && !isNullConstant(b));
             }
-            if (REACH_CHECK && options.objectGraphLinks()) engine.setReachCheck(LinkNatureImpl.OBJECT_GRAPH_CONTAINS);
+            if ((REACH_CHECK || Gate.isSet("REACHIMPLICIT")) && options.objectGraphLinks()) engine.setReachCheck(LinkNatureImpl.OBJECT_GRAPH_CONTAINS);
             Graph graph = new Graph(javaInspector.runtime(), engine);
             this.followGraph = new FollowGraph(graph);
             MakeGraph makeGraph = new MakeGraph(javaInspector, javaInspector.runtime(), graph);
