@@ -1,0 +1,214 @@
+# Aliases after a join: where the spellings come from, and a proposal
+
+Status: proposal for review, 2026-12-07. Nothing in the engine has changed. The experiments below used two
+throwaway gates that are not committed.
+
+## 1. The question
+
+A 770-line find-or-create method in closed-core reaches the work ceiling of 30 million in each attempt, takes
+six minutes, and falls back to a shallow summary. Its shape:
+
+```java
+for (Comp cur : comps) {
+    Node node = find(schedule, cur);                 // an element of schedule.nodes, or null
+    if (node == null) {
+        node = new Node(schedule, cur, profile);     // node.parent = schedule
+        schedule.setNodes(add(schedule.getNodes(), node));
+    }
+    ... node and schedule.gI().x are used, K field paths of the schedule ...
+}
+```
+
+The object graph has a cycle (node → parent → nodes → slot → node), and `node` has two origins that are joined
+after the `if`. Is the cost a property of cycles, and is there a structural remedy?
+
+`TestParentPointerCycleWork` (scratch, not committed) generates this shape with K field paths, and variants
+without the back pointer, without the find, without the append, and without all three.
+
+## 2. What the trace shows
+
+Every group creation in the K=2 method was traced to its caller, with the analyzer's link options.
+
+| Where the group is made | Groups | Example |
+|---|---|---|
+| A statement's own assignment (`addStatementLink`) | 9 | `$__sv_parent: {node.parent, 0:schedule}` |
+| The expansion mirroring an edge onto fields (`MakeGraph.expandGraph` → `mergeEdgeBi`) | 19 | `$__sv_parent1: {node.parent, $__sv_node1.parent}` |
+
+Inside the create block the graph is canonical: six groups, one vertex per object, and `node.parent.nodes` is
+spelled `$__sv_parent.nodes`. All 19 other groups appear after the join. The chain, step by step:
+
+1. **The join evicts.** `node`, `node.parent`, `node.comp`, `node.profile` and the appended slot are in a group
+   in one alternative only. `planJoin` evicts them and leaves a plain edge to the representative
+   (`node ← $__sv_node1`, the created object). This is as designed: a group is an identity claim, and the join
+   cannot make it.
+2. **The next expansion mirrors the plain edge onto every field of both ends**, eagerly:
+   `node.parent ← $__sv_node1.parent`, then `$__sv_node1.parent.nodes ← $__sv_parent.nodes`,
+   `….c0.links ← $__sv_parent.c0.links`, and so on, one per field vertex the schedule has.
+3. **Each mirror goes through `mergeEdgeBi`, which collapses an assignment into a group.** So the identity the
+   join declined for the object is asserted for each of its fields: `$__sv_parent1: {node.parent,
+   $__sv_node1.parent}`, a second variable for the schedule.
+4. **The new representative is a new root.** `$__sv_parent1` is a variable of type `Sched` without a scope. Its
+   fields are new vertices, and they are mirrored in turn.
+5. **The lap guard restarts at each root.** `makeComparableSub` refuses a path that passes the same field owner
+   twice, which bounds one path to one lap of the cycle. It counts from the path's root. A representative minted
+   from a path (`$__sv_parent1.nodes[…].parent` → `$__sv_parent2`) starts the count again, so every generation
+   of groups buys another lap. The expansion loop itself runs until nothing changes (30 rounds at most).
+
+The result at K=2: four roots for the one schedule (`$__sv_parent`, `1`, `2`, `3`), three groups for its
+`nodes` array, six for its two `links` arrays, and slot names whose index is itself respelled
+(`$__sv_parent2.nodes[$__sv_parent2.nodes.length]`).
+
+So the multiplication is not caused by the cycle as such. It is caused by steps 2 and 3, on any join of a
+variable that has fields. A cycle makes it self-feeding through steps 4 and 5.
+
+## 3. Two experiments
+
+- **Gate D** (demand): for a plain edge `a ← b` with `a` a local variable, a real field of `b` is not copied
+  onto `a` unless `a.f` is already a vertex. Fields of `a` are still mirrored onto `b`. Crude on purpose: it does
+  nothing at extraction to compensate.
+- **Gate P** (plain): a mirror of a plain assignment edge stays a plain edge; it never makes a group.
+
+### On the reproducer
+
+Work per method (the ceiling in the test is 10 million):
+
+| Variant | Arm | K=2 | K=4 | K=8 | K=16 |
+|---|---|---|---|---|---|
+| no cycle, no find, no append | any | 21k | 98k | 619k | 4.5M |
+| full | base | 1,071k | 2,244k | 6,700k | tripped |
+| full | D | 238k | 419k | 1,058k | 3,947k |
+| full | P | 370k | 889k | 3,245k | tripped |
+| full | P+D | 231k | 482k | 1,403k | 5,612k |
+| no append | base | 172k | 457k | 1,789k | 9,689k |
+| no append | D | 121k | 257k | 781k | 3,341k |
+| no append | P | 205k | 669k | 3,035k | tripped |
+
+Mirror-made groups in the K=2 method: 19 at base, 4 with D (the four fields of `node`), none with P+D.
+
+- D removes most of what the cycle adds: the full variant goes from 50 times the no-cycle baseline to 11 times
+  at K=2, and below the baseline at K=16.
+- P is worse than D everywhere from K=4, and worse than base for the variant without the append. A plain mirror
+  keeps each spelling as its own vertex; a group at least folds two spellings into one.
+- The baseline without any cycle grows eight-fold per doubling of K. That is a second problem (section 5).
+
+### On the closed-core method
+
+| Arm | Run until the method is done, startup included | Counted work | Graph, stored facts |
+|---|---|---|---|
+| base | 359 s | over 30M, tripped twice, shallow fallback | 421 vertices, 13,057 |
+| P | 79 s | over 30M, tripped twice, shallow fallback | 463, 21,612 |
+| P+D | 74 s | over 30M, tripped twice, shallow fallback | 474, 19,540 |
+| D, ceiling lifted | 318 s, with two more heavy methods completing | 349M, completed | 749, 77,293 |
+| P+D, ceiling lifted | 364 s | 586M, completed | 1,331, 287,526 |
+
+- The statement after the join held 79% of the graph work counted at base. With D it holds 0.6% (1.5M of 258M).
+  The hotspot the reproducer models is gone.
+- The method is still 12 times over the ceiling. With D its work is spread over the statements that follow the
+  loop joins, and its facts are 76% `∩` and 13% `≤`/`≥` (section 5).
+- The same two attempts of 30M take 79 s instead of 359 s, because the scope-alias walk (half of the profile
+  at base, not counted as work) shrinks with the number of groups: 142 group roots at base, 85 with P+D, at
+  the trip.
+- P+D costs more than D, as on the reproducer.
+
+### On the link suite
+
+620 tests. D changes 1, P changes 4. `TestAdapterChainGrowth` fails under both; under P it is the
+duplicate-name check: two distinct field references print as `$__sv_return wrapList.delegate.delegate` (the
+message under D was not kept). That is a unicity violation the gate exposes; it needs its own look before a
+rule goes in. The three others under P are `TestReassignedSource` and `TestRecursiveResult` (other links than
+pinned) and `TestRemoveChainWork` (255 links, over its bound).
+
+## 4. Proposal: an alias has no fields of its own until the code names one
+
+The engine already has a model for a variable that may hold an object without being it:
+`SharedVariables.evictedFrom` and `detachedIn`, read by `detachedAliases` (modification) and by the
+`detachedReps` loop in `WriteLinksAndModification` (the representative's facts, translated onto the evicted
+variable at extraction). The expansion duplicates that model eagerly, per field, and as identities.
+
+**Rule. Fields of an alias are created on demand.** For a plain edge `a ← b`:
+
+- a field of `a` that exists (the code read or wrote through the alias) is mirrored onto `b`, as now;
+- a field of `b` is not copied onto `a`. When a later statement names `a.f`, that statement creates the vertex
+  and the next expansion links it.
+
+What the eager copy gave, and what replaces it:
+
+| Need | Replacement |
+|---|---|
+| The summary of an alias that is an endpoint (`return h` after `h = new H(v)` in one branch) | The `detachedReps` translation at extraction, extended from evicted members to every plain assignment source, transitively |
+| A modification of the object reaching the alias, and the reverse | `detachedAliases`, unchanged; the `§m` faces live in `VirtualModificationIdenticals`, not in the engine, and stay mirrored |
+| A fact that crosses a local alias between two endpoints (`p.f ← a ← b` with a fact on `b.g`) | The same transitive walk over sources at extraction; gate D does not cover this case |
+
+With the rule, a representative is minted from a path only for a field the code names through the alias (four
+at K=2, independent of K), so the lap guard of step 5 holds in practice.
+
+**Left open: those remaining groups are still identities derived from a may-edge.** `{node.parent,
+$__sv_node1.parent}` says the found node's parent is the created node's parent. Gate P removes the claim and
+costs more, because under the object-graph labels every extra vertex is paid for quadratically. I would decide
+this after section 5, not before.
+
+**An invariant to assert.** No group consists only of fields of representatives, and no index expression
+names a representative that has a member spelling. A census gate, like VFNAMECHECK, would count violations per
+method on the corpora and measure how common the shape is.
+
+What stays as it is: groups for assignments on every path, `planJoin`, the eviction edges, the records and
+their reconstruction (sv-reconstruction-techniques.md §1 to §4). `Graph.mirrorFaces` already copies a member's
+faces onto the representative at the join and deliberately not the other way round (activemq's
+`BrokerService.addInterceptors`); the rule is that asymmetry, applied by the expansion as well.
+
+## 5. The larger term: the object-graph labels
+
+The completed closed-core method (arm D) has 725 vertices in its dump: 360 rooted at 188 group
+representatives, 145 at constants, 109 at call intermediates, 105 at locals. The families of same-named groups
+are small (14 at most), so after D the vertices are mostly distinct things. Its 315,516 facts are:
+
+| Label | Facts | Share |
+|---|---|---|
+| `∩` (overlap, computed per statement, not stored) | 238,573 | 76% |
+| `≤` / `≥` (in the object graph of) | 41,163 | 13% |
+| everything else | 35,780 | 11% |
+
+399 vertices overlap with at least 400 others: one class holding more than half of the method.
+
+The analyzer builds its link options with the object-graph labels on (the builder's default; `LinkToField` and
+`ShadowModificationPass` read them since maddi-mod#119). sv-reconstruction-techniques.md §6b, which says
+production excludes them, is out of date.
+
+Since maddi-mod#92 the engine keeps `∩` as classes. The extraction writes pairs again: a class of n vertices
+is n links for each member, at every statement. `≤`/`≥` are stored pairwise and composed pairwise. This is the
+eight-fold growth per doubling of K in the reproducer's variant that has no cycle and no alias, and it is why
+gate P loses: more vertices, quadratically more facts.
+
+Both labels are reachability over the sparse containment and assignment edges. A structural remedy answers
+them as queries (is `a` in the object graph of `b`; do they share a part) for the pairs a reader asks about,
+which are summary endpoints and modified variables, not all n² pairs at every statement. I have not traced
+the readers, so this is a direction, not a design.
+
+## 6. Is the shape representative?
+
+The alias mechanism: yes, and more widely than cycles. The trigger is a variable with two origins
+(find-or-create, a default, a loop-carried variable) whose object has fields the method uses; a parent pointer
+adds the self-feeding. How often it decides a method's fate is not measured: the census of section 4 on guava,
+trino and closed-core, next to the list of methods that trip, would say.
+
+The closed-core method is representative of something else as well: a long method in which most variables
+hang off one or two context objects. There the object-graph labels decide, with or without a cycle.
+
+## 7. Suggested order
+
+1. The census gate. Read-only.
+2. The duplicate name in `TestAdapterChainGrowth` under the gates.
+3. The rule of section 4 behind a gate, extraction side first; link suite A/B, then FPDUMP A/B on two corpora.
+4. A trace of who reads `∩` and `≤`/`≥`, at which statements and for which pairs, then a design for section 5.
+5. The reproducer as a regression test with work bounds.
+
+Steps 3 and 4 are independent. Step 3 is small and removes the self-feeding; step 4 is what brings the
+closed-core methods under the ceiling.
+
+## 8. Open questions
+
+- Is a group made by a mirror ever meant as an identity? My reading is that it is a remnant of the time when
+  every assignment was collapsed, before alternatives were joined.
+- Does anything read a local alias's field that no statement names, other than through a summary endpoint?
+- The rule moves work from the graph to the extraction of endpoints. For a method with many returned aliases
+  that could cost more than it saves; the census should count those too.
