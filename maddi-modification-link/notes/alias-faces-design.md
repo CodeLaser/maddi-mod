@@ -286,3 +286,37 @@ state, not a gate.
 extracted. The alias rule decides whether the method completes at all, and overlap on demand removes most of
 the real-to-real extraction. The remaining work is edge insertion and recomputation in one loop body, which
 none of the three gates touches.
+
+## 11. Where the graph work goes (2026-12-07)
+
+Diagnostic `WORKOPS-DETAIL` (with `WORKOPS=<method>`): every visit of a propagation, by phase (inference,
+optimization), direction (forward, backward) and outcome. One unit of work is one visit: a queued fact against
+one fact of a row. The closed-core method with `ALIASFIELDSONDEMAND` and `OVERLAPONDEMAND`, 256.7M visits:
+
+| outcome of the visit | visits | share |
+|---|---|---|
+| the two labels compose to nothing (`X`) | 151.5M | 59% |
+| they compose to `∩`, which is implicit | 39.5M | 15% |
+| the fact is there already, no better witness | 56.9M | 22% |
+| weaker than the stored fact | 9.5M | 3.7% |
+| refused by a filter, a target, a witness, the history | 6.5M | 2.5% |
+| a better witness for a stored fact | 0.43M | 0.17% |
+| a new fact | 0.25M | 0.10% |
+
+So 74% of the work is a composition whose two labels are known beforehand to give nothing the engine stores,
+and one visit in 400 changes anything.
+
+By direction: backward 72%, forward 27% of the inference phase; the optimization phase is 1.7%. Backward walks
+the closure row of the fact's source; forward, in the inference phase, only the raw edges of its target.
+
+The largest dead compositions: `≤ . ≥` 21% (two things inside one container: siblings, no relation), `≺ . ≻`
+8% (two fields of one object), `≥ . ≤` 5.5% and `≥ . ≺` 3.3% (both `∩`), `≈ . ≻` and `≺ . ≈` 3.7% each.
+
+`≤`/`≥` take part in 62% of all visits: 127.7M dead compositions with one of them as an operand, and 30.5M
+visits that re-derive a stored `≤`/`≥` fact. As the queued fact of a dead composition: `≥` 19%, `≤` 18%, `≻`
+12%, `≈` 9%, `≺` 7%.
+
+**What follows.** A row read by label, with a table per label of the labels it composes with into something
+storable, skips the 74% without changing one fact: the skipped visits add nothing, improve nothing, and touch
+no witness. That is a change of the row's data structure and of the two propagation loops, not of the
+semantics. The 22% of re-derivations is the cubic cost of a stored closure and stays.
