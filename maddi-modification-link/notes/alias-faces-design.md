@@ -636,3 +636,27 @@ needed for that. Two tables are monotone and nearest to today's:
 So monotonicity settles overlap (it composes) and all 45 rows, by raising. An entry kept at nothing on purpose
 (`→ . ≺`, row 45) is then a statement about the implication, not about the table: with `≺` implying `≤` and
 `→ . ≤ = ≤`, it cannot stay nothing; either it becomes `≤`, or `→ . ≤`, `→ . ∩` and `≈ . ≺` go too.
+
+## 22. Order of work, and the decisions so far (Bart, 2026-12-07)
+
+Order of work: first a stable fixpoint and as much monotonicity as can be had; ratchets for what is reached and a
+record of every decision; only then speedups and approximations, each measured against the ratchets.
+
+Decisions:
+
+1. `≈` is a fact of its own; it is not to be replaced by what it is derived from.
+2. Edges come in a defined order within a statement and within one update: equivalence first, then by strength.
+3. The implication of section 19 holds.
+4. Composition is monotone in the implication. The table is raised (section 21), not lowered: the 83 entries of
+   section 20 take the value their weaker operands give. `→ . ≺` and `≻ . ←` become `≤` and `≥`.
+5. A pair holds every label it is given, as a predefined combination written by concatenation (`≻≈`, `←≺`).
+
+Ratchets:
+
+- `TestLinkNatureImplication`: the number of table entries that give less than the implication asks, 83 for the
+  written table, 0 under `MONOTABLE=raise`; the number may only go down. Reversal keeps the implication.
+- to come: the closure equals the fixpoint of the raw edges over the link suite (`PATHCHECK=fix`, 0 different),
+  and the closure does not depend on the order of the edges of a statement.
+
+Open: `≡` implies `←`, so on one pair `≡` now stands where rank put `←`; and `≡ . → = ≡` (from `← . → = ≡`):
+a variable assigned from one of two identical variables is identical to the other.

@@ -166,21 +166,21 @@ public class LinkNatureImpl implements LinkNature {
             hashCode[r1] = Objects.hash(((LinkNatureImpl) ln1).symbol, r1);
             BY_RANK[r1] = ln1;
         }
-        implies(IS_IDENTICAL_TO, IS_ASSIGNED_FROM, IS_ASSIGNED_TO);
-        implies(IS_ASSIGNED_FROM, SHARES_FIELDS);
-        implies(IS_ASSIGNED_TO, SHARES_FIELDS);
-        implies(IS_ELEMENT_OF, COULD_BE_ELEMENT_OF, IS_IN_OBJECT_GRAPH);
-        implies(CONTAINS_AS_MEMBER, COULD_CONTAIN_AS_MEMBER, OBJECT_GRAPH_CONTAINS);
-        implies(COULD_BE_ELEMENT_OF, IS_IN_OBJECT_GRAPH);
-        implies(COULD_CONTAIN_AS_MEMBER, OBJECT_GRAPH_CONTAINS);
-        implies(IS_FIELD_OF, IS_IN_OBJECT_GRAPH);
-        implies(CONTAINS_AS_FIELD, OBJECT_GRAPH_CONTAINS);
-        implies(IS_SUBSET_OF, SHARES_ELEMENTS, IS_IN_OBJECT_GRAPH);
-        implies(IS_SUPERSET_OF, SHARES_ELEMENTS, OBJECT_GRAPH_CONTAINS);
-        implies(SHARES_ELEMENTS, OBJECT_GRAPH_OVERLAPS);
-        implies(SHARES_FIELDS, OBJECT_GRAPH_OVERLAPS);
-        implies(IS_IN_OBJECT_GRAPH, OBJECT_GRAPH_OVERLAPS);
-        implies(OBJECT_GRAPH_CONTAINS, OBJECT_GRAPH_OVERLAPS);
+        direct(IS_IDENTICAL_TO, IS_ASSIGNED_FROM, IS_ASSIGNED_TO);
+        direct(IS_ASSIGNED_FROM, SHARES_FIELDS);
+        direct(IS_ASSIGNED_TO, SHARES_FIELDS);
+        direct(IS_ELEMENT_OF, COULD_BE_ELEMENT_OF, IS_IN_OBJECT_GRAPH);
+        direct(CONTAINS_AS_MEMBER, COULD_CONTAIN_AS_MEMBER, OBJECT_GRAPH_CONTAINS);
+        direct(COULD_BE_ELEMENT_OF, IS_IN_OBJECT_GRAPH);
+        direct(COULD_CONTAIN_AS_MEMBER, OBJECT_GRAPH_CONTAINS);
+        direct(IS_FIELD_OF, IS_IN_OBJECT_GRAPH);
+        direct(CONTAINS_AS_FIELD, OBJECT_GRAPH_CONTAINS);
+        direct(IS_SUBSET_OF, SHARES_ELEMENTS, IS_IN_OBJECT_GRAPH);
+        direct(IS_SUPERSET_OF, SHARES_ELEMENTS, OBJECT_GRAPH_CONTAINS);
+        direct(SHARES_ELEMENTS, OBJECT_GRAPH_OVERLAPS);
+        direct(SHARES_FIELDS, OBJECT_GRAPH_OVERLAPS);
+        direct(IS_IN_OBJECT_GRAPH, OBJECT_GRAPH_OVERLAPS);
+        direct(OBJECT_GRAPH_CONTAINS, OBJECT_GRAPH_OVERLAPS);
         for (int r = FIRST; r < N; r++) DOWN[r] = down(r, 0);
         if (RAISE) {
             LinkNature[][] raised = new LinkNature[N][N];
@@ -209,7 +209,7 @@ public class LinkNatureImpl implements LinkNature {
         }
     }
 
-    private static void implies(LinkNature a, LinkNature... weaker) {
+    private static void direct(LinkNature a, LinkNature... weaker) {
         for (LinkNature w : weaker) DIRECT[a.rank()] |= 1 << w.rank();
     }
 
@@ -237,6 +237,17 @@ public class LinkNatureImpl implements LinkNature {
             if (!implied) res |= 1 << r;
         }
         return res;
+    }
+
+    /** The implication between natures: whatever holds {@code a} holds {@code b} ('≡' implies '←', '≺' implies '≤'). */
+    public static boolean implies(LinkNature a, LinkNature b) {
+        int sa = ((LinkNatureImpl) a).set();
+        int sb = ((LinkNatureImpl) b).set();
+        if (sb < 0) return b == NONE || a.equals(b);
+        if (sa < 0) return false;
+        int downA = 0;
+        for (int r = FIRST; r < N; r++) if ((sa & 1 << r) != 0) downA |= DOWN[r];
+        return (downA & sb) == sb;
     }
 
     private static final Map<Integer, LinkNature> COMBOS = new java.util.concurrent.ConcurrentHashMap<>();
