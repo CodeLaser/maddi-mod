@@ -128,10 +128,20 @@ record ExpandSlice(Graph graph) {
                 .map(Map.Entry::getKey).toList();
     }
 
+    private static final boolean BY_COMPONENT = !io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTTWIN");
+
     private static boolean complete(List<F2> fields) {
         assert !fields.isEmpty();
         FieldInfo kv = fields.getFirst().kv;
         if (fields.stream().skip(1).anyMatch(f2 -> !f2.kv.equals(kv))) return false;
+        if (BY_COMPONENT && kv.type().typeInfo() != null && Util.isContainerType(kv.type().typeInfo())) {
+            // the container's components themselves, each once: a component is a position, whatever the type the
+            // object at hand declares for it (the components of 'Map.Entry.§KV' and of 'SimpleEntry.§KV' are equal,
+            // their types are not). Fields that are no components are compared by type, below, as before.
+            Set<FieldInfo> components = Set.copyOf(kv.type().typeInfo().fields());
+            Set<FieldInfo> concrete = fields.stream().map(f2 -> f2.k).collect(Collectors.toUnmodifiableSet());
+            if (components.size() == fields.size() && components.equals(concrete)) return true;
+        }
         if (kv.type().typeInfo() != null && Util.isContainerType(kv.type().typeInfo())) {
             Set<ParameterizedType> subs = kv.type().typeInfo().fields().stream()
                     .map(FieldInfo::type)

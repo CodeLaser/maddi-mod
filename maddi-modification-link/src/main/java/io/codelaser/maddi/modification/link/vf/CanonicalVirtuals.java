@@ -754,13 +754,18 @@ public final class CanonicalVirtuals {
                                    Object source, Supplier<FieldInfo> make) {
         // the type parameter whose content it holds is part of what it is: one name and type (a String '§$') can hold
         // P's content and R's, two objects
+        Integer index = source instanceof FieldInfo s && isContainerType(owner) ? sourceIndex(t, s, owner) : null;
+        if (COMPONENT_NO_TWIN && index != null && index < owner.fields().size()) {
+            FieldInfo component = owner.fields().get(index);
+            if (component.name().equals(name)
+                && equalityTypeId(t, component.type()) == equalityTypeId(t, type)) {
+                return component;
+            }
+        }
         Object key = new SlottedKey(new UnifiedFieldKey(new Id(owner), name, typeId(t, type, true), type),
                 typeParameterSlot(t, owner, name, type, source));
         FieldInfo r = t.get(key, () -> equalityFieldKey(t, owner, name, type, source), make);
-        if (source instanceof FieldInfo s && s.owner() == owner && isContainerType(owner)) {
-            int index = indexOf(owner.fields(), s);
-            if (index >= 0 && r != s) t.componentIndex.putIfAbsent(new Id(r), index);
-        }
+        if (index != null && r != source) t.componentIndex.putIfAbsent(new Id(r), index);
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
         return r;
     }
@@ -786,6 +791,30 @@ public final class CanonicalVirtuals {
         }
         return index != null && index < components.size() ? components.get(index) : null;
     }
+
+    /*
+     One position, one field. A translation of a container's component onto that container, or onto another container
+     object of its identity ('Map.Entry.§KV' and 'SimpleEntry.§KV' are one layout, and several objects carry each
+     name), is that component when it keeps its name and shape: the type a translation gives it (the caller's K for
+     Map.Entry's K) is no part of what a position is. Made as a field of its own beside the components, it was a
+     second variable for the position ('$__rv5.§<$$>.§k' next to '$__rv5.§<$$>.§$'), and what became of it when it
+     was re-owned depended on which of the container objects held it. Gate COMPONENTTWIN restores that.
+     */
+    private static final boolean COMPONENT_NO_TWIN = !io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTTWIN");
+
+    // the index of the component a translation's source stands for, on a container of the position of 'owner'
+    private static Integer sourceIndex(Table t, FieldInfo source, TypeInfo owner) {
+        if (source.owner() != owner && !(COMPONENT_NO_TWIN && sameContainer(source.owner(), owner))) return null;
+        int own = indexOf(source.owner().fields(), source);
+        if (own >= 0) return own;
+        return COMPONENT_NO_TWIN ? t.componentIndex.get(new Id(source)) : null;
+    }
+
+    private static boolean sameContainer(TypeInfo a, TypeInfo b) {
+        return a != null && a.identity() instanceof VirtualIdentity ia && b.identity() instanceof VirtualIdentity ib
+               && ia.equals(ib);
+    }
+
 
     private static int indexOf(List<FieldInfo> fields, FieldInfo field) {
         for (int i = 0; i < fields.size(); i++) if (fields.get(i) == field) return i;

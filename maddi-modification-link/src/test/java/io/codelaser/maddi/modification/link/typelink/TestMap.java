@@ -299,7 +299,7 @@ public class TestMap extends CommonTest {
 
         VariableInfo map200 = vd200.variableInfo("map");
         assertEquals("""
-                map.§<$$>s∋entry,map.§<$$>s≥entry.§<$$>,map.§<$$>s~this.map.§<$$>s,map.§<$$>s~entries.§e<$$>s,map.§<$$>s[-1]∩entry.§<$$>.§k,map.§<$$>s[-1]∋entry.§<$$>.§v,map.§<$$>s[-1]∩this.map.§<$$>s,map.§<$$>s[-1]∩entries.§e<$$>s,map.§<$$>s[-2]∋entry.§<$$>.§k,map.§<$$>s[-2]∩entry.§<$$>.§v,map.§<$$>s[-2]∩this.map.§<$$>s,map.§<$$>s[-2]∩entries.§e<$$>s\
+                map.§<$$>s∋entry,map.§<$$>s≥entry.§<$$>,map.§<$$>s~this.map.§<$$>s,map.§<$$>s~entries.§e<$$>s,map.§<$$>s[-1]∩this.map.§<$$>s,map.§<$$>s[-1]∩entries.§e<$$>s,map.§<$$>s[-1]∩entry.§<$$>.§$,map.§<$$>s[-1]∋entry.§<$$>.§$~2,map.§<$$>s[-2]∩this.map.§<$$>s,map.§<$$>s[-2]∩entries.§e<$$>s,map.§<$$>s[-2]∋entry.§<$$>.§$,map.§<$$>s[-2]∩entry.§<$$>.§$~2\
                 """, map200.linkedVariables().toString());
         assertTrue(map200.isModified());
 
@@ -321,7 +321,7 @@ public class TestMap extends CommonTest {
 
         VariableInfo entry200 = vd200.variableInfo("entry");
         assertEquals("""
-                entry∈this.map.§<$$>s,entry∈map.§<$$>s,entry∈entries.§e<$$>s,entry.§<$$>≤this.map,entry.§<$$>≤entries,entry.§<$$>≤map.§<$$>s,entry.§<$$>.§k∩map.§<$$>s[-1],entry.§<$$>.§k∈map.§<$$>s[-2],entry.§<$$>.§v∈map.§<$$>s[-1],entry.§<$$>.§v∩map.§<$$>s[-2]\
+                entry∈this.map.§<$$>s,entry∈map.§<$$>s,entry∈entries.§e<$$>s,entry.§<$$>≤this.map,entry.§<$$>≤entries,entry.§<$$>≤map.§<$$>s,entry.§<$$>.§$∩map.§<$$>s[-1],entry.§<$$>.§$∈map.§<$$>s[-2],entry.§<$$>.§$~2∈map.§<$$>s[-1],entry.§<$$>.§$~2∩map.§<$$>s[-2]\
                 """, entry200.linkedVariables().toString());
         assertFalse(entry200.isModified());
 
@@ -332,7 +332,7 @@ public class TestMap extends CommonTest {
 
         VariableInfo map2 = vd2.variableInfo("map");
         assertEquals("""
-                map.§<$$>s∋entry,map.§<$$>s≥entry.§<$$>,map.§<$$>s~this.map.§<$$>s,map.§<$$>s~entries.§e<$$>s,map.§<$$>s[-1]∩entry.§<$$>.§k,map.§<$$>s[-1]∋entry.§<$$>.§v,map.§<$$>s[-1]∩this.map.§<$$>s,map.§<$$>s[-1]∩entries.§e<$$>s,map.§<$$>s[-2]∋entry.§<$$>.§k,map.§<$$>s[-2]∩entry.§<$$>.§v,map.§<$$>s[-2]∩this.map.§<$$>s,map.§<$$>s[-2]∩entries.§e<$$>s\
+                map.§<$$>s∋entry,map.§<$$>s≥entry.§<$$>,map.§<$$>s~this.map.§<$$>s,map.§<$$>s~entries.§e<$$>s,map.§<$$>s[-1]∩this.map.§<$$>s,map.§<$$>s[-1]∩entries.§e<$$>s,map.§<$$>s[-1]∩entry.§<$$>.§$,map.§<$$>s[-1]∋entry.§<$$>.§$~2,map.§<$$>s[-2]∩this.map.§<$$>s,map.§<$$>s[-2]∩entries.§e<$$>s,map.§<$$>s[-2]∋entry.§<$$>.§$,map.§<$$>s[-2]∩entry.§<$$>.§$~2\
                 """, map2.linkedVariables().toString());
         assertTrue(map2.isModified());
 
@@ -367,7 +367,7 @@ public class TestMap extends CommonTest {
                 """, vd3.knownVariableNames().toString());
         VariableInfo viMap = vd3.variableInfo("map");
         assertEquals("""
-                map.§<$$>s≺reverse0,map.§<$$>s∋entry,map.§<$$>s≥entry.§<$$>,map.§<$$>s~this.map.§<$$>s,map.§<$$>s→reverse0.map.§<$$>s,map.§<$$>s~entries.§e<$$>s,map.§<$$>s[-1]≤reverse0,map.§<$$>s[-1]∩entry.§<$$>.§k,map.§<$$>s[-1]∋entry.§<$$>.§v,map.§<$$>s[-1]∩this.map.§<$$>s,map.§<$$>s[-1]→reverse0.map.§<$$>s[-1],map.§<$$>s[-1]∩entries.§e<$$>s,map.§<$$>s[-2]≤reverse0,map.§<$$>s[-2]∋entry.§<$$>.§k,map.§<$$>s[-2]∩entry.§<$$>.§v,map.§<$$>s[-2]∩this.map.§<$$>s,map.§<$$>s[-2]→reverse0.map.§<$$>s[-2],map.§<$$>s[-2]∩entries.§e<$$>s,map.§m≡reverse0.map.§m,map→reverse0.map\
+                map.§<$$>s≺reverse0,map.§<$$>s∋entry,map.§<$$>s≥entry.§<$$>,map.§<$$>s~this.map.§<$$>s,map.§<$$>s→reverse0.map.§<$$>s,map.§<$$>s~entries.§e<$$>s,map.§<$$>s[-1]≤reverse0,map.§<$$>s[-1]∩this.map.§<$$>s,map.§<$$>s[-1]→reverse0.map.§<$$>s[-1],map.§<$$>s[-1]∩entries.§e<$$>s,map.§<$$>s[-1]∩entry.§<$$>.§$,map.§<$$>s[-1]∋entry.§<$$>.§$~2,map.§<$$>s[-2]≤reverse0,map.§<$$>s[-2]∩this.map.§<$$>s,map.§<$$>s[-2]→reverse0.map.§<$$>s[-2],map.§<$$>s[-2]∩entries.§e<$$>s,map.§<$$>s[-2]∋entry.§<$$>.§$,map.§<$$>s[-2]∩entry.§<$$>.§$~2,map.§m≡reverse0.map.§m,map→reverse0.map\
                 """, viMap.linkedVariables().toString());
 
         VariableInfo viEntries = vd3.variableInfo("entries");
@@ -415,7 +415,7 @@ public class TestMap extends CommonTest {
         Links entry100Links = viEntry100.linkedVariablesOrEmpty();
         // note: the last entry is due to ExpandSlice.completeSliceInformation
         assertEquals("""
-                entry∈this.map.§<$$>s,entry∈map.§<$$>s,entry.§<$$>≤this.map,entry.§<$$>≤map.§<$$>s,entry.§<$$>.§k∩map.§<$$>s[-1],entry.§<$$>.§k∈map.§<$$>s[-2],entry.§<$$>.§v∈map.§<$$>s[-1],entry.§<$$>.§v∩map.§<$$>s[-2]\
+                entry∈this.map.§<$$>s,entry∈map.§<$$>s,entry.§<$$>≤this.map,entry.§<$$>≤map.§<$$>s,entry.§<$$>.§$∩map.§<$$>s[-1],entry.§<$$>.§$∈map.§<$$>s[-2],entry.§<$$>.§$~2∈map.§<$$>s[-1],entry.§<$$>.§$~2∩map.§<$$>s[-2]\
                 """, entry100Links.toString());
 
         Statement s2 = reverse.methodBody().statements().getLast();
