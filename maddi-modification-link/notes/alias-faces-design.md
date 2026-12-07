@@ -662,3 +662,24 @@ Ratchets:
 
 Follows from 4 and stands unless ruled otherwise: `≡ . → = ≡` (from `← . → = ≡`), a variable assigned from one
 of two identical variables is identical to the other.
+
+## 23. First measure of the raised table and the combination labels
+
+Link suite against the fixpoint of the current raw edges (`PATHCHECK=fix`), without the engine's unit tests,
+commit `bfa15ae49`:
+
+| arm | same | different | closure has more | fixpoint has more |
+|---|---|---|---|---|
+| today | 1,660,644 | 8,912 (0.534%) | 7,337 | 1,575 |
+| `MONOTABLE=raise` | 1,763,899 | 12,424 (0.70%) | 7,645 | 4,779 |
+| + `COMBOLABELS` | 1,841,387 | 15,971 (0.86%) | 92 | 15,879 |
+| + `COMBODIAG=both` | 1,832,587 | 13,235 (0.72%) | 186 | 13,049 |
+
+"Closure has more" is a pair or a stronger label only the closure holds: a fact that exists by history. With the
+raised table and combinations it is all but gone (92 of 1.86M). What remains is one-sided: the engine derives
+less than the fixpoint of its own raw edges. The two shortcuts `COMBODIAG` switches off (forward over the raw
+edges only; the witness cycle check) explain 2,800 of the 15,900; the rest is not traced yet (pairs absent from
+the closure: `≺`, `≻`, `≡`, `≈` to and from shared variables and return variables lead the list).
+
+13 combinations were made in the whole suite. 23 distinct tests fail under the raised table (with or without
+combinations): their expected links were written against the old table.
