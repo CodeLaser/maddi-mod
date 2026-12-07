@@ -697,8 +697,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     + IncrementalFixpointEngine.REACH_NANOS.get() / 1_000_000)));
         }
         if (Gate.isSet("PATHCHECK")) {
+            IncrementalFixpointEngine.PATH_CONTEXT = () -> {
+                MethodInfo m = currentMethod();
+                return m == null ? "?" : m.fullyQualifiedName();
+            };
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 StringBuilder sb = new StringBuilder();
+                IncrementalFixpointEngine.PATH_SMALLEST.forEach((m, x) -> sb.append("PATHSMALL\t").append(x[0])
+                        .append('\t').append(m).append('\t').append(x[1]).append('\t').append(x[2]).append('\n'));
                 new java.util.TreeMap<>(IncrementalFixpointEngine.PATH_STATS).forEach((k, v) ->
                         sb.append("PATHSTAT\t").append(v).append('\t').append(k).append('\n'));
                 new java.util.TreeMap<>(IncrementalFixpointEngine.PATH_EXAMPLES).forEach((k, l) -> List.copyOf(l)

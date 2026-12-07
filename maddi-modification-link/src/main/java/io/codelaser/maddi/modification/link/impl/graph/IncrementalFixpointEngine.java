@@ -605,6 +605,14 @@ public final class IncrementalFixpointEngine<V, L> {
                         }
                         System.out.println(sb);
                     }
+                    if (PATH_CONTEXT != null) {
+                        // per method, the smallest graph in which a pair differs, and that pair
+                        int size = graph.vertices().size();
+                        String where = vertexPrinter.apply(a) + " -> " + vertexPrinter.apply(b);
+                        String k = kind;
+                        PATH_SMALLEST.merge(String.valueOf(PATH_CONTEXT.get()), new Object[]{size, k, where},
+                                (x, y) -> (int) x[0] <= (int) y[0] ? x : y);
+                    }
                     List<String> ex = PATH_EXAMPLES.computeIfAbsent(kind, _ -> Collections.synchronizedList(new ArrayList<>()));
                     if (ex.size() < 3) {
                         ex.add(vertexPrinter.apply(a) + " -> " + vertexPrinter.apply(b)
@@ -616,6 +624,8 @@ public final class IncrementalFixpointEngine<V, L> {
         }
     }
 
+    public static volatile java.util.function.Supplier<String> PATH_CONTEXT;
+    public static final Map<String, Object[]> PATH_SMALLEST = new java.util.concurrent.ConcurrentHashMap<>();
     public static final Map<String, Long> PATH_SETS = new java.util.concurrent.ConcurrentHashMap<>();
     public static final Map<String, String> PATH_SET_EXAMPLES = new java.util.concurrent.ConcurrentHashMap<>();
     public static final Map<String, List<String>> PATH_EXAMPLES = new java.util.concurrent.ConcurrentHashMap<>();
