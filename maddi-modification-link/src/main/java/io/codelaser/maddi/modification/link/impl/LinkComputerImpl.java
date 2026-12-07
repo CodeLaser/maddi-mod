@@ -687,6 +687,17 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     // maddi.workDump, or LINKDUMP in the environment (which reaches a forked test JVM): the closure of the matching methods
     private static final String WORK_DUMP = System.getProperty("maddi.workDump", System.getenv("LINKDUMP"));
 
+    private static final boolean REACH_CHECK = Gate.isSet("REACHCHECK");
+
+    static {
+        if (REACH_CHECK) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("REACHCHECK total: checks "
+                    + IncrementalFixpointEngine.REACH_CHECKS + " stored " + IncrementalFixpointEngine.REACH_STORED
+                    + " missing " + IncrementalFixpointEngine.REACH_MISSING + " extra "
+                    + IncrementalFixpointEngine.REACH_EXTRA)));
+        }
+    }
+
     private static final boolean KEEP_OC_FACES = Gate.isSet("KEEPOCFACES");
     /*
      A summary does not export a variable whose scope chain goes round a RECURSIVE STRUCTURE: the same field read
@@ -999,6 +1010,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         v -> !(v instanceof MarkerVariable mv && mv.isConstant()),
                         (a, b) -> !nullTerminal || !isNullConstant(a) && !isNullConstant(b));
             }
+            if (REACH_CHECK && options.objectGraphLinks()) engine.setReachCheck(LinkNatureImpl.OBJECT_GRAPH_CONTAINS);
             Graph graph = new Graph(javaInspector.runtime(), engine);
             this.followGraph = new FollowGraph(graph);
             MakeGraph makeGraph = new MakeGraph(javaInspector, javaInspector.runtime(), graph);

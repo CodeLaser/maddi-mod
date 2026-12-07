@@ -212,3 +212,32 @@ closed-core methods under the ceiling.
 - Does anything read a local alias's field that no statement names, other than through a summary endpoint?
 - The rule moves work from the graph to the extraction of endpoints. For a method with many returned aliases
   that could cost more than it saves; the census should count those too.
+
+## 9. Progress on section 5 (2026-12-07)
+
+**Readers.** Within a statement, `∩` between two real variables is read only by the modification cascade
+(`WriteLinksAndModification.holderElementModified`, `verdictAndFlips`), about the variables modified in that
+statement. `ShadowModificationPass` and `LinkToField` read `∩` with a hidden-content end, and `≤`/`≥`.
+
+**Gate `OVERLAPONDEMAND`** (off by default): a `∩` link between two real variables is written only for the
+variables modified in the statement, and in full at the last statement. `WORKOPS` counts what the extraction
+writes per label. On the closed-core method, base, 2.17M links are written before the ceiling: 50% `∩` between
+real variables, 19% `∩` with one hidden-content end, 14% `≤`/`≥`. With the gate the extraction share of the
+tripped attempt falls from 72% to 41%; the method still trips on graph work.
+
+**The stored facts.** Of the 77,293 stored facts of the completed method (arm D), 41,163 are `≤`/`≥` (53%), and
+42,900 of all stored facts (55%) are materialised: kept as raw edges when a variable left its scope.
+
+**Gate `REACHCHECK`** (diagnostic): `≥` computed from the raw `≥` edges and the stored facts of the other
+labels (creation where two facts compose into `≥` through a middle, growth along every fact that keeps `≥`, to
+the right and to the left, and along itself), compared at every refresh with what the closure stores. Composing
+with `≤`/`≥` gives only `≤`, `≥` or `∩`, so leaving their composites out of the derivation changes no fact of
+another label. Over the link suite: 28,279 checks, 396,373 stored pairs, 57 missing, 58 extra. The missing ones
+seen are composites whose support was rewritten afterwards (`⊇` flipped to `~` by a modification); the extra
+ones meet a filter of `acceptComposite` on another path than the engine took (a constant marker as target, a
+variable and its own field).
+
+**Next.** Make `≤`/`≥` implicit as maddi-mod#92 made `∩`: no composites derived or stored, the rows computed
+per closure version; a variable that leaves its scope stays as a hidden vertex of that computation instead of
+being materialised pair by pair; `ImplicitOverlap` reads the computed rows. Then the 115 differing pairs, one
+kind at a time.

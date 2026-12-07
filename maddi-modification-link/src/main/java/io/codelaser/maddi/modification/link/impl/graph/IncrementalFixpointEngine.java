@@ -1,6 +1,7 @@
 package io.codelaser.maddi.modification.link.impl.graph;
 
 import java.util.*;
+import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
@@ -184,6 +185,102 @@ public final class IncrementalFixpointEngine<V, L> {
         }
     }
 
+    /*
+     REACHCHECK (diagnostic for making '≤'/'≥' implicit, as '∩' is): the pairs of the 'down' label ('≥') computed from
+     the raw edges of that label and the stored facts of the other labels, compared with the pairs the closure stores.
+     A pair starts at a raw edge, or where two stored facts compose into the label through a middle; it grows along
+     every stored fact that keeps the label, to the right and to the left, and along itself. 'missing': stored, not
+     computed. 'extra': computed, and the closure has no label at all for the pair.
+     */
+    private L reachDown;
+    public static final java.util.concurrent.atomic.AtomicLong REACH_CHECKS = new java.util.concurrent.atomic.AtomicLong(),
+            REACH_STORED = new java.util.concurrent.atomic.AtomicLong(),
+            REACH_MISSING = new java.util.concurrent.atomic.AtomicLong(),
+            REACH_EXTRA = new java.util.concurrent.atomic.AtomicLong();
+
+    public void setReachCheck(L down) {
+        this.reachDown = down;
+    }
+
+    private void checkReach() {
+        L down = reachDown;
+        L up = reverse.apply(down);
+        Predicate<L> other = l -> !l.equals(down) && !l.equals(up) && (implicit == null || !implicit.equals(l));
+        Map<V, Set<V>> ge = new HashMap<>();
+        Map<V, Set<V>> geReverse = new HashMap<>();
+        Deque<Fact<V, L>> work = new ArrayDeque<>();
+        BiConsumer<Fact<V, L>, V> add = (f, middle) -> {
+            if (f.source().equals(f.target())) return;
+            if (middle != null && (!acceptForComposite.test(f.target()) || !acceptComposite.test(f, middle))) return;
+            if (ge.computeIfAbsent(f.source(), _ -> new HashSet<>()).add(f.target())) {
+                geReverse.computeIfAbsent(f.target(), _ -> new HashSet<>()).add(f.source());
+                work.add(f);
+            }
+        };
+        boolean transitive = down.equals(combine.apply(down, down));
+        for (V v : graph.vertices()) {
+            for (Map.Entry<V, L> e : graph.edges(v).entrySet()) {
+                if (e.getValue().equals(down)) add.accept(new Fact<>(v, e.getKey(), down), null);
+                else if (e.getValue().equals(up)) add.accept(new Fact<>(e.getKey(), v, down), null);
+            }
+        }
+        for (V m : closure.sources()) {
+            List<Map.Entry<V, L>> row = new ArrayList<>();
+            for (Map.Entry<V, L> e : closure.successors(m)) if (other.test(e.getValue())) row.add(e);
+            for (Map.Entry<V, L> in : row) {
+                L x = reverse.apply(in.getValue());
+                for (Map.Entry<V, L> out : row) {
+                    if (down.equals(combine.apply(x, out.getValue()))) {
+                        add.accept(new Fact<>(in.getKey(), out.getKey(), down), m);
+                    }
+                }
+            }
+        }
+        while (!work.isEmpty()) {
+            Fact<V, L> f = work.poll();
+            V a = f.source(), b = f.target();
+            for (Map.Entry<V, L> e : closure.successors(b)) {
+                if (other.test(e.getValue()) && down.equals(combine.apply(down, e.getValue()))) {
+                    add.accept(new Fact<>(a, e.getKey(), down), b);
+                }
+            }
+            for (Map.Entry<V, L> e : closure.successors(a)) {
+                if (other.test(e.getValue()) && down.equals(combine.apply(reverse.apply(e.getValue()), down))) {
+                    add.accept(new Fact<>(e.getKey(), b, down), a);
+                }
+            }
+            if (transitive) {
+                for (V c : List.copyOf(ge.getOrDefault(b, Set.of()))) add.accept(new Fact<>(a, c, down), b);
+                for (V x : List.copyOf(geReverse.getOrDefault(a, Set.of()))) add.accept(new Fact<>(x, b, down), a);
+            }
+        }
+        REACH_CHECKS.incrementAndGet();
+        List<String> missing = new ArrayList<>();
+        List<String> extra = new ArrayList<>();
+        for (V a : closure.sources()) {
+            for (Map.Entry<V, L> e : closure.successors(a)) {
+                if (!e.getValue().equals(down)) continue;
+                REACH_STORED.incrementAndGet();
+                if (!ge.getOrDefault(a, Set.of()).contains(e.getKey())) {
+                    REACH_MISSING.incrementAndGet();
+                    if (missing.size() < 3) missing.add(vertexPrinter.apply(a) + " " + down + " " + vertexPrinter.apply(e.getKey())
+                            + "   " + witnessIndex.print(vertexPrinter, new Fact<>(a, e.getKey(), down)));
+                }
+            }
+        }
+        ge.forEach((a, bs) -> {
+            for (V b : bs) {
+                if (closure.label(a, b) == null) {
+                    REACH_EXTRA.incrementAndGet();
+                    if (extra.size() < 3) extra.add(vertexPrinter.apply(a) + " " + down + " " + vertexPrinter.apply(b));
+                }
+            }
+        });
+        if (!missing.isEmpty() || !extra.isEmpty()) {
+            System.out.println("REACHCHECK missing " + missing + " extra " + extra);
+        }
+    }
+
     public void refreshImplicit() {
         if (tap != null) tap.refreshImplicit();
         if (WORK_OPS) op = "refreshImplicit";
@@ -242,6 +339,7 @@ public final class IncrementalFixpointEngine<V, L> {
         refreshedAt = closure.modCount();
         implicitCache.clear();
         implicitCacheVersion = closure.modCount();
+        if (reachDown != null) checkReach();
     }
 
     private boolean derivable(L label) {
@@ -361,6 +459,7 @@ public final class IncrementalFixpointEngine<V, L> {
         copy.extracted.putAll(extracted);
         copy.touched.addAll(touched);
         copy.implicit = implicit;
+        copy.reachDown = reachDown;
         copy.implicitMiddleOk = implicitMiddleOk;
         copy.implicitPairOk = implicitPairOk;
         copy.frozenGroups = new ArrayList<>(frozenGroups);
