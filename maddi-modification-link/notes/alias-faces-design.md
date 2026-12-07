@@ -384,3 +384,27 @@ detour through the variable's own field.
 **Not yet read through.** The other kinds; among them stored facts with a direct witness of another label
 than the fact (`a ≺ b` witnessed by the raw edge `a ∩ b`), seen in tests with parent pointers, and pairs the
 search finds stronger than the closure (38).
+
+## 15. `≈` is a wanted fact; the closure against a fixpoint over the raw edges
+
+Bart, 2026-12-07: `≈` is a fact to keep. Its one consumer is modification propagation (`x ≈ y`, y modified: x
+modified, unless what they share is immutable or only y's hidden content).
+
+`PATHCHECK=fix` compares the stored closure with a fixpoint computed from the raw edges alone (every pair composed
+with every pair of its target, mirrors included, the same filters). Link suite without the engine's unit tests:
+1,669,556 pairs, 99.47% the same (the left-to-right search: 99.38%); `≈` only in the closure 4,511 -> 4,242. So
+grouping (the composition is not associative) explains little.
+
+`PATHDUMP='<a> -> <b>'` prints the raw edges and both closures for one pair. On `TestSelfReferentialReassignment`
+(`n = n.next` in a loop):
+
+- Only in the closure: `ce0 ≈ n`, from `ce0 ≻ n1`, `n1 ≺ n`; `ce0 ≻ n1` from `ce0 → ret`, `ret ≻ n1`. At the
+  check, the pair (ret, n1) holds `←`: `n1` was assigned to `n`, which is returned. `←` has the higher rank and
+  replaced `≻`, and `→ . ←` composes to nothing. Both relations are true at once (n1 is the returned object and a
+  field of it), one label per pair keeps only the stronger, and what was derived from the weaker one stays. Had
+  `←` arrived first, the `≈` would not exist: the result depends on the order.
+- Only in the fixpoint: `ce0 ≈ n` again, in another method, from `ce0 → r`, `r ≻ n1`, `n1 ≺ n`, all three stored;
+  the engine has not composed them at that point. Not explained yet.
+
+So `best` is not monotone under composition: a stronger label can compose to less than the weaker one it
+replaces. An order-independent form needs, per pair, every label not made redundant by another, not the best one.

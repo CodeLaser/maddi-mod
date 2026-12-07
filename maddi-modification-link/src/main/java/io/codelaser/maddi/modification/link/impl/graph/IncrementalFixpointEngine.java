@@ -421,6 +421,7 @@ public final class IncrementalFixpointEngine<V, L> {
      */
     private static final boolean PATH_CHECK = Gate.isSet("PATHCHECK");
     // PATHCHECK=fix: compare with the fixpoint over the raw edges instead of the left-to-right search
+    private static final String PATH_DUMP = Gate.get("PATHDUMP");
     private static final boolean PATH_FIXPOINT = "fix".equals(Gate.get("PATHCHECK"));
     public static final Map<String, Long> PATH_STATS = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -547,6 +548,22 @@ public final class IncrementalFixpointEngine<V, L> {
                         }
                     }
                     kind = kind + " | " + cause;
+                    if (PATH_DUMP != null && (vertexPrinter.apply(a) + " -> " + vertexPrinter.apply(b)).equals(PATH_DUMP)) {
+                        StringBuilder sb = new StringBuilder("PATHDUMP " + kind + "\n");
+                        if (stored != null) sb.append("  witness ").append(witnessIndex.print(vertexPrinter, new Fact<>(a, b, stored))).append('\n');
+                        for (V v : graph.vertices()) {
+                            for (Map.Entry<V, L> e : graph.successors(v)) {
+                                sb.append("  raw ").append(vertexPrinter.apply(v)).append(' ').append(e.getValue()).append(' ')
+                                        .append(vertexPrinter.apply(e.getKey())).append('\n');
+                            }
+                        }
+                        for (V v : graph.vertices()) {
+                            mirrored.getOrDefault(v, Map.of()).forEach((t, l) -> sb.append("  fix ").append(vertexPrinter.apply(v))
+                                    .append(' ').append(l).append(' ').append(vertexPrinter.apply(t)).append(" stored ")
+                                    .append(closure.label(v, t)).append('\n'));
+                        }
+                        System.out.println(sb);
+                    }
                     List<String> ex = PATH_EXAMPLES.computeIfAbsent(kind, _ -> Collections.synchronizedList(new ArrayList<>()));
                     if (ex.size() < 3) {
                         ex.add(vertexPrinter.apply(a) + " -> " + vertexPrinter.apply(b)
