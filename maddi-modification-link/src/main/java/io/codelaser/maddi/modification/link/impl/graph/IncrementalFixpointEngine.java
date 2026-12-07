@@ -420,9 +420,11 @@ public final class IncrementalFixpointEngine<V, L> {
      paths, a mirror is the reverse of the other direction. Compared with what the closure stores, per label.
      */
     private static final boolean PATH_CHECK = Gate.isSet("PATHCHECK");
+    // PATHCHECK=fix: compare with the fixpoint over the raw edges instead of the left-to-right search
+    private static final boolean PATH_FIXPOINT = "fix".equals(Gate.get("PATHCHECK"));
     public static final Map<String, Long> PATH_STATS = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private void checkPaths() {
+    private Map<V, Map<V, L>> pathSearchRows() {
         Map<V, Map<V, L>> rows = new HashMap<>();
         for (V a : graph.vertices()) {
             Map<V, L> row = new HashMap<>();
@@ -449,6 +451,61 @@ public final class IncrementalFixpointEngine<V, L> {
             }
             rows.put(a, row);
         }
+        return rows;
+    }
+
+    /*
+     The closure computed from the raw edges alone, to a fixpoint: every stored pair composes with every pair of
+     its target, in any grouping, where the search above folds a path from left to right only. The composition is
+     not associative ('≻ . (← . ≺ . → . ≺)' is '≈', folded from the left it is not), so the two differ.
+     */
+    private Map<V, Map<V, L>> pathFixpointRows() {
+        Map<V, Map<V, L>> rows = new HashMap<>();
+        Deque<Fact<V, L>> todo = new ArrayDeque<>();
+        for (V a : graph.vertices()) {
+            for (Map.Entry<V, L> e : graph.successors(a)) {
+                if (!a.equals(e.getKey())) pathFixpointAdd(rows, todo, new Fact<>(a, e.getKey(), e.getValue()));
+            }
+        }
+        while (!todo.isEmpty()) {
+            Fact<V, L> f = todo.poll();
+            if (!f.label().equals(rows.get(f.source()).get(f.target())) || isImplicit(f.label())) continue;
+            // forward: f, then a pair of its target
+            for (Map.Entry<V, L> e : List.copyOf(rows.getOrDefault(f.target(), Map.of()).entrySet())) {
+                pathFixpointCompose(rows, todo, f.source(), f.target(), e.getKey(), f.label(), e.getValue());
+            }
+            // backward: a pair ending in f's source, then f
+            for (V p : List.copyOf(rows.keySet())) {
+                L l = rows.get(p).get(f.source());
+                if (l != null) pathFixpointCompose(rows, todo, p, f.source(), f.target(), l, f.label());
+            }
+        }
+        return rows;
+    }
+
+    private void pathFixpointCompose(Map<V, Map<V, L>> rows, Deque<Fact<V, L>> todo, V a, V m, V c, L first, L second) {
+        if (c.equals(a) || isImplicit(first) || isImplicit(second)) return;
+        L n = combine.apply(first, second);
+        if (!valid.test(n) || isImplicit(n) || !acceptForComposite.test(c)) return;
+        Fact<V, L> next = new Fact<>(a, c, n);
+        if (!acceptComposite.test(next, m)) return;
+        pathFixpointAdd(rows, todo, next);
+        L r = reverse.apply(n);
+        if (!isImplicit(r) && valid.test(r) && acceptForComposite.test(a)) pathFixpointAdd(rows, todo, new Fact<>(c, a, r));
+    }
+
+    private void pathFixpointAdd(Map<V, Map<V, L>> rows, Deque<Fact<V, L>> todo, Fact<V, L> f) {
+        Map<V, L> row = rows.computeIfAbsent(f.source(), _ -> new HashMap<>());
+        L now = row.get(f.target());
+        L merged = now == null ? f.label() : best.apply(now, f.label());
+        if (!merged.equals(now)) {
+            row.put(f.target(), merged);
+            todo.add(new Fact<>(f.source(), f.target(), merged));
+        }
+    }
+
+    private void checkPaths() {
+        Map<V, Map<V, L>> rows = PATH_FIXPOINT ? pathFixpointRows() : pathSearchRows();
         Map<V, Map<V, L>> mirrored = new HashMap<>();
         rows.forEach((a, row) -> row.forEach((b, l) -> {
             mirrored.computeIfAbsent(a, _ -> new HashMap<>()).merge(b, l, best);
