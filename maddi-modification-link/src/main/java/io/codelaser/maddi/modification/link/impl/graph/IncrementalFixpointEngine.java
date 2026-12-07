@@ -527,6 +527,15 @@ public final class IncrementalFixpointEngine<V, L> {
 
     private void checkPaths() {
         Map<V, Map<V, Set<L>>> sets = PATH_FIXPOINT ? pathFixpointSets() : Map.of();
+        if (PATH_MULTI) {
+            // every set of labels one pair holds, the same label on both sides once ('a ≻ b' is 'b ≺ a')
+            sets.forEach((x, row) -> row.forEach((y, ls) -> {
+                if (!graph.isKnown(x) || !graph.isKnown(y) || vertexPrinter.apply(x).compareTo(vertexPrinter.apply(y)) > 0) return;
+                String key = ls.stream().map(String::valueOf).sorted().collect(java.util.stream.Collectors.joining(" "));
+                PATH_SETS.merge(key, 1L, Long::sum);
+                PATH_SET_EXAMPLES.putIfAbsent(key, vertexPrinter.apply(x) + " -> " + vertexPrinter.apply(y));
+            }));
+        }
         Map<V, Map<V, L>> rows;
         if (PATH_FIXPOINT) {
             rows = new HashMap<>();
@@ -607,6 +616,8 @@ public final class IncrementalFixpointEngine<V, L> {
         }
     }
 
+    public static final Map<String, Long> PATH_SETS = new java.util.concurrent.ConcurrentHashMap<>();
+    public static final Map<String, String> PATH_SET_EXAMPLES = new java.util.concurrent.ConcurrentHashMap<>();
     public static final Map<String, List<String>> PATH_EXAMPLES = new java.util.concurrent.ConcurrentHashMap<>();
 
     private boolean pathConnected(V a, V b) {

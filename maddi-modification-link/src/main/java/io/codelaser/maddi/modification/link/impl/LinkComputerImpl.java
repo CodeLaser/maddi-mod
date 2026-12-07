@@ -703,6 +703,22 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         sb.append("PATHSTAT\t").append(v).append('\t').append(k).append('\n'));
                 new java.util.TreeMap<>(IncrementalFixpointEngine.PATH_EXAMPLES).forEach((k, l) -> List.copyOf(l)
                         .forEach(e -> sb.append("PATHEX\t").append(k).append('\t').append(e).append('\n')));
+                new java.util.TreeMap<>(IncrementalFixpointEngine.PATH_SETS).forEach((k, v) ->
+                        sb.append("LABELSET\t").append(v).append('\t').append(k).append('\t')
+                                .append(IncrementalFixpointEngine.PATH_SET_EXAMPLES.get(k)).append('\n'));
+                if (!IncrementalFixpointEngine.PATH_SETS.isEmpty()) {
+                    // the composition table, to judge offline which labels of a set another one makes redundant
+                    List<io.codelaser.maddi.modification.prepwork.variable.LinkNature> all = java.util.stream.Stream.of("∩", "≤", "≥", "≈", "≺", "≻", "~", "⊆", "⊇", "∈?",
+                            "∋?", "∈", "∋", "↗", "↖", "≡", "←", "→").map(LinkNatureImpl::decode).toList();
+                    for (var x : all) {
+                        sb.append("LABELINFO\t").append(x).append('\t').append(x.rank()).append('\t')
+                                .append(x.reverse()).append('\n');
+                        for (var y : all) {
+                            sb.append("LABELTABLE\t").append(x).append('\t').append(y).append('\t')
+                                    .append(x.combine(y)).append('\n');
+                        }
+                    }
+                }
                 System.out.print(sb);
             }));
         }
