@@ -143,7 +143,7 @@ public class LinkGraph {
                 }
             }
         }
-        if (Graph.STATEMENT_ORDER) statementLinks.sort(Comparator.comparing(Link::linkNature, Graph.STRONGEST_FIRST));
+        if (Graph.STATEMENT_ORDER) Graph.statementOrder(statementLinks, Link::from, Link::to, Link::linkNature);
         for (Link link : statementLinks) {
             graph.addStatementLink(link.from(), link.linkNature(), link.to(), statementIndex, link.mediated());
         }

@@ -1758,6 +1758,34 @@ public class Graph {
             .comparing((LinkNature ln) -> !ln.isIdenticalTo())
             .thenComparing(java.util.Comparator.reverseOrder());
 
+    // STATEMENTORDER=pair: the order of the pairs stays; the links of one pair, in either direction, come
+    // together at the pair's first link, strongest first. The order of the variables decides which one stands
+    // for a group of shared variables, so it is not ours to change here.
+    static final boolean STATEMENT_ORDER_PAIR = "pair".equals(Gate.get("STATEMENTORDER"));
+
+    static <T> void statementOrder(List<T> links, java.util.function.Function<T, Variable> from,
+                                   java.util.function.Function<T, Variable> to,
+                                   java.util.function.Function<T, LinkNature> nature) {
+        if (!STATEMENT_ORDER_PAIR) {
+            links.sort(java.util.Comparator.comparing(nature, STRONGEST_FIRST));
+            return;
+        }
+        Map<Set<Variable>, Integer> first = new HashMap<>();
+        Map<Set<Variable>, Variable> firstFrom = new HashMap<>();
+        Map<T, Integer> position = new java.util.IdentityHashMap<>();
+        Map<T, LinkNature> oriented = new java.util.IdentityHashMap<>();
+        for (T link : links) {
+            Set<Variable> pair = Set.copyOf(List.of(from.apply(link), to.apply(link)));
+            first.putIfAbsent(pair, first.size());
+            firstFrom.putIfAbsent(pair, from.apply(link));
+            position.put(link, first.get(pair));
+            LinkNature ln = nature.apply(link);
+            oriented.put(link, firstFrom.get(pair).equals(from.apply(link)) ? ln : ln.reverse());
+        }
+        links.sort(java.util.Comparator.comparing((T l) -> position.get(l))
+                .thenComparing(oriented::get, STRONGEST_FIRST));
+    }
+
     boolean simpleAddToGraph(Variable from, LinkNature linkNature, Variable to, String statementIndex) {
         return simpleAddToGraph(from, linkNature, to, statementIndex, false);
     }
