@@ -320,3 +320,26 @@ visits that re-derive a stored `≤`/`≥` fact. As the queued fact of a dead co
 storable, skips the 74% without changing one fact: the skipped visits add nothing, improve nothing, and touch
 no witness. That is a change of the row's data structure and of the two propagation loops, not of the
 semantics. The 22% of re-derivations is the cubic cost of a stored closure and stays.
+
+## 12. Counted work against time (2026-12-07)
+
+A profile (JFR execution samples, 20,706 of them) of the same run, without the diagnostics. Where the time is:
+
+| part | share of samples | counted as work? |
+|---|---|---|
+| per-variable extraction (`doVariableReturnRecompute`) | 45% | only the links of `followGraph` |
+| of which `Graph.sharedAssignmentEdgeStream` | 18% | no |
+| of which `FollowGraph.followGraph` | 15% | 10 units per link |
+| propagation, backward and forward | 26.5% | yes, one unit per visit |
+| `consistencyCheckSucceeds` (an assertion; the CLI's launcher enables assertions) | 11% | no |
+| `materializeWitnessOrphans` | 7% | no |
+| `buildOverlap` | 3.4% | no |
+
+The work count of section 11 describes the 26.5%. A dead composition is one table lookup, so skipping the 74%
+of dead visits lowers the count a method is cut off at by about three quarters of its graph part, and the time
+by less than a quarter. For the ceiling that matters; for the clock the first three rows matter more:
+
+- `sharedAssignmentEdgeStream` rebuilds the assignment edges inside a group for every variable of every
+  statement, and nothing charges it;
+- the consistency check walks all raw edges after every update, because the launcher runs with assertions on;
+- extraction is already lower with `OVERLAPONDEMAND` than without.
