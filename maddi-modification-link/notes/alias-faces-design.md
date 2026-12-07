@@ -408,3 +408,20 @@ grouping (the composition is not associative) explains little.
 
 So `best` is not monotone under composition: a stronger label can compose to less than the weaker one it
 replaces. An order-independent form needs, per pair, every label not made redundant by another, not the best one.
+
+## 16. Several labels per pair, and every edge ever added
+
+`PATHCHECK=multi` (the fixpoint keeps every label of a pair) over the link suite, without the engine's unit tests:
+the `≈` only in the closure stay at 4,240, and 13,988 `~` appear that the closure does not have. So keeping every
+label is not what the engine computes either, and it does not explain the missing `≈`.
+
+All 4,240 come from one test, `TestRemoveChainWork` (four bucket slots shuffled, each assigned null at some
+point). The example: `ce14 ≈ ce2`, two constant markers for null, from `ce14 → bucket.zero`, `bucket.zero ≈ ce2`,
+while the pair (`bucket.zero`, `ce2`) holds the raw edge `≺` at the check, and `→ . ≺` composes to nothing.
+
+`PATHCHECK=ever` runs the fixpoint over every raw edge ever added (removed vertices and replaced labels included),
+every label kept. On that test: no pair only in the closure, and 45,956 `≈` only in the fixpoint. So what the
+closure stores lies inside what the history of edges gives, and is a small part of it: which part depends on what
+was removed or replaced when. The stored closure is a function of the history, not of the current edges.
+
+Without that one test the left-to-right search and the fixpoint differ from the closure in about 0.3% of pairs.

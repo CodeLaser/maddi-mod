@@ -422,7 +422,17 @@ public final class IncrementalFixpointEngine<V, L> {
     private static final boolean PATH_CHECK = Gate.isSet("PATHCHECK");
     // PATHCHECK=fix: compare with the fixpoint over the raw edges instead of the left-to-right search
     private static final String PATH_DUMP = Gate.get("PATHDUMP");
-    private static final boolean PATH_MULTI = "multi".equals(Gate.get("PATHCHECK"));
+    // PATHCHECK=ever: the fixpoint over every raw edge ever added, removed vertices and replaced labels included
+    private static final boolean PATH_EVER = "ever".equals(Gate.get("PATHCHECK"));
+    private final Map<V, Map<V, Set<L>>> everEdges = new HashMap<>();
+
+    private void ever(V from, V to, L label) {
+        if (from.equals(to)) return;
+        everEdges.computeIfAbsent(from, _ -> new HashMap<>()).computeIfAbsent(to, _ -> new HashSet<>()).add(label);
+        everEdges.computeIfAbsent(to, _ -> new HashMap<>()).computeIfAbsent(from, _ -> new HashSet<>()).add(reverse.apply(label));
+    }
+
+    private static final boolean PATH_MULTI = PATH_EVER || "multi".equals(Gate.get("PATHCHECK"));
     private static final boolean PATH_FIXPOINT = PATH_MULTI || "fix".equals(Gate.get("PATHCHECK"));
     public static final Map<String, Long> PATH_STATS = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -464,7 +474,10 @@ public final class IncrementalFixpointEngine<V, L> {
     private Map<V, Map<V, Set<L>>> pathFixpointSets() {
         Map<V, Map<V, Set<L>>> rows = new HashMap<>();
         Deque<Fact<V, L>> todo = new ArrayDeque<>();
-        for (V a : graph.vertices()) {
+        if (PATH_EVER) {
+            everEdges.forEach((a, row) -> row.forEach((b, ls) -> ls.forEach(l -> pathFixpointAdd(rows, todo,
+                    new Fact<>(a, b, l)))));
+        } else for (V a : graph.vertices()) {
             for (Map.Entry<V, L> e : graph.successors(a)) {
                 if (!a.equals(e.getKey())) pathFixpointAdd(rows, todo, new Fact<>(a, e.getKey(), e.getValue()));
             }
@@ -536,6 +549,7 @@ public final class IncrementalFixpointEngine<V, L> {
             Set<V> targets = new HashSet<>(searched.keySet());
             closure.successors(a).forEach(e -> targets.add(e.getKey()));
             for (V b : targets) {
+                if (PATH_EVER && !graph.isKnown(b)) continue;
                 L stored = closure.label(a, b);
                 L found = searched.get(b);
                 if (stored != null && isImplicit(stored)) stored = null;
@@ -829,6 +843,8 @@ public final class IncrementalFixpointEngine<V, L> {
                 witnessIndex.copy(), combine, best, valid, reverse, vertexPrinter, vertexComparator,
                 acceptForComposite, acceptComposite);
         copy.work = work;
+        everEdges.forEach((a, row) -> row.forEach((b, ls) -> copy.everEdges.computeIfAbsent(a, _ -> new HashMap<>())
+                .put(b, new HashSet<>(ls))));
         if (WORK_OPS) copy.workPerOp = new java.util.TreeMap<>(workPerOp);
         if (WORK_OPS) copy.workDetail = new java.util.TreeMap<>(workDetail);
         copy.extractionWork = extractionWork;
@@ -1086,6 +1102,7 @@ public final class IncrementalFixpointEngine<V, L> {
             L strongest = liveReverse == null ? fact.label() : best.apply(fact.label(), reverse.apply(liveReverse));
             L strongestReverse = reverse.apply(strongest);
             graph.addSymmetricEdge(fact.source(), fact.target(), strongest, strongestReverse);
+            if (PATH_EVER) ever(fact.source(), fact.target(), strongest);
             closure.add(fact.source(), fact.target(), strongest);
             closure.add(fact.target(), fact.source(), strongestReverse);
             touch(fact);
@@ -1238,6 +1255,7 @@ public final class IncrementalFixpointEngine<V, L> {
                                    + " at statement " + statementIndex;
         L reverseLabel = reverse.apply(label);
         graph.addSymmetricEdge(from, to, label, reverseLabel);
+        if (PATH_EVER) ever(from, to, label);
         // List.of, NOT Set.of: the two seeds enter the FIFO derivation queue in this order, and a
         // 2-element Set.of iterates in per-JVM SALTED order (java.util.ImmutableCollections) — the
         // natural-orientation-first order here was literally a coin flip per run. Seed order decides
@@ -1549,6 +1567,7 @@ public final class IncrementalFixpointEngine<V, L> {
             if (!acceptRaw.test(fact)) return Set.of();
             boolean replaced = graph.replace(fact.source(), fact.target(), newLabel, reverseNewLabel);
             reachVersion = -1;
+            if (PATH_EVER && replaced) ever(fact.source(), fact.target(), newLabel);
             if (replaced) touch(fact);
             return replaced ? Set.of(fact.source(), fact.target()) : Set.of();
         }
