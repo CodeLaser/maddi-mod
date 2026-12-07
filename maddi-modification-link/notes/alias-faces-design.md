@@ -732,3 +732,15 @@ Link suite, `MONOTABLE=raise COMBOLABELS=1 PATHCHECK=fix`, commit `c43449caa`: t
 (`fill` of `TestBranchReadsEvaluationStage`, `solveAndListen`, `removeFromChain` of `TestRemoveChainWork`), all
 other methods of the suite hold none. 36 tests fail on an expected value; one method reaches the work ceiling
 (`TestAlternativeSources`, which tests exactly that).
+
+A vertex that goes out of scope was the last cause: a witness covers a pair, not a member of its label, so a
+second member derived through the removed vertex stayed (`bucket.zero ←≈ $_ce17`, the `≈` stale). Under the gate
+the closure is recomputed from the raw edges that are left, and what a surviving pair held and the recomputation
+does not give becomes a raw edge.
+
+Link suite after that (commit `1542815ea`): 1,902,146 pairs the same, 18 different (0.001%), in two methods of one
+test (`Builder.run`, `Manager.solveAndListen`): `x.jobs ≡ x.jobs.§<$$>.§$` in the closure, an identity between
+a variable and its own field path, and its counterpart from the return variable. Not traced further yet.
+
+86 tests in 39 classes fail, all on an expected value. Counting the links that differ: `∩` added 156 times, `≥`
+34, `←` 13, `≤` 10, a handful of others; removed: `≺` 5, `∩` 3. The bulk is overlap that now composes.
