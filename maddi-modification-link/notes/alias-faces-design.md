@@ -507,3 +507,116 @@ combinations. The largest: `{≻ ≈}` 434, `{≺ ≈}` 373, `{← ≺}` 245, `{
 The combinations are one label out of each of a few families (identity `≡ ← →`; field `≻ ≺ ≈`; element
 `∋ ∈ ~ ⊆ ⊇ ∈? ∋?`; object graph `≥ ≤`; decoration `↗ ↖`), plus both directions within one family (`{≻ ≺}`,
 `{≥ ≤}`).
+
+## 20. The implication is ruled; the table entries that give less than it implies
+
+Bart, 2026-12-07: the implication of section 19 is right (`≡` implies `←`, `→`; `←`, `→` imply `≈`; `∈` implies
+`∈?`, `≤`; `∈?` implies `≤`; `≺` implies `≤`; `⊆` implies `~`, `≤`; `~`, `≈`, `≤`, `≥` imply `∩`; mirrors).
+
+Against it, 83 of the 324 table entries give less than the entry of weaker operands they imply (the 104 of
+section 19 counted every weaker pair, not every entry). An entry and its mirror are one decision: 45 rows. The
+"implied" column gives the strongest result a weaker pair has, and that pair. Of the 45, 33 would become `∩`:
+the table lets overlap compose in some entries (`∩ . ∩ = ∩`, `∩ . ~ = ∩`, `∩ . ∋ = ∩`, `~ . ∩ = ∩`, `≈ . ≤ = ∩`)
+and not in their neighbours (`∩ . ≈`, `∩ . ≥`, `≤ . ∩` give nothing). Whether overlap composes at all is one
+decision that settles those 33 rows together. The 12 others are rows 1, 4, 5,
+7, 10, 21, 25, 27, 31, 41, 42, 45.
+
+**element with element  (14)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 1 | `~ . ⊇`, `⊆ . ~` | `∩` | `~` (`~ . ~`) | |
+| 2 | `~ . ∈?`, `∋? . ~` | nothing | `∩` (`~ . ∩`) | |
+| 3 | `~ . ∋?`, `∈? . ~` | nothing | `∩` (`~ . ∩`) | |
+| 4 | `⊆ . ⊇` | nothing | `~` (`~ . ~`) | |
+| 5 | `⊆ . ∈?`, `∋? . ⊇` | nothing | `≤` (`⊆ . ≤`) | |
+| 6 | `⊆ . ∋?`, `∈? . ⊇` | nothing | `∩` (`⊆ . ∩`) | |
+| 7 | `⊆ . ∋`, `∈ . ⊇` | nothing | `∋?` (`~ . ∋`) | |
+| 8 | `⊇ . ∈?`, `∋? . ⊆` | nothing | `∩` (`⊇ . ∩`) | |
+| 9 | `∈? . ∋?` | nothing | `∩` (`∩ . ∩`) | |
+| 10 | `∈? . ∈`, `∋ . ∋?` | nothing | `∈?` (`∈? . ∈?`) | |
+| 11 | `∈? . ∋`, `∈ . ∋?` | nothing | `∩` (`∩ . ∋`) | |
+| 12 | `∋? . ∈?` | nothing | `∩` (`∩ . ∩`) | |
+| 13 | `∋? . ∈`, `∋ . ∈?` | nothing | `∩` (`∩ . ∈`) | |
+| 14 | `∈ . ∋` | nothing | `∩` (`∈ . ∩`) | |
+
+**element with field  (11)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 15 | `≈ . ~`, `~ . ≈` | nothing | `∩` (`∩ . ~`) | |
+| 16 | `≈ . ∈?`, `∋? . ≈` | nothing | `∩` (`≈ . ≤`) | |
+| 17 | `≈ . ∋?`, `∈? . ≈` | nothing | `∩` (`∩ . ∩`) | |
+| 18 | `≈ . ∋`, `∈ . ≈` | nothing | `∩` (`∩ . ∋`) | |
+| 19 | `≺ . ~`, `~ . ≻` | nothing | `∩` (`∩ . ~`) | |
+| 20 | `≺ . ⊇`, `⊆ . ≻` | nothing | `∩` (`∩ . ⊇`) | |
+| 21 | `≺ . ∈?`, `∋? . ≻` | nothing | `≤` (`≺ . ≤`) | |
+| 22 | `≺ . ∋?`, `∈? . ≻` | nothing | `∩` (`∩ . ∩`) | |
+| 23 | `≺ . ∋`, `∈ . ≻` | nothing | `∩` (`∩ . ∋`) | |
+| 24 | `≻ . ∈?`, `∋? . ≺` | nothing | `∩` (`≻ . ≤`) | |
+| 25 | `≻ . ∋?`, `∈? . ≺` | nothing | `≥` (`≻ . ≥`) | |
+
+**element with object graph  (6)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 26 | `≤ . ~`, `~ . ≥` | nothing | `∩` (`∩ . ~`) | |
+| 27 | `≤ . ∈?`, `∋? . ≥` | nothing | `≤` (`≤ . ≤`) | |
+| 28 | `≤ . ∋?`, `∈? . ≥` | nothing | `∩` (`∩ . ∩`) | |
+| 29 | `≤ . ∋`, `∈ . ≥` | nothing | `∩` (`∩ . ∋`) | |
+| 30 | `≥ . ∈?`, `∋? . ≤` | nothing | `∩` (`≥ . ∩`) | |
+| 31 | `≥ . ∋?`, `∈? . ≤` | nothing | `≥` (`≥ . ≥`) | |
+
+**field with overlap  (3)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 32 | `∩ . ≈`, `≈ . ∩` | nothing | `∩` (`∩ . ∩`) | |
+| 33 | `∩ . ≺`, `≻ . ∩` | nothing | `∩` (`∩ . ∩`) | |
+| 34 | `∩ . ≻`, `≺ . ∩` | nothing | `∩` (`∩ . ∩`) | |
+
+**element with overlap  (2)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 35 | `∩ . ∈?`, `∋? . ∩` | nothing | `∩` (`∩ . ∩`) | |
+| 36 | `∩ . ∋?`, `∈? . ∩` | nothing | `∩` (`∩ . ∩`) | |
+
+**field with object graph  (2)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 37 | `≤ . ≈`, `≈ . ≥` | nothing | `∩` (`∩ . ∩`) | |
+| 38 | `≤ . ≻`, `≺ . ≥` | nothing | `∩` (`∩ . ∩`) | |
+
+**field with field  (2)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 39 | `≈ . ≻`, `≺ . ≈` | nothing | `∩` (`∩ . ∩`) | |
+| 40 | `≺ . ≻` | nothing | `∩` (`∩ . ∩`) | |
+
+**identity with identity  (2)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 41 | `≡ . →`, `← . ≡` | `→` | `≡` (`← . →`) | |
+| 42 | `→ . ←` | nothing | `≈` (`→ . ≈`) | |
+
+**object graph with overlap  (1)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 43 | `∩ . ≥`, `≤ . ∩` | nothing | `∩` (`∩ . ∩`) | |
+
+**object graph with object graph  (1)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 44 | `≤ . ≥` | nothing | `∩` (`∩ . ∩`) | |
+
+**field with identity  (1)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 45 | `≻ . ←`, `→ . ≺` | nothing | `≥` (`≥ . ←`) | |
