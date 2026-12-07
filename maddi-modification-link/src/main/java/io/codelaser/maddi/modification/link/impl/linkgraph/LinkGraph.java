@@ -1,6 +1,7 @@
 package io.codelaser.maddi.modification.link.impl.linkgraph;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -142,6 +143,7 @@ public class LinkGraph {
                 }
             }
         }
+        if (Graph.STATEMENT_ORDER) statementLinks.sort(Comparator.comparing(Link::linkNature, Graph.STRONGEST_FIRST));
         for (Link link : statementLinks) {
             graph.addStatementLink(link.from(), link.linkNature(), link.to(), statementIndex, link.mediated());
         }

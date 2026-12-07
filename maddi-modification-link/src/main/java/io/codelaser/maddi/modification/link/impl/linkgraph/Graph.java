@@ -1748,6 +1748,16 @@ public class Graph {
     }
 
 
+    /*
+     STATEMENTORDER: the links of one statement enter the graph by label: equivalence first, then by strength
+     (← and →, ...), and in the order they had within one label. Without it they enter by variable, and a weaker
+     label of a pair can be composed before the stronger one of the same statement replaces it.
+     */
+    static final boolean STATEMENT_ORDER = Gate.isSet("STATEMENTORDER");
+    static final java.util.Comparator<LinkNature> STRONGEST_FIRST = java.util.Comparator
+            .comparing((LinkNature ln) -> !ln.isIdenticalTo())
+            .thenComparing(java.util.Comparator.reverseOrder());
+
     boolean simpleAddToGraph(Variable from, LinkNature linkNature, Variable to, String statementIndex) {
         return simpleAddToGraph(from, linkNature, to, statementIndex, false);
     }

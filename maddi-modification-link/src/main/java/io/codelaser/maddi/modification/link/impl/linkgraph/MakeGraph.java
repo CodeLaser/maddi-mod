@@ -181,6 +181,11 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
         }
         boolean change = false;
         for (Edge edge : directMirrors) graph.markDirect(edge.from(), edge.linkNature(), edge.to());
+        if (Graph.STATEMENT_ORDER) {
+            List<Edge> sorted = new ArrayList<>(newLinks);
+            sorted.sort(java.util.Comparator.comparing(Edge::linkNature, Graph.STRONGEST_FIRST));
+            newLinks = sorted;
+        }
         for (Edge edge : newLinks) {
             change |= graph.mergeEdgeBi(edge.from(), edge.linkNature(), edge.to(), statementIndex);
         }

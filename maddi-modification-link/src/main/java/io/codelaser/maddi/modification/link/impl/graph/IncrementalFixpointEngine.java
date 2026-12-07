@@ -1254,7 +1254,12 @@ public final class IncrementalFixpointEngine<V, L> {
         assert valid.test(label) : "invalid label " + label + " on edge " + from + " -> " + to
                                    + " at statement " + statementIndex;
         L reverseLabel = reverse.apply(label);
-        graph.addSymmetricEdge(from, to, label, reverseLabel);
+        // STRONGFIRST: the raw edge keeps the best label submitted for its pair, as the closure does; without it
+        // the raw edge holds the last one submitted
+        L rawNow = STRONG_FIRST && graph.isKnown(from) ? graph.edges(from).get(to) : null;
+        if (rawNow == null || rawNow.equals(label) || !best.apply(rawNow, label).equals(rawNow)) {
+            graph.addSymmetricEdge(from, to, label, reverseLabel);
+        }
         if (PATH_EVER) ever(from, to, label);
         // List.of, NOT Set.of: the two seeds enter the FIFO derivation queue in this order, and a
         // 2-element Set.of iterates in per-JVM SALTED order (java.util.ImmutableCollections) — the
