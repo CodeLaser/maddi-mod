@@ -207,6 +207,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public void setReachCheck(L down) {
         this.reachDown = down;
+        if (reachImplicit()) closure.enableJournal();
     }
 
     /*
@@ -225,10 +226,45 @@ public final class IncrementalFixpointEngine<V, L> {
         return REACH_IMPLICIT && reachDown != null;
     }
 
+    // statistics (the REACHCHECK/REACHIMPLICIT shutdown line): full computations, incremental ones, their steps
+    public static final java.util.concurrent.atomic.AtomicLong REACH_FULL = new java.util.concurrent.atomic.AtomicLong(),
+            REACH_INCREMENTAL = new java.util.concurrent.atomic.AtomicLong(),
+            REACH_STEPS = new java.util.concurrent.atomic.AtomicLong(),
+            REACH_NANOS = new java.util.concurrent.atomic.AtomicLong();
+    // raw edges of the label seeded since the last computation (a seed on a pair the closure already labels does
+    // not show in the closure's journal)
+    private final List<Fact<V, L>> reachPendingRaw = new ArrayList<>();
+    private final Map<V, Map<V, L>> reachRowCache = new HashMap<>();
+    private Map<L, Map<L, Boolean>> reachCreates = new HashMap<>();
+
+    /*
+     Between two computations the closure only grew (its journal has the new pairs): the pairs grow with it, from
+     the new facts alone. A changed label or a removal breaks the journal: computed again from nothing.
+     */
     private void refreshReach() {
-        if (reachVersion == closure.modCount()) return;
-        computeReach();
+        if (reachVersion == closure.modCount() && reachPendingRaw.isEmpty()) return;
+        long t0 = System.nanoTime();
+        String savedOp = op;
+        if (WORK_OPS) op = "reach";
+        List<Fact<V, L>> added = reachVersion < 0 ? null : closure.drainJournal();
+        reachVersion = -1; // a ceiling trip half-way leaves no partial result behind
+        if (added == null) {
+            computeReach();
+        } else {
+            REACH_INCREMENTAL.incrementAndGet();
+            growReach(added);
+        }
+        reachPendingRaw.clear();
+        reachRowCache.clear();
         reachVersion = closure.modCount();
+        if (WORK_OPS) op = savedOp;
+        REACH_NANOS.addAndGet(System.nanoTime() - t0);
+    }
+
+    private L reachLabel(V from, V to) {
+        if (reachGe.getOrDefault(from, Set.of()).contains(to)) return reachDown;
+        if (reachGeReverse.getOrDefault(from, Set.of()).contains(to)) return reverse.apply(reachDown);
+        return null;
     }
 
     // the row of 'v' with the computed pairs the closure has no label for
@@ -236,65 +272,144 @@ public final class IncrementalFixpointEngine<V, L> {
         Set<V> down = reachGe.getOrDefault(v, Set.of());
         Set<V> up = reachGeReverse.getOrDefault(v, Set.of());
         if (down.isEmpty() && up.isEmpty()) return Map.of();
+        Map<V, L> cached = reachRowCache.get(v);
+        if (cached != null) return cached;
         L upLabel = reverse.apply(reachDown);
         Map<V, L> row = new HashMap<>();
         for (V b : down) if (closure.label(v, b) == null) row.put(b, reachDown);
         for (V a : up) if (closure.label(v, a) == null) row.putIfAbsent(a, upLabel);
+        reachRowCache.put(v, row);
         return row;
     }
 
+    private boolean reachOther(L l) {
+        return !l.equals(reachDown) && !l.equals(reverse.apply(reachDown)) && (implicit == null || !implicit.equals(l));
+    }
+
+    // does 'x' then 'y' compose to the label?
+    private boolean reachCreates(L x, L y) {
+        return reachCreates.computeIfAbsent(x, _ -> new HashMap<>())
+                .computeIfAbsent(y, _ -> reachDown.equals(combine.apply(x, y)));
+    }
+
+    private void reachStep() {
+        REACH_STEPS.incrementAndGet();
+        if (REACH_IMPLICIT) countWork();
+    }
+
+    private void reachAdd(V a, V b, V middle, Deque<Fact<V, L>> work) {
+        if (a.equals(b)) return;
+        Fact<V, L> f = new Fact<>(a, b, reachDown);
+        if (middle != null && (!acceptForComposite.test(b) || !acceptComposite.test(f, middle))) return;
+        if (reachGe.computeIfAbsent(a, _ -> new HashSet<>()).add(b)) {
+            reachGeReverse.computeIfAbsent(b, _ -> new HashSet<>()).add(a);
+            work.add(f);
+        }
+    }
+
     private void computeReach() {
+        REACH_FULL.incrementAndGet();
+        closure.drainJournal();
         L down = reachDown;
         L up = reverse.apply(down);
-        Predicate<L> other = l -> !l.equals(down) && !l.equals(up) && (implicit == null || !implicit.equals(l));
-        Map<V, Set<V>> ge = new HashMap<>();
-        Map<V, Set<V>> geReverse = new HashMap<>();
-        reachGe = ge;
-        reachGeReverse = geReverse;
+        reachGe = new HashMap<>();
+        reachGeReverse = new HashMap<>();
+        reachRowCache.clear();
         Deque<Fact<V, L>> work = new ArrayDeque<>();
-        BiConsumer<Fact<V, L>, V> add = (f, middle) -> {
-            if (f.source().equals(f.target())) return;
-            if (middle != null && (!acceptForComposite.test(f.target()) || !acceptComposite.test(f, middle))) return;
-            if (ge.computeIfAbsent(f.source(), _ -> new HashSet<>()).add(f.target())) {
-                geReverse.computeIfAbsent(f.target(), _ -> new HashSet<>()).add(f.source());
-                work.add(f);
-            }
-        };
-        boolean transitive = down.equals(combine.apply(down, down));
         for (V v : graph.vertices()) {
             for (Map.Entry<V, L> e : graph.edges(v).entrySet()) {
-                if (e.getValue().equals(down)) if (!v.equals(e.getKey())) add.accept(new Fact<>(v, e.getKey(), down), null);
-                else if (e.getValue().equals(up)) if (!e.getKey().equals(v)) add.accept(new Fact<>(e.getKey(), v, down), null);
+                if (e.getValue().equals(down)) reachAdd(v, e.getKey(), null, work);
+                else if (e.getValue().equals(up)) reachAdd(e.getKey(), v, null, work);
             }
         }
+        // creations: two facts of other labels around a middle, by label group
         for (V m : closure.sources()) {
-            List<Map.Entry<V, L>> row = new ArrayList<>();
-            for (Map.Entry<V, L> e : closure.successors(m)) if (other.test(e.getValue())) row.add(e);
-            for (Map.Entry<V, L> in : row) {
-                L x = reverse.apply(in.getValue());
-                for (Map.Entry<V, L> out : row) {
-                    if (down.equals(combine.apply(x, out.getValue()))) {
-                        if (!in.getKey().equals(out.getKey())) add.accept(new Fact<>(in.getKey(), out.getKey(), down), m);
+            Map<L, List<V>> byLabel = new HashMap<>();
+            for (Map.Entry<V, L> e : closure.successors(m)) {
+                if (reachOther(e.getValue())) byLabel.computeIfAbsent(e.getValue(), _ -> new ArrayList<>()).add(e.getKey());
+            }
+            for (Map.Entry<L, List<V>> in : byLabel.entrySet()) {
+                L x = reverse.apply(in.getKey());
+                for (Map.Entry<L, List<V>> out : byLabel.entrySet()) {
+                    reachStep();
+                    if (!reachCreates(x, out.getKey())) continue;
+                    for (V s : in.getValue()) {
+                        for (V t : out.getValue()) {
+                            reachStep();
+                            reachAdd(s, t, m, work);
+                        }
                     }
                 }
             }
         }
+        reachFixpoint(work);
+    }
+
+    private void growReach(List<Fact<V, L>> added) {
+        L down = reachDown;
+        L up = reverse.apply(down);
+        Deque<Fact<V, L>> work = new ArrayDeque<>();
+        for (Fact<V, L> f : reachPendingRaw) {
+            if (f.label().equals(down)) reachAdd(f.source(), f.target(), null, work);
+            else reachAdd(f.target(), f.source(), null, work);
+        }
+        for (Fact<V, L> f : added) {
+            V m = f.source(), t = f.target();
+            L y = closure.label(m, t);
+            if (y == null) continue;
+            if (y.equals(down) || y.equals(up)) continue; // a raw edge: in reachPendingRaw
+            if (!reachOther(y)) continue;
+            L ry = reverse.apply(y);
+            // creations around 'm' with every other fact of its row
+            for (Map.Entry<V, L> e : closure.successors(m)) {
+                reachStep();
+                L x = e.getValue();
+                if (!reachOther(x) || e.getKey().equals(t)) continue;
+                if (reachCreates(reverse.apply(x), y)) reachAdd(e.getKey(), t, m, work);
+                if (reachCreates(ry, x)) reachAdd(t, e.getKey(), m, work);
+            }
+            // growth of the pairs that end or start at 'm'
+            if (reachCreates(down, y)) {
+                for (V a : List.copyOf(reachGeReverse.getOrDefault(m, Set.of()))) {
+                    reachStep();
+                    reachAdd(a, t, m, work);
+                }
+            }
+            if (down.equals(combine.apply(ry, down))) {
+                for (V b : List.copyOf(reachGe.getOrDefault(m, Set.of()))) {
+                    reachStep();
+                    reachAdd(t, b, m, work);
+                }
+            }
+        }
+        reachFixpoint(work);
+    }
+
+    private void reachFixpoint(Deque<Fact<V, L>> work) {
+        L down = reachDown;
+        boolean transitive = down.equals(combine.apply(down, down));
         while (!work.isEmpty()) {
             Fact<V, L> f = work.poll();
             V a = f.source(), b = f.target();
             for (Map.Entry<V, L> e : closure.successors(b)) {
-                if (other.test(e.getValue()) && down.equals(combine.apply(down, e.getValue()))) {
-                    if (!a.equals(e.getKey())) add.accept(new Fact<>(a, e.getKey(), down), b);
-                }
+                reachStep();
+                if (reachOther(e.getValue()) && reachCreates(down, e.getValue())) reachAdd(a, e.getKey(), b, work);
             }
             for (Map.Entry<V, L> e : closure.successors(a)) {
-                if (other.test(e.getValue()) && down.equals(combine.apply(reverse.apply(e.getValue()), down))) {
-                    if (!e.getKey().equals(b)) add.accept(new Fact<>(e.getKey(), b, down), a);
+                reachStep();
+                if (reachOther(e.getValue()) && down.equals(combine.apply(reverse.apply(e.getValue()), down))) {
+                    reachAdd(e.getKey(), b, a, work);
                 }
             }
             if (transitive) {
-                for (V c : List.copyOf(ge.getOrDefault(b, Set.of()))) if (!a.equals(c)) add.accept(new Fact<>(a, c, down), b);
-                for (V x : List.copyOf(geReverse.getOrDefault(a, Set.of()))) if (!x.equals(b)) add.accept(new Fact<>(x, b, down), a);
+                for (V c : List.copyOf(reachGe.getOrDefault(b, Set.of()))) {
+                    reachStep();
+                    reachAdd(a, c, b, work);
+                }
+                for (V x : List.copyOf(reachGeReverse.getOrDefault(a, Set.of()))) {
+                    reachStep();
+                    reachAdd(x, b, a, work);
+                }
             }
         }
     }
@@ -512,6 +627,7 @@ public final class IncrementalFixpointEngine<V, L> {
         copy.implicit = implicit;
         copy.reachDown = reachDown;
         copy.reachVersion = -1;
+        if (copy.reachImplicit()) copy.closure.enableJournal();
         copy.implicitMiddleOk = implicitMiddleOk;
         copy.implicitPairOk = implicitPairOk;
         copy.frozenGroups = new ArrayList<>(frozenGroups);
@@ -698,6 +814,7 @@ public final class IncrementalFixpointEngine<V, L> {
         boolean removed = graph.removeVertices(vertices);
         if (reachBefore != null && !reachBefore.isEmpty()) {
             computeReach();
+            reachPendingRaw.clear();
             L up = reverse.apply(reachDown);
             List<Fact<V, L>> lost = new ArrayList<>();
             for (Fact<V, L> f : reachBefore) {
@@ -716,8 +833,8 @@ public final class IncrementalFixpointEngine<V, L> {
                 witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, "mat"));
                 Fact<V, L> r = new Fact<>(f.target(), f.source(), up);
                 witnessIndex.putIfBetter(r, new Witness.DirectWitness<>(r, "mat"));
+                reachPendingRaw.add(f);
             }
-            reachVersion = -1;
         }
         return removed;
     }
@@ -841,7 +958,7 @@ public final class IncrementalFixpointEngine<V, L> {
             @Override
             public L stored(V from, V to) {
                 L label = closure.label(from, to);
-                if (label == null && reachImplicit()) label = reachRow(from).get(to);
+                if (label == null && reachImplicit()) label = reachLabel(from, to);
                 return label != null ? label : ghosts.getOrDefault(from, Map.of()).get(to);
             }
 
@@ -944,6 +1061,9 @@ public final class IncrementalFixpointEngine<V, L> {
         Deque<Fact<V, L>> queue = new ArrayDeque<>();
         for (Fact<V, L> fact : sortedSeeds) {
             boolean added = closure.add(fact.source(), fact.target(), fact.label());
+            if (reachImplicit() && (fact.label().equals(reachDown) || fact.label().equals(reverse.apply(reachDown)))) {
+                reachPendingRaw.add(fact);
+            }
             // a seed IS a graph edge: register its direct witness even when the fact was already derived
             // (closure.add false). A direct witness beats any composite (putIfBetter), makes the fact robust
             // against removal of the intermediates the composite depended on, and makes witness choice
@@ -1187,6 +1307,7 @@ public final class IncrementalFixpointEngine<V, L> {
             if (skipStatementIndex != null && skipStatementIndex.equals(dw.statementIndex())) return Set.of();
             if (!acceptRaw.test(fact)) return Set.of();
             boolean replaced = graph.replace(fact.source(), fact.target(), newLabel, reverseNewLabel);
+            reachVersion = -1;
             if (replaced) touch(fact);
             return replaced ? Set.of(fact.source(), fact.target()) : Set.of();
         }

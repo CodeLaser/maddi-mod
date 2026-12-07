@@ -690,6 +690,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private static final boolean REACH_CHECK = Gate.isSet("REACHCHECK");
 
     static {
+        if (Gate.isSet("REACHIMPLICIT")) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("REACHIMPLICIT total: full "
+                    + IncrementalFixpointEngine.REACH_FULL + " incremental " + IncrementalFixpointEngine.REACH_INCREMENTAL
+                    + " steps " + IncrementalFixpointEngine.REACH_STEPS + " ms "
+                    + IncrementalFixpointEngine.REACH_NANOS.get() / 1_000_000)));
+        }
         if (REACH_CHECK) {
             Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("REACHCHECK total: checks "
                     + IncrementalFixpointEngine.REACH_CHECKS + " stored " + IncrementalFixpointEngine.REACH_STORED

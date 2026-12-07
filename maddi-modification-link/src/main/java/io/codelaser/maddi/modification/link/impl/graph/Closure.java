@@ -27,6 +27,26 @@ public class Closure<V, L> {
     // bumped on every content change: the engine's implicit-overlap cache is valid for one value of it
     private long modCount;
 
+    /*
+     The pairs added since the last drain, for a reader that grows with the closure ('≤'/'≥' implicit). A changed
+     label or a removal breaks it: the reader starts again.
+     */
+    private List<Fact<V, L>> journal;
+    private boolean journalBroken = true;
+
+    public void enableJournal() {
+        if (journal == null) journal = new java.util.ArrayList<>();
+    }
+
+    /** The pairs added since the last call, or null when something else changed. */
+    public List<Fact<V, L>> drainJournal() {
+        if (journal == null) return null;
+        List<Fact<V, L>> result = journalBroken ? null : journal;
+        journal = new java.util.ArrayList<>();
+        journalBroken = false;
+        return result;
+    }
+
     public long modCount() {
         return modCount;
     }
@@ -56,12 +76,16 @@ public class Closure<V, L> {
         if (current == null) {
             map.put(to, label);
             modCount++;
+            if (journal != null && !journalBroken) journal.add(new Fact<>(from, to, label));
             return true;
         }
         L newLabel = best.apply(current, label);
         map.put(to, newLabel);
         boolean changed = !current.equals(newLabel);
-        if (changed) modCount++;
+        if (changed) {
+            modCount++;
+            journalBroken = true;
+        }
         return changed;
     }
 
@@ -113,6 +137,7 @@ public class Closure<V, L> {
                     if (acceptForRemoval.test(fact)) {
                         result.add(fact);
                         modCount++;
+                        journalBroken = true;
                         return true;
                     }
                     return false;
@@ -126,6 +151,7 @@ public class Closure<V, L> {
     // changed, which extraction-reuse dirty tracking (remedy A) must know about
     public Set<V> removeVertices(Set<V> vertices) {
         modCount++;
+        journalBroken = true;
         Set<V> affectedSurvivors = new HashSet<>();
         for (Map.Entry<V, Map<V, L>> entry : reachable.entrySet()) {
             if (vertices.contains(entry.getKey())) continue;
