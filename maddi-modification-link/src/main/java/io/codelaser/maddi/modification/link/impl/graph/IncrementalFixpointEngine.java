@@ -545,6 +545,20 @@ public final class IncrementalFixpointEngine<V, L> {
     private String op = "other";
     private Map<String, Long> workPerOp = new java.util.TreeMap<>();
 
+    // with WORKOPS: every visit of a propagation by phase (inference, optimization), direction and outcome
+    private Map<String, Long> workDetail = new java.util.TreeMap<>();
+
+    public Map<String, Long> workDetail() {
+        return workDetail;
+    }
+
+    private void detail(boolean optimize, char direction, String outcome, L label) {
+        if (WORK_OPS) {
+            workDetail.merge((optimize ? "opt-" : "inf-") + direction + " " + outcome + (label == null ? "" : " " + label),
+                    1L, Long::sum);
+        }
+    }
+
     public Map<String, Long> workPerOp() {
         return workPerOp;
     }
@@ -621,6 +635,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 acceptForComposite, acceptComposite);
         copy.work = work;
         if (WORK_OPS) copy.workPerOp = new java.util.TreeMap<>(workPerOp);
+        if (WORK_OPS) copy.workDetail = new java.util.TreeMap<>(workDetail);
         copy.extractionWork = extractionWork;
         copy.extracted.putAll(extracted);
         copy.touched.addAll(touched);
@@ -1117,19 +1132,33 @@ public final class IncrementalFixpointEngine<V, L> {
             L nextLabel = combine.apply(fact.label(), edge.getValue());
             V source = fact.source();
             V target = edge.getKey();
+            if (!WORK_OPS) {
+            } else if (!acceptForComposite.test(target) || source.equals(target)) detail(optimize, 'f', "target", null);
+            else if (!derivable(nextLabel)) detail(optimize, 'f', "label", nextLabel);
             if (acceptForComposite.test(target) && !source.equals(target) && derivable(nextLabel)) {
                 Fact<V, L> next = new Fact<>(source, target, nextLabel);
-                if (!acceptComposite.test(next, fact.target())) continue;
+                if (!acceptComposite.test(next, fact.target())) {
+                    detail(optimize, 'f', "filter", null);
+                    continue;
+                }
+                if (history != null && history.contains(next)) detail(optimize, 'f', "history", null);
                 if (history == null || addToHistory(history, next)) {
                     Fact<V, L> newFact = new Fact<>(fact.target(), target, edge.getValue());
                     Witness<V, L> leftW = witnessIndex.get(fact);
                     Witness<V, L> rightW = witnessIndex.get(newFact);
+                    if (WORK_OPS && !(leftW != null && rightW != null && doesNotCreateCycle(next, leftW, rightW))) {
+                        detail(optimize, 'f', "witness", null);
+                    }
                     if (leftW != null && rightW != null && doesNotCreateCycle(next, leftW, rightW)) {
-                        if (weakerThanStored(next)) continue;
+                        if (weakerThanStored(next)) {
+                            detail(optimize, 'f', "weaker", next.label());
+                            continue;
+                        }
                         Witness.CompositeWitness<V, L> candidate = Witness.CompositeWitness.of(leftW, rightW, fact,
                                 newFact, !optimize);
                         boolean improved = witnessIndex.putIfBetter(next, candidate);
                         boolean added = closure.add(next.source(), next.target(), next.label());
+                        detail(optimize, 'f', added ? "added" : improved ? "improved" : "same", next.label());
                         if (added) touch(next);
                         if (TRACE && (added || improved)) lt((optimize ? "opt-fwd " : "fwd ")
                                 + next.print(vertexPrinter) + " added=" + added + " improved=" + improved
@@ -1199,19 +1228,33 @@ public final class IncrementalFixpointEngine<V, L> {
             countWork();
             V p = edge.getKey();
             V target = fact.target();
+            if (WORK_OPS && !(acceptForComposite.test(target) && !p.equals(source) && !p.equals(target))) {
+                detail(optimize, 'b', "target", null);
+            }
             if (acceptForComposite.test(target) && !p.equals(source) && !p.equals(target)) {
                 L label = edge.getValue();
                 L predLabel = reverse.apply(label); // because we're following the successors!
                 L combined = combine.apply(predLabel, fact.label());
+                if (!derivable(combined)) detail(optimize, 'b', "label", combined);
                 if (derivable(combined)) {
                     Fact<V, L> next = new Fact<>(p, target, combined);
-                    if (!acceptComposite.test(next, source)) continue;
+                    if (!acceptComposite.test(next, source)) {
+                        detail(optimize, 'b', "filter", null);
+                        continue;
+                    }
+                    if (history != null && history.contains(next)) detail(optimize, 'b', "history", null);
                     if (history == null || addToHistory(history, next)) {
                         Fact<V, L> newFact = new Fact<>(p, source, predLabel);
                         Witness<V, L> leftW = witnessIndex.get(newFact);
                         Witness<V, L> rightW = witnessIndex.get(fact);
+                        if (WORK_OPS && !(leftW != null && rightW != null && doesNotCreateCycle(next, leftW, rightW))) {
+                            detail(optimize, 'b', "witness", null);
+                        }
                         if (leftW != null && rightW != null && doesNotCreateCycle(next, leftW, rightW)) {
-                            if (weakerThanStored(next)) continue;
+                            if (weakerThanStored(next)) {
+                                detail(optimize, 'b', "weaker", next.label());
+                                continue;
+                            }
                             Witness.CompositeWitness<V, L> candidate = Witness.CompositeWitness.of(leftW, rightW, newFact,
                                     fact, !optimize);
                             // (the doesNotCreateCycle check above IS 'candidate.support() does not contain next';
@@ -1219,6 +1262,7 @@ public final class IncrementalFixpointEngine<V, L> {
                             boolean added = closure.add(next.source(), next.target(), next.label());
                             if (added) touch(next);
                             boolean improved = witnessIndex.putIfBetter(next, candidate);
+                            detail(optimize, 'b', added ? "added" : improved ? "improved" : "same", next.label());
                             if (TRACE && (added || improved)) lt((optimize ? "opt-bwd " : "bwd ")
                                     + next.print(vertexPrinter) + " added=" + added + " improved=" + improved
                                     + " via " + newFact.print(vertexPrinter) + " + " + fact.print(vertexPrinter));
