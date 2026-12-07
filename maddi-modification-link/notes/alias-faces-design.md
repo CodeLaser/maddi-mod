@@ -241,3 +241,48 @@ variable and its own field).
 per closure version; a variable that leaves its scope stays as a hidden vertex of that computation instead of
 being materialised pair by pair; `ImplicitOverlap` reads the computed rows. Then the 115 differing pairs, one
 kind at a time.
+
+## 10. `≤`/`≥` implicit as all pairs: measured, and not the way (2026-12-07)
+
+Gate `REACHIMPLICIT` (off by default). Composites of `≤`/`≥` are not derived or stored; the pairs are computed
+from the raw edges of the label and the stored facts of the other labels, read through `implicitSuccessors`,
+and a pair that held only through a removed variable is kept as a raw edge. The second version grows the pairs
+with the closure (a journal of added facts) and starts again from nothing only after a removal or a changed
+label; every step is charged to the work count.
+
+**Answers.** Link suite: 12 of 618 fail, the same 12 whether the pairs are grown or recomputed each time.
+
+**Cost.** The first version did not charge the computation, so its counted work fell (reproducer, full
+variant, K=2: 1.07M to 0.44M). Charged, the same method costs 9.2M. The pairs were computed from nothing 185
+times, about 47k steps each for a graph of 44 vertices: after a vertex removal (85), after facts were retracted
+by a modification (59), after a changed label (16), on a fresh engine (25).
+
+On the closed-core method, ceiling lifted to 2,000M, one machine, one script:
+
+| gates | work | result | time |
+|---|---|---|---|
+| `ALIASFIELDSONDEMAND` | 348.6M | completes | 347 s |
+| + `OVERLAPONDEMAND` | 320.3M | completes | 290 s |
+| + `REACHIMPLICIT` | 2,000M | trips | 680 s, 240 s of it in the `≥` computation |
+
+`OVERLAPONDEMAND` takes the extracted `∩` links between real variables from 3.40M to 0.57M. In that arm the
+graph work is 258M: 195M adding edges, 62M recomputing after a modification, most of it in the statements of
+one loop body.
+
+**Why it cannot be cheap in this form.** A removal or a retraction can take away what a pair rested on, and
+without a record of that, every pair has to be computed again. A record of what each pair rests on is the
+witness index: the stored closure is the incremental form of this computation. All pairs without witnesses
+loses to all pairs with witnesses.
+
+**What the composition table says.** `≥` is made only by the three downward labels `∋`, `≻`, `⊇` composed in
+mixed kinds, and kept by them and by the assignment labels on either side. So `a ≥ b` is reachability along
+downward edges, and the pairs are its transitive closure. A form that could win keeps only the edges, keeps a
+removed variable as a nameless node while it still connects live ones (instead of materialising its pairs: 55%
+of the stored facts of this method), and answers `a ≥ b` or a row by search when a reader asks. `ImplicitOverlap`
+would then have to make its classes from the edges, not from the pairs. That is a redesign of the engine's
+state, not a gate.
+
+**Size of the prize.** On this method `≤`/`≥` are 41k of 315k closure facts and about 14% of the links
+extracted. The alias rule decides whether the method completes at all, and overlap on demand removes most of
+the real-to-real extraction. The remaining work is edge insertion and recomputation in one loop body, which
+none of the three gates touches.
