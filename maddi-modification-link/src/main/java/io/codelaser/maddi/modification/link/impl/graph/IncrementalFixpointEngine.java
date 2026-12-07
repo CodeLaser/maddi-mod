@@ -504,17 +504,25 @@ public final class IncrementalFixpointEngine<V, L> {
         if (n == null || !valid.test(n) || isImplicit(n) || !acceptForComposite.test(c)) return;
         Fact<V, L> next = new Fact<>(a, c, n);
         if (!acceptComposite.test(next, m)) return;
-        pathFixpointAdd(rows, todo, next);
+        String why = PATH_DUMP == null ? null : vertexPrinter.apply(a) + " " + first + " " + vertexPrinter.apply(m) + " "
+                + second + " " + vertexPrinter.apply(c);
+        if (pathFixpointAdd(rows, todo, next) && why != null) pathWhy.computeIfAbsent(next, _ -> new ArrayList<>()).add(n + " = " + why);
         L r = reverse.apply(n);
-        if (!isImplicit(r) && valid.test(r) && acceptForComposite.test(a)) pathFixpointAdd(rows, todo, new Fact<>(c, a, r));
+        if (!isImplicit(r) && valid.test(r) && acceptForComposite.test(a)) {
+            Fact<V, L> mirror = new Fact<>(c, a, r);
+            if (pathFixpointAdd(rows, todo, mirror) && why != null) pathWhy.computeIfAbsent(mirror, _ -> new ArrayList<>()).add(r + " = mirror of " + why);
+        }
     }
 
     // PATHCHECK=multi keeps every label of a pair, PATHCHECK=fix the best one only
-    private void pathFixpointAdd(Map<V, Map<V, Set<L>>> rows, Deque<Fact<V, L>> todo, Fact<V, L> f) {
+    private final Map<Fact<V, L>, List<String>> pathWhy = new HashMap<>();
+
+    private boolean pathFixpointAdd(Map<V, Map<V, Set<L>>> rows, Deque<Fact<V, L>> todo, Fact<V, L> f) {
         Set<L> set = rows.computeIfAbsent(f.source(), _ -> new HashMap<>()).computeIfAbsent(f.target(), _ -> new HashSet<>());
         if (PATH_MULTI) {
-            if (set.add(f.label())) todo.add(f);
-            return;
+            boolean added = set.add(f.label());
+            if (added) todo.add(f);
+            return added;
         }
         L now = set.isEmpty() ? null : set.iterator().next();
         L merged = now == null ? f.label() : best.apply(now, f.label());
@@ -522,10 +530,13 @@ public final class IncrementalFixpointEngine<V, L> {
             set.clear();
             set.add(merged);
             todo.add(new Fact<>(f.source(), f.target(), merged));
+            return true;
         }
+        return false;
     }
 
     private void checkPaths() {
+        pathWhy.clear();
         Map<V, Map<V, Set<L>>> sets = PATH_FIXPOINT ? pathFixpointSets() : Map.of();
         if (PATH_MULTI) {
             // every set of labels one pair holds, the same label on both sides once ('a ≻ b' is 'b ≺ a')
@@ -601,7 +612,8 @@ public final class IncrementalFixpointEngine<V, L> {
                         for (V v : graph.vertices()) {
                             mirrored.getOrDefault(v, Map.of()).forEach((t, l) -> sb.append("  fix ").append(vertexPrinter.apply(v))
                                     .append(' ').append(l).append(' ').append(vertexPrinter.apply(t)).append(" stored ")
-                                    .append(closure.label(v, t)).append('\n'));
+                                    .append(closure.label(v, t)).append("   ")
+                                    .append(pathWhy.getOrDefault(new Fact<>(v, t, l), List.of())).append('\n'));
                         }
                         System.out.println(sb);
                     }
@@ -941,6 +953,22 @@ public final class IncrementalFixpointEngine<V, L> {
         implicitCache.clear();
         touched.addAll(other.touched);
         touched.addAll(other.graph.vertices());
+        if (DIAG_JOIN) saturate();
+    }
+
+    // COMBODIAG=join: the union of two alternatives is closed again, every fact composed with every other
+    private void saturate() {
+        Deque<Fact<V, L>> queue = new ArrayDeque<>(closure.factStream().toList());
+        Map<Fact<V, L>, L> composed = new HashMap<>();
+        while (!queue.isEmpty()) {
+            countWork();
+            Fact<V, L> fact = queue.removeFirst();
+            L now = closure.label(fact.source(), fact.target());
+            if (now == null || now.equals(composed.put(fact, now))) continue;
+            fact = new Fact<>(fact.source(), fact.target(), now);
+            propagateForward(fact, queue, false, null);
+            propagateBackward(fact, queue, false, null);
+        }
     }
 
     // register BEFORE the first edge/vertex enters the engine: the listener only sees mutations from
@@ -1575,10 +1603,12 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     // diagnostics for combination labels: COMBODIAG=cycle drops the witness cycle check, =full composes a new
-    // fact with the closure's pairs of its target where the engine uses the raw edges, =both
+    // fact with the closure's pairs of its target where the engine uses the raw edges, =both; =join those two and
+    // the union of two alternatives closed again
     private static final String COMBO_DIAG = String.valueOf(Gate.get("COMBODIAG"));
-    private static final boolean DIAG_CYCLE = COMBO_DIAG.equals("cycle") || COMBO_DIAG.equals("both");
-    private static final boolean DIAG_FULL = COMBO_DIAG.equals("full") || COMBO_DIAG.equals("both");
+    private static final boolean DIAG_JOIN = COMBO_DIAG.equals("join") || COMBO_DIAG.equals("all");
+    private static final boolean DIAG_CYCLE = COMBO_DIAG.equals("cycle") || COMBO_DIAG.equals("both") || DIAG_JOIN;
+    private static final boolean DIAG_FULL = COMBO_DIAG.equals("full") || COMBO_DIAG.equals("both") || DIAG_JOIN;
 
     private boolean doesNotCreateCycle(Fact<V, L> target, Witness<V, L> left, Witness<V, L> right) {
         if (DIAG_CYCLE) return true;
