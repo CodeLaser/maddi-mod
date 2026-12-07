@@ -744,3 +744,20 @@ a variable and its own field path, and its counterpart from the return variable.
 
 86 tests in 39 classes fail, all on an expected value. Counting the links that differ: `∩` added 156 times, `≥`
 34, `←` 13, `≤` 10, a handful of others; removed: `≺` 5, `∩` 3. The bulk is overlap that now composes.
+
+## 26. langchain4j, first run with the gates
+
+`TestLangchain4jCollections`, commit `797e2544a`, one machine:
+
+| | today | `MONOTABLE=raise COMBOLABELS` | and `NOWORKCEILING` |
+|---|---|---|---|
+| time | 98 s | 126 s | not finished in 40 min |
+| methods at the work ceiling | 0 | 9 | |
+| verdict lines that differ | | 75 of 10,368 | |
+
+The run without the ceiling stays in `JsonSchemaElementJsonUtils.fromMap(Map)`. At statement 6.6.3 of that
+method: today 192 vertices and 16,622 facts in the closure; with the gates 310 vertices and 73,725 facts (77% of
+all pairs). So it is not only the recomputation that is slow: the graph itself is larger and the closure dense.
+Why there are more vertices is the next thing to find (suspected: more identity edges, each of which copies the
+fields of one side onto the other in `MakeGraph.expandGraph`). The 75 verdict lines cannot be judged before
+that: nine methods are degraded by the ceiling.
