@@ -683,3 +683,34 @@ the closure: `≺`, `≻`, `≡`, `≈` to and from shared variables and return 
 
 120 distinct combinations were made in the whole suite. 23 distinct tests fail under the raised table (with or without
 combinations): their expected links were written against the old table.
+
+## 24. What the engine misses: the join of alternatives
+
+`PATHCHECK` now reports per method the smallest graph in which a pair differs (`PATHSMALL`), and `PATHDUMP` shows
+for each fact of the fixpoint the two facts it is composed of. Only 50 methods of the link suite hold a
+difference; the smallest have three vertices.
+
+Two findings, both about a variable that is assigned in alternatives (`n = root; if (c) n = n.next;` gives
+`n ← $__sv_n` and `n ← $__sv_n1`):
+
+1. The raised entry `→ . ← = ≈` is wrong in meaning. It follows from `→ . ≈ = ≈` once `←` implies `≈`, and it
+   makes the two alternatives share fields because one variable is assigned from either. `MONOTABLE=alt` drops
+   the implication from `←` and `→` to `≈`; the raised table is then the same but for this one entry, which
+   stays empty (82 entries change, not 83). Effect on the suite: 13,357 to 13,018 different.
+2. The join of two alternatives is the union of their closures, deliberately not closed again
+   (`unionWith`: "a composition of a fact of one alternative with a fact of another describes no execution").
+   The raw edges are united too, so the fixpoint of the raw edges does compose across the alternatives, and so
+   does the engine itself for every edge added after the join. `COMBODIAG=join` closes the union.
+
+| arm (raised table, `alt`, combinations) | same | different | closure has more | fixpoint has more |
+|---|---|---|---|---|
+| shortcuts off (`COMBODIAG=both`) | 1,839,600 | 13,018 (0.70%) | 220 | 12,798 |
+| and the join closed (`COMBODIAG=join`) | 1,865,777 | 3,099 (0.17%) | 3,085 | 14 |
+
+With the join closed the engine derives all the fixpoint has, but for 14 pairs. What is left is the other
+direction, in 17 methods: facts the closure keeps after a raw edge was weakened or replaced (`⊇` where the raw
+edge is `~` now, `≻` where it is `≥`), and `≤` facts with no raw edge left.
+
+To decide: whether a join is the union of the closures or the closure of the union. The first is not a function
+of the edges (what is composed depends on whether an edge came before or after the join); the second composes
+facts of different alternatives.
