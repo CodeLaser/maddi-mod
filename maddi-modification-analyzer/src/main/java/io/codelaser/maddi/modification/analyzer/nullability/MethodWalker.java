@@ -50,6 +50,7 @@ import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.api.statement.FixedStatement;
 import io.codelaser.maddi.cst.api.statement.Block;
 import io.codelaser.maddi.cst.api.statement.DoStatement;
 import io.codelaser.maddi.cst.api.statement.ExplicitConstructorInvocation;
@@ -769,6 +770,9 @@ final class MethodWalker {
                     });
                     ts.catchClauses().forEach(cc -> catchBlocks.put(cc.block(), cc));
                 }
+                // C#'s fixed (T* p = &a[0]) { } (maddi#239): its pointer is visible in its body only
+                case FixedStatement fixed -> fixed.declaration().localVariableStream()
+                        .forEach(lv -> nodes.declare(own, mi, fixed.declaration(), lv));
                 default -> {
                 }
             }
@@ -795,6 +799,12 @@ final class MethodWalker {
                     if (rvd != null) rvd.variableInfoStream().forEach(vi -> linksOf(mi, own, vi, resource));
                     callResults.syntacticSeeds(mi, own, resource);
                 }
+            }
+            if (statement instanceof FixedStatement fixed) {
+                // its declaration is a statement with its own variable data, as a try's resource
+                VariableData dvd = VariableDataImpl.of(fixed.declaration());
+                if (dvd != null) dvd.variableInfoStream().forEach(vi -> linksOf(mi, own, vi, fixed.declaration()));
+                callResults.syntacticSeeds(mi, own, fixed.declaration());
             }
             statement.visit(e -> {
                 if (e instanceof Lambda lambda) {

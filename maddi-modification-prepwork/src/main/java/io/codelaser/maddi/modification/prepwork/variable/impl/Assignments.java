@@ -231,6 +231,7 @@ public class Assignments {
             n = newStyleSwitchIsExhaustive(sns) ? (int) statement.subBlockStream().count() : Integer.MAX_VALUE;
         } else if (statement instanceof Block
                    || statement instanceof SynchronizedStatement
+                   || statement instanceof FixedStatement
                    || statement instanceof DoStatement && !statement.expression().isBoolValueTrue()) {
             n = 1;
         } else if (statement instanceof LoopStatement) {

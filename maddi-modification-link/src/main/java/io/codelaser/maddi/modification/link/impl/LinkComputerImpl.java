@@ -2334,6 +2334,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 return Stream.concat(Stream.of(bb.build()),
                         statement.subBlockStream().filter(b -> b != ts.block()));
             }
+            // C#'s fixed (T* p = &a[0]) body (maddi#239): its declaration starts the body, as a resource does
+            if (statement instanceof FixedStatement fs) {
+                Block.Builder bb = javaInspector.runtime().newBlockBuilder();
+                bb.addStatement(fs.declaration());
+                bb.addStatements(fs.block().statements());
+                return Stream.of(bb.build());
+            }
             return statement.subBlockStream();
         }
 

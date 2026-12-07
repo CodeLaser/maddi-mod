@@ -151,6 +151,9 @@ public record ExpressionVisitor(Runtime runtime,
             case BinaryOperator bo -> binaryOperator(variableData, stage, bo);
             case TypeExpression _, EmptyExpression _ -> EMPTY;
             case SwitchExpression se -> switchExpression(se, variableData, stage);
+            // C#'s '&x', '&a[i]' (maddi#239): the pointer is the variable's own storage, linked as the variable itself,
+            // so that a write through it ('*p = 2', 'p[i] = v') modifies x, a. Its value stays the address.
+            case AddressOf ao -> visit(ao.expression(), variableData, stage).setEvaluated(ao);
             default -> {
                 // CodeLaser/maddi#22: an expression kind the linker does not enumerate contributes no links; before, this threw
                 // and (under fault tolerance) cost the whole method its link analysis

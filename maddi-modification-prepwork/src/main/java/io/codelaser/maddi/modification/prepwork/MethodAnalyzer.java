@@ -449,6 +449,12 @@ public class MethodAnalyzer {
         // variables created in catch clauses and record patterns are represented as LVCs
         if (parentStatement instanceof TryStatement ts) {
             blockStream = tryStatementBlockStream(ts);
+        } else if (parentStatement instanceof FixedStatement fs) {
+            // C#'s fixed (T* p = &a[0]) body (maddi#239): its declaration starts the body, as a try's resources do
+            Block.Builder bb = runtime.newBlockBuilder();
+            bb.addStatement(fs.declaration());
+            bb.addStatements(fs.block().statements());
+            blockStream = Stream.of(bb.build());
         } else if (parentStatement instanceof SwitchStatementNewStyle ns) {
             blockStream = newStyleSwitchStatementBlockStream(ns);
         } else {

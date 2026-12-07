@@ -62,6 +62,7 @@ import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
+import io.codelaser.maddi.cst.api.statement.FixedStatement;
 import io.codelaser.maddi.cst.api.statement.AssertStatement;
 import io.codelaser.maddi.cst.api.statement.Block;
 import io.codelaser.maddi.cst.api.statement.ExplicitConstructorInvocation;
@@ -695,6 +696,10 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
             } else if (s instanceof SynchronizedStatement sync) {
                 expression(sync.expression(), spine);
                 statements(sync.block().statements(), spine);
+            } else if (s instanceof FixedStatement fixed) {
+                // C#'s fixed (maddi#239): its declaration, then its body, unconditionally
+                statement(fixed.declaration(), spine);
+                statements(fixed.block().statements(), spine);
             } else if (s instanceof IfElseStatement ifElse) {
                 expression(ifElse.expression(), spine);
                 conditional(ifElse.block());
