@@ -422,7 +422,8 @@ public final class IncrementalFixpointEngine<V, L> {
     private static final boolean PATH_CHECK = Gate.isSet("PATHCHECK");
     // PATHCHECK=fix: compare with the fixpoint over the raw edges instead of the left-to-right search
     private static final String PATH_DUMP = Gate.get("PATHDUMP");
-    private static final boolean PATH_FIXPOINT = "fix".equals(Gate.get("PATHCHECK"));
+    private static final boolean PATH_MULTI = "multi".equals(Gate.get("PATHCHECK"));
+    private static final boolean PATH_FIXPOINT = PATH_MULTI || "fix".equals(Gate.get("PATHCHECK"));
     public static final Map<String, Long> PATH_STATS = new java.util.concurrent.ConcurrentHashMap<>();
 
     private Map<V, Map<V, L>> pathSearchRows() {
@@ -460,8 +461,8 @@ public final class IncrementalFixpointEngine<V, L> {
      its target, in any grouping, where the search above folds a path from left to right only. The composition is
      not associative ('≻ . (← . ≺ . → . ≺)' is '≈', folded from the left it is not), so the two differ.
      */
-    private Map<V, Map<V, L>> pathFixpointRows() {
-        Map<V, Map<V, L>> rows = new HashMap<>();
+    private Map<V, Map<V, Set<L>>> pathFixpointSets() {
+        Map<V, Map<V, Set<L>>> rows = new HashMap<>();
         Deque<Fact<V, L>> todo = new ArrayDeque<>();
         for (V a : graph.vertices()) {
             for (Map.Entry<V, L> e : graph.successors(a)) {
@@ -470,21 +471,21 @@ public final class IncrementalFixpointEngine<V, L> {
         }
         while (!todo.isEmpty()) {
             Fact<V, L> f = todo.poll();
-            if (!f.label().equals(rows.get(f.source()).get(f.target())) || isImplicit(f.label())) continue;
+            if (!rows.get(f.source()).get(f.target()).contains(f.label()) || isImplicit(f.label())) continue;
             // forward: f, then a pair of its target
-            for (Map.Entry<V, L> e : List.copyOf(rows.getOrDefault(f.target(), Map.of()).entrySet())) {
-                pathFixpointCompose(rows, todo, f.source(), f.target(), e.getKey(), f.label(), e.getValue());
-            }
+            rows.getOrDefault(f.target(), Map.of()).entrySet().stream()
+                    .flatMap(e -> e.getValue().stream().map(l -> Map.entry(e.getKey(), l))).toList()
+                    .forEach(e -> pathFixpointCompose(rows, todo, f.source(), f.target(), e.getKey(), f.label(), e.getValue()));
             // backward: a pair ending in f's source, then f
             for (V p : List.copyOf(rows.keySet())) {
-                L l = rows.get(p).get(f.source());
-                if (l != null) pathFixpointCompose(rows, todo, p, f.source(), f.target(), l, f.label());
+                Set<L> ls = rows.get(p).get(f.source());
+                if (ls != null) for (L l : List.copyOf(ls)) pathFixpointCompose(rows, todo, p, f.source(), f.target(), l, f.label());
             }
         }
         return rows;
     }
 
-    private void pathFixpointCompose(Map<V, Map<V, L>> rows, Deque<Fact<V, L>> todo, V a, V m, V c, L first, L second) {
+    private void pathFixpointCompose(Map<V, Map<V, Set<L>>> rows, Deque<Fact<V, L>> todo, V a, V m, V c, L first, L second) {
         if (c.equals(a) || isImplicit(first) || isImplicit(second)) return;
         L n = combine.apply(first, second);
         if (!valid.test(n) || isImplicit(n) || !acceptForComposite.test(c)) return;
@@ -495,18 +496,32 @@ public final class IncrementalFixpointEngine<V, L> {
         if (!isImplicit(r) && valid.test(r) && acceptForComposite.test(a)) pathFixpointAdd(rows, todo, new Fact<>(c, a, r));
     }
 
-    private void pathFixpointAdd(Map<V, Map<V, L>> rows, Deque<Fact<V, L>> todo, Fact<V, L> f) {
-        Map<V, L> row = rows.computeIfAbsent(f.source(), _ -> new HashMap<>());
-        L now = row.get(f.target());
+    // PATHCHECK=multi keeps every label of a pair, PATHCHECK=fix the best one only
+    private void pathFixpointAdd(Map<V, Map<V, Set<L>>> rows, Deque<Fact<V, L>> todo, Fact<V, L> f) {
+        Set<L> set = rows.computeIfAbsent(f.source(), _ -> new HashMap<>()).computeIfAbsent(f.target(), _ -> new HashSet<>());
+        if (PATH_MULTI) {
+            if (set.add(f.label())) todo.add(f);
+            return;
+        }
+        L now = set.isEmpty() ? null : set.iterator().next();
         L merged = now == null ? f.label() : best.apply(now, f.label());
         if (!merged.equals(now)) {
-            row.put(f.target(), merged);
+            set.clear();
+            set.add(merged);
             todo.add(new Fact<>(f.source(), f.target(), merged));
         }
     }
 
     private void checkPaths() {
-        Map<V, Map<V, L>> rows = PATH_FIXPOINT ? pathFixpointRows() : pathSearchRows();
+        Map<V, Map<V, Set<L>>> sets = PATH_FIXPOINT ? pathFixpointSets() : Map.of();
+        Map<V, Map<V, L>> rows;
+        if (PATH_FIXPOINT) {
+            rows = new HashMap<>();
+            sets.forEach((a, row) -> row.forEach((b, ls) -> ls.stream().reduce(best::apply)
+                    .ifPresent(l -> rows.computeIfAbsent(a, _ -> new HashMap<>()).put(b, l))));
+        } else {
+            rows = pathSearchRows();
+        }
         Map<V, Map<V, L>> mirrored = new HashMap<>();
         rows.forEach((a, row) -> row.forEach((b, l) -> {
             mirrored.computeIfAbsent(a, _ -> new HashMap<>()).merge(b, l, best);
@@ -548,6 +563,9 @@ public final class IncrementalFixpointEngine<V, L> {
                         }
                     }
                     kind = kind + " | " + cause;
+                    if (stored != null && sets.getOrDefault(a, Map.of()).getOrDefault(b, Set.of()).contains(stored)) {
+                        kind = "among the labels: stored " + stored + " best " + found;
+                    }
                     if (PATH_DUMP != null && (vertexPrinter.apply(a) + " -> " + vertexPrinter.apply(b)).equals(PATH_DUMP)) {
                         StringBuilder sb = new StringBuilder("PATHDUMP " + kind + "\n");
                         if (stored != null) sb.append("  witness ").append(witnessIndex.print(vertexPrinter, new Fact<>(a, b, stored))).append('\n');
