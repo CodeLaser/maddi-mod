@@ -457,7 +457,6 @@ public final class IncrementalFixpointEngine<V, L> {
                 mirrored.computeIfAbsent(b, _ -> new HashMap<>()).merge(a, r, best);
             }
         }));
-        List<String> examples = new ArrayList<>();
         PATH_STATS.merge("checks", 1L, Long::sum);
         for (V a : graph.vertices()) {
             Map<V, L> searched = mirrored.getOrDefault(a, Map.of());
@@ -471,14 +470,50 @@ public final class IncrementalFixpointEngine<V, L> {
                 if (stored == null && found == null) continue;
                 String kind = stored == null ? "extra " + found : found == null ? "missing " + stored
                         : stored.equals(found) ? "same" : "differs " + stored + " searched " + found;
-                PATH_STATS.merge(kind, 1L, Long::sum);
-                if (!kind.equals("same") && examples.size() < 3) {
-                    examples.add(vertexPrinter.apply(a) + " -> " + vertexPrinter.apply(b) + ": " + kind
-                                 + (stored == null ? "" : "   " + witnessIndex.print(vertexPrinter, new Fact<>(a, b, stored))));
+                if (!kind.equals("same")) {
+                    String cause;
+                    if (stored == null) {
+                        cause = closure.label(a, b) != null ? "pair is implicit in the closure" : "pair absent";
+                    } else {
+                        Witness<V, L> w = witnessIndex.get(new Fact<>(a, b, stored));
+                        String wk = w == null ? "no witness"
+                                : w instanceof Witness.DirectWitness<V, L> d ? ("mat".equals(d.statementIndex())
+                                ? "materialised" : "direct") : "composite";
+                        boolean edge = graph.edges(a).containsKey(b) || graph.edges(b).containsKey(a);
+                        if (found == null) {
+                            cause = wk + (edge ? ", raw edge" : ", no raw edge") + (pathConnected(a, b) ? ", connected"
+                                    : ", not connected");
+                        } else {
+                            L both = best.apply(stored, found);
+                            cause = wk + (edge ? ", raw edge" : ", no raw edge") + (both.equals(found) ? ", search stronger"
+                                    : both.equals(stored) ? ", stored stronger" : ", incomparable");
+                        }
+                    }
+                    kind = kind + " | " + cause;
+                    List<String> ex = PATH_EXAMPLES.computeIfAbsent(kind, _ -> Collections.synchronizedList(new ArrayList<>()));
+                    if (ex.size() < 3) {
+                        ex.add(vertexPrinter.apply(a) + " -> " + vertexPrinter.apply(b)
+                               + (stored == null ? "" : "   " + witnessIndex.print(vertexPrinter, new Fact<>(a, b, stored))));
+                    }
                 }
+                PATH_STATS.merge(kind, 1L, Long::sum);
             }
         }
-        if (!examples.isEmpty()) System.out.println("PATHCHECK " + examples);
+    }
+
+    public static final Map<String, List<String>> PATH_EXAMPLES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private boolean pathConnected(V a, V b) {
+        Set<V> seen = new HashSet<>(Set.of(a));
+        Deque<V> todo = new ArrayDeque<>(List.of(a));
+        while (!todo.isEmpty()) {
+            V v = todo.poll();
+            for (Map.Entry<V, L> e : graph.successors(v)) {
+                if (e.getKey().equals(b)) return true;
+                if (seen.add(e.getKey())) todo.add(e.getKey());
+            }
+        }
+        return false;
     }
 
     private void checkReach() {
