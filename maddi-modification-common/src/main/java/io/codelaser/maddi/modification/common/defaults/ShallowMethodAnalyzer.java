@@ -346,8 +346,8 @@ public class ShallowMethodAnalyzer extends AnnotationToProperty {
         // from here on we're assuming the result is linked to the fields.
 
         ParameterizedType pt = methodInfo.returnType();
-        if (pt.arrays() > 0) {
-            // array type, like int[]
+        if (pt.arrays() > 0 || pt.pointers() > 0) {
+            // array type, like int[], or a C# pointer (maddi#239)
             return DEPENDENT_DEFAULT;
         }
         TypeInfo bestType = pt.bestTypeInfo();

@@ -104,6 +104,10 @@ public class ComputeAlwaysEscapes {
             flow = switchOldStyle(oldStyle);
         } else if (statement instanceof SynchronizedStatement sync) {
             flow = alwaysEscapes(sync.block());
+        } else if (statement instanceof FixedStatement fixed) {
+            // C#'s fixed (maddi#239): its declaration, then its body, once
+            fixed.declaration().localVariableStream().forEach(lv -> alwaysEscapes(lv.assignmentExpression()));
+            flow = alwaysEscapes(fixed.block());
         } else {
             if (statement instanceof ExplicitConstructorInvocation eci) {
                 eci.parameterExpressions().forEach(ComputeAlwaysEscapes::alwaysEscapes);

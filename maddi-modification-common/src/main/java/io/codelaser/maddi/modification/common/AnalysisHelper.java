@@ -56,7 +56,8 @@ public class AnalysisHelper {
     private Value.Immutable typeImmutable(ParameterizedType parameterizedType,
                                           Map<ParameterizedType, Value.Immutable> dynamicValues,
                                           boolean nullIfUndecided) {
-        if (parameterizedType.arrays() > 0) {
+        // a C# pointer (maddi#239) as an array: its cells can be written, whatever it points at
+        if (parameterizedType.arrays() > 0 || parameterizedType.pointers() > 0) {
             return ValueImpl.ImmutableImpl.FINAL_FIELDS;
         }
         if (parameterizedType.isTypeOfNullConstant() || parameterizedType.isVoid()) {
@@ -195,7 +196,7 @@ public class AnalysisHelper {
 
 
     public Value.Independent typeIndependent(ParameterizedType parameterizedType) {
-        if (parameterizedType.arrays() > 0) {
+        if (parameterizedType.arrays() > 0 || parameterizedType.pointers() > 0) {
             // because the "fields" of the array, i.e. the cells, can be mutated
             return ValueImpl.IndependentImpl.DEPENDENT;
         }
@@ -239,7 +240,7 @@ public class AnalysisHelper {
     }
 
     public Value.Bool typeContainer(ParameterizedType parameterizedType) {
-        if (parameterizedType.arrays() > 0) {
+        if (parameterizedType.arrays() > 0 || parameterizedType.pointers() > 0) {
             return TRUE;
         }
         if (parameterizedType.isTypeOfNullConstant()) {

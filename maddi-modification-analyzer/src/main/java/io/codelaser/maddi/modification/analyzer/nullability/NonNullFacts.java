@@ -471,6 +471,11 @@ public final class NonNullFacts {
             case Block b -> {
                 return block(b, facts);
             }
+            case FixedStatement fixed -> {
+                // C#'s fixed (maddi#239): its declaration, then its body
+                Out declared = statement(fixed.declaration(), facts);
+                return block(fixed.block(), new HashSet<>(declared.facts));
+            }
             case SynchronizedStatement ss -> {
                 effects(ss.expression(), facts);
                 demandVariable(ss.expression(), facts); // locks on it: a demand only, as a for-each's iterable
