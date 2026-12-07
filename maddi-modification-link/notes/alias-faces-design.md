@@ -681,5 +681,5 @@ less than the fixpoint of its own raw edges. The two shortcuts `COMBODIAG` switc
 edges only; the witness cycle check) explain 2,800 of the 15,900; the rest is not traced yet (pairs absent from
 the closure: `≺`, `≻`, `≡`, `≈` to and from shared variables and return variables lead the list).
 
-13 combinations were made in the whole suite. 23 distinct tests fail under the raised table (with or without
+13 distinct combinations were made in the whole suite. 23 distinct tests fail under the raised table (with or without
 combinations): their expected links were written against the old table.
