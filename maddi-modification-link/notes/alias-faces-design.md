@@ -425,3 +425,35 @@ closure stores lies inside what the history of edges gives, and is a small part 
 was removed or replaced when. The stored closure is a function of the history, not of the current edges.
 
 Without that one test the left-to-right search and the fixpoint differ from the closure in about 0.3% of pairs.
+
+## 17. A defined order of edges (Bart, 2026-12-07): equivalence first, then by strength
+
+Section 16's reading of `TestRemoveChainWork` as removal was wrong. One statement (a summary applied at a call
+site) submits `ce2 ≈ bucket.zero` and then `ce2 ≻ bucket.zero`; between the two the engine derives `ce2 ≈ ce14`
+from the `≈`, which the `≻` then replaces. No vertex is removed. `PATHCHECK=ever` recovered the facts because it
+keeps replaced labels.
+
+What the order was: a statement's links by variable; the seeds of one update by vertex name; derived facts first
+in, first out; a fact taken from the queue is composed even when its pair holds a stronger label by then. And the
+raw edge of a pair held the last label submitted, the closure the best one.
+
+Two gates, off by default:
+
+- `STRONGFIRST`: inside one update, equivalence first, then by strength; a fact whose pair holds another label
+  when taken from the queue is dropped; the raw edge keeps the best label of its pair. (`←` outranks `≡`, and
+  plain strength order is not enough: `ret ≡ n` is what gives the stronger `ret ← n1`.) The engine does not know
+  its labels, so the experiment recognises `≡` by its symbol; the order belongs to the algebra.
+- `STATEMENTORDER`: a statement's links, and the mirrors expanded from them, enter the graph in that order.
+
+Link suite against the fixpoint over the current edges (`PATHCHECK=fix`), without the engine's unit tests:
+
+| | pairs different | only in the closure | only in the fixpoint | other label |
+|---|---|---|---|---|
+| today | 8,912 (0.534%) | 6,533 | 1,441 | 938 |
+| `STRONGFIRST` | 8,780 (0.526%) | 6,522 | 1,441 | 817 |
+| both | 1,506 (0.094%) | 113 | 1,161 | 232 |
+
+Tests, both gates: 9 of 618 fail. `TestEngine.test1` (another witness for the same facts);
+`TestFieldOfElementOfLocalArray`, `TestPrimaryOfElementOfCallResult` (`tokens[0] ∈ tokens` lost);
+`TestReassignedLocalFaces`, `TestRecursiveCaseOne`, `TestRecursiveResult`, `TestStaticValuesRecord` (2),
+`TestLanguageConstructs` (links gained, among them `b.variables ∋ 0:s` and `0:g ∋∋ $_ce3`). Not triaged.
