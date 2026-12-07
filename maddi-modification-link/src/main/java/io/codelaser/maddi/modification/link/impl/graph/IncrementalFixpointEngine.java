@@ -631,7 +631,9 @@ public final class IncrementalFixpointEngine<V, L> {
                                + (stored == null ? "" : "   " + witnessIndex.print(vertexPrinter, new Fact<>(a, b, stored))));
                     }
                 }
-                PATH_STATS.merge(kind, 1L, Long::sum);
+                // 'unit:' for a check outside the link computer's methods: the engine's own tests, with other labels
+                boolean inMethod = PATH_CONTEXT != null && !"?".equals(PATH_CONTEXT.get());
+                PATH_STATS.merge(inMethod ? kind : "unit: " + kind, 1L, Long::sum);
             }
         }
     }

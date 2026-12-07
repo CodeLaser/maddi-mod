@@ -719,3 +719,16 @@ edge is `~` now, `≻` where it is `≥`), and `≤` facts with no raw edge left
 To decide: whether a join is the union of the closures or the closure of the union. The first is not a function
 of the edges (what is composed depends on whether an edge came before or after the join); the second composes
 facts of different alternatives.
+
+## 25. The closure as the fixpoint of the raw edges, under `COMBOLABELS`
+
+After the rulings 7 and 8 the gate makes the engine exact where it took shortcuts: a new fact is composed with
+the closure's pairs of its target, there is no witness cycle check, a join closes the union, and a weakening or
+replacement of a raw edge recomputes the closure from the raw edges (the facts it kept were derived from the
+label the edge had before: `copy.§es ≤ list` from `copy.§es ⊆ list.§es` when that edge had become `~`).
+Not incremental; speed comes after.
+
+Link suite, `MONOTABLE=raise COMBOLABELS=1 PATHCHECK=fix`, commit `c43449caa`: three methods still hold a difference
+(`fill` of `TestBranchReadsEvaluationStage`, `solveAndListen`, `removeFromChain` of `TestRemoveChainWork`), all
+other methods of the suite hold none. 36 tests fail on an expected value; one method reaches the work ceiling
+(`TestAlternativeSources`, which tests exactly that).
