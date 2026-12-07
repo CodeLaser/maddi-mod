@@ -478,3 +478,32 @@ together, strongest first. With `STRONGFIRST`, link suite against the fixpoint, 
 The three: `TestEngine.test1` (another witness), and `TestRecursiveResult`, `TestRecursiveCaseOne` (#127), which
 fail with `STRONGFIRST` alone since the raw edge keeps the best label of its pair: `fa.first ≺ 0:n` expected,
 `fa.first ← 0:n` now, on a pair that holds both during the computation. Open: which one is right.
+
+## 19. Work and time with the order gates; how many relations one pair holds
+
+Closed-core method, CLI, all arms with `ALIASFIELDSONDEMAND`, one machine, ceiling 2,000M:
+
+| arm | time | work, the method | closure | work, two other large methods |
+|---|---|---|---|---|
+| base | 270 s | 348.6M | 77,293 | 187.4M, 75.4M |
+| `STRONGFIRST` | 271 s | 363.0M | 74,543 | 176.0M, 69.7M |
+| + `STATEMENTORDER=pair` | 260 s | 362.7M | 62,752 | 209.2M, 55.4M |
+| base again | 271 s | 348.6M | 77,293 | 187.4M, 75.4M |
+
+The order costs nothing and gains nothing in time; the closure of the method is 19% smaller with both.
+
+The table against rank: for 141 of the 153 pairs of labels, the higher-ranked one composes to less than the lower
+one somewhere. Rank is a priority, not an implication. Against a proposed implication (`≡` implies `←`, `→`; `∈`
+implies `∈?`, `≤`; `≺` implies `≤`; `⊆` implies `~`, `≤`; `~`, `≈`, `≤`, `≥` imply `∩`; mirrors; not ruled on) the
+table has 104 entries where a label gives less than one it implies, most about `∩`; among the others
+`→ . ≺ = X` though `→ . ≤ = ≤`, `≻ . ← = X` though `≥ . ← = ≥`, `⊆ . ∋ = X` though `~ . ∋ = ∋?`.
+
+`PATHCHECK=multi` reports every set of labels one pair holds in the all-labels fixpoint (`LABELSET` lines, and the
+table as `LABELTABLE`). Link suite without the engine's unit tests, 838,918 pair-checks: 99.0% hold one label;
+after removing implied labels (and `←`, `→` implying `≈`), 2,413 (0.29%) hold several, in 46 distinct
+combinations. The largest: `{≻ ≈}` 434, `{≺ ≈}` 373, `{← ≺}` 245, `{≥ ≤}` 169, `{≺ ≥}` 158, `{≈ ≥ ≤}` 146,
+`{→ ≻}` 133, `{≺ ≈ ≥}` 110, `{≡ ≻ ≺}` 86, `{∋ ≺}` 61.
+
+The combinations are one label out of each of a few families (identity `≡ ← →`; field `≻ ≺ ≈`; element
+`∋ ∈ ~ ⊆ ⊇ ∈? ∋?`; object graph `≥ ≤`; decoration `↗ ↖`), plus both directions within one family (`{≻ ≺}`,
+`{≥ ≤}`).
