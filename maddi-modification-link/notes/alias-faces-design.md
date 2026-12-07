@@ -658,5 +658,7 @@ Ratchets:
 - to come: the closure equals the fixpoint of the raw edges over the link suite (`PATHCHECK=fix`, 0 different),
   and the closure does not depend on the order of the edges of a statement.
 
-Open: `≡` implies `←`, so on one pair `≡` now stands where rank put `←`; and `≡ . → = ≡` (from `← . → = ≡`):
-a variable assigned from one of two identical variables is identical to the other.
+6. `≡` stands above `←` and `→` on one pair, as the implication says, where rank put `←` first.
+
+Follows from 4 and stands unless ruled otherwise: `≡ . → = ≡` (from `← . → = ≡`), a variable assigned from one
+of two identical variables is identical to the other.
