@@ -96,6 +96,17 @@ class WriteLinksAndModification {
         }
     }
 
+    private static final boolean OVERLAP_ON_DEMAND = Gate.isSet("OVERLAPONDEMAND");
+
+    // see Graph.setOverlapWanted: the variable, or one that holds the same object, is modified in this statement
+    private boolean overlapWanted(Variable v, Set<Variable> modified) {
+        if (modified.isEmpty()) return false;
+        Variable p = Util.primary(v);
+        if (p == null || modified.contains(v) || modified.contains(p)) return true;
+        return followGraph.graph().expandRepToMembers(p)
+                .anyMatch(m -> modified.contains(m) || modified.contains(Util.primary(m)));
+    }
+
     private ReuseContext prepareReuse() {
         if (NO_REUSE) {
             followGraph.graph().drainRaw();
@@ -129,7 +140,11 @@ class WriteLinksAndModification {
         structurallyModifiedNow = Map.of();
         Map<Variable, Links.Builder> newLinkedVariables = new HashMap<>();
         List<Link> toRemove = new ArrayList<>();
-        ReuseContext reuse = prepareReuse();
+        ReuseContext prepared = prepareReuse();
+        // OVERLAPONDEMAND: nothing is reused in the summary's statement, which has every link, nor where something is
+        // modified: links reused from an earlier statement lack the overlap with what is modified in this one
+        ReuseContext reuse = OVERLAP_ON_DEMAND && (lastStatement || !modifiedDuringEvaluation.isEmpty())
+                ? null : prepared;
         if (Gate.isSet("SVDUMP")) {
             System.out.println("SVDUMP stmt " + statement.source().index() + "\n"
                                + followGraph.graph().printShared(Object::toString));
@@ -138,6 +153,15 @@ class WriteLinksAndModification {
         }
 
         Map<Variable, Set<MethodInfo>> expandedModifiedDuringEvaluation = expand(modifiedDuringEvaluation, Set.of());
+        if (OVERLAP_ON_DEMAND) {
+            if (lastStatement) {
+                followGraph.graph().setOverlapWanted(null);
+            } else {
+                // the cascade adds to this map while the variables are written: the live key set
+                Set<Variable> modified = expandedModifiedDuringEvaluation.keySet();
+                followGraph.graph().setOverlapWanted(v -> overlapWanted(v, modified));
+            }
+        }
         // #25: the structural view of the same evaluation, the deep-only keys left out. The expansion is over
         // variables holding the SAME object, so a key's kind is its expansion's kind. Always a map of its own: the
         // completion notLinkedToModified writes after a ∋-hit is a deep-only modification (#62), which the structural

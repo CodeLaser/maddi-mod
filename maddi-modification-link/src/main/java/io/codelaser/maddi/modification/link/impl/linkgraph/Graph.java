@@ -222,6 +222,25 @@ public class Graph {
         return sharedVariables.detachedReps(variable);
     }
 
+    /*
+     Gate OVERLAPONDEMAND (FollowGraph, WriteLinksAndModification): which '∩' links between two real variables the extraction writes. The engine keeps the
+     overlap as classes (IncrementalFixpointEngine.refreshImplicit); written out, a class of n variables is n links
+     for each member at every statement, most of what a long method writes (56% of the facts of a 770-line
+     closed-core method). Within a statement the one reader of such a link is the modification cascade, which asks
+     about the variables modified in that statement: the predicate says which variables those are. Null: all of
+     them, as for the last statement, whose links are the method's summary. A link with a hidden-content end is
+     always written.
+     */
+    private java.util.function.Predicate<Variable> overlapWanted;
+
+    public void setOverlapWanted(java.util.function.Predicate<Variable> overlapWanted) {
+        this.overlapWanted = overlapWanted;
+    }
+
+    java.util.function.Predicate<Variable> overlapWanted() {
+        return overlapWanted;
+    }
+
     // see SharedVariables.detachedAliases
     public Set<Variable> detachedAliases(Variable variable) {
         return sharedVariables.detachedAliases(variable);

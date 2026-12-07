@@ -358,6 +358,7 @@ public final class IncrementalFixpointEngine<V, L> {
         copy.work = work;
         if (WORK_OPS) copy.workPerOp = new java.util.TreeMap<>(workPerOp);
         copy.extractionWork = extractionWork;
+        copy.extracted.putAll(extracted);
         copy.touched.addAll(touched);
         copy.implicit = implicit;
         copy.implicitMiddleOk = implicitMiddleOk;
@@ -423,6 +424,17 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public long extractionWork() {
         return extractionWork;
+    }
+
+    // WORKOPS: links written by the extraction, per label and kind of ends
+    private final Map<String, Long> extracted = new java.util.TreeMap<>();
+
+    public void countExtracted(String key) {
+        extracted.merge(key, 1L, Long::sum);
+    }
+
+    public Map<String, Long> extracted() {
+        return extracted;
     }
 
     public void chargeExtraction(int links) {

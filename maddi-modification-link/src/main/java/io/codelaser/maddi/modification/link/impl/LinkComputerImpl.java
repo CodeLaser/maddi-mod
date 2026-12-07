@@ -897,6 +897,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         if (IncrementalFixpointEngine.WORK_OPS && methodInfo.fullyQualifiedName().contains(System.getenv("WORKOPS"))) {
             LOGGER.info("WORKOPS {} work={} perOp={}", methodInfo.fullyQualifiedName(), work,
                     graph.engine().workPerOp());
+            LOGGER.info("WORKOPS-EXTRACTED {} {}", methodInfo.fullyQualifiedName(), graph.engine().extracted());
             graph.engine().expensiveEdges().forEach(e -> LOGGER.info("WORKOPS-EDGE {} {}",
                     methodInfo.fullyQualifiedName(), e));
         }

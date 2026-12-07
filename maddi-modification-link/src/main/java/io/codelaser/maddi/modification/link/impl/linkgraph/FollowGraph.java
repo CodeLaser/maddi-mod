@@ -158,6 +158,14 @@ public record FollowGraph(Graph graph) {
         for (FromPair fromPair : fromList) {
             Variable from = fromPair.emitFrom();
             Stream<Map.Entry<Variable, LinkNature>> all = graph.closureStream(fromPair.queryFrom());
+            java.util.function.Predicate<Variable> overlapWanted = graph.overlapWanted();
+            if (overlapWanted != null && !Util.virtual(from)) {
+                boolean fromWanted = overlapWanted.test(from);
+                if (!fromWanted) {
+                    all = all.filter(e -> e.getValue() != LinkNatureImpl.OBJECT_GRAPH_OVERLAPS
+                                          || Util.virtual(e.getKey()) || overlapWanted.test(e.getKey()));
+                }
+            }
 
             List<Map.Entry<Variable, LinkNature>> entries = all
                     .sorted((e1, e2) -> {
@@ -207,6 +215,11 @@ public record FollowGraph(Graph graph) {
                         && block.add(new Edge(from, linkNature, to))) {
                         builder.add(from, linkNature, to);
                         ++emitted;
+                        if (IncrementalFixpointEngine.WORK_OPS) {
+                            // WORKOPS: what the extraction writes, per label and kind of ends (r real, v hidden content)
+                            graph.engine().countExtracted(linkNature + " " + (Util.virtual(from) ? 'v' : 'r')
+                                                          + (Util.virtual(to) ? 'v' : 'r'));
+                        }
                         if (linkNature.isIdenticalToOrAssignedFromTo()
                             && !(primaryTo instanceof ReturnVariable) && !(primaryFrom instanceof ReturnVariable)
                             && !Util.virtual(from)
