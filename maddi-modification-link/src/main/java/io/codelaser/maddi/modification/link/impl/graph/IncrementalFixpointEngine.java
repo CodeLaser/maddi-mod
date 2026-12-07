@@ -1266,6 +1266,60 @@ public final class IncrementalFixpointEngine<V, L> {
                 statementIndex);
     }
 
+    /*
+     STRONGFIRST: within one update, facts are processed by label, strongest first (≡, then ← and →, ...), and
+     in order of arrival within one label. Without it the order is that of arrival alone, and a fact weaker than
+     what its pair holds by then is still composed: the result depends on the order.
+     */
+    private static final boolean STRONG_FIRST = Gate.isSet("STRONGFIRST");
+
+    private int strongerFirst(Fact<V, L> x, Fact<V, L> y) {
+        if (x.label().equals(y.label())) return 0;
+        return before(x.label(), y.label()) ? -1 : 1;
+    }
+
+    // equivalence first, then by strength. Experiment: the engine does not know its labels, so by symbol.
+    private boolean before(L x, L y) {
+        if (x.equals(y)) return false;
+        boolean xe = "≡".equals(x.toString());
+        boolean ye = "≡".equals(y.toString());
+        if (xe != ye) return xe;
+        return best.apply(x, y).equals(x);
+    }
+
+    private class StrongFirstQueue extends ArrayDeque<Fact<V, L>> {
+        private final Map<L, ArrayDeque<Fact<V, L>>> perLabel = new HashMap<>();
+        private int size;
+
+        @Override
+        public boolean add(Fact<V, L> f) {
+            perLabel.computeIfAbsent(f.label(), _ -> new ArrayDeque<>()).addLast(f);
+            size++;
+            return true;
+        }
+
+        @Override
+        public void addLast(Fact<V, L> f) {
+            add(f);
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return size == 0;
+        }
+
+        @Override
+        public Fact<V, L> removeFirst() {
+            L strongest = null;
+            for (Map.Entry<L, ArrayDeque<Fact<V, L>>> e : perLabel.entrySet()) {
+                if (e.getValue().isEmpty()) continue;
+                if (strongest == null || before(e.getKey(), strongest)) strongest = e.getKey();
+            }
+            size--;
+            return perLabel.get(strongest).removeFirst();
+        }
+    }
+
     private int incrementalUpdate(Collection<Fact<V, L>> seeds, String statementIndex) {
         // canonical seed order at THE single entry point: derivation follows the FIFO queue, and
         // derived-fact survival is order-sensitive, so iteration order of the caller's collection
@@ -1285,8 +1339,10 @@ public final class IncrementalFixpointEngine<V, L> {
                     .thenComparing(Fact::target, vertexComparator)
                     .thenComparing(f -> String.valueOf(f.label())));
         }
+        if (STRONG_FIRST) sortedSeeds.sort(this::strongerFirst); // stable: the name order stays within one label
         int newFacts = 0;
-        Deque<Fact<V, L>> queue = new ArrayDeque<>();
+        Deque<Fact<V, L>> queue = STRONG_FIRST ? new StrongFirstQueue() : new ArrayDeque<>();
+        Deque<Fact<V, L>> queueCopy = new ArrayDeque<>();
         for (Fact<V, L> fact : sortedSeeds) {
             boolean added = closure.add(fact.source(), fact.target(), fact.label());
             if (reachImplicit() && (fact.label().equals(reachDown) || fact.label().equals(reverse.apply(reachDown)))) {
@@ -1302,6 +1358,7 @@ public final class IncrementalFixpointEngine<V, L> {
             if (added) {
                 newFacts++;
                 queue.add(fact);
+                queueCopy.add(fact);
                 touch(fact);
             }
         }
@@ -1309,11 +1366,12 @@ public final class IncrementalFixpointEngine<V, L> {
             return 0;
         }
         LOGGER.debug("New information, statement {}", statementIndex);
-        Deque<Fact<V, L>> queueCopy = new ArrayDeque<>(queue);
 
         while (!queue.isEmpty()) {
             countWork();
             Fact<V, L> fact = queue.removeFirst();
+            // STRONGFIRST: a fact whose pair holds another label by now says nothing new, and is not composed
+            if (STRONG_FIRST && !fact.label().equals(closure.label(fact.source(), fact.target()))) continue;
             if (LOGGER.isDebugEnabled()) LOGGER.debug("-- inference phase: process {}", fact.print(vertexPrinter));
             propagateForward(fact, queue, false, null);
             propagateBackward(fact, queue, false, null);
