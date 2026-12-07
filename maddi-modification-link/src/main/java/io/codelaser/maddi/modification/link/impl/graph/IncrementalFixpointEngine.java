@@ -414,6 +414,73 @@ public final class IncrementalFixpointEngine<V, L> {
         }
     }
 
+    /*
+     PATHCHECK (diagnostic): is the closure a function of the raw edges alone? For every vertex, its row is searched
+     over the raw edges: the label of a path is the fold of its edges' labels, the label of a pair the best over its
+     paths, a mirror is the reverse of the other direction. Compared with what the closure stores, per label.
+     */
+    private static final boolean PATH_CHECK = Gate.isSet("PATHCHECK");
+    public static final Map<String, Long> PATH_STATS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void checkPaths() {
+        Map<V, Map<V, L>> rows = new HashMap<>();
+        for (V a : graph.vertices()) {
+            Map<V, L> row = new HashMap<>();
+            Set<Fact<V, L>> seen = new HashSet<>();
+            Deque<Fact<V, L>> todo = new ArrayDeque<>();
+            for (Map.Entry<V, L> e : graph.successors(a)) {
+                if (a.equals(e.getKey())) continue;
+                Fact<V, L> f = new Fact<>(a, e.getKey(), e.getValue());
+                if (seen.add(f)) todo.add(f);
+            }
+            while (!todo.isEmpty()) {
+                Fact<V, L> f = todo.poll();
+                row.merge(f.target(), f.label(), best);
+                if (isImplicit(f.label())) continue;
+                for (Map.Entry<V, L> e : graph.successors(f.target())) {
+                    V c = e.getKey();
+                    if (c.equals(a) || isImplicit(e.getValue())) continue;
+                    L n = combine.apply(f.label(), e.getValue());
+                    if (!valid.test(n) || isImplicit(n) || !acceptForComposite.test(c)) continue;
+                    Fact<V, L> next = new Fact<>(a, c, n);
+                    if (!acceptComposite.test(next, f.target())) continue;
+                    if (seen.add(next)) todo.add(next);
+                }
+            }
+            rows.put(a, row);
+        }
+        Map<V, Map<V, L>> mirrored = new HashMap<>();
+        rows.forEach((a, row) -> row.forEach((b, l) -> {
+            mirrored.computeIfAbsent(a, _ -> new HashMap<>()).merge(b, l, best);
+            L r = reverse.apply(l);
+            if (!isImplicit(r) && valid.test(r) && acceptForComposite.test(a)) {
+                mirrored.computeIfAbsent(b, _ -> new HashMap<>()).merge(a, r, best);
+            }
+        }));
+        List<String> examples = new ArrayList<>();
+        PATH_STATS.merge("checks", 1L, Long::sum);
+        for (V a : graph.vertices()) {
+            Map<V, L> searched = mirrored.getOrDefault(a, Map.of());
+            Set<V> targets = new HashSet<>(searched.keySet());
+            closure.successors(a).forEach(e -> targets.add(e.getKey()));
+            for (V b : targets) {
+                L stored = closure.label(a, b);
+                L found = searched.get(b);
+                if (stored != null && isImplicit(stored)) stored = null;
+                if (found != null && isImplicit(found)) found = null;
+                if (stored == null && found == null) continue;
+                String kind = stored == null ? "extra " + found : found == null ? "missing " + stored
+                        : stored.equals(found) ? "same" : "differs " + stored + " searched " + found;
+                PATH_STATS.merge(kind, 1L, Long::sum);
+                if (!kind.equals("same") && examples.size() < 3) {
+                    examples.add(vertexPrinter.apply(a) + " -> " + vertexPrinter.apply(b) + ": " + kind
+                                 + (stored == null ? "" : "   " + witnessIndex.print(vertexPrinter, new Fact<>(a, b, stored))));
+                }
+            }
+        }
+        if (!examples.isEmpty()) System.out.println("PATHCHECK " + examples);
+    }
+
     private void checkReach() {
         computeReach();
         L down = reachDown;
@@ -505,6 +572,7 @@ public final class IncrementalFixpointEngine<V, L> {
         implicitCache.clear();
         implicitCacheVersion = closure.modCount();
         if (reachDown != null && !REACH_IMPLICIT) checkReach();
+        if (PATH_CHECK) checkPaths();
     }
 
     private boolean derivable(L label) {
