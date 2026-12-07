@@ -26,6 +26,17 @@ public class LinkNatureImpl implements LinkNature {
         return Set.copyOf(set);
     }
 
+    /*
+     MONOTABLE=raise (notes/alias-faces-design.md sections 20, 21): the least table above the written one in which
+     composition is monotone in the implication between natures: 'a . c' gives at least what 'a2 . c2' gives, for
+     every a2 that a implies and c2 that c implies.
+     Gate COMBOLABELS: a pair holds the combination of the natures it is given ('≻≈', '←≺') where the engine keeps
+     the best one by rank. A combination composes, reverses and joins member by member; it exists only inside
+     the engine, which shows the member of highest rank to its readers.
+     */
+    private static final boolean RAISE = MONO_TABLE.contains("raise");
+    public static final boolean COMBO_LABELS = Gate.isSet("COMBOLABELS");
+
     // rank is from least interesting to most interesting
 
 
@@ -84,14 +95,25 @@ public class LinkNatureImpl implements LinkNature {
     private final int rank;
     private final Set<MethodInfo> pass;
     private final int score;
+    // COMBOLABELS: the members of a combination as a set of ranks, 0 for a nature that is not one
+    private final int members;
 
     private LinkNatureImpl(String symbol, int rank, int score) {
         this(symbol, rank, score, Set.of());
     }
 
+    private LinkNatureImpl(String symbol, int rank, int score, int members) {
+        this.symbol = symbol;
+        this.rank = rank;
+        this.score = score;
+        this.pass = Set.of();
+        this.members = members;
+    }
+
     private LinkNatureImpl(String symbol, int rank, int score, Set<MethodInfo> pass) {
         this.symbol = symbol;
         this.rank = rank;
+        this.members = 0;
         // canonical, sorted iteration order: the callers hand in Set.of/Set.copyOf, whose iteration is
         // per-JVM SALTED (java.util.ImmutableCollections) — consumers walking the pass set would inherit
         // run-to-run nondeterminism (the composed-dogfood 24 ↔ 10 bistability)
@@ -126,6 +148,10 @@ public class LinkNatureImpl implements LinkNature {
     }
 
     private static final LinkNature[][] combinations = new LinkNature[N][N];
+    private static final int FIRST = 2; // the rank of the first nature that says something
+    private static final LinkNature[] BY_RANK = new LinkNature[N];
+    private static final int[] DIRECT = new int[N];
+    private static final int[] DOWN = new int[N];
     private static final LinkNature[] reverse = new LinkNature[N];
     private static final int[] hashCode = new int[N];
 
@@ -135,12 +161,131 @@ public class LinkNatureImpl implements LinkNature {
             int r1 = ln1.rank();
             if (r != ln1) reverse[r1] = r;
             for (LinkNature ln2 : linkNatures) {
-                LinkNature c = ((LinkNatureImpl) ln1).computeCombine(ln2);
-                LinkNature v = c == ln1 ? LN_THIS : c == ln2 ? LN_OTHER : c;
-                combinations[r1][ln2.rank()] = v;
+                combinations[r1][ln2.rank()] = ((LinkNatureImpl) ln1).computeCombine(ln2);
             }
             hashCode[r1] = Objects.hash(((LinkNatureImpl) ln1).symbol, r1);
+            BY_RANK[r1] = ln1;
         }
+        implies(IS_IDENTICAL_TO, IS_ASSIGNED_FROM, IS_ASSIGNED_TO);
+        implies(IS_ASSIGNED_FROM, SHARES_FIELDS);
+        implies(IS_ASSIGNED_TO, SHARES_FIELDS);
+        implies(IS_ELEMENT_OF, COULD_BE_ELEMENT_OF, IS_IN_OBJECT_GRAPH);
+        implies(CONTAINS_AS_MEMBER, COULD_CONTAIN_AS_MEMBER, OBJECT_GRAPH_CONTAINS);
+        implies(COULD_BE_ELEMENT_OF, IS_IN_OBJECT_GRAPH);
+        implies(COULD_CONTAIN_AS_MEMBER, OBJECT_GRAPH_CONTAINS);
+        implies(IS_FIELD_OF, IS_IN_OBJECT_GRAPH);
+        implies(CONTAINS_AS_FIELD, OBJECT_GRAPH_CONTAINS);
+        implies(IS_SUBSET_OF, SHARES_ELEMENTS, IS_IN_OBJECT_GRAPH);
+        implies(IS_SUPERSET_OF, SHARES_ELEMENTS, OBJECT_GRAPH_CONTAINS);
+        implies(SHARES_ELEMENTS, OBJECT_GRAPH_OVERLAPS);
+        implies(SHARES_FIELDS, OBJECT_GRAPH_OVERLAPS);
+        implies(IS_IN_OBJECT_GRAPH, OBJECT_GRAPH_OVERLAPS);
+        implies(OBJECT_GRAPH_CONTAINS, OBJECT_GRAPH_OVERLAPS);
+        for (int r = FIRST; r < N; r++) DOWN[r] = down(r, 0);
+        if (RAISE) {
+            LinkNature[][] raised = new LinkNature[N][N];
+            for (int a = FIRST; a < N; a++) {
+                for (int c = FIRST; c < N; c++) {
+                    int all = 0;
+                    for (int a2 = FIRST; a2 < N; a2++) {
+                        if ((DOWN[a] & 1 << a2) == 0) continue;
+                        for (int c2 = FIRST; c2 < N; c2++) {
+                            if ((DOWN[c] & 1 << c2) != 0) all |= downOf(combinations[a2][c2]);
+                        }
+                    }
+                    int top = reduce(all);
+                    if (Integer.bitCount(top) > 1) throw new IllegalStateException("MONOTABLE=raise: no single nature for "
+                            + BY_RANK[a] + " . " + BY_RANK[c]);
+                    raised[a][c] = top == 0 ? NONE : BY_RANK[Integer.numberOfTrailingZeros(top)];
+                }
+            }
+            for (int a = FIRST; a < N; a++) System.arraycopy(raised[a], FIRST, combinations[a], FIRST, N - FIRST);
+        }
+        for (LinkNature ln1 : linkNatures) {
+            for (LinkNature ln2 : linkNatures) {
+                LinkNature c = combinations[ln1.rank()][ln2.rank()];
+                combinations[ln1.rank()][ln2.rank()] = c == ln1 ? LN_THIS : c == ln2 ? LN_OTHER : c;
+            }
+        }
+    }
+
+    private static void implies(LinkNature a, LinkNature... weaker) {
+        for (LinkNature w : weaker) DIRECT[a.rank()] |= 1 << w.rank();
+    }
+
+    private static int down(int r, int seen) {
+        seen |= 1 << r;
+        for (int w = FIRST; w < N; w++) {
+            if ((DIRECT[r] & 1 << w) != 0 && (seen & 1 << w) == 0) seen = down(w, seen);
+        }
+        return seen;
+    }
+
+    private static int downOf(LinkNature ln) {
+        return ln.rank() < FIRST ? 0 : DOWN[ln.rank()];
+    }
+
+    // the natures of the set that no other nature of the set implies
+    private static int reduce(int set) {
+        int res = 0;
+        for (int r = FIRST; r < N; r++) {
+            if ((set & 1 << r) == 0) continue;
+            boolean implied = false;
+            for (int o = FIRST; o < N && !implied; o++) {
+                implied = o != r && (set & 1 << o) != 0 && (DOWN[o] & 1 << r) != 0;
+            }
+            if (!implied) res |= 1 << r;
+        }
+        return res;
+    }
+
+    private static final Map<Integer, LinkNature> COMBOS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** COMBOLABELS: every combination made, for the report. */
+    public static Collection<LinkNature> combinationsMade() {
+        return COMBOS.values();
+    }
+
+    private static LinkNature ofSet(int set) {
+        int reduced = reduce(set);
+        if (reduced == 0) return NONE;
+        if (Integer.bitCount(reduced) == 1) return BY_RANK[Integer.numberOfTrailingZeros(reduced)];
+        return COMBOS.computeIfAbsent(reduced, m -> {
+            StringBuilder sb = new StringBuilder();
+            int top = 31 - Integer.numberOfLeadingZeros(m);
+            for (int r = top; r >= FIRST; r--) if ((m & 1 << r) != 0) sb.append(BY_RANK[r]);
+            return new LinkNatureImpl(sb.toString(), top, BY_RANK[top].score(), m);
+        });
+    }
+
+    // the set of ranks of a nature that can be a member, -1 otherwise (X, ∅, an identity with exceptions)
+    private int set() {
+        if (members != 0) return members;
+        return rank < FIRST || !pass.isEmpty() ? -1 : 1 << rank;
+    }
+
+    /** COMBOLABELS: the combination of the two; equal to {@code a} exactly when {@code a} implies {@code b}. */
+    public static LinkNature join(LinkNature a, LinkNature b) {
+        if (a == b) return a;
+        int sa = ((LinkNatureImpl) a).set();
+        int sb = ((LinkNatureImpl) b).set();
+        if (sa < 0 || sb < 0) return a.best(b);
+        int reduced = reduce(sa | sb);
+        return reduced == sa ? a : reduced == sb ? b : ofSet(reduced);
+    }
+
+    /** COMBOLABELS: the members of a combination, strongest first; the nature itself when it is not one. */
+    public static List<LinkNature> split(LinkNature ln) {
+        int m = ((LinkNatureImpl) ln).members;
+        if (m == 0) return List.of(ln);
+        List<LinkNature> list = new ArrayList<>();
+        for (int r = N - 1; r >= FIRST; r--) if ((m & 1 << r) != 0) list.add(BY_RANK[r]);
+        return list;
+    }
+
+    /** COMBOLABELS: what a reader outside the engine sees, the member of highest rank. */
+    public static LinkNature outward(LinkNature ln) {
+        return ((LinkNatureImpl) ln).members == 0 ? ln : BY_RANK[ln.rank()];
     }
 
     @Override
@@ -153,6 +298,7 @@ public class LinkNatureImpl implements LinkNature {
     public int hashCode() {
         // pass is never null (constructors normalize to Set.of()); the precomputed array serves the
         // common empty-pass singletons, Objects.hash the rare ☷ variants
+        if (members != 0) return symbol.hashCode();
         if (pass.isEmpty()) return hashCode[rank];
         return Objects.hash(symbol, rank, pass);
     }
@@ -221,6 +367,11 @@ public class LinkNatureImpl implements LinkNature {
 
     @Override
     public LinkNature reverse() {
+        if (members != 0) {
+            int set = 0;
+            for (int r = FIRST; r < N; r++) if ((members & 1 << r) != 0) set |= 1 << BY_RANK[r].reverse().rank();
+            return ofSet(set);
+        }
         LinkNature r = reverse[rank];
         return r == null ? this : r;
     }
@@ -256,10 +407,24 @@ public class LinkNatureImpl implements LinkNature {
 
     @Override
     public LinkNature combine(LinkNature other) {
+        if (members != 0 || ((LinkNatureImpl) other).members != 0) {
+            if (other == EMPTY) return this;
+            if (this == EMPTY) return other;
+            int set = 0;
+            for (LinkNature a : split(this)) {
+                for (LinkNature b : split(other)) {
+                    int c = ((LinkNatureImpl) a.combine(b)).set();
+                    if (c > 0) set |= c;
+                }
+            }
+            return ofSet(set);
+        }
         if (this == other) return this;
         if (this == EMPTY) return other;
         if (other == EMPTY) return this;
         if (this == NONE || other == NONE) return NONE;
+        if (RAISE && this == IS_IDENTICAL_TO && other == IS_ASSIGNED_TO) return this;
+        if (RAISE && this == IS_ASSIGNED_FROM && other == IS_IDENTICAL_TO) return other;
         if (other == IS_IDENTICAL_TO) return this;
         if (this == IS_IDENTICAL_TO) return other;
         if (other.isIdenticalTo()) {

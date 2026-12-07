@@ -706,7 +706,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 new java.util.TreeMap<>(IncrementalFixpointEngine.PATH_SETS).forEach((k, v) ->
                         sb.append("LABELSET\t").append(v).append('\t').append(k).append('\t')
                                 .append(IncrementalFixpointEngine.PATH_SET_EXAMPLES.get(k)).append('\n'));
-                if (!IncrementalFixpointEngine.PATH_SETS.isEmpty()) {
+                LinkNatureImpl.combinationsMade().stream().map(String::valueOf).sorted()
+                        .forEach(c -> sb.append("LABELCOMBO\t").append(c).append('\n'));
+                if (!IncrementalFixpointEngine.PATH_SETS.isEmpty() || Gate.isSet("MONOTABLE")) {
                     // the composition table, to judge offline which labels of a set another one makes redundant
                     List<io.codelaser.maddi.modification.prepwork.variable.LinkNature> all = java.util.stream.Stream.of("∩", "≤", "≥", "≈", "≺", "≻", "~", "⊆", "⊇", "∈?",
                             "∋?", "∈", "∋", "↗", "↖", "≡", "←", "→").map(LinkNatureImpl::decode).toList();
@@ -998,7 +1000,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     : ln -> ln.valid() && ln != LinkNatureImpl.OBJECT_GRAPH_OVERLAPS
                             && ln != LinkNatureImpl.IS_IN_OBJECT_GRAPH && ln != LinkNatureImpl.OBJECT_GRAPH_CONTAINS;
             IncrementalFixpointEngine<Variable, LinkNature> engine = new IncrementalFixpointEngine<>(LinkNature::combine,
-                    LinkNature::best, valid, LinkNature::score, LinkNature::reverse,
+                    LinkNatureImpl.COMBO_LABELS ? LinkNatureImpl::join : LinkNature::best, valid, LinkNature::score,
+                    LinkNature::reverse,
                     LinkGraph::vertexPrinter, CanonicalVirtuals.VARIABLE_ORDER,
                     // composite facts must not TARGET a return variable (feature #9) nor an opaque someValue
                     // marker ('add[0] ∈ $_v' — a fresh unanalyzable value takes no derived content facts;
@@ -1036,6 +1039,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                      || fact.label() == LinkNatureImpl.IS_ASSIGNED_TO)));
             // CodeLaser/maddi-mod#92: '∩' is not derived and stored, but computed once per statement from the rest of
             // the closure (IncrementalFixpointEngine.refreshImplicit)
+            if (LinkNatureImpl.COMBO_LABELS) engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::outward);
             if (options.objectGraphLinks()) {
                 // the same filters as acceptComposite: a constant marker is never the middle of a composition, and
                 // under nullConstantReturns a null constant is an endpoint only of an assignment
