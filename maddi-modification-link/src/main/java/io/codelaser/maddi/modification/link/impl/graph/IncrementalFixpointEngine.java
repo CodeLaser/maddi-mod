@@ -1114,8 +1114,11 @@ public final class IncrementalFixpointEngine<V, L> {
                 touchImplicitPartners(vertices);
                 recordGhostRows(vertices);
             }
-            materializeWitnessOrphans(vertices);
+            if (split == null) materializeWitnessOrphans(vertices);
         }
+        // combination labels: what the survivors hold among themselves, before the removal
+        List<Fact<V, L>> survivorFacts = split == null ? null : closure.factStream()
+                .filter(f -> !vertices.contains(f.source()) && !vertices.contains(f.target())).toList();
         // dirty tracking: the removed vertices' knowledge vanishes, and surviving rows that lost a
         // fact to the column sweep changed content too
         List<Fact<V, L>> reachBefore = null;
@@ -1158,7 +1161,38 @@ public final class IncrementalFixpointEngine<V, L> {
                 reachPendingRaw.add(f);
             }
         }
+        if (survivorFacts != null && removed) keepSurvivorFacts(survivorFacts);
         return removed;
+    }
+
+    /*
+     Combination labels: a fact between two surviving vertices stays true when a vertex it was derived through goes
+     (see materializeWitnessOrphans). A witness covers a pair, not a member of its label, so it cannot tell which
+     members went through the removed vertices. Exact instead: the closure is recomputed from the raw edges that
+     are left, and what a surviving pair held and the recomputation does not give becomes a raw edge.
+     */
+    private void keepSurvivorFacts(List<Fact<V, L>> survivorFacts) {
+        rebuildFromRaw();
+        List<Fact<V, L>> lost = new ArrayList<>();
+        for (Fact<V, L> f : survivorFacts) {
+            L now = closure.label(f.source(), f.target());
+            if (now == null || !best.apply(now, f.label()).equals(now)) lost.add(f);
+        }
+        if (lost.isEmpty()) return;
+        lost.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
+                .thenComparing(f -> vertexPrinter.apply(f.target()))
+                .thenComparing(Fact::source, vertexComparator)
+                .thenComparing(Fact::target, vertexComparator));
+        List<Fact<V, L>> seeds = new ArrayList<>();
+        for (Fact<V, L> f : lost) {
+            L raw = graph.isKnown(f.source()) ? graph.edges(f.source()).get(f.target()) : null;
+            L joined = raw == null ? f.label() : best.apply(raw, f.label());
+            graph.addSymmetricEdge(f.source(), f.target(), joined, reverse.apply(joined));
+            if (PATH_EVER) ever(f.source(), f.target(), joined);
+            seeds.add(f);
+            seeds.add(new Fact<>(f.target(), f.source(), reverse.apply(f.label())));
+        }
+        incrementalUpdate(seeds, "mat");
     }
 
     /*
