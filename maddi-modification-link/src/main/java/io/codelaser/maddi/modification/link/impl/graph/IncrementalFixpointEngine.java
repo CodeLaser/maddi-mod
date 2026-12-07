@@ -1502,7 +1502,7 @@ public final class IncrementalFixpointEngine<V, L> {
             }
         }
         LOGGER.debug("End of update, statement {}", statementIndex);
-        assert consistencyCheckSucceeds();
+        assert rebuilding || consistencyCheckSucceeds();
         return newFacts;
     }
 
@@ -1828,8 +1828,16 @@ public final class IncrementalFixpointEngine<V, L> {
         List<Fact<V, L>> removed = closure.removeFacts(all, _ -> true);
         witnessIndex.removeFacts(all, removed);
         touched.addAll(all);
-        seeds.forEach((at, list) -> incrementalUpdate(list, at));
+        rebuilding = true; // the raw edges enter per statement, the closure holds them all only at the end
+        try {
+            seeds.forEach((at, list) -> incrementalUpdate(list, at));
+        } finally {
+            rebuilding = false;
+        }
+        assert consistencyCheckSucceeds();
     }
+
+    private boolean rebuilding;
 
     public Set<V> vertices() {
         return graph.vertices();
