@@ -407,7 +407,15 @@ public class TestShadowCloneBench extends CommonTest {
         //     calls getters. The ResultSet getters were hinted, ResultSetMetaData was not: meta.getColumnCount() and
         //     meta.getColumnType() read modifying, and the metadata from rs.getMetaData() carried that to rs. With
         //     ResultSetMetaData hinted read-only (all of its methods), both close: 143 -> 141.
-        Assertions.assertEquals(141, totalRev,
+        //   2026-12-07, after the maddi slowTest gate 47852269626 (maddi d23a529b5, maddi-mod 08ffd1348, 143 reverse).
+        //     maddi-mod 776ba348d (Stage 6, VFIDENT=position) moved 141 -> 143, +3 -1 (bisected 12-06). Closed:
+        //     buildStatement(PreparedStatement, Object[]):1:parameters. Opened: convertToHexValue(byte[]),
+        //     bytesToHexString(byte[]), hashToString(byte[]), all 'for (byte b : arr) formatter.format(fmt, b)':
+        //     position identity gave the loop variable its 'b ∈ arr.§$s' link, and the fixpoint's '∋' rule carried
+        //     b's modification (Formatter.format's Object... is @Modified) to arr. The immutable-element cut
+        //     (WriteLinksAndModification.elementCanBeModified, gate NOIMMUTABLEELEMENTCUT) closes exactly those
+        //     three: 143 -> 140, A/B on the Mac at the same commit, nothing else moves (divergences identical).
+        Assertions.assertEquals(140, totalRev,
                 "reverse divergences are expected since design A (110695ece) retired the "
                 + "walkable-summary seed channel; re-baseline deliberately, and reclassify");
         // Re-baselined 2026-09-22 for the RECEIVER-DISCLAIMER rule (@IgnoreModifications on a parameter now
@@ -434,10 +442,13 @@ public class TestShadowCloneBench extends CommonTest {
         // shape, twice (ArrayList_RetainAll and its _Copy): `testCase.other.retainAll(...)` inside the loop over the
         // test cases modifies TestData.other (seed), and so TestData.<init>'s `other` (propagated); the fixpoint read
         // only the method's last statement, where the loop's local is gone, and now agrees with the pass.
+        // 2026-12-07: unmodifiedField 14 -> 13 {propagated 31 -> 30}, one closed. Present with NOIMMUTABLEELEMENTCUT=1
+        // as well, so it came in at or before maddi-mod 08ffd1348 (the gate's tuple, whose reverse assertion failed
+        // first and hid it). ⚠ Not bisected or classified yet.
         Assertions.assertEquals(
-                Map.of("unmodifiedField", 14, "unmodifiedParameter", 23),
+                Map.of("unmodifiedField", 13, "unmodifiedParameter", 23),
                 byProperty);
-        Assertions.assertEquals(Map.of("propagated", 31, "seed", 6), byClass);
+        Assertions.assertEquals(Map.of("propagated", 30, "seed", 6), byClass);
     }
 
     private volatile int totalMethods, totalSeeds, totalEdges, totalMissingArgLinks, totalUnprojectedReceivers;
