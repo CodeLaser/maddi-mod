@@ -258,6 +258,7 @@ class WriteLinksAndModification {
     private static final boolean NO_CO_ELEMENT = Gate.isSet("NOCOELEMENT");
     private static final boolean NO_OBJECT_GRAPH_MOD = Gate.isSet("NOOBJECTGRAPHMOD");
     private static final boolean NO_TENTATIVE_ELEMENT_MOD = Gate.isSet("NOTENTATIVEELEMENTMOD");
+    private static final boolean NO_IMMUTABLE_ELEMENT_CUT = Gate.isSet("NOIMMUTABLEELEMENTCUT");
     private static final boolean NO_VIEW_ELEMENT_MOD = Gate.isSet("NOVIEWELEMENTMOD");
     private static final boolean NO_ITERATOR_STATE = Gate.isSet("NOITERATORSTATE");
     // gate NOMAPPEDELEMENT: an element mapped out of a container's elements does not lead back to it (#138)
@@ -1527,6 +1528,19 @@ class WriteLinksAndModification {
      variable of the element type: that object may be one of the primary's elements, which ∈ would say, had the two
      element fields matched.
      */
+    /*
+     An element of an immutable type cannot be modified, so the container it is an element of ('bytes.§$s ∋ b') is not
+     modified through it: 'for (byte b : bytes) formatter.format("%02x", b)' hands b to Formatter.format's Object...,
+     which is @Modified, and b reads modified, yet bytes is not. The reachability pass makes the same cut
+     (ShadowModificationPass.immutableVariable). Before position identity (VFIDENT=position, 776ba348d) the loop
+     variable of a for-each over an array had no '∈' link at all, which hid this. Gate NOIMMUTABLEELEMENTCUT.
+     */
+    private static boolean elementCanBeModified(Variable element) {
+        if (NO_IMMUTABLE_ELEMENT_CUT) return true;
+        ParameterizedType pt = element.parameterizedType();
+        return pt == null || !new AnalysisHelper().typeImmutable(pt).isImmutable();
+    }
+
     // #134: an element set whose elements can be modified at all: not a String[]'s, not an enum list's
     private static boolean mutableElements(Variable elementSet) {
         if (Util.isSlice(elementSet)) return true; // its type is the slice's, see Util.elementsMayOverlap
@@ -1859,15 +1873,16 @@ class WriteLinksAndModification {
                 if (ln == CONTAINS_AS_FIELD && (elementItselfModified(link.to(), toReal) || containsOwner(builder.primary(), toReal))
                     || ln == SHARES_FIELDS // see impl/TestInstanceOf,2
                     || ln == CONTAINS_AS_MEMBER && !structural && elementItselfModified(link.to(), toReal)
+                       && elementCanBeModified(toReal)
                     // CodeLaser/maddi-mod#152: '∋?', a tentative element ('lst.§$s ∋? e', e an element of a copy of
                     // lst's elements filled in a loop, 'ret.§$s ~ lst.§$s'): e may be one of lst's elements, so
                     // modifying it modifies lst deeply, as '∋' does. Gate NOTENTATIVEELEMENTMOD
                     || ln == COULD_CONTAIN_AS_MEMBER && !structural && !NO_TENTATIVE_ELEMENT_MOD
-                       && elementItselfModified(link.to(), toReal)
+                       && elementItselfModified(link.to(), toReal) && elementCanBeModified(toReal)
                     // #117: structurally too, when the element may be the object of an accessible field of the
                     // container's owner ('sequence.stats.§$s ∋ current', and St.first points to stats.get(0))
                     || ln == CONTAINS_AS_MEMBER && structural
-                       && elementItselfModified(link.to(), toReal)
+                       && elementItselfModified(link.to(), toReal) && elementCanBeModified(toReal)
                        && mayAliasAccessibleField(builder.primary(), link.from(), toReal)
                     // #112: 'x.map.§$$s[-2] ≥ e', e from inside the object graph of the field's hidden content (an
                     // element of a copy of one of its values): modifying it modifies x deeply, as ∋ does
