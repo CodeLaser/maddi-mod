@@ -620,3 +620,19 @@ decision that settles those 33 rows together. The 12 others are rows 1, 4, 5,
 | # | entry | gives | implied | deliberate? |
 |---|---|---|---|---|
 | 45 | `≻ . ←`, `→ . ≺` | nothing | `≥` (`≥ . ←`) | |
+
+## 21. Monotonicity as the criterion (Bart, 2026-12-07)
+
+The criterion for the rows of section 20: composition is monotone in the implication (`a` implies `a'` and `c`
+implies `c'` give `a . c` implies `a' . c'`). With labels closed under combination (a pair holds the combination
+of all it is given), a monotone composition has one least fixpoint, reached in any order; associativity is not
+needed for that. Two tables are monotone and nearest to today's:
+
+- raised (the least monotone table above today's): the 83 entries of section 20 change, each to the value in its
+  "implied" column; every result is a single label, no combination is needed in the table itself;
+- lowered (the greatest monotone table below today's): 53 entries change, among them `≤ . ≤`, `≈ . ≈`, `~ . ~`,
+  `∈? . ∈?`, `∩ . ∩` to nothing and `← . → = ≡` to `≈`. Transitivity goes: not a candidate.
+
+So monotonicity settles overlap (it composes) and all 45 rows, by raising. An entry kept at nothing on purpose
+(`→ . ≺`, row 45) is then a statement about the implication, not about the table: with `≺` implying `≤` and
+`→ . ≤ = ≤`, it cannot stay nothing; either it becomes `≤`, or `→ . ≤`, `→ . ∩` and `≈ . ≺` go too.
