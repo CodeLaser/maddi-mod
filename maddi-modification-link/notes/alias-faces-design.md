@@ -356,3 +356,31 @@ largest kinds outside the JVM of the algebra's own unit tests: `≈` only in the
 the closure (1,885), `≻` stored where the search finds `≺` (664). Not yet looked at one by one.
 
 So, up to these kinds, the stored closure with its witnesses is a cache of path queries over the raw edges.
+
+## 14. The pairs where closure and search differ (2026-12-07)
+
+`PATHCHECK` now names, for each differing pair, the witness of the stored fact (direct, materialised,
+composite), whether the pair has a raw edge, and which label is stronger. One of the four test JVMs runs the
+engine's own unit tests on synthetic graphs with other `best` functions; without it: 1,669,370 pairs, 99.38%
+the same, 10,393 different.
+
+| kind | pairs |
+|---|---|
+| only in the closure, composite witness, vertices connected | 6,726 |
+| only in the search | 1,255 |
+| other label, composite witness, the stored one stronger | 1,146 |
+| other label, direct witness and raw edge, the stored one stronger | 725 |
+| only in the closure, direct witness and raw edge | 398 |
+| other label, materialised, the stored one stronger | 105 |
+| other label, composite witness, the searched one stronger | 38 |
+
+**The largest kind, read through (4,511 of the 6,726: `≈` only in the closure).** The stored fact is
+`rv ≈ e.§<$$>` through `rv ≻ ret.§$` and `ret.§$ ≺ e.§<$$>`. The second rests on
+`ret.§$ ← rv.§$ ≺ rv → e.§<$$>.§$ ≺ e.§<$$>`: the path from `rv` goes down into its own field, comes back up
+through `rv`, and goes on. The search never passes through its start. The direct route, `rv → e.§<$$>.§$ ≺
+e.§<$$>`, is one the table refuses on purpose (`→ . ≺` gives nothing), so the stored `≈` exists only by the
+detour through the variable's own field.
+
+**Not yet read through.** The other kinds; among them stored facts with a direct witness of another label
+than the fact (`a ≺ b` witnessed by the raw edge `a ∩ b`), seen in tests with parent pointers, and pairs the
+search finds stronger than the closure (38).
