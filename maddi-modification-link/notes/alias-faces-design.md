@@ -343,3 +343,16 @@ by less than a quarter. For the ceiling that matters; for the clock the first th
   statement, and nothing charges it;
 - the consistency check walks all raw edges after every update, because the launcher runs with assertions on;
 - extraction is already lower with `OVERLAPONDEMAND` than without.
+
+## 13. Is the closure a function of the raw edges? (2026-12-07)
+
+Gate `PATHCHECK` (diagnostic). At every refresh, the row of every vertex is searched over the raw edges alone:
+the label of a path is the fold of its edges' labels, the label of a pair the best over its paths, the mirror
+the reverse of the other direction; `∩` left out. No witnesses, no stored composites.
+
+Over the link suite, 2,036,243 pairs: 1,996,794 the same (98.06%), 21,039 with another label, 15,217 only in
+the closure, 3,193 only in the search. In the test JVM that ran most of the suite: 99.83% of 1,548,845. The
+largest kinds outside the JVM of the algebra's own unit tests: `≈` only in the closure (4,658), `≺`/`≻` only in
+the closure (1,885), `≻` stored where the search finds `≺` (664). Not yet looked at one by one.
+
+So, up to these kinds, the stored closure with its witnesses is a cache of path queries over the raw edges.
