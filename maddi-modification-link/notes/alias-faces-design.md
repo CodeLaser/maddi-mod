@@ -660,6 +660,11 @@ Ratchets:
 
 6. `≡` stands above `←` and `→` on one pair, as the implication says, where rank put `←` first.
 
+7. `←` and `→` do not imply `≈` (section 24): two assignments into one variable are alternatives. `→ . ←`
+   stays empty. This amends 3.
+8. The join of two alternatives is the closure of the union of their edges, not the union of their closures
+   (section 24).
+
 Follows from 4 and stands unless ruled otherwise: `≡ . → = ≡` (from `← . → = ≡`), a variable assigned from one
 of two identical variables is identical to the other.
 

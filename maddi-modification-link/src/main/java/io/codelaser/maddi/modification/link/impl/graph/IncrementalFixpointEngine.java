@@ -953,7 +953,9 @@ public final class IncrementalFixpointEngine<V, L> {
         implicitCache.clear();
         touched.addAll(other.touched);
         touched.addAll(other.graph.vertices());
-        if (DIAG_JOIN) saturate();
+        // with combination labels the join is the closure of the union: a function of the edges, where the union
+        // of the closures depends on whether an edge came before or after the join (notes, section 24)
+        if (split != null || DIAG_JOIN) saturate();
     }
 
     // COMBODIAG=join: the union of two alternatives is closed again, every fact composed with every other
@@ -1506,7 +1508,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     private void propagateForward(Fact<V, L> fact, Deque<Fact<V, L>> queue, boolean optimize, Set<Fact<V, L>> history) {
         if (isImplicit(fact.label())) return;
-        Iterable<Map.Entry<V, L>> successors = ordered(optimize || DIAG_FULL
+        Iterable<Map.Entry<V, L>> successors = ordered(optimize || DIAG_FULL || split != null
                 ? closure.successors(fact.target())
                 : graph.successors(fact.target()));
         for (Map.Entry<V, L> edge : successors) {
@@ -1611,7 +1613,7 @@ public final class IncrementalFixpointEngine<V, L> {
     private static final boolean DIAG_FULL = COMBO_DIAG.equals("full") || COMBO_DIAG.equals("both") || DIAG_JOIN;
 
     private boolean doesNotCreateCycle(Fact<V, L> target, Witness<V, L> left, Witness<V, L> right) {
-        if (DIAG_CYCLE) return true;
+        if (DIAG_CYCLE || split != null) return true;
         return !left.support().contains(target) && !right.support().contains(target);
     }
 
@@ -1780,6 +1782,10 @@ public final class IncrementalFixpointEngine<V, L> {
         if (WORK_OPS) op = "recompute@" + statementIndex;
         if (TRACE) lt("recompute@" + statementIndex + " affected="
                       + affected.stream().map(vertexPrinter).sorted().collect(Collectors.joining(",")));
+        if (split != null) {
+            rebuildFromRaw();
+            return;
+        }
         // remove affected region
         Set<V> remove = new HashSet<>(affected);
         while (true) {
@@ -1800,6 +1806,29 @@ public final class IncrementalFixpointEngine<V, L> {
             }
         }
         incrementalUpdate(seeds, statementIndex);
+    }
+
+    /*
+     Combination labels: after a raw edge is weakened or replaced, the closure is the fixpoint of the raw edges as
+     they are now, computed from nothing. Exact, and not incremental: speed comes after (notes, section 22).
+     Every raw edge keeps the statement of its direct witness.
+     */
+    private void rebuildFromRaw() {
+        Map<String, List<Fact<V, L>>> seeds = new java.util.TreeMap<>();
+        Set<V> all = new HashSet<>(graph.vertices());
+        for (V u : all) {
+            for (var edge : graph.successors(u)) {
+                if (u.equals(edge.getKey())) continue;
+                Fact<V, L> f = new Fact<>(u, edge.getKey(), edge.getValue());
+                String at = witnessIndex.get(f) instanceof Witness.DirectWitness<V, L> dw ? dw.statementIndex() : "mat";
+                seeds.computeIfAbsent(at, _ -> new ArrayList<>()).add(f);
+            }
+        }
+        all.addAll(closure.sources());
+        List<Fact<V, L>> removed = closure.removeFacts(all, _ -> true);
+        witnessIndex.removeFacts(all, removed);
+        touched.addAll(all);
+        seeds.forEach((at, list) -> incrementalUpdate(list, at));
     }
 
     public Set<V> vertices() {

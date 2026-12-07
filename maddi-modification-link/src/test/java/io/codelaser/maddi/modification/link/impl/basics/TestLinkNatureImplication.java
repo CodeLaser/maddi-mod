@@ -14,7 +14,7 @@ import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 /*
  Ratchet, by implication where TestLinkNatureMonotone reports by rank (notes/alias-faces-design.md sections 20-22): composition is monotone in the implication between
  natures when 'a . c' gives at least what 'a2 . c2' gives, for every a2 that a implies and c2 that c implies.
- A monotone composition is what gives the closure one fixpoint, reached in any order. The written table has 83
+ A monotone composition is what gives the closure one fixpoint, reached in any order. The written table has 82
  entries that give less; the number may only go down. Under MONOTABLE=raise there are none.
  */
 public class TestLinkNatureImplication {
@@ -50,7 +50,7 @@ public class TestLinkNatureImplication {
     public void test() {
         List<String> less = entriesThatGiveLess();
         String raise = System.getenv("MONOTABLE");
-        int expected = raise != null && List.of(raise.split(",")).contains("raise") ? 0 : 83;
+        int expected = raise != null && List.of(raise.split(",")).contains("raise") ? 0 : 82;
         assertEquals(expected, less.size(), String.join("\n", less));
     }
 

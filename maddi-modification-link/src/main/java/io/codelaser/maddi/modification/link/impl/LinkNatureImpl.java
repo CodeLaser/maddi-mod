@@ -167,12 +167,8 @@ public class LinkNatureImpl implements LinkNature {
             BY_RANK[r1] = ln1;
         }
         direct(IS_IDENTICAL_TO, IS_ASSIGNED_FROM, IS_ASSIGNED_TO);
-        // MONOTABLE=alt: an assignment does not imply shared fields. Two assignments into one variable are
-        // alternatives ('n ← a' before a loop, 'n ← b' in it), and with the implication 'a → n ← b' makes 'a ≈ b'
-        if (!MONO_TABLE.contains("alt")) {
-            direct(IS_ASSIGNED_FROM, SHARES_FIELDS);
-            direct(IS_ASSIGNED_TO, SHARES_FIELDS);
-        }
+        // an assignment does not imply shared fields: two assignments into one variable are alternatives
+        // ('n ← a' before a loop, 'n ← b' in it), and with the implication 'a → n ← b' would make 'a ≈ b'
         direct(IS_ELEMENT_OF, COULD_BE_ELEMENT_OF, IS_IN_OBJECT_GRAPH);
         direct(CONTAINS_AS_MEMBER, COULD_CONTAIN_AS_MEMBER, OBJECT_GRAPH_CONTAINS);
         direct(COULD_BE_ELEMENT_OF, IS_IN_OBJECT_GRAPH);
