@@ -1017,3 +1017,26 @@ deferring them saves nothing (20,082 is the 13,028 renames plus the joins and we
 drop, 268 s against 236 s, because 7 more methods now run to their end instead of stopping at the ceiling;
 the work of the methods that finished goes from 366M to 387M. 37 verdict lines differ from the eager run; that
 they all belong to the methods that now finish is expected, and not checked.
+
+**Three further attempts** on the recomputation after a rename, each measured on the suite's digests and on
+langchain4j:
+
+- *Keep the closure of the vertices that stay, and enter the renamed edges as new ones* (`INCRRENAME`, commit
+  `f5782412e`, removed in `0bf13de7e`). The renames cost 34M instead of some 300M, and it is not exact: a path
+  that went through a renamed vertex and through its new name loses the part between the two, and the pair
+  keeps a label the renamed raw edges no longer give. `PATHCHECK=strict` found 3 such pairs in
+  `TestChainedReassignment`, 78 digests differed. This is why a rename is no monotone step.
+- *Recompute only the vertices connected, by raw edges in either direction, to a renamed or weakened one*
+  (`0bf13de7e`, on; gate `WHOLEEXACT`). Exact: digests identical, no verdict line of langchain4j changes. Of
+  19,900 recomputations 5,800 cover a part only, and the work goes from 517M to 488M: most graphs are one
+  connected piece.
+- *All raw edges at once instead of statement by statement* (`REBUILDBATCH`, reverted in `d480d5185`): more work,
+  565M against 495M, and two methods of `TestSimpleSharedVariable` throw.
+
+**What the collapse is worth.** langchain4j with the gates and without the collapse (`NOSV`): 559 s, 21 methods
+at the ceiling, 2,240M link work in the methods that finish, 181 verdict lines away from today's engine;
+with the collapse 265 s, 2 methods, 354M; today's engine 92 s, none, 94M. The collapse is a speedup of a factor
+of 6 in work also when each rename is paid in full, so it is to come back (decision 10), and the cost that
+remains is the rename: some 300M of the 575M the exact steps take. An exact rename cheaper than a recomputation
+needs to know which pairs were derived through both a renamed vertex and its new name; the closure does not
+record that today.
