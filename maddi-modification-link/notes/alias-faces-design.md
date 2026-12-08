@@ -871,3 +871,21 @@ Reversing one of the two only (`EDGEORDER=links`, `=mirrors`, commit `c0f3a5d0c`
 | the statement's own links | 82 | 37 | 89 |
 | the mirrors of an expansion round | 54 | 7 | 86 |
 | both | 119 | 41 | 89 |
+
+Two runs in the usual order give the same digest for every statement: the differences are the order's.
+
+**First cause, removed.** What a surviving pair held when a vertex goes was made a raw edge in both directions.
+The closure is not symmetric (no composite targets a return variable), so a derived `return m ≻ x` kept this way
+gave a raw `x ≺ return m`, in the order where the pair had been derived through the vertex that went and not in
+the other (`twoPaths` of `TestChainedReassignment`). It is now a raw edge in its own direction only
+(`LabeledGraph.addOneWayEdge`); a statement's edge joins each direction with what that direction holds.
+
+After it, commit `1c0c6d0e0`+1, against the usual order (86 tests failing):
+
+| reversed | statements that differ | methods | tests failing |
+|---|---|---|---|
+| the statement's own links | 78 | 36 | 90 |
+| the mirrors of an expansion round | 28 | 5 | 86 |
+
+Left for the mirrors: `removeLast`, `removeDeepChain`, `buildValueSelector`, `shiftRight`, `fa`. For the links
+the suspects are the groups of shared variables, whose representative follows the order of arrival.
