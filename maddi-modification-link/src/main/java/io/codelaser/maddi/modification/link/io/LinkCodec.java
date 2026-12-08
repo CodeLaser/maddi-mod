@@ -486,11 +486,13 @@ public class LinkCodec {
                 }
             }
             if (info instanceof FieldInfo fi && Util.virtual(fi)) {
-                String s = "V" + fi.name();
-                if (CanonicalVirtuals.COMPONENT_WRITTEN_CHECK && CanonicalVirtuals.component(runtime, fi) >= 0) {
-                    // its position is not written: read back, it is a field without one
+                // the component of its container it stands for under another name, when it does: name and type
+                // do not say it ('§KV.§$' for '§k' and for '§v')
+                int component = CanonicalVirtuals.component(runtime, fi);
+                String s = "V" + fi.name() + (component < 0 ? "" : COMPONENT_MARK + component);
+                if (CanonicalVirtuals.COMPONENT_WRITTEN_CHECK && component >= 0) {
                     System.out.println("COMPONENTWRITTEN\t" + fi.owner().simpleName() + "." + fi.name() + "\t"
-                                       + CanonicalVirtuals.component(runtime, fi));
+                                       + component);
                 }
                 // the type parameter whose content it holds, when its type does not say it
                 // (one), or those of a container's components (several)
@@ -512,6 +514,9 @@ public class LinkCodec {
             // method/field/parameter the base needs the owning type's TypeAndSorted, which is info.typeInfo().
             return super.encodeInfoOutOfContextStream(context, new TypeAndSorted(info.typeInfo()), info);
         }
+
+        // after a virtual field's name, before the index of the component it stands for; no name holds it
+        private static final char COMPONENT_MARK = '#';
 
         private @NotNull Stream<EncodedValue> streamSyntheticFieldDetails(Context context, FieldInfo fi, String s) {
             Stream<EncodedValue> pre = encodeInfoOutOfContextStream(context,
@@ -641,6 +646,14 @@ public class LinkCodec {
                 for (int i = pos + 2; i < list.size(); i++) {
                     TypeParameter tp = decodeType(context, list.get(i)).typeParameter();
                     if (tp != null) slot.add(tp);
+                }
+                int mark = 'V' == type ? name.lastIndexOf(COMPONENT_MARK) : -1;
+                if (mark >= 0) {
+                    // written with the component it stands for
+                    String bare = name.substring(0, mark);
+                    int component = Integer.parseInt(name.substring(mark + 1));
+                    return new DR(CanonicalVirtuals.decodedComponentField(runtime, owner, bare, fieldType, component,
+                            () -> VirtualFieldComputer.newFieldKeepName(runtime, bare, fieldType, owner)), typeAndSorted);
                 }
                 // a container's field is the container's own, now that the container is one object per name
                 FieldInfo own = 'V' == type && Util.isContainerType(owner) ? owner.fields().stream()

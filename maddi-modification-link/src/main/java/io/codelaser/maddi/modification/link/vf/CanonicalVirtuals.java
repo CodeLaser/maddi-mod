@@ -669,6 +669,15 @@ public final class CanonicalVirtuals {
         return field(table(runtime), 'C', owner, name, type, slot, make);
     }
 
+    /**
+     * A virtual field decoded with the component of its owner, a container, that it stands for
+     * ({@link #component}), as it was written: name and type do not say it.
+     */
+    public static FieldInfo decodedComponentField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
+                                                  int component, Supplier<FieldInfo> make) {
+        return fieldAt(table(runtime), 'C', owner, name, type, null, isContainerType(owner) ? component : null, make);
+    }
+
     /** as {@link #decodedField}, with what {@link #slots} gave when the field was written */
     public static FieldInfo decodedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                                          List<TypeParameter> slots, Supplier<FieldInfo> make) {
@@ -766,6 +775,12 @@ public final class CanonicalVirtuals {
         // the type parameter whose content it holds is part of what it is: one name and type (a String '§$') can hold
         // P's content and R's, two objects
         Integer index = source instanceof FieldInfo s && isContainerType(owner) ? sourceIndex(t, s, owner) : null;
+        return fieldAt(t, kind, owner, name, type, source, index, make);
+    }
+
+    // 'index': the component of the container 'owner' the field stands for, null for none
+    private static FieldInfo fieldAt(Table t, char kind, TypeInfo owner, String name, ParameterizedType type,
+                                     Object source, Integer index, Supplier<FieldInfo> make) {
         if (COMPONENT_NO_TWIN && index != null && index < owner.fields().size()) {
             FieldInfo component = owner.fields().get(index);
             if (component.name().equals(name)
