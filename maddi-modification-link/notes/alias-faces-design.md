@@ -863,3 +863,11 @@ So the engine gives one closure for one set of raw edges, and the raw edges are 
 the smallest case looked at (`find` of `TestRecursiveResult`, statement 1) the reversed order has a vertex
 `$__sv_first` the usual order lacks, and raw edges carrying members that were derived (`→≻≺≈` against `→`):
 a group of shared variables that forms in one order only, and derived pairs made raw when a vertex goes.
+
+Reversing one of the two only (`EDGEORDER=links`, `=mirrors`, commit `c0f3a5d0c`+1), against the usual order:
+
+| reversed | statements that differ | methods | tests failing |
+|---|---|---|---|
+| the statement's own links | 82 | 37 | 89 |
+| the mirrors of an expansion round | 54 | 7 | 86 |
+| both | 119 | 41 | 89 |
