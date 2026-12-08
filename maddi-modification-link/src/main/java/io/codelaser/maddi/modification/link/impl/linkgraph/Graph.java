@@ -1618,6 +1618,18 @@ public class Graph {
                 .sorted(Comparator.comparing(Variable::fullyQualifiedName).thenComparing(CanonicalVirtuals.TIE_BREAK))
                 .map(v -> new AbstractMap.SimpleEntry<>(v, engine.edges(v)))
                 .toList();
+        if (io.codelaser.maddi.modification.link.impl.LinkNatureImpl.COMBO_LABELS) {
+            // a rename of the vertices, see IncrementalFixpointEngine.renameVertices
+            Map<Variable, Variable> rename = new LinkedHashMap<>();
+            for (var entry : forwardLinksList) {
+                VariableTranslationMap vtm = new VariableTranslationMap(runtime);
+                vtm.put(variable, sharedVariable);
+                rename.put(entry.getKey(), vtm.translateVariableRecursively(entry.getKey()));
+            }
+            engine.renameVertices(rename, statementIndex);
+            engine.addVertex(sharedVariable);
+            return;
+        }
         engine.removeVertices(variablesInGraph);
         engine.addVertex(sharedVariable);
         for (Map.Entry<Variable, Iterable<Map.Entry<Variable, LinkNature>>> forwardLinks : forwardLinksList) {

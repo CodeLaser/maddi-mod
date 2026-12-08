@@ -1139,6 +1139,44 @@ public final class IncrementalFixpointEngine<V, L> {
         for (V d : dead) touched.addAll(implicitSuccessors(d).keySet());
     }
 
+    /*
+     Combination labels: vertices take another name (variables collapse into their shared variable). The raw edges
+     are renamed, each direction by itself and joined where two meet, and the closure is the fixpoint of the result.
+     Nothing goes, so nothing has to be kept: a rename and an added edge commute, where removing the member and
+     adding its strongest labels again did not. Not seen by the tap.
+     */
+    public void renameVertices(Map<V, V> rename, String statementIndex) {
+        assert split != null;
+        List<Fact<V, L>> moved = new ArrayList<>();
+        for (V v : List.copyOf(graph.vertices())) {
+            for (Map.Entry<V, L> e : graph.successors(v)) {
+                if (!rename.containsKey(v) && !rename.containsKey(e.getKey())) continue;
+                V a = rename.getOrDefault(v, v);
+                V b = rename.getOrDefault(e.getKey(), e.getKey());
+                if (!a.equals(b)) moved.add(new Fact<>(a, b, e.getValue()));
+            }
+        }
+        moved.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
+                .thenComparing(f -> vertexPrinter.apply(f.target()))
+                .thenComparing(Fact::source, vertexComparator)
+                .thenComparing(Fact::target, vertexComparator)
+                .thenComparing(f -> String.valueOf(f.label())));
+        Set<V> old = new HashSet<>(rename.keySet());
+        old.removeIf(v -> v.equals(rename.get(v)));
+        touched.addAll(closure.removeVertices(old));
+        touched.addAll(old);
+        graph.removeVertices(old);
+        for (V target : rename.values()) graph.addVertex(target);
+        for (Fact<V, L> f : moved) {
+            L now = graph.edges(f.source()).get(f.target());
+            graph.addOneWayEdge(f.source(), f.target(), now == null ? f.label() : best.apply(now, f.label()));
+            if (PATH_EVER) ever(f.source(), f.target(), f.label());
+            if (now == null) witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, statementIndex));
+        }
+        reachVersion = -1;
+        rebuildFromRaw();
+    }
+
     public boolean removeVertices(Set<V> vertices) {
         if (tap != null) tap.removeVertices(vertices);
         if (WORK_OPS) op = "removeVertices";
