@@ -794,3 +794,45 @@ alternative, `≡` implying neither `←` nor `→` and staying the unit of comp
 With the ceiling on, both variants have the same nine methods at the ceiling and 75 verdict lines that differ.
 So the spreading identity is part of the growth, not all of it: the fixpoint of this graph is larger than what
 the engine stores today, and the recomputation from the raw edges, exact by choice, is too slow for it.
+
+## 28. `← . → = ≗`: may be the same object (a measurement, `MONOTABLE=raise,same`)
+
+Bart, 2026-12-08: explore a lower "may be assigned" label for the composition of the two assignments. In the
+code `≡` is still declared as "real equivalence, used for §m mutation links", but it is made between ordinary
+variables by the table (`← . → = ≡`), by the co-recipient rule of the shared variables (`NOSIBEQ` opts out), and
+by field mirroring of both.
+
+The gate adds `≗`, its own reverse, implied by `←` and by `→` (so by `≡`), and changes these entries:
+
+| | written | with `≗` |
+|---|---|---|
+| `← . →` | `≡` | `≗` |
+| `≡ . →`, `← . ≡` | `→`, `←` (raised: `≡`) | `→`, `←`: `≡` is the unit, and monotone, as `→` implies `≗` |
+| `≗ . →`, `← . ≗` | | `≗` |
+| `≗ . ≗`, `→ . ≗`, `≗ . ←` | | nothing, as `→ . ←` |
+| `≗ . R`, `R . ≗`, R a content nature | | R, as an assignment passes it; `≗ . ≺ = ≤`, `≻ . ≗ = ≥` |
+
+`≗` is not mirrored onto fields, and is refused between a variable and its own field path, as `←` is.
+`TestLinkNatureImplication` has no entry that gives less. The raised table with `≗` is kept in the scratchpad
+only; `operator.adoc` is the written table.
+
+**An order dependence it exposed, in both tables.** A label is kept reduced by implication, so `←` absorbs `≗`,
+and the filters were asked about a label's members only. `←` refused (own field path) took the `≗` with it, or
+not, by order of arrival: 198 pairs of the link suite. `restrict` now asks the filters about all a label says,
+its members and what they imply (`LinkNatureImpl.implied`).
+
+Link suite, commit `df7f54c20`, `PATHCHECK=fix`: raise 1,902,164 pairs, 0 different, 86 expectations fail;
+raise,same 1,877,938 pairs, 0 different, the same 86 and `TestLinkNatureAlgebra`, which does not know the label.
+
+langchain4j, `fromMap` at statement 6.6.3 (commit `6a2b89b27`, before the `restrict` change):
+
+| | vertices | facts in closure | with the ceiling |
+|---|---|---|---|
+| today | 192 | 16,622 | 99 s, 0 methods at the ceiling |
+| raise | 310 | 73,725 | 126 s, 9 |
+| raise,unit | 246 | 42,947 | 145 s, 9 |
+| raise,same | 229 | 36,169 | 240 s, 10 |
+
+None of the three finishes `fromMap` without the ceiling in 25 minutes. `≗` halves the closure of the raised
+table and settles the algebra; the volume that is left is the fixpoint itself, which is denser than what the
+engine stores today, and the recomputation from the raw edges.
