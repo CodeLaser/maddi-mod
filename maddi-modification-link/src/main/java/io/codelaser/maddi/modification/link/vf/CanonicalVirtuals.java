@@ -765,7 +765,15 @@ public final class CanonicalVirtuals {
         Object key = new SlottedKey(new UnifiedFieldKey(new Id(owner), name, typeId(t, type, true), type),
                 typeParameterSlot(t, owner, name, type, source));
         FieldInfo r = t.get(key, () -> equalityFieldKey(t, owner, name, type, source), make);
-        if (index != null && r != source) t.componentIndex.putIfAbsent(new Id(r), index);
+        if (index != null && r != source) {
+            Integer before = t.componentIndex.putIfAbsent(new Id(r), index);
+            // COMPONENTINDEXCHECK: one field object remembered for two positions; the first to arrive stays
+            if (COMPONENT_INDEX_CHECK && before != null && !before.equals(index)) {
+                System.out.println("COMPONENTINDEX\t" + r.owner().simpleName() + "." + r.name() + "\thas " + before
+                                   + "\tnow " + index + "\tfrom " + ((FieldInfo) source).owner().simpleName() + "."
+                                   + ((FieldInfo) source).name() + "\ton " + owner.simpleName());
+            }
+        }
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
         return r;
     }
@@ -800,6 +808,8 @@ public final class CanonicalVirtuals {
      second variable for the position ('$__rv5.§<$$>.§k' next to '$__rv5.§<$$>.§$'), and what became of it when it
      was re-owned depended on which of the container objects held it. Gate COMPONENTTWIN restores that.
      */
+    private static final boolean COMPONENT_INDEX_CHECK =
+            io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTINDEXCHECK");
     private static final boolean COMPONENT_NO_TWIN = !io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTTWIN");
 
     // the index of the component a translation's source stands for, on a container of the position of 'owner'
