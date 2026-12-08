@@ -195,8 +195,18 @@ public final class CanonicalVirtuals {
      number, 0 for none: P's and R's content on one owner are two positions, whatever they are bound to) and its shape
      (equalityTypeId). The modification of an array of a type parameter ('§mT') keeps its name: it is not '§m'.
      */
-    private record PositionFieldKey(int owner, char slot, String name, int tp, int typeId) {
+    private record PositionFieldKey(int owner, char slot, String name, int tp, int typeId, int component) {
     }
+
+    /*
+     'component': for a field made on a container from one of its components, under another name, the index of that
+     component, else -1. The translation of '§k' and of '§v' of a '§KV' to a call whose K and V are both '$' gives two
+     fields '§KV.§$', of one shape: without the index they were equal, at two positions, and which of them a map of
+     variables answered with followed the order of arrival (notes/alias-faces-design.md section 30; Bart,
+     2026-12-08: the position tells them apart, the name is for tests and decoration). Gate NOCOMPONENTIDENTITY.
+     */
+    private static final boolean COMPONENT_IDENTITY =
+            !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOCOMPONENTIDENTITY");
 
     /*
      The key a container is compared by: its layout, the shapes of its components. A component's index is its position:
@@ -301,8 +311,9 @@ public final class CanonicalVirtuals {
                         sb.append("[]".repeat(arrays));
                         yield sb.toString();
                     }
-                    case PositionFieldKey(int owner, char slot, String name, int tp, int typeId) ->
+                    case PositionFieldKey(int owner, char slot, String name, int tp, int typeId, int component) ->
                             token(owner, visiting) + "." + slot + (name == null ? "" : name)
+                            + (component < 0 ? "" : "#" + component)
                             + (tp == 0 ? "" : "@" + token(tp, visiting)) + ":" + token(typeId, visiting);
                     case PositionContainerKey(List<Integer> typeIds) -> {
                         StringBuilder sb = new StringBuilder("{");
@@ -413,7 +424,7 @@ public final class CanonicalVirtuals {
         private void givePositionIdentity(Object made, int id, String token, Object eq) {
             if (made instanceof FieldInfo fi) {
                 if (fi.identity() == null) {
-                    String name = eq instanceof PositionFieldKey(int owner, char slot, String own, int tp, int typeId)
+                    String name = eq instanceof PositionFieldKey(int owner, char slot, String own, int tp, int typeId, int component)
                             ? switch (slot) {
                         case 'H' -> VirtualFieldComputer.VF_CHAR + contentName(tp, typeId, fi.owner());
                         default -> own;
@@ -762,9 +773,11 @@ public final class CanonicalVirtuals {
                 return component;
             }
         }
-        Object key = new SlottedKey(new UnifiedFieldKey(new Id(owner), name, typeId(t, type, true), type),
+        Object slotted = new SlottedKey(new UnifiedFieldKey(new Id(owner), name, typeId(t, type, true), type),
                 typeParameterSlot(t, owner, name, type, source));
-        FieldInfo r = t.get(key, () -> equalityFieldKey(t, owner, name, type, source), make);
+        // one object per component it stands for: K and V both a String give one name and one type at two positions
+        Object key = COMPONENT_IDENTITY && index != null ? new ComponentKey(slotted, index) : slotted;
+        FieldInfo r = t.get(key, () -> equalityFieldKey(t, owner, name, type, source, index), make);
         if (index != null && r != source) {
             Integer before = t.componentIndex.putIfAbsent(new Id(r), index);
             // COMPONENTINDEXCHECK: one field object remembered for two positions; the first to arrive stays
@@ -864,9 +877,15 @@ public final class CanonicalVirtuals {
 
     private static Object equalityFieldKey(Table t, TypeInfo owner, String name, ParameterizedType type,
                                            Object source) {
+        return equalityFieldKey(t, owner, name, type, source, null);
+    }
+
+    private static Object equalityFieldKey(Table t, TypeInfo owner, String name, ParameterizedType type,
+                                           Object source, Integer component) {
         char slot = owner.isSynthetic() ? 'N' : isModification(name, type) ? 'M' : 'H';
         int tp = slot != 'H' ? 0 : typeParameterSlot(t, owner, name, type, source);
-        return new PositionFieldKey(ownerId(t, owner), slot, slot == 'H' ? null : name, tp, equalityTypeId(t, type));
+        return new PositionFieldKey(ownerId(t, owner), slot, slot == 'H' ? null : name, tp, equalityTypeId(t, type),
+                COMPONENT_IDENTITY && slot == 'N' && component != null ? component : -1);
     }
 
     /*
@@ -883,6 +902,9 @@ public final class CanonicalVirtuals {
     }
 
     private record SlottedKey(Object key, int tp) {
+    }
+
+    private record ComponentKey(Object key, int component) {
     }
 
     private static TypeInfo enclosing(TypeInfo typeInfo) {
