@@ -433,7 +433,10 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     private static final boolean PATH_MULTI = PATH_EVER || "multi".equals(Gate.get("PATHCHECK"));
-    private static final boolean PATH_FIXPOINT = PATH_MULTI || "fix".equals(Gate.get("PATHCHECK"));
+    // PATHCHECK=strict: as 'fix', and a pair of a method's graph that differs from the fixpoint is an error (the
+    // ratchet of notes/alias-faces-design.md section 22, meant for COMBOLABELS)
+    private static final boolean PATH_STRICT = "strict".equals(Gate.get("PATHCHECK"));
+    private static final boolean PATH_FIXPOINT = PATH_MULTI || PATH_STRICT || "fix".equals(Gate.get("PATHCHECK"));
     public static final Map<String, Long> PATH_STATS = new java.util.concurrent.ConcurrentHashMap<>();
 
     private Map<V, Map<V, L>> pathSearchRows() {
@@ -634,6 +637,10 @@ public final class IncrementalFixpointEngine<V, L> {
                 // 'unit:' for a check outside the link computer's methods: the engine's own tests, with other labels
                 boolean inMethod = PATH_CONTEXT != null && !"?".equals(PATH_CONTEXT.get());
                 PATH_STATS.merge(inMethod ? kind : "unit: " + kind, 1L, Long::sum);
+                if (PATH_STRICT && inMethod && !kind.equals("same")) {
+                    throw new AssertionError("The closure is not the fixpoint of its raw edges in " + PATH_CONTEXT.get()
+                                             + ": " + vertexPrinter.apply(a) + " -> " + vertexPrinter.apply(b) + ", " + kind);
+                }
             }
         }
     }
