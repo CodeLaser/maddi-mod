@@ -212,3 +212,552 @@ closed-core methods under the ceiling.
 - Does anything read a local alias's field that no statement names, other than through a summary endpoint?
 - The rule moves work from the graph to the extraction of endpoints. For a method with many returned aliases
   that could cost more than it saves; the census should count those too.
+
+## 9. Progress on section 5 (2026-12-07)
+
+**Readers.** Within a statement, `∩` between two real variables is read only by the modification cascade
+(`WriteLinksAndModification.holderElementModified`, `verdictAndFlips`), about the variables modified in that
+statement. `ShadowModificationPass` and `LinkToField` read `∩` with a hidden-content end, and `≤`/`≥`.
+
+**Gate `OVERLAPONDEMAND`** (off by default): a `∩` link between two real variables is written only for the
+variables modified in the statement, and in full at the last statement. `WORKOPS` counts what the extraction
+writes per label. On the closed-core method, base, 2.17M links are written before the ceiling: 50% `∩` between
+real variables, 19% `∩` with one hidden-content end, 14% `≤`/`≥`. With the gate the extraction share of the
+tripped attempt falls from 72% to 41%; the method still trips on graph work.
+
+**The stored facts.** Of the 77,293 stored facts of the completed method (arm D), 41,163 are `≤`/`≥` (53%), and
+42,900 of all stored facts (55%) are materialised: kept as raw edges when a variable left its scope.
+
+**Gate `REACHCHECK`** (diagnostic): `≥` computed from the raw `≥` edges and the stored facts of the other
+labels (creation where two facts compose into `≥` through a middle, growth along every fact that keeps `≥`, to
+the right and to the left, and along itself), compared at every refresh with what the closure stores. Composing
+with `≤`/`≥` gives only `≤`, `≥` or `∩`, so leaving their composites out of the derivation changes no fact of
+another label. Over the link suite: 28,279 checks, 396,373 stored pairs, 57 missing, 58 extra. The missing ones
+seen are composites whose support was rewritten afterwards (`⊇` flipped to `~` by a modification); the extra
+ones meet a filter of `acceptComposite` on another path than the engine took (a constant marker as target, a
+variable and its own field).
+
+**Next.** Make `≤`/`≥` implicit as maddi-mod#92 made `∩`: no composites derived or stored, the rows computed
+per closure version; a variable that leaves its scope stays as a hidden vertex of that computation instead of
+being materialised pair by pair; `ImplicitOverlap` reads the computed rows. Then the 115 differing pairs, one
+kind at a time.
+
+## 10. `≤`/`≥` implicit as all pairs: measured, and not the way (2026-12-07)
+
+Gate `REACHIMPLICIT` (off by default). Composites of `≤`/`≥` are not derived or stored; the pairs are computed
+from the raw edges of the label and the stored facts of the other labels, read through `implicitSuccessors`,
+and a pair that held only through a removed variable is kept as a raw edge. The second version grows the pairs
+with the closure (a journal of added facts) and starts again from nothing only after a removal or a changed
+label; every step is charged to the work count.
+
+**Answers.** Link suite: 12 of 618 fail, the same 12 whether the pairs are grown or recomputed each time.
+
+**Cost.** The first version did not charge the computation, so its counted work fell (reproducer, full
+variant, K=2: 1.07M to 0.44M). Charged, the same method costs 9.2M. The pairs were computed from nothing 185
+times, about 47k steps each for a graph of 44 vertices: after a vertex removal (85), after facts were retracted
+by a modification (59), after a changed label (16), on a fresh engine (25).
+
+On the closed-core method, ceiling lifted to 2,000M, one machine, one script:
+
+| gates | work | result | time |
+|---|---|---|---|
+| `ALIASFIELDSONDEMAND` | 348.6M | completes | 347 s |
+| + `OVERLAPONDEMAND` | 320.3M | completes | 290 s |
+| + `REACHIMPLICIT` | 2,000M | trips | 680 s, 240 s of it in the `≥` computation |
+
+`OVERLAPONDEMAND` takes the extracted `∩` links between real variables from 3.40M to 0.57M. In that arm the
+graph work is 258M: 195M adding edges, 62M recomputing after a modification, most of it in the statements of
+one loop body.
+
+**Why it cannot be cheap in this form.** A removal or a retraction can take away what a pair rested on, and
+without a record of that, every pair has to be computed again. A record of what each pair rests on is the
+witness index: the stored closure is the incremental form of this computation. All pairs without witnesses
+loses to all pairs with witnesses.
+
+**What the composition table says.** `≥` is made only by the three downward labels `∋`, `≻`, `⊇` composed in
+mixed kinds, and kept by them and by the assignment labels on either side. So `a ≥ b` is reachability along
+downward edges, and the pairs are its transitive closure. A form that could win keeps only the edges, keeps a
+removed variable as a nameless node while it still connects live ones (instead of materialising its pairs: 55%
+of the stored facts of this method), and answers `a ≥ b` or a row by search when a reader asks. `ImplicitOverlap`
+would then have to make its classes from the edges, not from the pairs. That is a redesign of the engine's
+state, not a gate.
+
+**Size of the prize.** On this method `≤`/`≥` are 41k of 315k closure facts and about 14% of the links
+extracted. The alias rule decides whether the method completes at all, and overlap on demand removes most of
+the real-to-real extraction. The remaining work is edge insertion and recomputation in one loop body, which
+none of the three gates touches.
+
+## 11. Where the graph work goes (2026-12-07)
+
+Diagnostic `WORKOPS-DETAIL` (with `WORKOPS=<method>`): every visit of a propagation, by phase (inference,
+optimization), direction (forward, backward) and outcome. One unit of work is one visit: a queued fact against
+one fact of a row. The closed-core method with `ALIASFIELDSONDEMAND` and `OVERLAPONDEMAND`, 256.7M visits:
+
+| outcome of the visit | visits | share |
+|---|---|---|
+| the two labels compose to nothing (`X`) | 151.5M | 59% |
+| they compose to `∩`, which is implicit | 39.5M | 15% |
+| the fact is there already, no better witness | 56.9M | 22% |
+| weaker than the stored fact | 9.5M | 3.7% |
+| refused by a filter, a target, a witness, the history | 6.5M | 2.5% |
+| a better witness for a stored fact | 0.43M | 0.17% |
+| a new fact | 0.25M | 0.10% |
+
+So 74% of the work is a composition whose two labels are known beforehand to give nothing the engine stores,
+and one visit in 400 changes anything.
+
+By direction: backward 72%, forward 27% of the inference phase; the optimization phase is 1.7%. Backward walks
+the closure row of the fact's source; forward, in the inference phase, only the raw edges of its target.
+
+The largest dead compositions: `≤ . ≥` 21% (two things inside one container: siblings, no relation), `≺ . ≻`
+8% (two fields of one object), `≥ . ≤` 5.5% and `≥ . ≺` 3.3% (both `∩`), `≈ . ≻` and `≺ . ≈` 3.7% each.
+
+`≤`/`≥` take part in 62% of all visits: 127.7M dead compositions with one of them as an operand, and 30.5M
+visits that re-derive a stored `≤`/`≥` fact. As the queued fact of a dead composition: `≥` 19%, `≤` 18%, `≻`
+12%, `≈` 9%, `≺` 7%.
+
+**What follows.** A row read by label, with a table per label of the labels it composes with into something
+storable, skips the 74% without changing one fact: the skipped visits add nothing, improve nothing, and touch
+no witness. That is a change of the row's data structure and of the two propagation loops, not of the
+semantics. The 22% of re-derivations is the cubic cost of a stored closure and stays.
+
+## 12. Counted work against time (2026-12-07)
+
+A profile (JFR execution samples, 20,706 of them) of the same run, without the diagnostics. Where the time is:
+
+| part | share of samples | counted as work? |
+|---|---|---|
+| per-variable extraction (`doVariableReturnRecompute`) | 45% | only the links of `followGraph` |
+| of which `Graph.sharedAssignmentEdgeStream` | 18% | no |
+| of which `FollowGraph.followGraph` | 15% | 10 units per link |
+| propagation, backward and forward | 26.5% | yes, one unit per visit |
+| `consistencyCheckSucceeds` (an assertion; the CLI's launcher enables assertions) | 11% | no |
+| `materializeWitnessOrphans` | 7% | no |
+| `buildOverlap` | 3.4% | no |
+
+The work count of section 11 describes the 26.5%. A dead composition is one table lookup, so skipping the 74%
+of dead visits lowers the count a method is cut off at by about three quarters of its graph part, and the time
+by less than a quarter. For the ceiling that matters; for the clock the first three rows matter more:
+
+- `sharedAssignmentEdgeStream` rebuilds the assignment edges inside a group for every variable of every
+  statement, and nothing charges it;
+- the consistency check walks all raw edges after every update, because the launcher runs with assertions on;
+- extraction is already lower with `OVERLAPONDEMAND` than without.
+
+## 13. Is the closure a function of the raw edges? (2026-12-07)
+
+Gate `PATHCHECK` (diagnostic). At every refresh, the row of every vertex is searched over the raw edges alone:
+the label of a path is the fold of its edges' labels, the label of a pair the best over its paths, the mirror
+the reverse of the other direction; `∩` left out. No witnesses, no stored composites.
+
+Over the link suite, 2,036,243 pairs: 1,996,794 the same (98.06%), 21,039 with another label, 15,217 only in
+the closure, 3,193 only in the search. In the test JVM that ran most of the suite: 99.83% of 1,548,845. The
+largest kinds outside the JVM of the algebra's own unit tests: `≈` only in the closure (4,658), `≺`/`≻` only in
+the closure (1,885), `≻` stored where the search finds `≺` (664). Not yet looked at one by one.
+
+So, up to these kinds, the stored closure with its witnesses is a cache of path queries over the raw edges.
+
+## 14. The pairs where closure and search differ (2026-12-07)
+
+`PATHCHECK` now names, for each differing pair, the witness of the stored fact (direct, materialised,
+composite), whether the pair has a raw edge, and which label is stronger. One of the four test JVMs runs the
+engine's own unit tests on synthetic graphs with other `best` functions; without it: 1,669,370 pairs, 99.38%
+the same, 10,393 different.
+
+| kind | pairs |
+|---|---|
+| only in the closure, composite witness, vertices connected | 6,726 |
+| only in the search | 1,255 |
+| other label, composite witness, the stored one stronger | 1,146 |
+| other label, direct witness and raw edge, the stored one stronger | 725 |
+| only in the closure, direct witness and raw edge | 398 |
+| other label, materialised, the stored one stronger | 105 |
+| other label, composite witness, the searched one stronger | 38 |
+
+**The largest kind, read through (4,511 of the 6,726: `≈` only in the closure).** The stored fact is
+`rv ≈ e.§<$$>` through `rv ≻ ret.§$` and `ret.§$ ≺ e.§<$$>`. The second rests on
+`ret.§$ ← rv.§$ ≺ rv → e.§<$$>.§$ ≺ e.§<$$>`: the path from `rv` goes down into its own field, comes back up
+through `rv`, and goes on. The search never passes through its start. The direct route, `rv → e.§<$$>.§$ ≺
+e.§<$$>`, is one the table refuses on purpose (`→ . ≺` gives nothing), so the stored `≈` exists only by the
+detour through the variable's own field.
+
+**Not yet read through.** The other kinds; among them stored facts with a direct witness of another label
+than the fact (`a ≺ b` witnessed by the raw edge `a ∩ b`), seen in tests with parent pointers, and pairs the
+search finds stronger than the closure (38).
+
+## 15. `≈` is a wanted fact; the closure against a fixpoint over the raw edges
+
+Bart, 2026-12-07: `≈` is a fact to keep. Its one consumer is modification propagation (`x ≈ y`, y modified: x
+modified, unless what they share is immutable or only y's hidden content).
+
+`PATHCHECK=fix` compares the stored closure with a fixpoint computed from the raw edges alone (every pair composed
+with every pair of its target, mirrors included, the same filters). Link suite without the engine's unit tests:
+1,669,556 pairs, 99.47% the same (the left-to-right search: 99.38%); `≈` only in the closure 4,511 -> 4,242. So
+grouping (the composition is not associative) explains little.
+
+`PATHDUMP='<a> -> <b>'` prints the raw edges and both closures for one pair. On `TestSelfReferentialReassignment`
+(`n = n.next` in a loop):
+
+- Only in the closure: `ce0 ≈ n`, from `ce0 ≻ n1`, `n1 ≺ n`; `ce0 ≻ n1` from `ce0 → ret`, `ret ≻ n1`. At the
+  check, the pair (ret, n1) holds `←`: `n1` was assigned to `n`, which is returned. `←` has the higher rank and
+  replaced `≻`, and `→ . ←` composes to nothing. Both relations are true at once (n1 is the returned object and a
+  field of it), one label per pair keeps only the stronger, and what was derived from the weaker one stays. Had
+  `←` arrived first, the `≈` would not exist: the result depends on the order.
+- Only in the fixpoint: `ce0 ≈ n` again, in another method, from `ce0 → r`, `r ≻ n1`, `n1 ≺ n`, all three stored;
+  the engine has not composed them at that point. Not explained yet.
+
+So `best` is not monotone under composition: a stronger label can compose to less than the weaker one it
+replaces. An order-independent form needs, per pair, every label not made redundant by another, not the best one.
+
+## 16. Several labels per pair, and every edge ever added
+
+`PATHCHECK=multi` (the fixpoint keeps every label of a pair) over the link suite, without the engine's unit tests:
+the `≈` only in the closure stay at 4,240, and 13,988 `~` appear that the closure does not have. So keeping every
+label is not what the engine computes either, and it does not explain the missing `≈`.
+
+All 4,240 come from one test, `TestRemoveChainWork` (four bucket slots shuffled, each assigned null at some
+point). The example: `ce14 ≈ ce2`, two constant markers for null, from `ce14 → bucket.zero`, `bucket.zero ≈ ce2`,
+while the pair (`bucket.zero`, `ce2`) holds the raw edge `≺` at the check, and `→ . ≺` composes to nothing.
+
+`PATHCHECK=ever` runs the fixpoint over every raw edge ever added (removed vertices and replaced labels included),
+every label kept. On that test: no pair only in the closure, and 45,956 `≈` only in the fixpoint. So what the
+closure stores lies inside what the history of edges gives, and is a small part of it: which part depends on what
+was removed or replaced when. The stored closure is a function of the history, not of the current edges.
+
+Without that one test the left-to-right search and the fixpoint differ from the closure in about 0.3% of pairs.
+
+## 17. A defined order of edges (Bart, 2026-12-07): equivalence first, then by strength
+
+Section 16's reading of `TestRemoveChainWork` as removal was wrong. One statement (a summary applied at a call
+site) submits `ce2 ≈ bucket.zero` and then `ce2 ≻ bucket.zero`; between the two the engine derives `ce2 ≈ ce14`
+from the `≈`, which the `≻` then replaces. No vertex is removed. `PATHCHECK=ever` recovered the facts because it
+keeps replaced labels.
+
+What the order was: a statement's links by variable; the seeds of one update by vertex name; derived facts first
+in, first out; a fact taken from the queue is composed even when its pair holds a stronger label by then. And the
+raw edge of a pair held the last label submitted, the closure the best one.
+
+Two gates, off by default:
+
+- `STRONGFIRST`: inside one update, equivalence first, then by strength; a fact whose pair holds another label
+  when taken from the queue is dropped; the raw edge keeps the best label of its pair. (`←` outranks `≡`, and
+  plain strength order is not enough: `ret ≡ n` is what gives the stronger `ret ← n1`.) The engine does not know
+  its labels, so the experiment recognises `≡` by its symbol; the order belongs to the algebra.
+- `STATEMENTORDER`: a statement's links, and the mirrors expanded from them, enter the graph in that order.
+
+Link suite against the fixpoint over the current edges (`PATHCHECK=fix`), without the engine's unit tests:
+
+| | pairs different | only in the closure | only in the fixpoint | other label |
+|---|---|---|---|---|
+| today | 8,912 (0.534%) | 6,533 | 1,441 | 938 |
+| `STRONGFIRST` | 8,780 (0.526%) | 6,522 | 1,441 | 817 |
+| both | 1,506 (0.094%) | 113 | 1,161 | 232 |
+
+Tests, both gates: 9 of 618 fail. `TestEngine.test1` (another witness for the same facts);
+`TestFieldOfElementOfLocalArray`, `TestPrimaryOfElementOfCallResult` (`tokens[0] ∈ tokens` lost);
+`TestReassignedLocalFaces`, `TestRecursiveCaseOne`, `TestRecursiveResult`, `TestStaticValuesRecord` (2),
+`TestLanguageConstructs` (links gained, among them `b.variables ∋ 0:s` and `0:g ∋∋ $_ce3`). Not triaged.
+
+## 18. The order of a statement's variables is not free: `STATEMENTORDER=pair`
+
+Six of section 17's nine failures have one cause. In `Token first = array[0];` the links are `first ← array[0]`
+and `array[0] ∈ array`. Sorted by label, the `←` comes first, and the group of shared variables gets `first` as
+its representative where it had `array[0]`: the fact becomes `first ∈ array` and the summary loses
+`tokens[0] ∈ tokens`. Which variable stands for a group depends on the order of arrival: a third order
+dependence, above the engine.
+
+`STATEMENTORDER=pair` keeps the order of the pairs and brings only the links of one pair (either direction)
+together, strongest first. With `STRONGFIRST`, link suite against the fixpoint, without the engine's unit tests:
+
+| | pairs different | only in the closure | only in the fixpoint | other label | tests failing |
+|---|---|---|---|---|---|
+| today | 8,912 (0.534%) | 6,533 | 1,441 | 938 | 0 |
+| all links by label | 1,506 (0.094%) | 113 | 1,161 | 232 | 9 |
+| links of one pair by label | 2,824 (0.177%) | 177 | 1,801 | 846 | 3 |
+
+The three: `TestEngine.test1` (another witness), and `TestRecursiveResult`, `TestRecursiveCaseOne` (#127), which
+fail with `STRONGFIRST` alone since the raw edge keeps the best label of its pair: `fa.first ≺ 0:n` expected,
+`fa.first ← 0:n` now, on a pair that holds both during the computation. Open: which one is right.
+
+## 19. Work and time with the order gates; how many relations one pair holds
+
+Closed-core method, CLI, all arms with `ALIASFIELDSONDEMAND`, one machine, ceiling 2,000M:
+
+| arm | time | work, the method | closure | work, two other large methods |
+|---|---|---|---|---|
+| base | 270 s | 348.6M | 77,293 | 187.4M, 75.4M |
+| `STRONGFIRST` | 271 s | 363.0M | 74,543 | 176.0M, 69.7M |
+| + `STATEMENTORDER=pair` | 260 s | 362.7M | 62,752 | 209.2M, 55.4M |
+| base again | 271 s | 348.6M | 77,293 | 187.4M, 75.4M |
+
+The order costs nothing and gains nothing in time; the closure of the method is 19% smaller with both.
+
+The table against rank: for 141 of the 153 pairs of labels, the higher-ranked one composes to less than the lower
+one somewhere. Rank is a priority, not an implication. Against a proposed implication (`≡` implies `←`, `→`; `∈`
+implies `∈?`, `≤`; `≺` implies `≤`; `⊆` implies `~`, `≤`; `~`, `≈`, `≤`, `≥` imply `∩`; mirrors; not ruled on) the
+table has 104 entries where a label gives less than one it implies, most about `∩`; among the others
+`→ . ≺ = X` though `→ . ≤ = ≤`, `≻ . ← = X` though `≥ . ← = ≥`, `⊆ . ∋ = X` though `~ . ∋ = ∋?`.
+
+`PATHCHECK=multi` reports every set of labels one pair holds in the all-labels fixpoint (`LABELSET` lines, and the
+table as `LABELTABLE`). Link suite without the engine's unit tests, 838,918 pair-checks: 99.0% hold one label;
+after removing implied labels (and `←`, `→` implying `≈`), 2,413 (0.29%) hold several, in 46 distinct
+combinations. The largest: `{≻ ≈}` 434, `{≺ ≈}` 373, `{← ≺}` 245, `{≥ ≤}` 169, `{≺ ≥}` 158, `{≈ ≥ ≤}` 146,
+`{→ ≻}` 133, `{≺ ≈ ≥}` 110, `{≡ ≻ ≺}` 86, `{∋ ≺}` 61.
+
+The combinations are one label out of each of a few families (identity `≡ ← →`; field `≻ ≺ ≈`; element
+`∋ ∈ ~ ⊆ ⊇ ∈? ∋?`; object graph `≥ ≤`; decoration `↗ ↖`), plus both directions within one family (`{≻ ≺}`,
+`{≥ ≤}`).
+
+## 20. The implication is ruled; the table entries that give less than it implies
+
+Bart, 2026-12-07: the implication of section 19 is right (`≡` implies `←`, `→`; `←`, `→` imply `≈`; `∈` implies
+`∈?`, `≤`; `∈?` implies `≤`; `≺` implies `≤`; `⊆` implies `~`, `≤`; `~`, `≈`, `≤`, `≥` imply `∩`; mirrors).
+
+Against it, 83 of the 324 table entries give less than the entry of weaker operands they imply (the 104 of
+section 19 counted every weaker pair, not every entry). An entry and its mirror are one decision: 45 rows. The
+"implied" column gives the strongest result a weaker pair has, and that pair. Of the 45, 33 would become `∩`:
+the table lets overlap compose in some entries (`∩ . ∩ = ∩`, `∩ . ~ = ∩`, `∩ . ∋ = ∩`, `~ . ∩ = ∩`, `≈ . ≤ = ∩`)
+and not in their neighbours (`∩ . ≈`, `∩ . ≥`, `≤ . ∩` give nothing). Whether overlap composes at all is one
+decision that settles those 33 rows together. The 12 others are rows 1, 4, 5,
+7, 10, 21, 25, 27, 31, 41, 42, 45.
+
+**element with element  (14)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 1 | `~ . ⊇`, `⊆ . ~` | `∩` | `~` (`~ . ~`) | |
+| 2 | `~ . ∈?`, `∋? . ~` | nothing | `∩` (`~ . ∩`) | |
+| 3 | `~ . ∋?`, `∈? . ~` | nothing | `∩` (`~ . ∩`) | |
+| 4 | `⊆ . ⊇` | nothing | `~` (`~ . ~`) | |
+| 5 | `⊆ . ∈?`, `∋? . ⊇` | nothing | `≤` (`⊆ . ≤`) | |
+| 6 | `⊆ . ∋?`, `∈? . ⊇` | nothing | `∩` (`⊆ . ∩`) | |
+| 7 | `⊆ . ∋`, `∈ . ⊇` | nothing | `∋?` (`~ . ∋`) | |
+| 8 | `⊇ . ∈?`, `∋? . ⊆` | nothing | `∩` (`⊇ . ∩`) | |
+| 9 | `∈? . ∋?` | nothing | `∩` (`∩ . ∩`) | |
+| 10 | `∈? . ∈`, `∋ . ∋?` | nothing | `∈?` (`∈? . ∈?`) | |
+| 11 | `∈? . ∋`, `∈ . ∋?` | nothing | `∩` (`∩ . ∋`) | |
+| 12 | `∋? . ∈?` | nothing | `∩` (`∩ . ∩`) | |
+| 13 | `∋? . ∈`, `∋ . ∈?` | nothing | `∩` (`∩ . ∈`) | |
+| 14 | `∈ . ∋` | nothing | `∩` (`∈ . ∩`) | |
+
+**element with field  (11)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 15 | `≈ . ~`, `~ . ≈` | nothing | `∩` (`∩ . ~`) | |
+| 16 | `≈ . ∈?`, `∋? . ≈` | nothing | `∩` (`≈ . ≤`) | |
+| 17 | `≈ . ∋?`, `∈? . ≈` | nothing | `∩` (`∩ . ∩`) | |
+| 18 | `≈ . ∋`, `∈ . ≈` | nothing | `∩` (`∩ . ∋`) | |
+| 19 | `≺ . ~`, `~ . ≻` | nothing | `∩` (`∩ . ~`) | |
+| 20 | `≺ . ⊇`, `⊆ . ≻` | nothing | `∩` (`∩ . ⊇`) | |
+| 21 | `≺ . ∈?`, `∋? . ≻` | nothing | `≤` (`≺ . ≤`) | |
+| 22 | `≺ . ∋?`, `∈? . ≻` | nothing | `∩` (`∩ . ∩`) | |
+| 23 | `≺ . ∋`, `∈ . ≻` | nothing | `∩` (`∩ . ∋`) | |
+| 24 | `≻ . ∈?`, `∋? . ≺` | nothing | `∩` (`≻ . ≤`) | |
+| 25 | `≻ . ∋?`, `∈? . ≺` | nothing | `≥` (`≻ . ≥`) | |
+
+**element with object graph  (6)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 26 | `≤ . ~`, `~ . ≥` | nothing | `∩` (`∩ . ~`) | |
+| 27 | `≤ . ∈?`, `∋? . ≥` | nothing | `≤` (`≤ . ≤`) | |
+| 28 | `≤ . ∋?`, `∈? . ≥` | nothing | `∩` (`∩ . ∩`) | |
+| 29 | `≤ . ∋`, `∈ . ≥` | nothing | `∩` (`∩ . ∋`) | |
+| 30 | `≥ . ∈?`, `∋? . ≤` | nothing | `∩` (`≥ . ∩`) | |
+| 31 | `≥ . ∋?`, `∈? . ≤` | nothing | `≥` (`≥ . ≥`) | |
+
+**field with overlap  (3)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 32 | `∩ . ≈`, `≈ . ∩` | nothing | `∩` (`∩ . ∩`) | |
+| 33 | `∩ . ≺`, `≻ . ∩` | nothing | `∩` (`∩ . ∩`) | |
+| 34 | `∩ . ≻`, `≺ . ∩` | nothing | `∩` (`∩ . ∩`) | |
+
+**element with overlap  (2)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 35 | `∩ . ∈?`, `∋? . ∩` | nothing | `∩` (`∩ . ∩`) | |
+| 36 | `∩ . ∋?`, `∈? . ∩` | nothing | `∩` (`∩ . ∩`) | |
+
+**field with object graph  (2)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 37 | `≤ . ≈`, `≈ . ≥` | nothing | `∩` (`∩ . ∩`) | |
+| 38 | `≤ . ≻`, `≺ . ≥` | nothing | `∩` (`∩ . ∩`) | |
+
+**field with field  (2)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 39 | `≈ . ≻`, `≺ . ≈` | nothing | `∩` (`∩ . ∩`) | |
+| 40 | `≺ . ≻` | nothing | `∩` (`∩ . ∩`) | |
+
+**identity with identity  (2)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 41 | `≡ . →`, `← . ≡` | `→` | `≡` (`← . →`) | |
+| 42 | `→ . ←` | nothing | `≈` (`→ . ≈`) | |
+
+**object graph with overlap  (1)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 43 | `∩ . ≥`, `≤ . ∩` | nothing | `∩` (`∩ . ∩`) | |
+
+**object graph with object graph  (1)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 44 | `≤ . ≥` | nothing | `∩` (`∩ . ∩`) | |
+
+**field with identity  (1)**
+
+| # | entry | gives | implied | deliberate? |
+|---|---|---|---|---|
+| 45 | `≻ . ←`, `→ . ≺` | nothing | `≥` (`≥ . ←`) | |
+
+## 21. Monotonicity as the criterion (Bart, 2026-12-07)
+
+The criterion for the rows of section 20: composition is monotone in the implication (`a` implies `a'` and `c`
+implies `c'` give `a . c` implies `a' . c'`). With labels closed under combination (a pair holds the combination
+of all it is given), a monotone composition has one least fixpoint, reached in any order; associativity is not
+needed for that. Two tables are monotone and nearest to today's:
+
+- raised (the least monotone table above today's): the 83 entries of section 20 change, each to the value in its
+  "implied" column; every result is a single label, no combination is needed in the table itself;
+- lowered (the greatest monotone table below today's): 53 entries change, among them `≤ . ≤`, `≈ . ≈`, `~ . ~`,
+  `∈? . ∈?`, `∩ . ∩` to nothing and `← . → = ≡` to `≈`. Transitivity goes: not a candidate.
+
+So monotonicity settles overlap (it composes) and all 45 rows, by raising. An entry kept at nothing on purpose
+(`→ . ≺`, row 45) is then a statement about the implication, not about the table: with `≺` implying `≤` and
+`→ . ≤ = ≤`, it cannot stay nothing; either it becomes `≤`, or `→ . ≤`, `→ . ∩` and `≈ . ≺` go too.
+
+## 22. Order of work, and the decisions so far (Bart, 2026-12-07)
+
+Order of work: first a stable fixpoint and as much monotonicity as can be had; ratchets for what is reached and a
+record of every decision; only then speedups and approximations, each measured against the ratchets.
+
+Decisions:
+
+1. `≈` is a fact of its own; it is not to be replaced by what it is derived from.
+2. Edges come in a defined order within a statement and within one update: equivalence first, then by strength.
+3. The implication of section 19 holds.
+4. Composition is monotone in the implication. The table is raised (section 21), not lowered: the 83 entries of
+   section 20 take the value their weaker operands give. `→ . ≺` and `≻ . ←` become `≤` and `≥`.
+5. A pair holds every label it is given, as a predefined combination written by concatenation (`≻≈`, `←≺`).
+
+Ratchets:
+
+- `TestLinkNatureImplication`: the number of table entries that give less than the implication asks, 83 for the
+  written table, 0 under `MONOTABLE=raise`; the number may only go down. Reversal keeps the implication.
+- to come: the closure equals the fixpoint of the raw edges over the link suite (`PATHCHECK=fix`, 0 different),
+  and the closure does not depend on the order of the edges of a statement.
+
+6. `≡` stands above `←` and `→` on one pair, as the implication says, where rank put `←` first.
+
+7. `←` and `→` do not imply `≈` (section 24): two assignments into one variable are alternatives. `→ . ←`
+   stays empty. This amends 3.
+8. The join of two alternatives is the closure of the union of their edges, not the union of their closures
+   (section 24).
+
+Follows from 4 and stands unless ruled otherwise: `≡ . → = ≡` (from `← . → = ≡`), a variable assigned from one
+of two identical variables is identical to the other.
+
+## 23. First measure of the raised table and the combination labels
+
+Link suite against the fixpoint of the current raw edges (`PATHCHECK=fix`), without the engine's unit tests,
+commit `bfa15ae49`:
+
+| arm | same | different | closure has more | fixpoint has more |
+|---|---|---|---|---|
+| today | 1,660,644 | 8,912 (0.534%) | 7,337 | 1,575 |
+| `MONOTABLE=raise` | 1,763,899 | 12,424 (0.70%) | 7,645 | 4,779 |
+| + `COMBOLABELS` | 1,841,387 | 15,971 (0.86%) | 92 | 15,879 |
+| + `COMBODIAG=both` | 1,832,587 | 13,235 (0.72%) | 186 | 13,049 |
+
+"Closure has more" is a pair or a stronger label only the closure holds: a fact that exists by history. With the
+raised table and combinations it is all but gone (92 of 1.86M). What remains is one-sided: the engine derives
+less than the fixpoint of its own raw edges. The two shortcuts `COMBODIAG` switches off (forward over the raw
+edges only; the witness cycle check) explain 2,800 of the 15,900; the rest is not traced yet (pairs absent from
+the closure: `≺`, `≻`, `≡`, `≈` to and from shared variables and return variables lead the list).
+
+120 distinct combinations were made in the whole suite. 23 distinct tests fail under the raised table (with or without
+combinations): their expected links were written against the old table.
+
+## 24. What the engine misses: the join of alternatives
+
+`PATHCHECK` now reports per method the smallest graph in which a pair differs (`PATHSMALL`), and `PATHDUMP` shows
+for each fact of the fixpoint the two facts it is composed of. Only 50 methods of the link suite hold a
+difference; the smallest have three vertices.
+
+Two findings, both about a variable that is assigned in alternatives (`n = root; if (c) n = n.next;` gives
+`n ← $__sv_n` and `n ← $__sv_n1`):
+
+1. The raised entry `→ . ← = ≈` is wrong in meaning. It follows from `→ . ≈ = ≈` once `←` implies `≈`, and it
+   makes the two alternatives share fields because one variable is assigned from either. `MONOTABLE=alt` drops
+   the implication from `←` and `→` to `≈`; the raised table is then the same but for this one entry, which
+   stays empty (82 entries change, not 83). Effect on the suite: 13,357 to 13,018 different.
+2. The join of two alternatives is the union of their closures, deliberately not closed again
+   (`unionWith`: "a composition of a fact of one alternative with a fact of another describes no execution").
+   The raw edges are united too, so the fixpoint of the raw edges does compose across the alternatives, and so
+   does the engine itself for every edge added after the join. `COMBODIAG=join` closes the union.
+
+| arm (raised table, `alt`, combinations) | same | different | closure has more | fixpoint has more |
+|---|---|---|---|---|
+| shortcuts off (`COMBODIAG=both`) | 1,839,600 | 13,018 (0.70%) | 220 | 12,798 |
+| and the join closed (`COMBODIAG=join`) | 1,865,777 | 3,099 (0.17%) | 3,085 | 14 |
+
+With the join closed the engine derives all the fixpoint has, but for 14 pairs. What is left is the other
+direction, in 17 methods: facts the closure keeps after a raw edge was weakened or replaced (`⊇` where the raw
+edge is `~` now, `≻` where it is `≥`), and `≤` facts with no raw edge left.
+
+To decide: whether a join is the union of the closures or the closure of the union. The first is not a function
+of the edges (what is composed depends on whether an edge came before or after the join); the second composes
+facts of different alternatives.
+
+## 25. The closure as the fixpoint of the raw edges, under `COMBOLABELS`
+
+After the rulings 7 and 8 the gate makes the engine exact where it took shortcuts: a new fact is composed with
+the closure's pairs of its target, there is no witness cycle check, a join closes the union, and a weakening or
+replacement of a raw edge recomputes the closure from the raw edges (the facts it kept were derived from the
+label the edge had before: `copy.§es ≤ list` from `copy.§es ⊆ list.§es` when that edge had become `~`).
+Not incremental; speed comes after.
+
+Link suite, `MONOTABLE=raise COMBOLABELS=1 PATHCHECK=fix`, commit `c43449caa`: three methods still hold a difference
+(`fill` of `TestBranchReadsEvaluationStage`, `solveAndListen`, `removeFromChain` of `TestRemoveChainWork`), all
+other methods of the suite hold none. 36 tests fail on an expected value; one method reaches the work ceiling
+(`TestAlternativeSources`, which tests exactly that).
+
+A vertex that goes out of scope was the last cause: a witness covers a pair, not a member of its label, so a
+second member derived through the removed vertex stayed (`bucket.zero ←≈ $_ce17`, the `≈` stale). Under the gate
+the closure is recomputed from the raw edges that are left, and what a surviving pair held and the recomputation
+does not give becomes a raw edge.
+
+Link suite after that (commit `1542815ea`): 1,902,146 pairs the same, 18 different (0.001%), in two methods of one
+test (`Builder.run`, `Manager.solveAndListen`): `x.jobs ≡ x.jobs.§<$$>.§$` in the closure, an identity between
+a variable and its own field path, and its counterpart from the return variable. Not traced further yet.
+
+86 tests in 39 classes fail, all on an expected value. Counting the links that differ: `∩` added 156 times, `≥`
+34, `←` 13, `≤` 10, a handful of others; removed: `≺` 5, `∩` 3. The bulk is overlap that now composes.
+
+## 26. langchain4j, first run with the gates
+
+`TestLangchain4jCollections`, commit `797e2544a`, one machine:
+
+| | today | `MONOTABLE=raise COMBOLABELS` | and `NOWORKCEILING` |
+|---|---|---|---|
+| time | 98 s | 126 s | not finished in 40 min |
+| methods at the work ceiling | 0 | 9 | |
+| verdict lines that differ | | 75 of 10,368 | |
+
+The run without the ceiling stays in `JsonSchemaElementJsonUtils.fromMap(Map)`. At statement 6.6.3 of that
+method: today 192 vertices and 16,622 facts in the closure; with the gates 310 vertices and 73,725 facts (77% of
+all pairs). So it is not only the recomputation that is slow: the graph itself is larger and the closure dense.
+Why there are more vertices is the next thing to find (suspected: more identity edges, each of which copies the
+fields of one side onto the other in `MakeGraph.expandGraph`). The 75 verdict lines cannot be judged before
+that: nine methods are degraded by the ceiling.

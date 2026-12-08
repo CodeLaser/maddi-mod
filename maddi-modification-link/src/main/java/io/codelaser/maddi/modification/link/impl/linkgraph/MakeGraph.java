@@ -21,6 +21,7 @@ import io.codelaser.maddi.modification.link.impl.localvar.FunctionalInterfaceVar
 import io.codelaser.maddi.modification.link.impl.localvar.MarkerVariable;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
 import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
+import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 
@@ -96,6 +97,20 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
                || !(mv.assignmentExpression() instanceof NullConstant);
     }
 
+    /*
+     Gate ALIASFIELDSONDEMAND (off by default; notes/alias-faces-design.md section 4): an alias has no fields of its
+     own until the code names one. For 'a ← b' with 'a' a local variable, a real field 'b.f' is not copied onto 'a'
+     unless 'a.f' is a vertex already. Virtual fields are copied as before.
+     */
+    private static final boolean ALIAS_FIELDS_ON_DEMAND = Gate.isSet("ALIASFIELDSONDEMAND");
+
+    private boolean fieldOnDemand(boolean targetIsRecipient, Variable recipient, Variable sourceField, Variable newField) {
+        if (!ALIAS_FIELDS_ON_DEMAND || !targetIsRecipient) return false;
+        if (Util.virtual(sourceField)) return false;
+        if (!(Util.primary(recipient) instanceof io.codelaser.maddi.cst.api.variable.LocalVariable)) return false;
+        return !graph.engine().vertices().contains(graph.translateForward(newField));
+    }
+
     boolean expandGraph(String statementIndex, Set<Variable> modifiedInThisEvaluation) {
         Map<Variable, Set<Variable>> subs = computeSubs(modifiedInThisEvaluation);
         List<Edge> newLinks = new ArrayList<>();
@@ -115,6 +130,9 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
                         for (Variable s : subsOfFrom) {
                             if (ensureArraysWhenSubIsIndex(vFrom, s, vTo)) {
                                 Variable sub = makeComparableSub(vFrom, s, vTo);
+                                if (sub != null && fieldOnDemand(linkNature == LinkNatureImpl.IS_ASSIGNED_TO, vTo, s, sub)) {
+                                    sub = null;
+                                }
                                 if (sub != null) {
                                     assert !sub.equals(s);
                                     LinkNature ln;
@@ -135,6 +153,9 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
                         for (Variable s : subsOfTo) {
                             if (ensureArraysWhenSubIsIndex(vTo, s, vFrom)) {
                                 Variable sub = makeComparableSub(vTo, s, vFrom);
+                                if (sub != null && fieldOnDemand(linkNature == LinkNatureImpl.IS_ASSIGNED_FROM, vFrom, s, sub)) {
+                                    sub = null;
+                                }
                                 if (sub != null) {
                                     assert !sub.equals(s);
                                     LinkNature ln;
@@ -160,6 +181,11 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
         }
         boolean change = false;
         for (Edge edge : directMirrors) graph.markDirect(edge.from(), edge.linkNature(), edge.to());
+        if (Graph.STATEMENT_ORDER) {
+            List<Edge> sorted = new ArrayList<>(newLinks);
+            Graph.statementOrder(sorted, Edge::from, Edge::to, Edge::linkNature);
+            newLinks = sorted;
+        }
         for (Edge edge : newLinks) {
             change |= graph.mergeEdgeBi(edge.from(), edge.linkNature(), edge.to(), statementIndex);
         }

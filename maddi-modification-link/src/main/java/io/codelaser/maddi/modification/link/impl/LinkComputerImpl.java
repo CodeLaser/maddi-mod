@@ -77,6 +77,7 @@ Secondary synchronization takes place in PropertyValueMapImpl.getOrCreate().
 public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private static final Logger LOGGER = LoggerFactory.getLogger(LinkComputerImpl.class);
     private static final TimedLogger TIMED = new TimedLogger(LOGGER, 1000L);
+    private static final String GRAPH_DUMP = Gate.get("GRAPHDUMP");
 
     public static final PropertyImpl VARIABLES_LINKED_TO_OBJECT = new PropertyImpl("variablesLinkedToObject",
             ValueImpl.VariableBooleanMapImpl.EMPTY);
@@ -687,6 +688,57 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     // maddi.workDump, or LINKDUMP in the environment (which reaches a forked test JVM): the closure of the matching methods
     private static final String WORK_DUMP = System.getProperty("maddi.workDump", System.getenv("LINKDUMP"));
 
+    private static final boolean REACH_CHECK = Gate.isSet("REACHCHECK");
+
+    static {
+        if (Gate.isSet("REACHIMPLICIT")) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("REACHIMPLICIT total: full "
+                    + IncrementalFixpointEngine.REACH_FULL + " incremental " + IncrementalFixpointEngine.REACH_INCREMENTAL
+                    + " steps " + IncrementalFixpointEngine.REACH_STEPS + " ms "
+                    + IncrementalFixpointEngine.REACH_NANOS.get() / 1_000_000)));
+        }
+        if (Gate.isSet("PATHCHECK")) {
+            IncrementalFixpointEngine.PATH_CONTEXT = () -> {
+                MethodInfo m = currentMethod();
+                return m == null ? "?" : m.fullyQualifiedName();
+            };
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                StringBuilder sb = new StringBuilder();
+                IncrementalFixpointEngine.PATH_SMALLEST.forEach((m, x) -> sb.append("PATHSMALL\t").append(x[0])
+                        .append('\t').append(m).append('\t').append(x[1]).append('\t').append(x[2]).append('\n'));
+                new java.util.TreeMap<>(IncrementalFixpointEngine.PATH_STATS).forEach((k, v) ->
+                        sb.append("PATHSTAT\t").append(v).append('\t').append(k).append('\n'));
+                new java.util.TreeMap<>(IncrementalFixpointEngine.PATH_EXAMPLES).forEach((k, l) -> List.copyOf(l)
+                        .forEach(e -> sb.append("PATHEX\t").append(k).append('\t').append(e).append('\n')));
+                new java.util.TreeMap<>(IncrementalFixpointEngine.PATH_SETS).forEach((k, v) ->
+                        sb.append("LABELSET\t").append(v).append('\t').append(k).append('\t')
+                                .append(IncrementalFixpointEngine.PATH_SET_EXAMPLES.get(k)).append('\n'));
+                LinkNatureImpl.combinationsMade().stream().map(String::valueOf).sorted()
+                        .forEach(c -> sb.append("LABELCOMBO\t").append(c).append('\n'));
+                if (!IncrementalFixpointEngine.PATH_SETS.isEmpty() || Gate.isSet("MONOTABLE")) {
+                    // the composition table, to judge offline which labels of a set another one makes redundant
+                    List<io.codelaser.maddi.modification.prepwork.variable.LinkNature> all = java.util.stream.Stream.of("∩", "≤", "≥", "≈", "≺", "≻", "~", "⊆", "⊇", "∈?",
+                            "∋?", "∈", "∋", "↗", "↖", "≡", "←", "→").map(LinkNatureImpl::decode).toList();
+                    for (var x : all) {
+                        sb.append("LABELINFO\t").append(x).append('\t').append(x.rank()).append('\t')
+                                .append(x.reverse()).append('\n');
+                        for (var y : all) {
+                            sb.append("LABELTABLE\t").append(x).append('\t').append(y).append('\t')
+                                    .append(x.combine(y)).append('\n');
+                        }
+                    }
+                }
+                System.out.print(sb);
+            }));
+        }
+        if (REACH_CHECK) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("REACHCHECK total: checks "
+                    + IncrementalFixpointEngine.REACH_CHECKS + " stored " + IncrementalFixpointEngine.REACH_STORED
+                    + " missing " + IncrementalFixpointEngine.REACH_MISSING + " extra "
+                    + IncrementalFixpointEngine.REACH_EXTRA)));
+        }
+    }
+
     private static final boolean KEEP_OC_FACES = Gate.isSet("KEEPOCFACES");
     /*
      A summary does not export a variable whose scope chain goes round a RECURSIVE STRUCTURE: the same field read
@@ -898,6 +950,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             LOGGER.info("WORKOPS {} work={} perOp={}", methodInfo.fullyQualifiedName(), work,
                     graph.engine().workPerOp());
             LOGGER.info("WORKOPS-EXTRACTED {} {}", methodInfo.fullyQualifiedName(), graph.engine().extracted());
+            LOGGER.info("WORKOPS-DETAIL {} {}", methodInfo.fullyQualifiedName(), graph.engine().workDetail());
             graph.engine().expensiveEdges().forEach(e -> LOGGER.info("WORKOPS-EDGE {} {}",
                     methodInfo.fullyQualifiedName(), e));
         }
@@ -954,7 +1007,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     : ln -> ln.valid() && ln != LinkNatureImpl.OBJECT_GRAPH_OVERLAPS
                             && ln != LinkNatureImpl.IS_IN_OBJECT_GRAPH && ln != LinkNatureImpl.OBJECT_GRAPH_CONTAINS;
             IncrementalFixpointEngine<Variable, LinkNature> engine = new IncrementalFixpointEngine<>(LinkNature::combine,
-                    LinkNature::best, valid, LinkNature::score, LinkNature::reverse,
+                    LinkNatureImpl.COMBO_LABELS ? LinkNatureImpl::join : LinkNature::best, valid, LinkNature::score,
+                    LinkNature::reverse,
                     LinkGraph::vertexPrinter, CanonicalVirtuals.VARIABLE_ORDER,
                     // composite facts must not TARGET a return variable (feature #9) nor an opaque someValue
                     // marker ('add[0] ∈ $_v' — a fresh unanalyzable value takes no derived content facts;
@@ -992,6 +1046,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                      || fact.label() == LinkNatureImpl.IS_ASSIGNED_TO)));
             // CodeLaser/maddi-mod#92: '∩' is not derived and stored, but computed once per statement from the rest of
             // the closure (IncrementalFixpointEngine.refreshImplicit)
+            if (LinkNatureImpl.COMBO_LABELS) engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::outward);
             if (options.objectGraphLinks()) {
                 // the same filters as acceptComposite: a constant marker is never the middle of a composition, and
                 // under nullConstantReturns a null constant is an endpoint only of an assignment
@@ -999,6 +1054,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         v -> !(v instanceof MarkerVariable mv && mv.isConstant()),
                         (a, b) -> !nullTerminal || !isNullConstant(a) && !isNullConstant(b));
             }
+            if ((REACH_CHECK || Gate.isSet("REACHIMPLICIT")) && options.objectGraphLinks()) engine.setReachCheck(LinkNatureImpl.OBJECT_GRAPH_CONTAINS);
             Graph graph = new Graph(javaInspector.runtime(), engine);
             this.followGraph = new FollowGraph(graph);
             MakeGraph makeGraph = new MakeGraph(javaInspector, javaInspector.runtime(), graph);
@@ -1936,6 +1992,19 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             if (testVisitor != null) {
                 testVisitor.visit(statementIndex, linkGraph.graph());
+            }
+            if (GRAPH_DUMP != null && methodInfo.fullyQualifiedName().contains(GRAPH_DUMP)) {
+                // GRAPHDUMP=<part of a method's name>: the vertices and the raw edges at the end of each statement
+                StringBuilder sb = new StringBuilder();
+                for (Variable v : linkGraph.graph().engine().vertices()) {
+                    sb.append("GRAPHDUMP\t").append(statementIndex).append("\tV\t").append(v).append('\n');
+                }
+                for (String line : linkGraph.graph().engine().printEdges().split("\n")) {
+                    sb.append("GRAPHDUMP\t").append(statementIndex).append("\tE\t").append(line).append('\n');
+                }
+                sb.append("GRAPHDUMP\t").append(statementIndex).append("\tN\t").append(linkGraph.graph().size())
+                        .append('\t').append(linkGraph.graph().sizeOfClosure()).append('\n');
+                System.out.print(sb);
             }
             TIMED.info("Done {} methods. End of statement {} of {} graph size {}, facts in closure {}, witnesses {}",
                     countSourceMethods,
