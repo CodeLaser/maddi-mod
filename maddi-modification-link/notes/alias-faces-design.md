@@ -840,3 +840,26 @@ langchain4j, `fromMap` at statement 6.6.3 (commit `6a2b89b27`, before the `restr
 None of the three finishes `fromMap` without the ceiling in 25 minutes. `≗` halves the closure of the raised
 table and settles the algebra; the volume that is left is the fixpoint itself, which is denser than what the
 engine stores today, and the recomputation from the raw edges.
+
+## 29. The order of a statement's edges: first measure
+
+`EDGEORDER=reverse` enters the links of a statement, and the mirrors of an expansion round, in the reverse of
+their usual order. `CLOSUREDIGEST` prints per statement the number of vertices, of pairs, and a hash of the
+sorted pairs; `CLOSUREDIGEST=<part of a method's name>` the pairs and raw edges too.
+
+Link suite, `MONOTABLE=raise COMBOLABELS PATHCHECK=strict`, commit `dca8fd4c2`, both orders: no pair differs from
+the fixpoint of its raw edges in either. Between the orders:
+
+| | |
+|---|---|
+| statements | 16,013 |
+| with another closure | 119 (0.7%), in 41 of 1,434 methods |
+| of which another number of vertices | 54 |
+| same vertices, another number of pairs | 35 |
+| same numbers, other pairs | 27 |
+| tests failing | 86 usual, 89 reversed (4 only reversed, 1 only usual) |
+
+So the engine gives one closure for one set of raw edges, and the raw edges are what depends on the order. In
+the smallest case looked at (`find` of `TestRecursiveResult`, statement 1) the reversed order has a vertex
+`$__sv_first` the usual order lacks, and raw edges carrying members that were derived (`→≻≺≈` against `→`):
+a group of shared variables that forms in one order only, and derived pairs made raw when a vertex goes.
