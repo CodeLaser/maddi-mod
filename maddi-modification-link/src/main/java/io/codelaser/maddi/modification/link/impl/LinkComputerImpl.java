@@ -712,6 +712,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     + " steps " + IncrementalFixpointEngine.REACH_STEPS + " ms "
                     + IncrementalFixpointEngine.REACH_NANOS.get() / 1_000_000)));
         }
+        if (Gate.isSet("EXACTSTAT")) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> IncrementalFixpointEngine.EXACT_STATS.forEach((k, a) ->
+                    System.out.println("EXACTSTAT\t" + k + "\tcalls " + a[0] + "\tms " + a[1] / 1_000_000 + "\twork "
+                                       + a[2] + "\tfacts before " + a[3]))));
+        }
         if (Gate.isSet("PATHCHECK")) {
             IncrementalFixpointEngine.PATH_CONTEXT = () -> {
                 MethodInfo m = currentMethod();

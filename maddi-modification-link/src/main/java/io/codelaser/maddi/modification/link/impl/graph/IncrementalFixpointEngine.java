@@ -969,7 +969,33 @@ public final class IncrementalFixpointEngine<V, L> {
         touched.addAll(other.graph.vertices());
         // with combination labels the join is the closure of the union: a function of the edges, where the union
         // of the closures depends on whether an edge came before or after the join (notes, section 24)
-        if (split != null || DIAG_JOIN) saturate();
+        if (split != null || DIAG_JOIN) exact("join", this::saturate);
+    }
+
+    /*
+     EXACTSTAT: how often, how long and how much work the exact steps of the combination labels take, by kind:
+     the closure rebuilt from the raw edges after a weakening ('recompute'), a removal or a rename, and the union of
+     two alternatives closed again ('join'). They are what is to be made incremental (notes, section 32).
+     */
+    public static final Map<String, long[]> EXACT_STATS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final boolean EXACT_STAT = Gate.isSet("EXACTSTAT");
+
+    private void exact(String kind, Runnable step) {
+        if (!EXACT_STAT) {
+            step.run();
+            return;
+        }
+        long t0 = System.nanoTime();
+        long w0 = work;
+        int facts = closure.countFacts();
+        step.run();
+        long[] a = EXACT_STATS.computeIfAbsent(kind, _ -> new long[4]);
+        synchronized (a) {
+            a[0]++;
+            a[1] += System.nanoTime() - t0;
+            a[2] += work - w0;
+            a[3] += facts;
+        }
     }
 
     // COMBODIAG=join: the union of two alternatives is closed again, every fact composed with every other
@@ -1174,7 +1200,7 @@ public final class IncrementalFixpointEngine<V, L> {
             if (now == null) witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, statementIndex));
         }
         reachVersion = -1;
-        rebuildFromRaw();
+        exact("remove", this::rebuildFromRaw);
     }
 
     public boolean removeVertices(Set<V> vertices) {
@@ -1243,7 +1269,7 @@ public final class IncrementalFixpointEngine<V, L> {
      are left, and what a surviving pair held and the recomputation does not give becomes a raw edge.
      */
     private void keepSurvivorFacts(List<Fact<V, L>> survivorFacts) {
-        rebuildFromRaw();
+        exact("rename", this::rebuildFromRaw);
         List<Fact<V, L>> lost = new ArrayList<>();
         for (Fact<V, L> f : survivorFacts) {
             L now = closure.label(f.source(), f.target());
@@ -1916,7 +1942,7 @@ public final class IncrementalFixpointEngine<V, L> {
         if (TRACE) lt("recompute@" + statementIndex + " affected="
                       + affected.stream().map(vertexPrinter).sorted().collect(Collectors.joining(",")));
         if (split != null) {
-            rebuildFromRaw();
+            exact("recompute", this::rebuildFromRaw);
             return;
         }
         // remove affected region
