@@ -1015,5 +1015,5 @@ expectations differ. langchain4j:
 Two thirds of the renames come in runs that one recomputation serves. A weakening and a join are read at once:
 deferring them saves nothing (20,082 is the 13,028 renames plus the joins and weakenings). The time does not
 drop, 268 s against 236 s, because 7 more methods now run to their end instead of stopping at the ceiling;
-the work of the methods that finished goes from 366M to 387M. 37 verdict lines differ from the eager run, all
-in the methods that now finish.
+the work of the methods that finished goes from 366M to 387M. 37 verdict lines differ from the eager run; that
+they all belong to the methods that now finish is expected, and not checked.
