@@ -2157,7 +2157,12 @@ public final class IncrementalFixpointEngine<V, L> {
         touched.addAll(all);
         rebuilding = true; // the raw edges enter per statement, the closure holds them all only at the end
         try {
-            seeds.forEach((at, list) -> incrementalUpdate(list, at));
+            if (REBUILD_BATCH && !seeds.isEmpty()) {
+                // experiment (section 32): all raw edges at once, under the last statement's index
+                List<Fact<V, L>> allSeeds = new ArrayList<>();
+                seeds.values().forEach(allSeeds::addAll);
+                incrementalUpdate(allSeeds, ((java.util.TreeMap<String, List<Fact<V, L>>>) seeds).lastKey());
+            } else seeds.forEach((at, list) -> incrementalUpdate(list, at));
         } finally {
             rebuilding = false;
         }
@@ -2165,6 +2170,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     private boolean rebuilding;
+    private static final boolean REBUILD_BATCH = Gate.isSet("REBUILDBATCH");
 
     public Set<V> vertices() {
         return graph.vertices();
