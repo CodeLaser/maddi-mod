@@ -1214,8 +1214,10 @@ public final class IncrementalFixpointEngine<V, L> {
             if (split == null) materializeWitnessOrphans(vertices);
         }
         // combination labels: what the survivors hold among themselves, before the removal
-        List<Fact<V, L>> survivorFacts = split == null ? null : closure.factStream()
+        List<Fact<V, L>> survivorFacts = split == null || !EXACT_REMOVE ? null : closure.factStream()
                 .filter(f -> !vertices.contains(f.source()) && !vertices.contains(f.target())).toList();
+        List<Fact<V, L>> through = split == null || EXACT_REMOVE ? null : new ArrayList<>();
+        if (through != null) exact("remove", () -> through.addAll(throughRemoved(vertices)));
         // dirty tracking: the removed vertices' knowledge vanishes, and surviving rows that lost a
         // fact to the column sweep changed content too
         List<Fact<V, L>> reachBefore = null;
@@ -1258,8 +1260,64 @@ public final class IncrementalFixpointEngine<V, L> {
                 reachPendingRaw.add(f);
             }
         }
-        if (survivorFacts != null && removed) keepSurvivorFacts(survivorFacts);
+        if (survivorFacts != null && removed) exact("remove", () -> keepSurvivorFacts(survivorFacts));
+        if (through != null && removed) exact("remove", () -> keepThroughRemoved(through));
         return removed;
+    }
+
+    /*
+     Combination labels, the removal of a vertex without a recomputation (notes, section 32). The closure is closed:
+     whatever a derivation through a removed vertex r gave a pair of survivors, 'a -> r' and 'r -> b' of the closure
+     compose to it. Those compositions become raw edges, each in its own direction; the closure among the survivors
+     stays as it is, and is the fixpoint of the raw edges that are left with these added. A function of the closure,
+     so of no order. It keeps more as raw edges than the recomputation did (gate EXACTREMOVE): also what the
+     survivors' own edges would have given again.
+     */
+    private static final boolean EXACT_REMOVE = Gate.isSet("EXACTREMOVE");
+
+    private List<Fact<V, L>> throughRemoved(Set<V> vertices) {
+        Map<Fact<V, L>, L> through = new HashMap<>();
+        for (V r : vertices) {
+            List<Map.Entry<V, L>> in = new ArrayList<>();
+            for (Map.Entry<V, L> e : predecessors(r)) {
+                if (!vertices.contains(e.getKey()) && !isImplicit(e.getValue())) in.add(e);
+            }
+            if (in.isEmpty()) continue;
+            for (Map.Entry<V, L> out : closure.successors(r)) {
+                V b = out.getKey();
+                if (vertices.contains(b) || isImplicit(out.getValue()) || !acceptForComposite.test(b)) continue;
+                for (Map.Entry<V, L> e : in) {
+                    V a = e.getKey();
+                    if (a.equals(b)) continue;
+                    countWork();
+                    L l = restrict(combine.apply(e.getValue(), out.getValue()), a, b, r);
+                    if (l != null && derivable(l)) through.merge(new Fact<>(a, b, l), l, best);
+                }
+            }
+        }
+        List<Fact<V, L>> list = new ArrayList<>();
+        through.forEach((f, l) -> list.add(new Fact<>(f.source(), f.target(), l)));
+        list.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
+                .thenComparing(f -> vertexPrinter.apply(f.target()))
+                .thenComparing(Fact::source, vertexComparator)
+                .thenComparing(Fact::target, vertexComparator));
+        return list;
+    }
+
+    private void keepThroughRemoved(List<Fact<V, L>> through) {
+        for (Fact<V, L> f : through) {
+            assert closure.label(f.source(), f.target()) != null
+                   && best.apply(closure.label(f.source(), f.target()), f.label()).equals(closure.label(f.source(), f.target()))
+                    : "not in the closure: " + f.print(vertexPrinter);
+            L raw = graph.edges(f.source()).get(f.target());
+            L joined = raw == null ? f.label() : best.apply(raw, f.label());
+            if (joined.equals(raw)) continue;
+            graph.addOneWayEdge(f.source(), f.target(), joined);
+            if (PATH_EVER) ever(f.source(), f.target(), joined);
+            // a direct witness: the walk of a weakening stops here, at a raw edge
+            witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, "mat"));
+        }
+        reachVersion = -1;
     }
 
     /*
