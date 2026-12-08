@@ -1087,11 +1087,15 @@ public final class IncrementalFixpointEngine<V, L> {
         return graph.printEdges(vertexComparator);
     }
 
-    /** The pairs of the closure with their labels, sorted, as one hash: equal closures, equal digest. */
-    public String closureDigest() {
-        List<String> lines = closure.factStream()
+    public List<String> closureLines() {
+        return closure.factStream()
                 .map(f -> vertexPrinter.apply(f.source()) + " " + f.label() + " " + vertexPrinter.apply(f.target()))
                 .sorted().toList();
+    }
+
+    /** The pairs of the closure with their labels, sorted, as one hash: equal closures, equal digest. */
+    public String closureDigest() {
+        List<String> lines = closureLines();
         try {
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
             for (String line : lines) {

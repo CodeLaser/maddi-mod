@@ -2000,6 +2000,18 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 System.out.println("CLOSUREDIGEST\t" + methodInfo.fullyQualifiedName() + "\t" + statementIndex + "\t"
                                    + linkGraph.graph().size() + "\t" + linkGraph.graph().sizeOfClosure() + "\t"
                                    + linkGraph.graph().engine().closureDigest());
+                // CLOSUREDIGEST=<part of a method's name>: the pairs themselves too, and the raw edges
+                String part = Gate.get("CLOSUREDIGEST");
+                if (part.length() > 1 && methodInfo.fullyQualifiedName().contains(part)) {
+                    StringBuilder sb = new StringBuilder();
+                    for (String line : linkGraph.graph().engine().closureLines()) {
+                        sb.append("CLOSURELINE\t").append(statementIndex).append("\t").append(line).append('\n');
+                    }
+                    for (String line : linkGraph.graph().engine().printEdges().split(" / |\n")) {
+                        sb.append("RAWLINE\t").append(statementIndex).append("\t").append(line.strip()).append('\n');
+                    }
+                    System.out.print(sb);
+                }
             }
             if (GRAPH_DUMP != null && methodInfo.fullyQualifiedName().contains(GRAPH_DUMP)) {
                 // GRAPHDUMP=<part of a method's name>: the vertices and the raw edges at the end of each statement
