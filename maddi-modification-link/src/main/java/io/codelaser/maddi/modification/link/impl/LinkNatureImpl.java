@@ -35,6 +35,12 @@ public class LinkNatureImpl implements LinkNature {
      the engine, which shows the member of highest rank to its readers.
      */
     private static final boolean RAISE = MONO_TABLE.contains("raise");
+    /*
+     MONOTABLE=raise,unit (a measurement, notes section 27): '≡' implies neither '←' nor '→', and stays the unit
+     of composition ('≡ . → = →'). With the implication, '← . → = ≡' of the written table forces '≡ . → = ≡', and
+     identity spreads along every assignment.
+     */
+    private static final boolean ID_UNIT = MONO_TABLE.contains("unit");
     public static final boolean COMBO_LABELS = Gate.isSet("COMBOLABELS");
 
     // rank is from least interesting to most interesting
@@ -166,7 +172,7 @@ public class LinkNatureImpl implements LinkNature {
             hashCode[r1] = Objects.hash(((LinkNatureImpl) ln1).symbol, r1);
             BY_RANK[r1] = ln1;
         }
-        direct(IS_IDENTICAL_TO, IS_ASSIGNED_FROM, IS_ASSIGNED_TO);
+        if (!ID_UNIT) direct(IS_IDENTICAL_TO, IS_ASSIGNED_FROM, IS_ASSIGNED_TO);
         // an assignment does not imply shared fields: two assignments into one variable are alternatives
         // ('n ← a' before a loop, 'n ← b' in it), and with the implication 'a → n ← b' would make 'a ≈ b'
         direct(IS_ELEMENT_OF, COULD_BE_ELEMENT_OF, IS_IN_OBJECT_GRAPH);
@@ -434,8 +440,8 @@ public class LinkNatureImpl implements LinkNature {
         if (this == EMPTY) return other;
         if (other == EMPTY) return this;
         if (this == NONE || other == NONE) return NONE;
-        if (RAISE && this == IS_IDENTICAL_TO && other == IS_ASSIGNED_TO) return this;
-        if (RAISE && this == IS_ASSIGNED_FROM && other == IS_IDENTICAL_TO) return other;
+        if (RAISE && !ID_UNIT && this == IS_IDENTICAL_TO && other == IS_ASSIGNED_TO) return this;
+        if (RAISE && !ID_UNIT && this == IS_ASSIGNED_FROM && other == IS_IDENTICAL_TO) return other;
         if (other == IS_IDENTICAL_TO) return this;
         if (this == IS_IDENTICAL_TO) return other;
         if (other.isIdenticalTo()) {
