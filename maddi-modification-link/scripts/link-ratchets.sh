@@ -44,22 +44,27 @@ python3 - "$OUT" <<'PY' || fail=1
 import collections, sys
 out = sys.argv[1]
 def load(name):
-    digests = collections.defaultdict(set); abandoned = set()
+    # 'A': the method was abandoned (work ceiling, ...); 'C': a statement computed after a method was abandoned
+    digests = collections.defaultdict(set); after = set(); methods = set()
     for line in open(f'{out}/{name}.digest', errors='replace'):
         p = line.rstrip('\n').split('\t')
         if len(p) < 7: continue
         key = (p[1], p[2])
-        if p[6] == 'C': abandoned.add(key)
+        if p[6] == 'A': methods.add(p[1])
+        elif p[6] == 'C': after.add(key)
         else: digests[key].add(tuple(p[3:6]))
-    return digests, abandoned
-usual, usual_abandoned = load('usual')
+    return digests, after, methods
+usual, usual_after, usual_methods = load('usual')
 bad = 0
 for name in ('links', 'mirrors'):
-    other, other_abandoned = load(name)
-    skip = usual_abandoned | other_abandoned
+    other, other_after, other_methods = load(name)
+    methods = usual_methods | other_methods
+    every = set(usual) | set(other) | usual_after | other_after
+    skip = {k for k in every if k in usual_after or k in other_after or k[0] in methods}
     keys = (set(usual) | set(other)) - skip
     differ = sorted(k for k in keys if usual.get(k) != other.get(k))
-    print(f'   {name}: {len(keys)} statements compared, {len(differ)} differ; {len(skip)} not compared (after a method was abandoned)')
+    print(f'   {name}: {len(keys)} statements compared, {len(differ)} differ; {len(skip)} not compared '
+          f'({len(methods)} methods abandoned: {", ".join(sorted(m[:40] for m in methods)[:8])})')
     for method, n in collections.Counter(k[0] for k in differ).most_common(10): print(f'      {n} {method[:110]}')
     bad += len(differ)
 sys.exit(1 if bad else 0)

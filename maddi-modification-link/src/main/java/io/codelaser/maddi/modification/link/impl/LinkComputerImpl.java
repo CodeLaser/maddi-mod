@@ -81,6 +81,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private static final boolean CLOSURE_DIGEST = Gate.isSet("CLOSUREDIGEST");
     private final long degradedAtStart = DegradedAnalysisException.THROWN.get();
 
+    // CLOSUREDIGEST: a method abandoned (work ceiling, ...): none of its statements is compared, 'A' line
+    private static void abandoned(MethodInfo methodInfo) {
+        if (CLOSURE_DIGEST) {
+            System.out.println("CLOSUREDIGEST\t" + methodInfo.fullyQualifiedName() + "\t*\t0\t0\t-\tA");
+        }
+    }
+
     public static final PropertyImpl VARIABLES_LINKED_TO_OBJECT = new PropertyImpl("variablesLinkedToObject",
             ValueImpl.VariableBooleanMapImpl.EMPTY);
 
@@ -455,6 +462,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         try {
             return new SourceMethodComputer(methodInfo).go();
         } catch (DegradedAnalysisException dae) {
+            abandoned(methodInfo);
             LOGGER.info("Work ceiling in the second round of {} [{}]; the first round stands", methodInfo,
                     dae.reason().label());
             selfSummaries.get().remove(methodInfo);
@@ -577,6 +585,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     try {
                         tlv = computer.go();
                     } catch (DegradedAnalysisException dae) {
+                        abandoned(methodInfo);
                         if (!Graph.altSourcesUsed()) throw dae;
                         // alternatives as plain edges cost too much here: as before them, with groups (Graph)
                         LOGGER.info("Work ceiling with alternatives in {} [{}]; again without them", methodInfo,
@@ -607,6 +616,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     }
                 } catch (UnsupportedOperationException uoe) {
                     if (!(uoe instanceof DegradedAnalysisException dae)) throw uoe;
+                    abandoned(methodInfo);
                     // a statement's link graph refused to settle (generated bulk-converter loaders,
                     // camel-base): a SHALLOW summary beats both a dead element (the old behaviour) and the
                     // minutes-long grind on the huge partial graph. The partially built per-method graph is
