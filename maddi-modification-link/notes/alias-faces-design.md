@@ -889,3 +889,25 @@ After it, commit `158abff2c`, against the usual order (86 tests failing):
 
 Left for the mirrors: `removeLast`, `removeDeepChain`, `buildValueSelector`, `shiftRight`, `fa`. For the links
 the suspects are the groups of shared variables, whose representative follows the order of arrival.
+
+**Second cause, removed.** A collapse into a shared variable removed the member's vertices and added their raw
+edges again, read through the engine's outward view: the strongest label of each only, and nothing of what had
+been derived for the member. Under the gate it is a rename of the vertices in the raw edges
+(`IncrementalFixpointEngine.renameVertices`), each direction by itself, and the closure is the fixpoint of the
+result: a rename and an added edge commute.
+
+Commit `2628969f3`: links 76 statements in 34 methods (89 tests failing), mirrors 21 in 3 (86).
+
+**What is left is the collapse itself.** With `NOSV` (no shared variables; 155 tests fail, the same in every
+order, none on a pair off the fixpoint):
+
+| reversed | statements that differ | methods |
+|---|---|---|
+| the statement's own links | 35 of 15,448 | 8 |
+| the mirrors of an expansion round | 0 | 0 |
+
+The eight are the builder benches (`X100.build`, `X200.build`, `X400.build`), `ListAdapter.adapt`,
+`CollectionAdapter.wrapList`, and the three methods of `TestBranchReadsEvaluationStage`; not opened yet (the
+work ceiling is the first suspect for the benches). So the engine and the field mirrors give one closure
+whatever the order, and the groups of shared variables are where the order still decides: whether an
+assignment joins a group, stays an edge, or evicts a source is asked of the groups as they are when it arrives.
