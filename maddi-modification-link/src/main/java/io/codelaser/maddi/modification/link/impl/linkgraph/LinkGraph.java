@@ -206,7 +206,8 @@ public class LinkGraph {
             return "";
         }
         return " [" + fi.identity() + " " + fi.type().detailedString() + " " + fi.type().nullable()
-               + " owner@" + Integer.toHexString(System.identityHashCode(fi.owner()))
+               + " owner " + fi.owner().fullyQualifiedName() + "@" + Integer.toHexString(System.identityHashCode(fi.owner()))
+               + " scope type " + (fr.scope() == null ? null : fr.scope().parameterizedType().detailedString())
                + (fr.scopeVariable() != null ? " scope:" + identityDetail(fr.scopeVariable()) : "") + "]";
     }
 
