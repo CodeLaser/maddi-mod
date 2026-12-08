@@ -771,7 +771,9 @@ public final class CanonicalVirtuals {
             if (COMPONENT_INDEX_CHECK && (before == null || !before.equals(index))) {
                 System.out.println("COMPONENTINDEX\t" + r.owner().simpleName() + "." + r.name() + "\thas " + before
                                    + "\tnow " + index + "\tfrom " + ((FieldInfo) source).owner().simpleName() + "."
-                                   + ((FieldInfo) source).name() + "\ton " + owner.simpleName());
+                                   + ((FieldInfo) source).name() + "\ton " + owner.simpleName()
+                                   + "\tobject " + System.identityHashCode(r) + "\tidentity " + r.identity()
+                                   + "\ttype " + r.type());
             }
         }
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
