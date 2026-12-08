@@ -413,6 +413,34 @@ public class TestCanonicalVirtuals extends CommonTest {
         assertNotEquals(rString, decodedBare);
     }
 
+    @DisplayName("two components of a container translated to one name and type are two fields, each its position")
+    @Test
+    public void componentsUnderOneNameStayApart() {
+        TypeInfo h = type(parse(), "H");
+        ParameterizedType string = runtime.stringParameterizedType();
+        FieldInfo p = field(h, "§p", h.typeParameters().get(0).asParameterizedType());
+        FieldInfo r = field(h, "§r", h.typeParameters().get(1).asParameterizedType());
+        TypeInfo container = VirtualFieldComputer.makeComputedContainer(runtime, h, "PR", java.util.List.of(p, r));
+        FieldInfo first = container.fields().get(0);
+        FieldInfo second = container.fields().get(1);
+        // P and R both a String at the call: one name, one type, two positions
+        FieldInfo firstString = CanonicalVirtuals.translatedField(runtime, container, "§$", string, first,
+                () -> VirtualFieldComputer.newTranslatedField(runtime, "§$", string, container));
+        FieldInfo secondString = CanonicalVirtuals.translatedField(runtime, container, "§$", string, second,
+                () -> VirtualFieldComputer.newTranslatedField(runtime, "§$", string, container));
+        assertNotSame(firstString, secondString);
+        assertNotEquals(firstString, secondString);
+        assertEquals(0, CanonicalVirtuals.component(runtime, firstString));
+        assertEquals(1, CanonicalVirtuals.component(runtime, secondString));
+        assertEquals(-1, CanonicalVirtuals.component(runtime, first), "a component under its own name");
+
+        // read back from a stored summary with the component it stands for, each is the one the analysis made
+        assertSame(firstString, CanonicalVirtuals.decodedComponentField(runtime, container, "§$", string, 0,
+                () -> VirtualFieldComputer.newFieldKeepName(runtime, "§$", string, container)));
+        assertSame(secondString, CanonicalVirtuals.decodedComponentField(runtime, container, "§$", string, 1,
+                () -> VirtualFieldComputer.newFieldKeepName(runtime, "§$", string, container)));
+    }
+
     private FieldInfo field(TypeInfo owner, String name, ParameterizedType type) {
         return CanonicalVirtuals.field(runtime, owner, name, type,
                 () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, owner));

@@ -35,6 +35,15 @@ public class LinkNatureImpl implements LinkNature {
      the engine, which shows the member of highest rank to its readers.
      */
     private static final boolean RAISE = MONO_TABLE.contains("raise");
+    /*
+     MONOTABLE=raise,unit (a measurement, notes section 27): '≡' implies neither '←' nor '→', and stays the unit
+     of composition ('≡ . → = →'). With the implication, '← . → = ≡' of the written table forces '≡ . → = ≡', and
+     identity spreads along every assignment.
+     */
+    private static final boolean ID_UNIT = MONO_TABLE.contains("unit");
+    // the direction since 2026-12-08 (notes section 22, decision 9): part of 'raise'; 'raise,ident' is the table
+    // in which '← . →' stays '≡'
+    public static final boolean SAME = RAISE && !MONO_TABLE.contains("ident") && !ID_UNIT;
     public static final boolean COMBO_LABELS = Gate.isSet("COMBOLABELS");
 
     // rank is from least interesting to most interesting
@@ -82,7 +91,14 @@ public class LinkNatureImpl implements LinkNature {
     // java a=b implies a ← b
     public static final LinkNature IS_ASSIGNED_FROM = new LinkNatureImpl("←", 18, IDENTICAL_TO_SCORE);
     public static final LinkNature IS_ASSIGNED_TO = new LinkNatureImpl("→", 19, IDENTICAL_TO_SCORE);
-    private static final int N = IS_ASSIGNED_TO.rank() + 1;
+    /*
+     MONOTABLE=raise,same (notes section 28): 'a ← m → b' gives 'a ≗ b', the two may hold the same object, where the
+     written table gives 'a ≡ b'. '≗' is its own reverse, is implied by '←' and '→', and does not compose with
+     itself: 'a ≗ m ≗ b' says nothing of a and b, as 'a → m ← b' says nothing. '≡' is the unit of composition.
+     Never made without the gate.
+     */
+    public static final LinkNature MAY_BE_SAME = new LinkNatureImpl("≗", 20, IDENTICAL_TO_SCORE);
+    private static final int N = (SAME ? MAY_BE_SAME : IS_ASSIGNED_TO).rank() + 1;
 
 
     private static final LinkNature LN_THIS = new LinkNatureImpl("this", -1, -1);
@@ -130,12 +146,20 @@ public class LinkNatureImpl implements LinkNature {
 
     private static final Map<String, LinkNature> stringMap = new HashMap<>();
 
-    private static final LinkNature[] linkNatures = {
+    private static LinkNature[] with(LinkNature... more) {
+        List<LinkNature> list = new ArrayList<>(List.of(BASE_NATURES));
+        list.addAll(List.of(more));
+        return list.toArray(LinkNature[]::new);
+    }
+
+    private static final LinkNature[] BASE_NATURES = {
             NONE, EMPTY, IS_FIELD_OF, CONTAINS_AS_FIELD, SHARES_FIELDS, OBJECT_GRAPH_OVERLAPS, IS_IN_OBJECT_GRAPH,
             COULD_BE_ELEMENT_OF, COULD_CONTAIN_AS_MEMBER,
             OBJECT_GRAPH_CONTAINS, SHARES_ELEMENTS, IS_SUBSET_OF, IS_SUPERSET_OF, IS_ELEMENT_OF,
             CONTAINS_AS_MEMBER, IS_DECORATED_WITH, CONTAINS_DECORATION, IS_ASSIGNED_FROM,
             IS_ASSIGNED_TO, IS_IDENTICAL_TO};
+
+    private static final LinkNature[] linkNatures = SAME ? with(MAY_BE_SAME) : with();
 
     static {
         for (LinkNature ln : linkNatures) {
@@ -166,7 +190,11 @@ public class LinkNatureImpl implements LinkNature {
             hashCode[r1] = Objects.hash(((LinkNatureImpl) ln1).symbol, r1);
             BY_RANK[r1] = ln1;
         }
-        direct(IS_IDENTICAL_TO, IS_ASSIGNED_FROM, IS_ASSIGNED_TO);
+        if (!ID_UNIT) direct(IS_IDENTICAL_TO, IS_ASSIGNED_FROM, IS_ASSIGNED_TO);
+        if (SAME) {
+            direct(IS_ASSIGNED_FROM, MAY_BE_SAME);
+            direct(IS_ASSIGNED_TO, MAY_BE_SAME);
+        }
         // an assignment does not imply shared fields: two assignments into one variable are alternatives
         // ('n ← a' before a loop, 'n ← b' in it), and with the implication 'a → n ← b' would make 'a ≈ b'
         direct(IS_ELEMENT_OF, COULD_BE_ELEMENT_OF, IS_IN_OBJECT_GRAPH);
@@ -291,6 +319,21 @@ public class LinkNatureImpl implements LinkNature {
         if (m == 0) return List.of(ln);
         List<LinkNature> list = new ArrayList<>();
         for (int r = N - 1; r >= FIRST; r--) if ((m & 1 << r) != 0) list.add(BY_RANK[r]);
+        return list;
+    }
+
+    /**
+     * COMBOLABELS: every nature the label says, its members and all they imply, strongest first. A filter that
+     * refuses a member must still be asked about what that member implies: '←' refused between a variable and its
+     * own field path leaves the '≗' it implies.
+     */
+    public static List<LinkNature> implied(LinkNature ln) {
+        LinkNatureImpl l = (LinkNatureImpl) ln;
+        if (l.members == 0 && (l.rank < FIRST || !l.pass.isEmpty())) return List.of(ln);
+        int all = 0;
+        for (LinkNature m : split(ln)) all |= DOWN[m.rank()];
+        List<LinkNature> list = new ArrayList<>();
+        for (int r = N - 1; r >= FIRST; r--) if ((all & 1 << r) != 0) list.add(BY_RANK[r]);
         return list;
     }
 
@@ -430,12 +473,12 @@ public class LinkNatureImpl implements LinkNature {
             }
             return ofSet(set);
         }
-        if (this == other) return this;
+        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≗ . ≗': alternatives, nothing
         if (this == EMPTY) return other;
         if (other == EMPTY) return this;
         if (this == NONE || other == NONE) return NONE;
-        if (RAISE && this == IS_IDENTICAL_TO && other == IS_ASSIGNED_TO) return this;
-        if (RAISE && this == IS_ASSIGNED_FROM && other == IS_IDENTICAL_TO) return other;
+        if (RAISE && !ID_UNIT && !SAME && this == IS_IDENTICAL_TO && other == IS_ASSIGNED_TO) return this;
+        if (RAISE && !ID_UNIT && !SAME && this == IS_ASSIGNED_FROM && other == IS_IDENTICAL_TO) return other;
         if (other == IS_IDENTICAL_TO) return this;
         if (this == IS_IDENTICAL_TO) return other;
         if (other.isIdenticalTo()) {
@@ -451,7 +494,7 @@ public class LinkNatureImpl implements LinkNature {
     }
 
     private LinkNature computeCombine(LinkNature other) {
-        if (this == other) return this;
+        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≗ . ≗': alternatives, nothing
         if (this == EMPTY) return other;
         if (other == EMPTY) return this;
         if (this == NONE || other == NONE) return NONE;
@@ -474,8 +517,22 @@ public class LinkNatureImpl implements LinkNature {
             }
         }
 
+        if (this == MAY_BE_SAME || other == MAY_BE_SAME) {
+            if (!SAME) return NONE;
+            // '≗ . →' and '← . ≗' stay '≗'; against the flow, and with itself, nothing
+            if (this == MAY_BE_SAME && other == IS_ASSIGNED_TO || this == IS_ASSIGNED_FROM && other == MAY_BE_SAME) {
+                return MAY_BE_SAME;
+            }
+            if (this == MAY_BE_SAME && (other == IS_ASSIGNED_FROM || other == MAY_BE_SAME)) return NONE;
+            if (other == MAY_BE_SAME && this == IS_ASSIGNED_TO) return NONE;
+            if (this == IS_DECORATED_WITH || other == IS_DECORATED_WITH
+                || this == CONTAINS_DECORATION || other == CONTAINS_DECORATION) return NONE;
+            // content passes as it passes an assignment, in the direction both assignments allow
+            if (this == MAY_BE_SAME) return other == IS_FIELD_OF ? IS_IN_OBJECT_GRAPH : other;
+            return this == CONTAINS_AS_FIELD ? OBJECT_GRAPH_CONTAINS : this;
+        }
         if (other == IS_ASSIGNED_TO) {
-            if (this == IS_ASSIGNED_FROM) return makeIdenticalTo(null);
+            if (this == IS_ASSIGNED_FROM) return SAME ? MAY_BE_SAME : makeIdenticalTo(null);
             return this; // a R b → c implies a R c;
         }
         if (this == IS_ASSIGNED_FROM) {

@@ -78,6 +78,15 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private static final Logger LOGGER = LoggerFactory.getLogger(LinkComputerImpl.class);
     private static final TimedLogger TIMED = new TimedLogger(LOGGER, 1000L);
     private static final String GRAPH_DUMP = Gate.get("GRAPHDUMP");
+    private static final boolean CLOSURE_DIGEST = Gate.isSet("CLOSUREDIGEST");
+    private final long degradedAtStart = DegradedAnalysisException.THROWN.get();
+
+    // CLOSUREDIGEST: a method abandoned (work ceiling, ...): none of its statements is compared, 'A' line
+    private static void abandoned(MethodInfo methodInfo) {
+        if (CLOSURE_DIGEST) {
+            System.out.println("CLOSUREDIGEST\t" + methodInfo.fullyQualifiedName() + "\t*\t0\t0\t-\tA");
+        }
+    }
 
     public static final PropertyImpl VARIABLES_LINKED_TO_OBJECT = new PropertyImpl("variablesLinkedToObject",
             ValueImpl.VariableBooleanMapImpl.EMPTY);
@@ -453,6 +462,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         try {
             return new SourceMethodComputer(methodInfo).go();
         } catch (DegradedAnalysisException dae) {
+            abandoned(methodInfo);
             LOGGER.info("Work ceiling in the second round of {} [{}]; the first round stands", methodInfo,
                     dae.reason().label());
             selfSummaries.get().remove(methodInfo);
@@ -575,6 +585,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     try {
                         tlv = computer.go();
                     } catch (DegradedAnalysisException dae) {
+                        abandoned(methodInfo);
                         if (!Graph.altSourcesUsed()) throw dae;
                         // alternatives as plain edges cost too much here: as before them, with groups (Graph)
                         LOGGER.info("Work ceiling with alternatives in {} [{}]; again without them", methodInfo,
@@ -605,6 +616,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     }
                 } catch (UnsupportedOperationException uoe) {
                     if (!(uoe instanceof DegradedAnalysisException dae)) throw uoe;
+                    abandoned(methodInfo);
                     // a statement's link graph refused to settle (generated bulk-converter loaders,
                     // camel-base): a SHALLOW summary beats both a dead element (the old behaviour) and the
                     // minutes-long grind on the huge partial graph. The partially built per-method graph is
@@ -1043,10 +1055,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                             && sharesAtElementDepth(fact, middle)
                             && (Util.notOwnFieldPath(fact.source(), fact.target())
                                 || !(fact.label().isIdenticalTo() || fact.label() == LinkNatureImpl.IS_ASSIGNED_FROM
-                                     || fact.label() == LinkNatureImpl.IS_ASSIGNED_TO)));
+                                     || fact.label() == LinkNatureImpl.IS_ASSIGNED_TO
+                                     || fact.label() == LinkNatureImpl.MAY_BE_SAME)));
             // CodeLaser/maddi-mod#92: '∩' is not derived and stored, but computed once per statement from the rest of
             // the closure (IncrementalFixpointEngine.refreshImplicit)
-            if (LinkNatureImpl.COMBO_LABELS) engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::outward);
+            if (LinkNatureImpl.COMBO_LABELS) engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::implied, LinkNatureImpl::outward);
             if (options.objectGraphLinks()) {
                 // the same filters as acceptComposite: a constant marker is never the middle of a composition, and
                 // under nullConstantReturns a null constant is an endpoint only of an assignment
@@ -1992,6 +2005,27 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             if (testVisitor != null) {
                 testVisitor.visit(statementIndex, linkGraph.graph());
+            }
+            if (CLOSURE_DIGEST) {
+                // CLOSUREDIGEST: one line per statement, to compare two runs (the order ratchet, notes section 29)
+                System.out.println("CLOSUREDIGEST\t" + methodInfo.fullyQualifiedName() + "\t" + statementIndex + "\t"
+                                   + linkGraph.graph().size() + "\t" + linkGraph.graph().sizeOfClosure() + "\t"
+                                   + linkGraph.graph().engine().closureDigest()
+                                   // 'C': a method was abandoned (work ceiling, ...) since this link computer began;
+                                   // such a statement is reported, not compared (section 30, decision 12)
+                                   + "\t" + (DegradedAnalysisException.THROWN.get() > degradedAtStart ? "C" : "-"));
+                // CLOSUREDIGEST=<part of a method's name>: the pairs themselves too, and the raw edges
+                String part = Gate.get("CLOSUREDIGEST");
+                if (part.length() > 1 && methodInfo.fullyQualifiedName().contains(part)) {
+                    StringBuilder sb = new StringBuilder();
+                    for (String line : linkGraph.graph().engine().closureLines()) {
+                        sb.append("CLOSURELINE\t").append(statementIndex).append("\t").append(line).append('\n');
+                    }
+                    for (String line : linkGraph.graph().engine().printEdges().split(" / |\n")) {
+                        sb.append("RAWLINE\t").append(statementIndex).append("\t").append(line.strip()).append('\n');
+                    }
+                    System.out.print(sb);
+                }
             }
             if (GRAPH_DUMP != null && methodInfo.fullyQualifiedName().contains(GRAPH_DUMP)) {
                 // GRAPHDUMP=<part of a method's name>: the vertices and the raw edges at the end of each statement

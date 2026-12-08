@@ -1618,6 +1618,18 @@ public class Graph {
                 .sorted(Comparator.comparing(Variable::fullyQualifiedName).thenComparing(CanonicalVirtuals.TIE_BREAK))
                 .map(v -> new AbstractMap.SimpleEntry<>(v, engine.edges(v)))
                 .toList();
+        if (io.codelaser.maddi.modification.link.impl.LinkNatureImpl.COMBO_LABELS) {
+            // a rename of the vertices, see IncrementalFixpointEngine.renameVertices
+            Map<Variable, Variable> rename = new LinkedHashMap<>();
+            for (var entry : forwardLinksList) {
+                VariableTranslationMap vtm = new VariableTranslationMap(runtime);
+                vtm.put(variable, sharedVariable);
+                rename.put(entry.getKey(), vtm.translateVariableRecursively(entry.getKey()));
+            }
+            engine.renameVertices(rename, statementIndex);
+            engine.addVertex(sharedVariable);
+            return;
+        }
         engine.removeVertices(variablesInGraph);
         engine.addVertex(sharedVariable);
         for (Map.Entry<Variable, Iterable<Map.Entry<Variable, LinkNature>>> forwardLinks : forwardLinksList) {
@@ -1753,6 +1765,14 @@ public class Graph {
      (← and →, ...), and in the order they had within one label. Without it they enter by variable, and a weaker
      label of a pair can be composed before the stronger one of the same statement replaces it.
      */
+    /*
+     EDGEORDER=reverse: the links of one statement, and the mirrors of one expansion round, enter the graph in the
+     reverse of their usual order. The closure must not depend on it (the order ratchet, notes section 29).
+     */
+    // EDGEORDER=links, =mirrors: one of the two only
+    static final boolean EDGE_ORDER_LINKS = "reverse".equals(Gate.get("EDGEORDER")) || "links".equals(Gate.get("EDGEORDER"));
+    static final boolean EDGE_ORDER_MIRRORS = "reverse".equals(Gate.get("EDGEORDER")) || "mirrors".equals(Gate.get("EDGEORDER"));
+
     static final boolean STATEMENT_ORDER = Gate.isSet("STATEMENTORDER");
     static final java.util.Comparator<LinkNature> STRONGEST_FIRST = java.util.Comparator
             .comparing((LinkNature ln) -> !ln.isIdenticalTo())

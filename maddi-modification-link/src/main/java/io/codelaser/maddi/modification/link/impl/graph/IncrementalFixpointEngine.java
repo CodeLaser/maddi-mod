@@ -433,7 +433,10 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     private static final boolean PATH_MULTI = PATH_EVER || "multi".equals(Gate.get("PATHCHECK"));
-    private static final boolean PATH_FIXPOINT = PATH_MULTI || "fix".equals(Gate.get("PATHCHECK"));
+    // PATHCHECK=strict: as 'fix', and a pair of a method's graph that differs from the fixpoint is an error (the
+    // ratchet of notes/alias-faces-design.md section 22, meant for COMBOLABELS)
+    private static final boolean PATH_STRICT = "strict".equals(Gate.get("PATHCHECK"));
+    private static final boolean PATH_FIXPOINT = PATH_MULTI || PATH_STRICT || "fix".equals(Gate.get("PATHCHECK"));
     public static final Map<String, Long> PATH_STATS = new java.util.concurrent.ConcurrentHashMap<>();
 
     private Map<V, Map<V, L>> pathSearchRows() {
@@ -503,7 +506,7 @@ public final class IncrementalFixpointEngine<V, L> {
         L n = restrict(combine.apply(first, second), a, c, m);
         if (n == null || !valid.test(n) || isImplicit(n) || !acceptForComposite.test(c)) return;
         Fact<V, L> next = new Fact<>(a, c, n);
-        if (!acceptComposite.test(next, m)) return;
+        if (split == null && !acceptComposite.test(next, m)) return; // per member in 'restrict' otherwise
         String why = PATH_DUMP == null ? null : vertexPrinter.apply(a) + " " + first + " " + vertexPrinter.apply(m) + " "
                 + second + " " + vertexPrinter.apply(c);
         if (pathFixpointAdd(rows, todo, next) && why != null) pathWhy.computeIfAbsent(next, _ -> new ArrayList<>()).add(n + " = " + why);
@@ -634,6 +637,10 @@ public final class IncrementalFixpointEngine<V, L> {
                 // 'unit:' for a check outside the link computer's methods: the engine's own tests, with other labels
                 boolean inMethod = PATH_CONTEXT != null && !"?".equals(PATH_CONTEXT.get());
                 PATH_STATS.merge(inMethod ? kind : "unit: " + kind, 1L, Long::sum);
+                if (PATH_STRICT && inMethod && !kind.equals("same")) {
+                    throw new AssertionError("The closure is not the fixpoint of its raw edges in " + PATH_CONTEXT.get()
+                                             + ": " + vertexPrinter.apply(a) + " -> " + vertexPrinter.apply(b) + ", " + kind);
+                }
             }
         }
     }
@@ -760,8 +767,12 @@ public final class IncrementalFixpointEngine<V, L> {
     private Function<L, List<L>> split;
     private UnaryOperator<L> outward;
 
-    public void setCombination(Function<L, List<L>> split, UnaryOperator<L> outward) {
+    // all a label says: its members and what they imply (what 'restrict' asks the filters about)
+    private Function<L, List<L>> implied;
+
+    public void setCombination(Function<L, List<L>> split, Function<L, List<L>> implied, UnaryOperator<L> outward) {
         this.split = split;
+        this.implied = implied;
         this.outward = outward;
     }
 
@@ -769,7 +780,7 @@ public final class IncrementalFixpointEngine<V, L> {
     private L restrict(L label, V a, V c, V middle) {
         if (split == null || a.equals(c)) return label;
         L res = null;
-        for (L m : split.apply(label)) {
+        for (L m : implied.apply(label)) {
             if (derivable(m) && acceptComposite.test(new Fact<>(a, c, m), middle)) res = res == null ? m : best.apply(res, m);
         }
         return res;
@@ -910,6 +921,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 acceptForComposite, acceptComposite);
         copy.work = work;
         copy.split = split;
+        copy.implied = implied;
         copy.outward = outward;
         everEdges.forEach((a, row) -> row.forEach((b, ls) -> copy.everEdges.computeIfAbsent(a, _ -> new HashMap<>())
                 .put(b, new HashSet<>(ls))));
@@ -1075,6 +1087,27 @@ public final class IncrementalFixpointEngine<V, L> {
         return graph.printEdges(vertexComparator);
     }
 
+    public List<String> closureLines() {
+        return closure.factStream()
+                .map(f -> vertexPrinter.apply(f.source()) + " " + f.label() + " " + vertexPrinter.apply(f.target()))
+                .sorted().toList();
+    }
+
+    /** The pairs of the closure with their labels, sorted, as one hash: equal closures, equal digest. */
+    public String closureDigest() {
+        List<String> lines = closureLines();
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
+            for (String line : lines) {
+                md.update(line.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                md.update((byte) '\n');
+            }
+            return java.util.HexFormat.of().formatHex(md.digest(), 0, 8);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     public String printClosure() {
         if (implicit == null) return closure.print(vertexPrinter, vertexComparator, witnessIndex);
         // the stored facts and the implicit ones (#92), in one order; an implicit fact prints 'implicit' as witness
@@ -1104,6 +1137,44 @@ public final class IncrementalFixpointEngine<V, L> {
     // column sweep of removeVertices to find
     private void touchImplicitPartners(Set<V> dead) {
         for (V d : dead) touched.addAll(implicitSuccessors(d).keySet());
+    }
+
+    /*
+     Combination labels: vertices take another name (variables collapse into their shared variable). The raw edges
+     are renamed, each direction by itself and joined where two meet, and the closure is the fixpoint of the result.
+     Nothing goes, so nothing has to be kept: a rename and an added edge commute, where removing the member and
+     adding its strongest labels again did not. Not seen by the tap.
+     */
+    public void renameVertices(Map<V, V> rename, String statementIndex) {
+        assert split != null;
+        List<Fact<V, L>> moved = new ArrayList<>();
+        for (V v : List.copyOf(graph.vertices())) {
+            for (Map.Entry<V, L> e : graph.successors(v)) {
+                if (!rename.containsKey(v) && !rename.containsKey(e.getKey())) continue;
+                V a = rename.getOrDefault(v, v);
+                V b = rename.getOrDefault(e.getKey(), e.getKey());
+                if (!a.equals(b)) moved.add(new Fact<>(a, b, e.getValue()));
+            }
+        }
+        moved.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
+                .thenComparing(f -> vertexPrinter.apply(f.target()))
+                .thenComparing(Fact::source, vertexComparator)
+                .thenComparing(Fact::target, vertexComparator)
+                .thenComparing(f -> String.valueOf(f.label())));
+        Set<V> old = new HashSet<>(rename.keySet());
+        old.removeIf(v -> v.equals(rename.get(v)));
+        touched.addAll(closure.removeVertices(old));
+        touched.addAll(old);
+        graph.removeVertices(old);
+        for (V target : rename.values()) graph.addVertex(target);
+        for (Fact<V, L> f : moved) {
+            L now = graph.edges(f.source()).get(f.target());
+            graph.addOneWayEdge(f.source(), f.target(), now == null ? f.label() : best.apply(now, f.label()));
+            if (PATH_EVER) ever(f.source(), f.target(), f.label());
+            if (now == null) witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, statementIndex));
+        }
+        reachVersion = -1;
+        rebuildFromRaw();
     }
 
     public boolean removeVertices(Set<V> vertices) {
@@ -1187,10 +1258,11 @@ public final class IncrementalFixpointEngine<V, L> {
         for (Fact<V, L> f : lost) {
             L raw = graph.isKnown(f.source()) ? graph.edges(f.source()).get(f.target()) : null;
             L joined = raw == null ? f.label() : best.apply(raw, f.label());
-            graph.addSymmetricEdge(f.source(), f.target(), joined, reverse.apply(joined));
+            // one direction: the closure is not symmetric (no composite targets a return variable), and the
+            // other direction, where the pair held it, is a lost fact of its own
+            graph.addOneWayEdge(f.source(), f.target(), joined);
             if (PATH_EVER) ever(f.source(), f.target(), joined);
             seeds.add(f);
-            seeds.add(new Fact<>(f.target(), f.source(), reverse.apply(f.label())));
         }
         incrementalUpdate(seeds, "mat");
     }
@@ -1387,9 +1459,11 @@ public final class IncrementalFixpointEngine<V, L> {
         // STRONGFIRST: the raw edge keeps the best label submitted for its pair, as the closure does; without it
         // the raw edge holds the last one submitted
         L rawNow = (STRONG_FIRST || split != null) && graph.isKnown(from) ? graph.edges(from).get(to) : null;
-        if (split != null && rawNow != null) {
-            L joined = best.apply(rawNow, label);
-            if (!joined.equals(rawNow)) graph.addSymmetricEdge(from, to, joined, reverse.apply(joined));
+        if (split != null) {
+            // each direction joins what it holds itself: a raw edge can be one way (keepSurvivorFacts)
+            L back = graph.isKnown(to) ? graph.edges(to).get(from) : null;
+            graph.addSymmetricEdge(from, to, rawNow == null ? label : best.apply(rawNow, label),
+                    back == null ? reverseLabel : best.apply(back, reverseLabel));
         } else if (rawNow == null || rawNow.equals(label) || !best.apply(rawNow, label).equals(rawNow)) {
             graph.addSymmetricEdge(from, to, label, reverseLabel);
         }
@@ -1561,7 +1635,7 @@ public final class IncrementalFixpointEngine<V, L> {
             }
             if (acceptForComposite.test(target) && !source.equals(target) && derivable(nextLabel)) {
                 Fact<V, L> next = new Fact<>(source, target, nextLabel);
-                if (!acceptComposite.test(next, fact.target())) {
+                if (split == null && !acceptComposite.test(next, fact.target())) {
                     detail(optimize, 'f', "filter", null);
                     continue;
                 }
@@ -1617,7 +1691,8 @@ public final class IncrementalFixpointEngine<V, L> {
         L revLabel = restrict(reverse.apply(next.label()), next.target(), next.source(), middle);
         if (revLabel == null || !derivable(revLabel) || !acceptForComposite.test(next.source())) return;
         Fact<V, L> mirror = new Fact<>(next.target(), next.source(), revLabel);
-        if (!acceptComposite.test(mirror, middle)) return;
+        // (with combination labels 'restrict' has asked this of every member)
+        if (split == null && !acceptComposite.test(mirror, middle)) return;
         boolean added = closure.add(mirror.source(), mirror.target(), mirror.label());
         if (added) {
             touch(mirror);
@@ -1653,10 +1728,24 @@ public final class IncrementalFixpointEngine<V, L> {
         return !left.support().contains(target) && !right.support().contains(target);
     }
 
+    /*
+     Combination labels: every vertex that holds a label towards 'v', with that label. The two directions of a pair
+     differ where a composite is refused in one of them (none targets a return variable), so the successors of 'v'
+     are not its predecessors: 'return m → a' has no 'a ← return m' to find it by. A scan, exact; speed comes after.
+     */
+    private Iterable<Map.Entry<V, L>> predecessors(V v) {
+        List<Map.Entry<V, L>> list = new ArrayList<>();
+        for (V p : closure.sources()) {
+            L l = closure.label(p, v);
+            if (l != null) list.add(Map.entry(p, l));
+        }
+        return list;
+    }
+
     private void propagateBackward(Fact<V, L> fact, Deque<Fact<V, L>> queue, boolean optimize, Set<Fact<V, L>> history) {
         if (isImplicit(fact.label())) return;
         V source = fact.source();
-        for (Map.Entry<V, L> edge : ordered(closure.successors(source))) {
+        for (Map.Entry<V, L> edge : ordered(split != null ? predecessors(source) : closure.successors(source))) {
             if (isImplicit(edge.getValue())) continue;
             countWork();
             V p = edge.getKey();
@@ -1667,12 +1756,13 @@ public final class IncrementalFixpointEngine<V, L> {
             if (acceptForComposite.test(target) && !p.equals(source) && !p.equals(target)) {
                 L label = edge.getValue();
                 L predLabel = reverse.apply(label); // because we're following the successors!
+                if (split != null) predLabel = label; // 'predecessors' gives the label of 'p -> source' itself
                 L combined = restrict(combine.apply(predLabel, fact.label()), p, target, source);
                 if (combined == null) continue;
                 if (!derivable(combined)) detail(optimize, 'b', "label " + predLabel + " . " + fact.label() + " =", combined);
                 if (derivable(combined)) {
                     Fact<V, L> next = new Fact<>(p, target, combined);
-                    if (!acceptComposite.test(next, source)) {
+                    if (split == null && !acceptComposite.test(next, source)) {
                         detail(optimize, 'b', "filter", null);
                         continue;
                     }
@@ -1724,6 +1814,8 @@ public final class IncrementalFixpointEngine<V, L> {
                     success = false;
                     // keep going to produce more error messages
                 }
+                // a raw edge can be one way, or hold another label the other way: each direction is its own entry
+                if (split != null) continue;
                 if (singleEdgeConsistencyCheckFails(entry2.getKey(), entry.getKey(), reverse.apply(entry2.getValue()))) {
                     success = false;
                 }
@@ -1792,7 +1884,12 @@ public final class IncrementalFixpointEngine<V, L> {
                     reverseNewLabel = reverse.apply(newLabel);
                 }
             }
-            boolean replaced = graph.replace(fact.source(), fact.target(), newLabel, reverseNewLabel);
+            boolean replaced;
+            if (split != null && !graph.edges(fact.target()).containsKey(fact.source())) {
+                replaced = !newLabel.equals(graph.addOneWayEdge(fact.source(), fact.target(), newLabel)); // one way
+            } else {
+                replaced = graph.replace(fact.source(), fact.target(), newLabel, reverseNewLabel);
+            }
             reachVersion = -1;
             if (PATH_EVER && replaced) ever(fact.source(), fact.target(), newLabel);
             if (replaced) touch(fact);

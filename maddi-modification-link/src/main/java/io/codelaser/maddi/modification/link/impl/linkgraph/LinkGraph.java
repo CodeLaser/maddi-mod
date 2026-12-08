@@ -144,6 +144,7 @@ public class LinkGraph {
             }
         }
         if (Graph.STATEMENT_ORDER) Graph.statementOrder(statementLinks, Link::from, Link::to, Link::linkNature);
+        if (Graph.EDGE_ORDER_LINKS) java.util.Collections.reverse(statementLinks);
         for (Link link : statementLinks) {
             graph.addStatementLink(link.from(), link.linkNature(), link.to(), statementIndex, link.mediated());
         }
