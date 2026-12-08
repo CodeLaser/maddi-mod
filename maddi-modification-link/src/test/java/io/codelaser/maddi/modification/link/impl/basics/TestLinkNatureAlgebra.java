@@ -21,13 +21,16 @@ import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
  */
 public class TestLinkNatureAlgebra {
     private final LinkNature ID = LinkNatureImpl.makeIdenticalTo(null);
-    private final List<LinkNature> all = List.of(
+    private final List<LinkNature> base = List.of(
             OBJECT_GRAPH_OVERLAPS, IS_IN_OBJECT_GRAPH, OBJECT_GRAPH_CONTAINS,
             SHARES_FIELDS, IS_FIELD_OF, CONTAINS_AS_FIELD,
             SHARES_ELEMENTS, IS_SUBSET_OF, IS_SUPERSET_OF,
             COULD_BE_ELEMENT_OF, COULD_CONTAIN_AS_MEMBER, IS_ELEMENT_OF, CONTAINS_AS_MEMBER,
             IS_DECORATED_WITH, CONTAINS_DECORATION,
             ID, IS_ASSIGNED_FROM, IS_ASSIGNED_TO);
+    // '≗' exists under MONOTABLE=raise only
+    private final List<LinkNature> all = SAME
+            ? java.util.stream.Stream.concat(base.stream(), java.util.stream.Stream.of(MAY_BE_SAME)).toList() : base;
 
     // strong -> the natures it implies directly; a proposal, the point of the exercise is to get it agreed
     private Map<LinkNature, Set<LinkNature>> implication() {
@@ -149,7 +152,7 @@ public class TestLinkNatureAlgebra {
                         LinkNature cw = left ? w.combine(m) : m.combine(w);
                         LinkNature cs = left ? s.combine(m) : m.combine(s);
                         if (!cw.valid()) continue;
-                        if (cs.valid() && (show(cs).equals(show(cw)) || implies.get(cs).contains(cw))) continue;
+                        if (cs.valid() && (show(cs).equals(show(cw)) || implies.getOrDefault(cs, Set.of()).contains(cw))) continue;
                         if (cs.valid()) ++monoOther;
                         else ++monoLost;
                         sb.append(cs.valid() ? "MONO-OTHER " : "MONO-LOST  ")

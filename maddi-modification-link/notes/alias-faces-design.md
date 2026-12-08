@@ -665,8 +665,12 @@ Ratchets:
 8. The join of two alternatives is the closure of the union of their edges, not the union of their closures
    (section 24).
 
-Follows from 4 and stands unless ruled otherwise: `≡ . → = ≡` (from `← . → = ≡`), a variable assigned from one
-of two identical variables is identical to the other.
+9. (2026-12-08, section 28) `← . →` gives `≗`, may be the same object, not `≡`. `≗` is implied by `←` and `→`,
+   is its own reverse and does not compose with itself. `≡` is the unit of composition again; the `≡ . → = ≡`
+   that followed from 4 is gone. `MONOTABLE=raise` is this table; `raise,ident` the one with `← . → = ≡`.
+
+Still open under 9: whether the co-recipient rule of the shared variables (`NOSIBEQ`) keeps `≡`; whether `≗`
+passes content as an assignment does or weakens it; the symbol.
 
 ## 23. First measure of the raised table and the combination labels
 
@@ -761,3 +765,190 @@ all pairs). So it is not only the recomputation that is slow: the graph itself i
 Why there are more vertices is the next thing to find (suspected: more identity edges, each of which copies the
 fields of one side onto the other in `MakeGraph.expandGraph`). The 75 verdict lines cannot be judged before
 that: nine methods are degraded by the ceiling.
+
+## 27. The suite at zero, and what `fromMap` shows
+
+**The last 18 pairs** came from one assumption: that the closure is symmetric. It is not, since no composite
+targets a return variable: `return m → a` is held without `a ← return m`. Backward composition listed the
+successors of a vertex and reversed their labels, which (a) composed with a label the closure does not hold in
+that direction, and (b) never found the return variable as a predecessor. Under `COMBOLABELS` the predecessors
+are now looked up as such (a scan, exact), and a composite is accepted per member of its label only.
+
+Link suite, `MONOTABLE=raise COMBOLABELS PATHCHECK=fix`, commit `68d457137`: 1,902,164 pairs, **0 different**
+from the fixpoint of the raw edges. The 86 failing expectations are the same as in section 25.
+
+**Second ratchet**: `PATHCHECK=strict` is `fix` with an error for every pair of a method's graph that differs.
+Run with the two gates over the link suite, no test may fail on that error.
+
+**`fromMap`** (`GRAPHDUMP=<method>` prints vertices and raw edges per statement). In the first pass the graph is
+smaller with the gates than without (126 against 136 vertices at statement 6.6.3). It grows in the pass where
+the method reads its own summary at its recursive calls: at 6.6.3.0.0, 1,098 raw `≡` edges against 78, and
+fields nested on fields of other schema types (`$__sv_reference.description.§$s`).
+
+The algebra behind the `≡`: the written table has `← . → = ≡`, and `≡` implies `←`, so monotonicity forces
+`≡ . → = ≡` and `← . ≡ = ≡`: identity spreads along every assignment. `MONOTABLE=raise,unit` measures the
+alternative, `≡` implying neither `←` nor `→` and staying the unit of composition:
+
+| at 6.6.3 | vertices | facts in closure | run |
+|---|---|---|---|
+| today | 192 | 16,622 | 99 s |
+| raise | 310 | 73,725 | not finished in 40 min |
+| raise,unit | 246 | 42,947 | not finished in 25 min |
+
+With the ceiling on, both variants have the same nine methods at the ceiling and 75 verdict lines that differ.
+So the spreading identity is part of the growth, not all of it: the fixpoint of this graph is larger than what
+the engine stores today, and the recomputation from the raw edges, exact by choice, is too slow for it.
+
+## 28. `← . → = ≗`: may be the same object (a measurement, `MONOTABLE=raise,same`)
+
+Bart, 2026-12-08: explore a lower "may be assigned" label for the composition of the two assignments. In the
+code `≡` is still declared as "real equivalence, used for §m mutation links", but it is made between ordinary
+variables by the table (`← . → = ≡`), by the co-recipient rule of the shared variables (`NOSIBEQ` opts out), and
+by field mirroring of both.
+
+The gate adds `≗`, its own reverse, implied by `←` and by `→` (so by `≡`), and changes these entries:
+
+| | written | with `≗` |
+|---|---|---|
+| `← . →` | `≡` | `≗` |
+| `≡ . →`, `← . ≡` | `→`, `←` (raised: `≡`) | `→`, `←`: `≡` is the unit, and monotone, as `→` implies `≗` |
+| `≗ . →`, `← . ≗` | | `≗` |
+| `≗ . ≗`, `→ . ≗`, `≗ . ←` | | nothing, as `→ . ←` |
+| `≗ . R`, `R . ≗`, R a content nature | | R, as an assignment passes it; `≗ . ≺ = ≤`, `≻ . ≗ = ≥` |
+
+`≗` is not mirrored onto fields, and is refused between a variable and its own field path, as `←` is.
+`TestLinkNatureImplication` has no entry that gives less. The raised table with `≗` is kept in the scratchpad
+only; `operator.adoc` is the written table.
+
+**An order dependence it exposed, in both tables.** A label is kept reduced by implication, so `←` absorbs `≗`,
+and the filters were asked about a label's members only. `←` refused (own field path) took the `≗` with it, or
+not, by order of arrival: 198 pairs of the link suite. `restrict` now asks the filters about all a label says,
+its members and what they imply (`LinkNatureImpl.implied`).
+
+Link suite, commit `df7f54c20`, `PATHCHECK=fix`: raise 1,902,164 pairs, 0 different, 86 expectations fail;
+raise,same 1,877,938 pairs, 0 different, the same 86 and `TestLinkNatureAlgebra`, which does not know the label.
+
+langchain4j, `fromMap` at statement 6.6.3 (commit `6a2b89b27`, before the `restrict` change):
+
+| | vertices | facts in closure | with the ceiling |
+|---|---|---|---|
+| today | 192 | 16,622 | 99 s, 0 methods at the ceiling |
+| raise | 310 | 73,725 | 126 s, 9 |
+| raise,unit | 246 | 42,947 | 145 s, 9 |
+| raise,same | 229 | 36,169 | 240 s, 10 |
+
+None of the three finishes `fromMap` without the ceiling in 25 minutes. `≗` halves the closure of the raised
+table and settles the algebra; the volume that is left is the fixpoint itself, which is denser than what the
+engine stores today, and the recomputation from the raw edges.
+
+## 29. The order of a statement's edges: first measure
+
+`EDGEORDER=reverse` enters the links of a statement, and the mirrors of an expansion round, in the reverse of
+their usual order. `CLOSUREDIGEST` prints per statement the number of vertices, of pairs, and a hash of the
+sorted pairs; `CLOSUREDIGEST=<part of a method's name>` the pairs and raw edges too.
+
+Link suite, `MONOTABLE=raise COMBOLABELS PATHCHECK=strict`, commit `dca8fd4c2`, both orders: no pair differs from
+the fixpoint of its raw edges in either. Between the orders:
+
+| | |
+|---|---|
+| statements | 16,013 |
+| with another closure | 119 (0.7%), in 41 of 1,434 methods |
+| of which another number of vertices | 54 |
+| same vertices, another number of pairs | 35 |
+| same numbers, other pairs | 27 |
+| tests failing | 86 usual, 89 reversed (4 only reversed, 1 only usual) |
+
+So the engine gives one closure for one set of raw edges, and the raw edges are what depends on the order. In
+the smallest case looked at (`find` of `TestRecursiveResult`, statement 1) the reversed order has a vertex
+`$__sv_first` the usual order lacks, and raw edges carrying members that were derived (`→≻≺≈` against `→`):
+a group of shared variables that forms in one order only, and derived pairs made raw when a vertex goes.
+
+Reversing one of the two only (`EDGEORDER=links`, `=mirrors`, commit `e23dc94e2`), against the usual order:
+
+| reversed | statements that differ | methods | tests failing |
+|---|---|---|---|
+| the statement's own links | 82 | 37 | 89 |
+| the mirrors of an expansion round | 54 | 7 | 86 |
+| both | 119 | 41 | 89 |
+
+Two runs in the usual order give the same digest for every statement: the differences are the order's.
+
+**First cause, removed.** What a surviving pair held when a vertex goes was made a raw edge in both directions.
+The closure is not symmetric (no composite targets a return variable), so a derived `return m ≻ x` kept this way
+gave a raw `x ≺ return m`, in the order where the pair had been derived through the vertex that went and not in
+the other (`twoPaths` of `TestChainedReassignment`). It is now a raw edge in its own direction only
+(`LabeledGraph.addOneWayEdge`); a statement's edge joins each direction with what that direction holds.
+
+After it, commit `158abff2c`, against the usual order (86 tests failing):
+
+| reversed | statements that differ | methods | tests failing |
+|---|---|---|---|
+| the statement's own links | 78 | 36 | 90 |
+| the mirrors of an expansion round | 28 | 5 | 86 |
+
+Left for the mirrors: `removeLast`, `removeDeepChain`, `buildValueSelector`, `shiftRight`, `fa`. For the links
+the suspects are the groups of shared variables, whose representative follows the order of arrival.
+
+**Second cause, removed.** A collapse into a shared variable removed the member's vertices and added their raw
+edges again, read through the engine's outward view: the strongest label of each only, and nothing of what had
+been derived for the member. Under the gate it is a rename of the vertices in the raw edges
+(`IncrementalFixpointEngine.renameVertices`), each direction by itself, and the closure is the fixpoint of the
+result: a rename and an added edge commute.
+
+Commit `2628969f3`: links 76 statements in 34 methods (89 tests failing), mirrors 21 in 3 (86).
+
+**What is left is the collapse itself.** With `NOSV` (no shared variables; 155 tests fail, the same in every
+order, none on a pair off the fixpoint):
+
+| reversed | statements that differ | methods |
+|---|---|---|
+| the statement's own links | 35 of 15,448 | 8 |
+| the mirrors of an expansion round | 0 | 0 |
+
+The eight are the builder benches (`X100.build`, `X200.build`, `X400.build`), `ListAdapter.adapt`,
+`CollectionAdapter.wrapList`, and the three methods of `TestBranchReadsEvaluationStage`; not opened yet (the
+work ceiling is the first suspect for the benches). So the engine and the field mirrors give one closure
+whatever the order, and the groups of shared variables are where the order still decides: whether an
+assignment joins a group, stays an edge, or evicts a source is asked of the groups as they are when it arrives.
+
+## 30. Without shared variables: two equal fields at two positions of a container
+
+Decision 10 (Bart, 2026-12-08): the order ratchet is taken without the collapse into shared variables (`NOSV`)
+first; the collapse comes back as a speedup that must leave the closure as it is.
+
+Of the eight methods left under `NOSV` (section 29), the three of `TestBranchReadsEvaluationStage` have one
+cause, and it is not in the engine. `jobs.compute(id, (key, old) -> ...)` on a `ConcurrentMap<Object, Job<S>>`:
+the container `§KV` has the components `§k` and `§v`; translated to the call, both are named `§$`.
+`CanonicalVirtuals.field` makes two field objects `§KV.§$`, kept apart by the slot in their table key
+(`SlottedKey`), one remembered at index 0 (from `§k`), one at index 1 (from `§v`) in `componentIndex`, which is
+keyed by the object. But their equality key (`equalityFieldKey`) takes no slot on a synthetic owner: the two
+are equal. Whichever a map of variables holds first answers for both, and re-owned onto the translated container
+`§$$` it becomes `§$` or `§$~2` by the index of the object that happened to be found
+(`COMPONENTINDEXCHECK`: usual order 633 times index 0 and 7 times index 1, links reversed 640 times index 1).
+In the usual order the second component `§$~2` never appears as a vertex in `Manager.solve`; reversed, 58 raw
+edges carry it and the first component has none of them.
+
+So: two distinct virtual fields under one owner and one name, equal to each other, at different positions.
+
+Decision 11 (Bart, 2026-12-08): the position tells the two apart, not the name, which is for tests and
+decoration. A field made on a container from one of its components carries that component's index in its
+equality key (`PositionFieldKey.component`) and in its table key (`ComponentKey`): with the index in the
+equality key alone, two components of one type (`Map<String, String>`) were still one object for two positions.
+On by default, gate `NOCOMPONENTIDENTITY`.
+
+Checked, commit `ed1dccde2`: the link suite without a gate passes; langchain4j, old against new, twice each:
+the verdict dumps are identical (10,368 lines), and no field carrying a component's index is written to a
+summary (`COMPONENTINDEXCHECK=written`). The codec reads a container's field back by name, so such a field
+written would be read back without its position: not seen, and not excluded.
+
+**After decision 11**, `NOSV`, commit `ed1dccde2`: mirrors 0 statements, links 33 in 7 methods (`Manager.solve`
+closed). What is left is the work ceiling: the reversed order reaches it where the usual one does not (8 times
+against 0 in `TestBranchReadsEvaluationStage` and `TestAdapterChainGrowth`), and a method stopped there gets a
+shallow summary. `TestBranchReadsEvaluationStage` with `NOWORKCEILING`: the digests of the two orders are
+identical, every statement, 64 s each. The whole suite with `NOSV NOWORKCEILING` does not finish in 50 minutes
+in either order, so the builder benches and the adapter chain (unbounded by construction) are not compared yet.
+
+Decision 12 (Bart, 2026-12-08): the third ratchet is "no statement's closure differs between the orders of its
+edges, among methods that do not reach the work ceiling"; a method at the ceiling is reported, not compared.
+Making the work itself independent of the order belongs with the speed work.

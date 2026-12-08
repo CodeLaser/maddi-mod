@@ -19,12 +19,21 @@ import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
  */
 public class TestLinkNatureImplication {
 
-    private static final List<LinkNature> ALL = List.of(
+    private static final List<LinkNature> BASE = List.of(
             OBJECT_GRAPH_OVERLAPS, IS_IN_OBJECT_GRAPH, OBJECT_GRAPH_CONTAINS,
             SHARES_FIELDS, IS_FIELD_OF, CONTAINS_AS_FIELD,
             SHARES_ELEMENTS, IS_SUBSET_OF, IS_SUPERSET_OF, COULD_BE_ELEMENT_OF, COULD_CONTAIN_AS_MEMBER,
             IS_ELEMENT_OF, CONTAINS_AS_MEMBER, IS_DECORATED_WITH, CONTAINS_DECORATION,
             LinkNatureImpl.makeIdenticalTo(null), IS_ASSIGNED_FROM, IS_ASSIGNED_TO);
+
+    private static final List<LinkNature> ALL = all();
+
+    // MONOTABLE=raise,same adds '≗'
+    private static List<LinkNature> all() {
+        List<LinkNature> list = new ArrayList<>(BASE);
+        if (SAME) list.add(MAY_BE_SAME);
+        return List.copyOf(list);
+    }
 
     private static List<String> entriesThatGiveLess() {
         List<String> less = new ArrayList<>();

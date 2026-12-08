@@ -195,8 +195,18 @@ public final class CanonicalVirtuals {
      number, 0 for none: P's and R's content on one owner are two positions, whatever they are bound to) and its shape
      (equalityTypeId). The modification of an array of a type parameter ('§mT') keeps its name: it is not '§m'.
      */
-    private record PositionFieldKey(int owner, char slot, String name, int tp, int typeId) {
+    private record PositionFieldKey(int owner, char slot, String name, int tp, int typeId, int component) {
     }
+
+    /*
+     'component': for a field made on a container from one of its components, under another name, the index of that
+     component, else -1. The translation of '§k' and of '§v' of a '§KV' to a call whose K and V are both '$' gives two
+     fields '§KV.§$', of one shape: without the index they were equal, at two positions, and which of them a map of
+     variables answered with followed the order of arrival (notes/alias-faces-design.md section 30; Bart,
+     2026-12-08: the position tells them apart, the name is for tests and decoration). Gate NOCOMPONENTIDENTITY.
+     */
+    private static final boolean COMPONENT_IDENTITY =
+            !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOCOMPONENTIDENTITY");
 
     /*
      The key a container is compared by: its layout, the shapes of its components. A component's index is its position:
@@ -301,8 +311,9 @@ public final class CanonicalVirtuals {
                         sb.append("[]".repeat(arrays));
                         yield sb.toString();
                     }
-                    case PositionFieldKey(int owner, char slot, String name, int tp, int typeId) ->
+                    case PositionFieldKey(int owner, char slot, String name, int tp, int typeId, int component) ->
                             token(owner, visiting) + "." + slot + (name == null ? "" : name)
+                            + (component < 0 ? "" : "#" + component)
                             + (tp == 0 ? "" : "@" + token(tp, visiting)) + ":" + token(typeId, visiting);
                     case PositionContainerKey(List<Integer> typeIds) -> {
                         StringBuilder sb = new StringBuilder("{");
@@ -413,7 +424,7 @@ public final class CanonicalVirtuals {
         private void givePositionIdentity(Object made, int id, String token, Object eq) {
             if (made instanceof FieldInfo fi) {
                 if (fi.identity() == null) {
-                    String name = eq instanceof PositionFieldKey(int owner, char slot, String own, int tp, int typeId)
+                    String name = eq instanceof PositionFieldKey(int owner, char slot, String own, int tp, int typeId, int component)
                             ? switch (slot) {
                         case 'H' -> VirtualFieldComputer.VF_CHAR + contentName(tp, typeId, fi.owner());
                         default -> own;
@@ -658,6 +669,15 @@ public final class CanonicalVirtuals {
         return field(table(runtime), 'C', owner, name, type, slot, make);
     }
 
+    /**
+     * A virtual field decoded with the component of its owner, a container, that it stands for
+     * ({@link #component}), as it was written: name and type do not say it.
+     */
+    public static FieldInfo decodedComponentField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
+                                                  int component, Supplier<FieldInfo> make) {
+        return fieldAt(table(runtime), 'C', owner, name, type, null, isContainerType(owner) ? component : null, make);
+    }
+
     /** as {@link #decodedField}, with what {@link #slots} gave when the field was written */
     public static FieldInfo decodedField(Runtime runtime, TypeInfo owner, String name, ParameterizedType type,
                                          List<TypeParameter> slots, Supplier<FieldInfo> make) {
@@ -755,6 +775,12 @@ public final class CanonicalVirtuals {
         // the type parameter whose content it holds is part of what it is: one name and type (a String '§$') can hold
         // P's content and R's, two objects
         Integer index = source instanceof FieldInfo s && isContainerType(owner) ? sourceIndex(t, s, owner) : null;
+        return fieldAt(t, kind, owner, name, type, source, index, make);
+    }
+
+    // 'index': the component of the container 'owner' the field stands for, null for none
+    private static FieldInfo fieldAt(Table t, char kind, TypeInfo owner, String name, ParameterizedType type,
+                                     Object source, Integer index, Supplier<FieldInfo> make) {
         if (COMPONENT_NO_TWIN && index != null && index < owner.fields().size()) {
             FieldInfo component = owner.fields().get(index);
             if (component.name().equals(name)
@@ -762,10 +788,22 @@ public final class CanonicalVirtuals {
                 return component;
             }
         }
-        Object key = new SlottedKey(new UnifiedFieldKey(new Id(owner), name, typeId(t, type, true), type),
+        Object slotted = new SlottedKey(new UnifiedFieldKey(new Id(owner), name, typeId(t, type, true), type),
                 typeParameterSlot(t, owner, name, type, source));
-        FieldInfo r = t.get(key, () -> equalityFieldKey(t, owner, name, type, source), make);
-        if (index != null && r != source) t.componentIndex.putIfAbsent(new Id(r), index);
+        // one object per component it stands for: K and V both a String give one name and one type at two positions
+        Object key = COMPONENT_IDENTITY && index != null ? new ComponentKey(slotted, index) : slotted;
+        FieldInfo r = t.get(key, () -> equalityFieldKey(t, owner, name, type, source, index), make);
+        if (index != null && r != source) {
+            Integer before = t.componentIndex.putIfAbsent(new Id(r), index);
+            // COMPONENTINDEXCHECK: one field object remembered for two positions; the first to arrive stays
+            if (COMPONENT_INDEX_CHECK && (before == null || !before.equals(index))) {
+                System.out.println("COMPONENTINDEX\t" + r.owner().simpleName() + "." + r.name() + "\thas " + before
+                                   + "\tnow " + index + "\tfrom " + ((FieldInfo) source).owner().simpleName() + "."
+                                   + ((FieldInfo) source).name() + "\ton " + owner.simpleName()
+                                   + "\tobject " + System.identityHashCode(r) + "\tidentity " + r.identity()
+                                   + "\ttype " + r.type());
+            }
+        }
         if (VirtualNameCensus.ON) VirtualNameCensus.field(kind, r);
         return r;
     }
@@ -789,6 +827,11 @@ public final class CanonicalVirtuals {
             int own = indexOf(field.owner().fields(), field);
             if (own >= 0) index = own;
         }
+        if (COMPONENT_INDEX_CHECK && index != null && index < components.size()) {
+            System.out.println("COMPONENTOF\t" + field.owner().simpleName() + "." + field.name() + "\tindex " + index
+                               + "\tmemo " + t.componentIndex.get(new Id(field)) + "\ton " + newOwner.simpleName()
+                               + "\tgives " + components.get(index).name());
+        }
         return index != null && index < components.size() ? components.get(index) : null;
     }
 
@@ -800,6 +843,17 @@ public final class CanonicalVirtuals {
      second variable for the position ('$__rv5.§<$$>.§k' next to '$__rv5.§<$$>.§$'), and what became of it when it
      was re-owned depended on which of the container objects held it. Gate COMPONENTTWIN restores that.
      */
+    // COMPONENTINDEXCHECK=written: only the fields written to a summary that carry a component's index (LinkCodec)
+    public static final boolean COMPONENT_WRITTEN_CHECK =
+            io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTINDEXCHECK");
+    private static final boolean COMPONENT_INDEX_CHECK = COMPONENT_WRITTEN_CHECK
+            && !"written".equals(io.codelaser.maddi.modification.link.impl.Gate.get("COMPONENTINDEXCHECK"));
+
+    /** The index of the component a field on a container stands for under another name, else -1. */
+    public static int component(Runtime runtime, FieldInfo field) {
+        return field.identity() instanceof PositionIdentity p
+               && table(runtime).sources.get(p.id()) instanceof PositionFieldKey key ? key.component() : -1;
+    }
     private static final boolean COMPONENT_NO_TWIN = !io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTTWIN");
 
     // the index of the component a translation's source stands for, on a container of the position of 'owner'
@@ -847,9 +901,15 @@ public final class CanonicalVirtuals {
 
     private static Object equalityFieldKey(Table t, TypeInfo owner, String name, ParameterizedType type,
                                            Object source) {
+        return equalityFieldKey(t, owner, name, type, source, null);
+    }
+
+    private static Object equalityFieldKey(Table t, TypeInfo owner, String name, ParameterizedType type,
+                                           Object source, Integer component) {
         char slot = owner.isSynthetic() ? 'N' : isModification(name, type) ? 'M' : 'H';
         int tp = slot != 'H' ? 0 : typeParameterSlot(t, owner, name, type, source);
-        return new PositionFieldKey(ownerId(t, owner), slot, slot == 'H' ? null : name, tp, equalityTypeId(t, type));
+        return new PositionFieldKey(ownerId(t, owner), slot, slot == 'H' ? null : name, tp, equalityTypeId(t, type),
+                COMPONENT_IDENTITY && slot == 'N' && component != null ? component : -1);
     }
 
     /*
@@ -866,6 +926,9 @@ public final class CanonicalVirtuals {
     }
 
     private record SlottedKey(Object key, int tp) {
+    }
+
+    private record ComponentKey(Object key, int component) {
     }
 
     private static TypeInfo enclosing(TypeInfo typeInfo) {
