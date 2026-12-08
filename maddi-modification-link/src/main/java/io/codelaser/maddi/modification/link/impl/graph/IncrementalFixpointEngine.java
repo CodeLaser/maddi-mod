@@ -1561,7 +1561,7 @@ public final class IncrementalFixpointEngine<V, L> {
             }
             if (acceptForComposite.test(target) && !source.equals(target) && derivable(nextLabel)) {
                 Fact<V, L> next = new Fact<>(source, target, nextLabel);
-                if (!acceptComposite.test(next, fact.target())) {
+                if (split == null && !acceptComposite.test(next, fact.target())) {
                     detail(optimize, 'f', "filter", null);
                     continue;
                 }
@@ -1617,7 +1617,8 @@ public final class IncrementalFixpointEngine<V, L> {
         L revLabel = restrict(reverse.apply(next.label()), next.target(), next.source(), middle);
         if (revLabel == null || !derivable(revLabel) || !acceptForComposite.test(next.source())) return;
         Fact<V, L> mirror = new Fact<>(next.target(), next.source(), revLabel);
-        if (!acceptComposite.test(mirror, middle)) return;
+        // (with combination labels 'restrict' has asked this of every member)
+        if (split == null && !acceptComposite.test(mirror, middle)) return;
         boolean added = closure.add(mirror.source(), mirror.target(), mirror.label());
         if (added) {
             touch(mirror);
@@ -1678,7 +1679,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 if (!derivable(combined)) detail(optimize, 'b', "label " + predLabel + " . " + fact.label() + " =", combined);
                 if (derivable(combined)) {
                     Fact<V, L> next = new Fact<>(p, target, combined);
-                    if (!acceptComposite.test(next, source)) {
+                    if (split == null && !acceptComposite.test(next, source)) {
                         detail(optimize, 'b', "filter", null);
                         continue;
                     }
