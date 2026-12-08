@@ -696,6 +696,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public void refreshImplicit() {
+        clean();
         if (tap != null) tap.refreshImplicit();
         if (WORK_OPS) op = "refreshImplicit";
         if (implicit == null) return;
@@ -809,6 +810,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     /** Vertices whose closure content changed since the previous drain. Returns a fresh mutable set. */
     public Set<V> drainTouched() {
+        clean();
         Set<V> copy = new HashSet<>(touched);
         touched.clear();
         return copy;
@@ -916,6 +918,7 @@ public final class IncrementalFixpointEngine<V, L> {
      copy has no vertex listener; its owner registers one (and rebuilds whatever index the listener maintains).
      */
     public IncrementalFixpointEngine<V, L> copy() {
+        clean();
         IncrementalFixpointEngine<V, L> copy = new IncrementalFixpointEngine<>(graph.copy(), closure.copy(),
                 witnessIndex.copy(), combine, best, valid, reverse, vertexPrinter, vertexComparator,
                 acceptForComposite, acceptComposite);
@@ -955,6 +958,8 @@ public final class IncrementalFixpointEngine<V, L> {
      another (TestImplicitSnapshotJoin, test5; measured on four corpora, one verdict depends on it).
      */
     public void unionWith(IncrementalFixpointEngine<V, L> other) {
+        clean();
+        other.clean();
         if (tap != null) tap.unionWith(other);
         if (WORK_OPS) op = "union";
         graph.unionWith(other.graph, best);
@@ -1072,19 +1077,23 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public int sizeOfClosure() {
+        clean();
         return closure.countFacts();
     }
 
     public int sizeOfWitnesses() {
+        clean();
         return witnessIndex.size();
     }
 
     public Stream<Map.Entry<V, L>> successorStream(V variable) {
+        clean();
         if (outward != null) return closure.successorStream(variable).map(e -> Map.entry(e.getKey(), outward.apply(e.getValue())));
         return closure.successorStream(variable);
     }
 
     public Iterable<Map.Entry<V, L>> successors(V variable) {
+        clean();
         return out(closure.successors(variable));
     }
 
@@ -1102,10 +1111,12 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public String print() {
+        clean();
         return graph.print(vertexPrinter, vertexComparator);
     }
 
     public String print(Function<V, String> vertexPrinter, Comparator<V> comparator) {
+        clean();
         return graph.print(vertexPrinter, comparator);
     }
 
@@ -1114,6 +1125,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public List<String> closureLines() {
+        clean();
         return closure.factStream()
                 .map(f -> vertexPrinter.apply(f.source()) + " " + f.label() + " " + vertexPrinter.apply(f.target()))
                 .sorted().toList();
@@ -1135,6 +1147,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public String printClosure() {
+        clean();
         if (implicit == null) return closure.print(vertexPrinter, vertexComparator, witnessIndex);
         // the stored facts and the implicit ones (#92), in one order; an implicit fact prints 'implicit' as witness
         List<V> sources = new ArrayList<>(graph.vertices());
@@ -1200,10 +1213,27 @@ public final class IncrementalFixpointEngine<V, L> {
             if (now == null) witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, statementIndex));
         }
         reachVersion = -1;
+        if (LAZY_RENAME) stale = true;
+        else exact("rename", this::rebuildFromRaw);
+    }
+
+    /*
+     LAZYRENAME: after a rename the closure is not recomputed at once but when it is next read or changed by
+     anything other than a rename or a new raw edge: several renames and the edges added between them cost one
+     recomputation (section 32: the rename was 80% of the exact steps' work). The closure every reader sees is the
+     same.
+     */
+    private static final boolean LAZY_RENAME = Gate.isSet("LAZYRENAME");
+    private boolean stale;
+
+    private void clean() {
+        if (!stale) return;
+        stale = false;
         exact("rename", this::rebuildFromRaw);
     }
 
     public boolean removeVertices(Set<V> vertices) {
+        clean();
         if (tap != null) tap.removeVertices(vertices);
         if (WORK_OPS) op = "removeVertices";
         if (!Gate.isSet("NOMAT")) {
@@ -1406,6 +1436,7 @@ public final class IncrementalFixpointEngine<V, L> {
      filter rejects, minus the vertices removed since the last refresh.
      */
     public Map<V, L> implicitSuccessors(V a) {
+        clean();
         if (implicit == null || currentOverlap == null) return Map.of();
         if (implicitCacheVersion != closure.modCount()) {
             implicitCache.clear();
@@ -1553,6 +1584,15 @@ public final class IncrementalFixpointEngine<V, L> {
             graph.addSymmetricEdge(from, to, label, reverseLabel);
         }
         if (PATH_EVER) ever(from, to, label);
+        if (stale) {
+            // the recomputation to come takes the edge from the raw graph; its statement stays with its witness
+            Fact<V, L> f = new Fact<>(from, to, label);
+            Fact<V, L> r = new Fact<>(to, from, reverseLabel);
+            boolean changed = rawNow == null || !best.apply(rawNow, label).equals(rawNow);
+            witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, statementIndex));
+            witnessIndex.putIfBetter(r, new Witness.DirectWitness<>(r, statementIndex));
+            return changed ? 1 : 0;
+        }
         // List.of, NOT Set.of: the two seeds enter the FIFO derivation queue in this order, and a
         // 2-element Set.of iterates in per-JVM SALTED order (java.util.ImmutableCollections) — the
         // natural-orientation-first order here was literally a coin flip per run. Seed order decides
@@ -1940,6 +1980,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public Set<V> replaceReturnAffected(V from, V to, L currentLabel, L newLabel, String skipStatementIndex,
                                         Predicate<Fact<V, L>> acceptRaw) {
+        clean();
         if (tap != null) tap.replaceReturnAffected(from, to, currentLabel, newLabel, skipStatementIndex, acceptRaw);
         if (WORK_OPS) op = "replaceReturnAffected";
         return replaceReturnAffected(new Fact<>(from, to, currentLabel), newLabel, reverse.apply(newLabel),
@@ -1996,6 +2037,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public void recompute(Set<V> affected, String statementIndex, Predicate<Fact<V, L>> acceptRemoval) {
+        clean();
         if (tap != null) tap.recompute(affected, statementIndex, acceptRemoval);
         if (WORK_OPS) op = "recompute@" + statementIndex;
         if (TRACE) lt("recompute@" + statementIndex + " affected="
