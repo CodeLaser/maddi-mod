@@ -487,6 +487,11 @@ public class LinkCodec {
             }
             if (info instanceof FieldInfo fi && Util.virtual(fi)) {
                 String s = "V" + fi.name();
+                if (CanonicalVirtuals.COMPONENT_WRITTEN_CHECK && CanonicalVirtuals.component(runtime, fi) >= 0) {
+                    // its position is not written: read back, it is a field without one
+                    System.out.println("COMPONENTWRITTEN\t" + fi.owner().simpleName() + "." + fi.name() + "\t"
+                                       + CanonicalVirtuals.component(runtime, fi));
+                }
                 // the type parameter whose content it holds, when its type does not say it
                 // (one), or those of a container's components (several)
                 List<TypeParameter> slots = CanonicalVirtuals.slots(runtime, fi);

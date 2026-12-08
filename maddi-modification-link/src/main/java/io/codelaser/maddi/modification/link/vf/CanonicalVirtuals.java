@@ -828,8 +828,17 @@ public final class CanonicalVirtuals {
      second variable for the position ('$__rv5.§<$$>.§k' next to '$__rv5.§<$$>.§$'), and what became of it when it
      was re-owned depended on which of the container objects held it. Gate COMPONENTTWIN restores that.
      */
-    private static final boolean COMPONENT_INDEX_CHECK =
+    // COMPONENTINDEXCHECK=written: only the fields written to a summary that carry a component's index (LinkCodec)
+    public static final boolean COMPONENT_WRITTEN_CHECK =
             io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTINDEXCHECK");
+    private static final boolean COMPONENT_INDEX_CHECK = COMPONENT_WRITTEN_CHECK
+            && !"written".equals(io.codelaser.maddi.modification.link.impl.Gate.get("COMPONENTINDEXCHECK"));
+
+    /** The index of the component a field on a container stands for under another name, else -1. */
+    public static int component(Runtime runtime, FieldInfo field) {
+        return field.identity() instanceof PositionIdentity p
+               && table(runtime).sources.get(p.id()) instanceof PositionFieldKey key ? key.component() : -1;
+    }
     private static final boolean COMPONENT_NO_TWIN = !io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTTWIN");
 
     // the index of the component a translation's source stands for, on a container of the position of 'owner'
