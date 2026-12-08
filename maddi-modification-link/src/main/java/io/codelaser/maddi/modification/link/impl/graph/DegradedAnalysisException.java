@@ -40,8 +40,12 @@ public class DegradedAnalysisException extends UnsupportedOperationException {
 
     private final Reason reason;
 
+    /** how many were thrown, all reasons: what was computed after one is not a fixpoint of anything */
+    public static final java.util.concurrent.atomic.AtomicLong THROWN = new java.util.concurrent.atomic.AtomicLong();
+
     public DegradedAnalysisException(Reason reason) {
         super(PREFIX + ": " + reason.label());
+        THROWN.incrementAndGet();
         this.reason = reason;
     }
 

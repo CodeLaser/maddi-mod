@@ -79,6 +79,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private static final TimedLogger TIMED = new TimedLogger(LOGGER, 1000L);
     private static final String GRAPH_DUMP = Gate.get("GRAPHDUMP");
     private static final boolean CLOSURE_DIGEST = Gate.isSet("CLOSUREDIGEST");
+    private final long degradedAtStart = DegradedAnalysisException.THROWN.get();
 
     public static final PropertyImpl VARIABLES_LINKED_TO_OBJECT = new PropertyImpl("variablesLinkedToObject",
             ValueImpl.VariableBooleanMapImpl.EMPTY);
@@ -1999,7 +2000,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // CLOSUREDIGEST: one line per statement, to compare two runs (the order ratchet, notes section 29)
                 System.out.println("CLOSUREDIGEST\t" + methodInfo.fullyQualifiedName() + "\t" + statementIndex + "\t"
                                    + linkGraph.graph().size() + "\t" + linkGraph.graph().sizeOfClosure() + "\t"
-                                   + linkGraph.graph().engine().closureDigest());
+                                   + linkGraph.graph().engine().closureDigest()
+                                   // 'C': a method was abandoned (work ceiling, ...) since this link computer began;
+                                   // such a statement is reported, not compared (section 30, decision 12)
+                                   + "\t" + (DegradedAnalysisException.THROWN.get() > degradedAtStart ? "C" : "-"));
                 // CLOSUREDIGEST=<part of a method's name>: the pairs themselves too, and the raw edges
                 String part = Gate.get("CLOSUREDIGEST");
                 if (part.length() > 1 && methodInfo.fullyQualifiedName().contains(part)) {
