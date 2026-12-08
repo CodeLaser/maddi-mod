@@ -999,3 +999,21 @@ On the exchanged labels the removal was rewritten first (what went through a rem
 no recomputation; gate `THROUGHREMOVE`). It gained nothing, 249 s, and left 4 pairs of
 `TestAdapterChainGrowth` off the fixpoint of their raw edges with the collapse on, not traced: it is off, and
 the removal is the recomputation again. The rename is what is to be made incremental.
+
+**Deferred** (commits `86336a9bc`, `b823bf350`; on with `COMBOLABELS`, gate `EAGEREXACT` for the old behaviour).
+After a rename, a weakening or a join the closure is marked stale and recomputed when it is next read, or
+changed by anything other than one of those three or a new raw edge. The link suite's 30,174 statement
+digests are byte-identical to the eager ones, `PATHCHECK=strict` finds no pair off the fixpoint, the same 86
+expectations differ. langchain4j:
+
+| | recomputations | work | methods at the ceiling |
+|---|---|---|---|
+| eager | 41,938 + 2,677 removals | 910M + 64M | 9 |
+| rename deferred | 13,028 renames, the rest as before | 307M for the renames | 2 |
+| rename, weakening and join deferred | 20,082 + 2,881 removals | 519M + 86M | 2 |
+
+Two thirds of the renames come in runs that one recomputation serves. A weakening and a join are read at once:
+deferring them saves nothing (20,082 is the 13,028 renames plus the joins and weakenings). The time does not
+drop, 268 s against 236 s, because 7 more methods now run to their end instead of stopping at the ceiling;
+the work of the methods that finished goes from 366M to 387M. 37 verdict lines differ from the eager run, all
+in the methods that now finish.
