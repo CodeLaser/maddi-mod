@@ -761,3 +761,36 @@ all pairs). So it is not only the recomputation that is slow: the graph itself i
 Why there are more vertices is the next thing to find (suspected: more identity edges, each of which copies the
 fields of one side onto the other in `MakeGraph.expandGraph`). The 75 verdict lines cannot be judged before
 that: nine methods are degraded by the ceiling.
+
+## 27. The suite at zero, and what `fromMap` shows
+
+**The last 18 pairs** came from one assumption: that the closure is symmetric. It is not, since no composite
+targets a return variable: `return m → a` is held without `a ← return m`. Backward composition listed the
+successors of a vertex and reversed their labels, which (a) composed with a label the closure does not hold in
+that direction, and (b) never found the return variable as a predecessor. Under `COMBOLABELS` the predecessors
+are now looked up as such (a scan, exact), and a composite is accepted per member of its label only.
+
+Link suite, `MONOTABLE=raise COMBOLABELS PATHCHECK=fix`, commit `68d457137`: 1,902,164 pairs, **0 different**
+from the fixpoint of the raw edges. The 86 failing expectations are the same as in section 25.
+
+**Second ratchet**: `PATHCHECK=strict` is `fix` with an error for every pair of a method's graph that differs.
+Run with the two gates over the link suite, no test may fail on that error.
+
+**`fromMap`** (`GRAPHDUMP=<method>` prints vertices and raw edges per statement). In the first pass the graph is
+smaller with the gates than without (126 against 136 vertices at statement 6.6.3). It grows in the pass where
+the method reads its own summary at its recursive calls: at 6.6.3.0.0, 1,098 raw `≡` edges against 78, and
+fields nested on fields of other schema types (`$__sv_reference.description.§$s`).
+
+The algebra behind the `≡`: the written table has `← . → = ≡`, and `≡` implies `←`, so monotonicity forces
+`≡ . → = ≡` and `← . ≡ = ≡`: identity spreads along every assignment. `MONOTABLE=raise,unit` measures the
+alternative, `≡` implying neither `←` nor `→` and staying the unit of composition:
+
+| at 6.6.3 | vertices | facts in closure | run |
+|---|---|---|---|
+| today | 192 | 16,622 | 99 s |
+| raise | 310 | 73,725 | not finished in 40 min |
+| raise,unit | 246 | 42,947 | not finished in 25 min |
+
+With the ceiling on, both variants have the same nine methods at the ceiling and 75 verdict lines that differ.
+So the spreading identity is part of the growth, not all of it: the fixpoint of this graph is larger than what
+the engine stores today, and the recomputation from the raw edges, exact by choice, is too slow for it.
