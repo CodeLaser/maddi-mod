@@ -864,7 +864,7 @@ the smallest case looked at (`find` of `TestRecursiveResult`, statement 1) the r
 `$__sv_first` the usual order lacks, and raw edges carrying members that were derived (`→≻≺≈` against `→`):
 a group of shared variables that forms in one order only, and derived pairs made raw when a vertex goes.
 
-Reversing one of the two only (`EDGEORDER=links`, `=mirrors`, commit `c0f3a5d0c`+1), against the usual order:
+Reversing one of the two only (`EDGEORDER=links`, `=mirrors`, commit `e23dc94e2`), against the usual order:
 
 | reversed | statements that differ | methods | tests failing |
 |---|---|---|---|
@@ -880,7 +880,7 @@ gave a raw `x ≺ return m`, in the order where the pair had been derived throug
 the other (`twoPaths` of `TestChainedReassignment`). It is now a raw edge in its own direction only
 (`LabeledGraph.addOneWayEdge`); a statement's edge joins each direction with what that direction holds.
 
-After it, commit `1c0c6d0e0`+1, against the usual order (86 tests failing):
+After it, commit `158abff2c`, against the usual order (86 tests failing):
 
 | reversed | statements that differ | methods | tests failing |
 |---|---|---|---|
