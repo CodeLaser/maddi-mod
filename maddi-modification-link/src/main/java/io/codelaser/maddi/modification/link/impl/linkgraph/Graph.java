@@ -1757,7 +1757,9 @@ public class Graph {
      EDGEORDER=reverse: the links of one statement, and the mirrors of one expansion round, enter the graph in the
      reverse of their usual order. The closure must not depend on it (the order ratchet, notes section 29).
      */
-    static final boolean EDGE_ORDER_REVERSE = "reverse".equals(Gate.get("EDGEORDER"));
+    // EDGEORDER=links, =mirrors: one of the two only
+    static final boolean EDGE_ORDER_LINKS = "reverse".equals(Gate.get("EDGEORDER")) || "links".equals(Gate.get("EDGEORDER"));
+    static final boolean EDGE_ORDER_MIRRORS = "reverse".equals(Gate.get("EDGEORDER")) || "mirrors".equals(Gate.get("EDGEORDER"));
 
     static final boolean STATEMENT_ORDER = Gate.isSet("STATEMENTORDER");
     static final java.util.Comparator<LinkNature> STRONGEST_FIRST = java.util.Comparator

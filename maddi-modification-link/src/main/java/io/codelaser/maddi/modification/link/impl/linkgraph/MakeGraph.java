@@ -186,7 +186,7 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
             Graph.statementOrder(sorted, Edge::from, Edge::to, Edge::linkNature);
             newLinks = sorted;
         }
-        if (Graph.EDGE_ORDER_REVERSE) {
+        if (Graph.EDGE_ORDER_MIRRORS) {
             newLinks = new ArrayList<>(newLinks);
             Collections.reverse(newLinks);
         }
