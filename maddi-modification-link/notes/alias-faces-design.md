@@ -971,3 +971,7 @@ name, kept apart by design in `CanonicalVirtuals.reowned`). Which method meets i
 (`wrapList` in the usual one, `ListAdapter.adapt` reversed), and the statements computed before differ in
 number. A method that throws is now an `A` line too. The name itself is the open point: the engine sorts its
 seeds and its successors by printed name, and the digest compares by it.
+
+Third run, commit `58c9b0600`: **the ratchets hold.** Table monotone; 0 pairs off the fixpoint in the four suite runs;
+order, links reversed 0 of 15,188 statements (260 not compared, 12 methods abandoned or throwing), mirrors
+reversed 0 of 15,199 (243 not compared, 10 methods).
