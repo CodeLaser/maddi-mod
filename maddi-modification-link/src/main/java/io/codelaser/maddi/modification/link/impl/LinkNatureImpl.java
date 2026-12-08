@@ -456,7 +456,7 @@ public class LinkNatureImpl implements LinkNature {
             }
             return ofSet(set);
         }
-        if (this == other) return this;
+        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≗ . ≗': alternatives, nothing
         if (this == EMPTY) return other;
         if (other == EMPTY) return this;
         if (this == NONE || other == NONE) return NONE;
@@ -477,7 +477,7 @@ public class LinkNatureImpl implements LinkNature {
     }
 
     private LinkNature computeCombine(LinkNature other) {
-        if (this == other) return this;
+        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≗ . ≗': alternatives, nothing
         if (this == EMPTY) return other;
         if (other == EMPTY) return this;
         if (this == NONE || other == NONE) return NONE;
