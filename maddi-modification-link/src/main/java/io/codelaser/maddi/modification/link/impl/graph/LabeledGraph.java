@@ -76,6 +76,13 @@ public final class LabeledGraph<V, L> {
                 .collect(Collectors.joining("\n", "", "\n"));
     }
 
+    // one direction only: what a pair held in that direction when the vertex it was derived through went
+    // (IncrementalFixpointEngine.keepSurvivorFacts). Returns the label it replaces, if any.
+    public L addOneWayEdge(V from, V to, L label) {
+        row(to);
+        return row(from).put(to, label);
+    }
+
     public void addSymmetricEdge(V from, V to, L label, L reverseLabel) {
         row(from).put(to, label);
         row(to).put(from, reverseLabel);

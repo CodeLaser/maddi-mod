@@ -1220,10 +1220,11 @@ public final class IncrementalFixpointEngine<V, L> {
         for (Fact<V, L> f : lost) {
             L raw = graph.isKnown(f.source()) ? graph.edges(f.source()).get(f.target()) : null;
             L joined = raw == null ? f.label() : best.apply(raw, f.label());
-            graph.addSymmetricEdge(f.source(), f.target(), joined, reverse.apply(joined));
+            // one direction: the closure is not symmetric (no composite targets a return variable), and the
+            // other direction, where the pair held it, is a lost fact of its own
+            graph.addOneWayEdge(f.source(), f.target(), joined);
             if (PATH_EVER) ever(f.source(), f.target(), joined);
             seeds.add(f);
-            seeds.add(new Fact<>(f.target(), f.source(), reverse.apply(f.label())));
         }
         incrementalUpdate(seeds, "mat");
     }
@@ -1420,9 +1421,11 @@ public final class IncrementalFixpointEngine<V, L> {
         // STRONGFIRST: the raw edge keeps the best label submitted for its pair, as the closure does; without it
         // the raw edge holds the last one submitted
         L rawNow = (STRONG_FIRST || split != null) && graph.isKnown(from) ? graph.edges(from).get(to) : null;
-        if (split != null && rawNow != null) {
-            L joined = best.apply(rawNow, label);
-            if (!joined.equals(rawNow)) graph.addSymmetricEdge(from, to, joined, reverse.apply(joined));
+        if (split != null) {
+            // each direction joins what it holds itself: a raw edge can be one way (keepSurvivorFacts)
+            L back = graph.isKnown(to) ? graph.edges(to).get(from) : null;
+            graph.addSymmetricEdge(from, to, rawNow == null ? label : best.apply(rawNow, label),
+                    back == null ? reverseLabel : best.apply(back, reverseLabel));
         } else if (rawNow == null || rawNow.equals(label) || !best.apply(rawNow, label).equals(rawNow)) {
             graph.addSymmetricEdge(from, to, label, reverseLabel);
         }
@@ -1773,6 +1776,7 @@ public final class IncrementalFixpointEngine<V, L> {
                     success = false;
                     // keep going to produce more error messages
                 }
+                if (split != null && !graph.edges(entry2.getKey()).containsKey(entry.getKey())) continue; // one way
                 if (singleEdgeConsistencyCheckFails(entry2.getKey(), entry.getKey(), reverse.apply(entry2.getValue()))) {
                     success = false;
                 }
@@ -1841,7 +1845,12 @@ public final class IncrementalFixpointEngine<V, L> {
                     reverseNewLabel = reverse.apply(newLabel);
                 }
             }
-            boolean replaced = graph.replace(fact.source(), fact.target(), newLabel, reverseNewLabel);
+            boolean replaced;
+            if (split != null && !graph.edges(fact.target()).containsKey(fact.source())) {
+                replaced = !newLabel.equals(graph.addOneWayEdge(fact.source(), fact.target(), newLabel)); // one way
+            } else {
+                replaced = graph.replace(fact.source(), fact.target(), newLabel, reverseNewLabel);
+            }
             reachVersion = -1;
             if (PATH_EVER && replaced) ever(fact.source(), fact.target(), newLabel);
             if (replaced) touch(fact);
