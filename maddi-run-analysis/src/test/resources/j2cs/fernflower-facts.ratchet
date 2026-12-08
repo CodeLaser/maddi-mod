@@ -99,6 +99,7 @@
 # parameter passed to JavaArrayList's AddAll (ICollection) is ICollection again, which brings back the file that
 # slowTest gate 48002522561 lost: 187 compiling files. Errors 29 -> 26 and unmapped JDK uses 15 -> 10, likely from
 # the JDK mappings and JavaCompat classes added for iText between 2026-11-07 and 709bbf802 (not bisected).
+# 2026-12-08, 22b077bb2: errors 26 -> 25: likely the entrySet view (FastExtendedPostdominanceHelper); not bisected.
 types	199
 printerCrashes	0
 syntaxErrors	0
@@ -106,4 +107,4 @@ syntaxCleanFiles	199
 compilingFiles	187
 unmappedJdkUses	10
 nullableWarnings	9
-errors	26
+errors	25
