@@ -1667,6 +1667,12 @@ public final class IncrementalFixpointEngine<V, L> {
             if (acceptForComposite.test(target) && !p.equals(source) && !p.equals(target)) {
                 L label = edge.getValue();
                 L predLabel = reverse.apply(label); // because we're following the successors!
+                if (split != null) {
+                    // the two directions of a pair differ where a composite is refused in one of them (no
+                    // composite targets a return variable): compose with what 'p -> source' holds itself
+                    predLabel = closure.label(p, source);
+                    if (predLabel == null) continue;
+                }
                 L combined = restrict(combine.apply(predLabel, fact.label()), p, target, source);
                 if (combined == null) continue;
                 if (!derivable(combined)) detail(optimize, 'b', "label " + predLabel + " . " + fact.label() + " =", combined);
