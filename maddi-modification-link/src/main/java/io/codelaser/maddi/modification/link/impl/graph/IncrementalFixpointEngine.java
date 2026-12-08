@@ -1776,7 +1776,8 @@ public final class IncrementalFixpointEngine<V, L> {
                     success = false;
                     // keep going to produce more error messages
                 }
-                if (split != null && !graph.edges(entry2.getKey()).containsKey(entry.getKey())) continue; // one way
+                // a raw edge can be one way, or hold another label the other way: each direction is its own entry
+                if (split != null) continue;
                 if (singleEdgeConsistencyCheckFails(entry2.getKey(), entry.getKey(), reverse.apply(entry2.getValue()))) {
                     success = false;
                 }
