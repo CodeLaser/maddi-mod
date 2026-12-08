@@ -952,3 +952,26 @@ in either order, so the builder benches and the adapter chain (unbounded by cons
 Decision 12 (Bart, 2026-12-08): the third ratchet is "no statement's closure differs between the orders of its
 edges, among methods that do not reach the work ceiling"; a method at the ceiling is reported, not compared.
 Making the work itself independent of the order belongs with the speed work.
+
+## 31. The ratchets as a script, and a name shared by two real fields
+
+`maddi-modification-link/scripts/link-ratchets.sh` runs the three ratchets: the monotone table; no pair off the
+fixpoint of its raw edges, with the collapse and without it in three orders; and the order comparison under
+`NOSV`. The digest line of a statement ends in `C` when a method was abandoned before it in that link
+computer, and an `A` line names a method that was abandoned or threw; neither is compared.
+
+Second run, commit `99e9adb4e`: ratchets 1 and 2 hold (0 pairs off the fixpoint in the four runs; 86 tests fail
+on an expected value with the collapse, 155 without). Order: mirrors 0 of 15,219 statements; links 6 of 15,214,
+all in `TestAdapterChainGrowth`, where 7 methods are abandoned at the ceiling and left out.
+
+The 6 are not the ceiling. Without the collapse that test stops on the duplicate-name check of
+`LinkGraph.compute`: two vertices print `return wrapList.delegate.delegate`, the inner `delegate` being the
+real field of `ArrayListAdapter` in one and of `RandomAccessListAdapter` in the other (two declarations, one
+name, kept apart by design in `CanonicalVirtuals.reowned`). Which method meets it first follows the order
+(`wrapList` in the usual one, `ListAdapter.adapt` reversed), and the statements computed before differ in
+number. A method that throws is now an `A` line too. The name itself is the open point: the engine sorts its
+seeds and its successors by printed name, and the digest compares by it.
+
+Third run, commit `58c9b0600`: **the ratchets hold.** Table monotone; 0 pairs off the fixpoint in the four suite runs;
+order, links reversed 0 of 15,188 statements (260 not compared, 12 methods abandoned or throwing), mirrors
+reversed 0 of 15,199 (243 not compared, 10 methods).

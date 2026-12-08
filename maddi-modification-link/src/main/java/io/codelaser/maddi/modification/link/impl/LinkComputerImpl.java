@@ -81,7 +81,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private static final boolean CLOSURE_DIGEST = Gate.isSet("CLOSUREDIGEST");
     private final long degradedAtStart = DegradedAnalysisException.THROWN.get();
 
-    // CLOSUREDIGEST: a method abandoned (work ceiling, ...): none of its statements is compared, 'A' line
+    // CLOSUREDIGEST: a method abandoned (work ceiling, ..., or any exception): none of its statements is compared,
+    // 'A' line
     private static void abandoned(MethodInfo methodInfo) {
         if (CLOSURE_DIGEST) {
             System.out.println("CLOSUREDIGEST\t" + methodInfo.fullyQualifiedName() + "\t*\t0\t0\t-\tA");
@@ -333,6 +334,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return result;
         } catch (RuntimeException | AssertionError | StackOverflowError e) {
             LOGGER.error("Caught exception computing {}", method, e);
+            abandoned(method);
             throw e;
         }
     }
@@ -390,6 +392,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return mlv;
         } catch (RuntimeException | AssertionError | StackOverflowError e) {
             LOGGER.error("Caught exception recursively computing {}", method, e);
+            abandoned(method);
             throw e;
         }
     }
