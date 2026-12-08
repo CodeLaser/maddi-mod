@@ -768,7 +768,7 @@ public final class CanonicalVirtuals {
         if (index != null && r != source) {
             Integer before = t.componentIndex.putIfAbsent(new Id(r), index);
             // COMPONENTINDEXCHECK: one field object remembered for two positions; the first to arrive stays
-            if (COMPONENT_INDEX_CHECK && before != null && !before.equals(index)) {
+            if (COMPONENT_INDEX_CHECK && (before == null || !before.equals(index))) {
                 System.out.println("COMPONENTINDEX\t" + r.owner().simpleName() + "." + r.name() + "\thas " + before
                                    + "\tnow " + index + "\tfrom " + ((FieldInfo) source).owner().simpleName() + "."
                                    + ((FieldInfo) source).name() + "\ton " + owner.simpleName());
@@ -796,6 +796,11 @@ public final class CanonicalVirtuals {
             && field.owner().identity().equals(newOwner.identity())) {
             int own = indexOf(field.owner().fields(), field);
             if (own >= 0) index = own;
+        }
+        if (COMPONENT_INDEX_CHECK && index != null && index < components.size()) {
+            System.out.println("COMPONENTOF\t" + field.owner().simpleName() + "." + field.name() + "\tindex " + index
+                               + "\tmemo " + t.componentIndex.get(new Id(field)) + "\ton " + newOwner.simpleName()
+                               + "\tgives " + components.get(index).name());
         }
         return index != null && index < components.size() ? components.get(index) : null;
     }
