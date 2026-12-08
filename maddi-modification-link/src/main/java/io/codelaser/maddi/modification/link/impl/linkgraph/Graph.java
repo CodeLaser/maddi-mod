@@ -1753,6 +1753,12 @@ public class Graph {
      (← and →, ...), and in the order they had within one label. Without it they enter by variable, and a weaker
      label of a pair can be composed before the stronger one of the same statement replaces it.
      */
+    /*
+     EDGEORDER=reverse: the links of one statement, and the mirrors of one expansion round, enter the graph in the
+     reverse of their usual order. The closure must not depend on it (the order ratchet, notes section 29).
+     */
+    static final boolean EDGE_ORDER_REVERSE = "reverse".equals(Gate.get("EDGEORDER"));
+
     static final boolean STATEMENT_ORDER = Gate.isSet("STATEMENTORDER");
     static final java.util.Comparator<LinkNature> STRONGEST_FIRST = java.util.Comparator
             .comparing((LinkNature ln) -> !ln.isIdenticalTo())

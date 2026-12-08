@@ -78,6 +78,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private static final Logger LOGGER = LoggerFactory.getLogger(LinkComputerImpl.class);
     private static final TimedLogger TIMED = new TimedLogger(LOGGER, 1000L);
     private static final String GRAPH_DUMP = Gate.get("GRAPHDUMP");
+    private static final boolean CLOSURE_DIGEST = Gate.isSet("CLOSUREDIGEST");
 
     public static final PropertyImpl VARIABLES_LINKED_TO_OBJECT = new PropertyImpl("variablesLinkedToObject",
             ValueImpl.VariableBooleanMapImpl.EMPTY);
@@ -1993,6 +1994,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             if (testVisitor != null) {
                 testVisitor.visit(statementIndex, linkGraph.graph());
+            }
+            if (CLOSURE_DIGEST) {
+                // CLOSUREDIGEST: one line per statement, to compare two runs (the order ratchet, notes section 29)
+                System.out.println("CLOSUREDIGEST\t" + methodInfo.fullyQualifiedName() + "\t" + statementIndex + "\t"
+                                   + linkGraph.graph().size() + "\t" + linkGraph.graph().sizeOfClosure() + "\t"
+                                   + linkGraph.graph().engine().closureDigest());
             }
             if (GRAPH_DUMP != null && methodInfo.fullyQualifiedName().contains(GRAPH_DUMP)) {
                 // GRAPHDUMP=<part of a method's name>: the vertices and the raw edges at the end of each statement

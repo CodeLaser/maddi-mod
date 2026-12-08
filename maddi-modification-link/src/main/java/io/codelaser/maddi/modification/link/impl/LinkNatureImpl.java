@@ -41,7 +41,9 @@ public class LinkNatureImpl implements LinkNature {
      identity spreads along every assignment.
      */
     private static final boolean ID_UNIT = MONO_TABLE.contains("unit");
-    public static final boolean SAME = MONO_TABLE.contains("same");
+    // the direction since 2026-12-08 (notes section 22, decision 9): part of 'raise'; 'raise,ident' is the table
+    // in which '← . →' stays '≡'
+    public static final boolean SAME = RAISE && !MONO_TABLE.contains("ident") && !ID_UNIT;
     public static final boolean COMBO_LABELS = Gate.isSet("COMBOLABELS");
 
     // rank is from least interesting to most interesting

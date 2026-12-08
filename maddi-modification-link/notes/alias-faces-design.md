@@ -665,8 +665,12 @@ Ratchets:
 8. The join of two alternatives is the closure of the union of their edges, not the union of their closures
    (section 24).
 
-Follows from 4 and stands unless ruled otherwise: `≡ . → = ≡` (from `← . → = ≡`), a variable assigned from one
-of two identical variables is identical to the other.
+9. (2026-12-08, section 28) `← . →` gives `≗`, may be the same object, not `≡`. `≗` is implied by `←` and `→`,
+   is its own reverse and does not compose with itself. `≡` is the unit of composition again; the `≡ . → = ≡`
+   that followed from 4 is gone. `MONOTABLE=raise` is this table; `raise,ident` the one with `← . → = ≡`.
+
+Still open under 9: whether the co-recipient rule of the shared variables (`NOSIBEQ`) keeps `≡`; whether `≗`
+passes content as an assignment does or weakens it; the symbol.
 
 ## 23. First measure of the raised table and the combination labels
 

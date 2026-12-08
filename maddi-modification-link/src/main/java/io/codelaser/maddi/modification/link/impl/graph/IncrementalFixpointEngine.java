@@ -1087,6 +1087,23 @@ public final class IncrementalFixpointEngine<V, L> {
         return graph.printEdges(vertexComparator);
     }
 
+    /** The pairs of the closure with their labels, sorted, as one hash: equal closures, equal digest. */
+    public String closureDigest() {
+        List<String> lines = closure.factStream()
+                .map(f -> vertexPrinter.apply(f.source()) + " " + f.label() + " " + vertexPrinter.apply(f.target()))
+                .sorted().toList();
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
+            for (String line : lines) {
+                md.update(line.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                md.update((byte) '\n');
+            }
+            return java.util.HexFormat.of().formatHex(md.digest(), 0, 8);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     public String printClosure() {
         if (implicit == null) return closure.print(vertexPrinter, vertexComparator, witnessIndex);
         // the stored facts and the implicit ones (#92), in one order; an implicit fact prints 'implicit' as witness
