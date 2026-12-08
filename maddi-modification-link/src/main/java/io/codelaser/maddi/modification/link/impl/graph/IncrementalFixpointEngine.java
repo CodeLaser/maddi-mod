@@ -1216,9 +1216,23 @@ public final class IncrementalFixpointEngine<V, L> {
             if (now == null) witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, statementIndex));
         }
         reachVersion = -1;
-        if (LAZY) stale = true;
+        if (INCR_RENAME && !stale) {
+            // what the survivors hold stays: every path through a renamed vertex is a path through its new name.
+            // The moved edges enter as new edges do.
+            Map<V, Map<V, L>> now = new LinkedHashMap<>();
+            for (Fact<V, L> f : moved) {
+                now.computeIfAbsent(f.source(), _ -> new LinkedHashMap<>())
+                        .put(f.target(), graph.edges(f.source()).get(f.target()));
+            }
+            List<Fact<V, L>> seeds = new ArrayList<>();
+            now.forEach((from, map) -> map.forEach((to, label) -> seeds.add(new Fact<>(from, to, label))));
+            exact("rename", () -> incrementalUpdate(seeds, statementIndex));
+        } else if (LAZY) stale = true;
         else exact("rename", this::rebuildFromRaw);
     }
+
+    // INCRRENAME (experiment, section 32): a rename keeps the closure of the vertices that stay
+    private static final boolean INCR_RENAME = Gate.isSet("INCRRENAME");
 
     /*
      Combination labels: after a rename, a weakening or a join the closure is the fixpoint of the raw edges as they
