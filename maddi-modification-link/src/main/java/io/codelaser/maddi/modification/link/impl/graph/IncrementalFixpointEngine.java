@@ -1654,10 +1654,24 @@ public final class IncrementalFixpointEngine<V, L> {
         return !left.support().contains(target) && !right.support().contains(target);
     }
 
+    /*
+     Combination labels: every vertex that holds a label towards 'v', with that label. The two directions of a pair
+     differ where a composite is refused in one of them (none targets a return variable), so the successors of 'v'
+     are not its predecessors: 'return m → a' has no 'a ← return m' to find it by. A scan, exact; speed comes after.
+     */
+    private Iterable<Map.Entry<V, L>> predecessors(V v) {
+        List<Map.Entry<V, L>> list = new ArrayList<>();
+        for (V p : closure.sources()) {
+            L l = closure.label(p, v);
+            if (l != null) list.add(Map.entry(p, l));
+        }
+        return list;
+    }
+
     private void propagateBackward(Fact<V, L> fact, Deque<Fact<V, L>> queue, boolean optimize, Set<Fact<V, L>> history) {
         if (isImplicit(fact.label())) return;
         V source = fact.source();
-        for (Map.Entry<V, L> edge : ordered(closure.successors(source))) {
+        for (Map.Entry<V, L> edge : ordered(split != null ? predecessors(source) : closure.successors(source))) {
             if (isImplicit(edge.getValue())) continue;
             countWork();
             V p = edge.getKey();
@@ -1668,12 +1682,7 @@ public final class IncrementalFixpointEngine<V, L> {
             if (acceptForComposite.test(target) && !p.equals(source) && !p.equals(target)) {
                 L label = edge.getValue();
                 L predLabel = reverse.apply(label); // because we're following the successors!
-                if (split != null) {
-                    // the two directions of a pair differ where a composite is refused in one of them (no
-                    // composite targets a return variable): compose with what 'p -> source' holds itself
-                    predLabel = closure.label(p, source);
-                    if (predLabel == null) continue;
-                }
+                if (split != null) predLabel = label; // 'predecessors' gives the label of 'p -> source' itself
                 L combined = restrict(combine.apply(predLabel, fact.label()), p, target, source);
                 if (combined == null) continue;
                 if (!derivable(combined)) detail(optimize, 'b', "label " + predLabel + " . " + fact.label() + " =", combined);
