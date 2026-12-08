@@ -911,3 +911,22 @@ The eight are the builder benches (`X100.build`, `X200.build`, `X400.build`), `L
 work ceiling is the first suspect for the benches). So the engine and the field mirrors give one closure
 whatever the order, and the groups of shared variables are where the order still decides: whether an
 assignment joins a group, stays an edge, or evicts a source is asked of the groups as they are when it arrives.
+
+## 30. Without shared variables: two equal fields at two positions of a container
+
+Decision 10 (Bart, 2026-12-08): the order ratchet is taken without the collapse into shared variables (`NOSV`)
+first; the collapse comes back as a speedup that must leave the closure as it is.
+
+Of the eight methods left under `NOSV` (section 29), the three of `TestBranchReadsEvaluationStage` have one
+cause, and it is not in the engine. `jobs.compute(id, (key, old) -> ...)` on a `ConcurrentMap<Object, Job<S>>`:
+the container `§KV` has the components `§k` and `§v`; translated to the call, both are named `§$`.
+`CanonicalVirtuals.field` makes two field objects `§KV.§$`, kept apart by the slot in their table key
+(`SlottedKey`), one remembered at index 0 (from `§k`), one at index 1 (from `§v`) in `componentIndex`, which is
+keyed by the object. But their equality key (`equalityFieldKey`) takes no slot on a synthetic owner: the two
+are equal. Whichever a map of variables holds first answers for both, and re-owned onto the translated container
+`§$$` it becomes `§$` or `§$~2` by the index of the object that happened to be found
+(`COMPONENTINDEXCHECK`: usual order 633 times index 0 and 7 times index 1, links reversed 640 times index 1).
+In the usual order the second component `§$~2` never appears as a vertex in `Manager.solve`; reversed, 58 raw
+edges carry it and the first component has none of them.
+
+So: two distinct virtual fields under one owner and one name, equal to each other, at different positions.
