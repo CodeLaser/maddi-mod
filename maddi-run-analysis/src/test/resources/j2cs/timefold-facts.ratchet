@@ -278,11 +278,14 @@
 # #192): 1391 -> 1393 compiling files, 402 -> 394 errors.
 # 2026-12-08, maddi 023f802b7 (CodeLaser/maddi#245): 152 -> 151 nullable warnings, likely one of the general printer
 # fixes since 2026-12-07 (not bisected).
+# 2026-12-08, maddi be3456c0a (slowTest gate 48024534550): 1393 -> 1394 compiling files, 394 -> 391 errors; not
+# bisected, likely among the general printer fixes since 023f802b7 (public signature types, PrintWriter, GetValueOrDefault's
+# using, EnumSet as JavaEnumSets).
 types	1583
 printerCrashes	0
 syntaxErrors	0
 syntaxCleanFiles	1565
-compilingFiles	1393
+compilingFiles	1394
 unmappedJdkUses	91
 nullableWarnings	151
-errors	394
+errors	391
