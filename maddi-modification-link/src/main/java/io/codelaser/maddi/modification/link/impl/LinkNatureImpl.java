@@ -320,6 +320,21 @@ public class LinkNatureImpl implements LinkNature {
         return list;
     }
 
+    /**
+     * COMBOLABELS: every nature the label says, its members and all they imply, strongest first. A filter that
+     * refuses a member must still be asked about what that member implies: '←' refused between a variable and its
+     * own field path leaves the '≗' it implies.
+     */
+    public static List<LinkNature> implied(LinkNature ln) {
+        LinkNatureImpl l = (LinkNatureImpl) ln;
+        if (l.members == 0 && (l.rank < FIRST || !l.pass.isEmpty())) return List.of(ln);
+        int all = 0;
+        for (LinkNature m : split(ln)) all |= DOWN[m.rank()];
+        List<LinkNature> list = new ArrayList<>();
+        for (int r = N - 1; r >= FIRST; r--) if ((all & 1 << r) != 0) list.add(BY_RANK[r]);
+        return list;
+    }
+
     /** COMBOLABELS: what a reader outside the engine sees, the member of highest rank. */
     public static LinkNature outward(LinkNature ln) {
         return ((LinkNatureImpl) ln).members == 0 ? ln : BY_RANK[ln.rank()];

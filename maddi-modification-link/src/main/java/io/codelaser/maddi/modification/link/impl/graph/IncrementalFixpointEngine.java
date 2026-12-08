@@ -767,8 +767,12 @@ public final class IncrementalFixpointEngine<V, L> {
     private Function<L, List<L>> split;
     private UnaryOperator<L> outward;
 
-    public void setCombination(Function<L, List<L>> split, UnaryOperator<L> outward) {
+    // all a label says: its members and what they imply (what 'restrict' asks the filters about)
+    private Function<L, List<L>> implied;
+
+    public void setCombination(Function<L, List<L>> split, Function<L, List<L>> implied, UnaryOperator<L> outward) {
         this.split = split;
+        this.implied = implied;
         this.outward = outward;
     }
 
@@ -776,7 +780,7 @@ public final class IncrementalFixpointEngine<V, L> {
     private L restrict(L label, V a, V c, V middle) {
         if (split == null || a.equals(c)) return label;
         L res = null;
-        for (L m : split.apply(label)) {
+        for (L m : implied.apply(label)) {
             if (derivable(m) && acceptComposite.test(new Fact<>(a, c, m), middle)) res = res == null ? m : best.apply(res, m);
         }
         return res;
@@ -917,6 +921,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 acceptForComposite, acceptComposite);
         copy.work = work;
         copy.split = split;
+        copy.implied = implied;
         copy.outward = outward;
         everEdges.forEach((a, row) -> row.forEach((b, ls) -> copy.everEdges.computeIfAbsent(a, _ -> new HashMap<>())
                 .put(b, new HashSet<>(ls))));

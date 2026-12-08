@@ -1043,10 +1043,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                             && sharesAtElementDepth(fact, middle)
                             && (Util.notOwnFieldPath(fact.source(), fact.target())
                                 || !(fact.label().isIdenticalTo() || fact.label() == LinkNatureImpl.IS_ASSIGNED_FROM
-                                     || fact.label() == LinkNatureImpl.IS_ASSIGNED_TO)));
+                                     || fact.label() == LinkNatureImpl.IS_ASSIGNED_TO
+                                     || fact.label() == LinkNatureImpl.MAY_BE_SAME)));
             // CodeLaser/maddi-mod#92: '∩' is not derived and stored, but computed once per statement from the rest of
             // the closure (IncrementalFixpointEngine.refreshImplicit)
-            if (LinkNatureImpl.COMBO_LABELS) engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::outward);
+            if (LinkNatureImpl.COMBO_LABELS) engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::implied, LinkNatureImpl::outward);
             if (options.objectGraphLinks()) {
                 // the same filters as acceptComposite: a constant marker is never the middle of a composition, and
                 // under nullConstantReturns a null constant is an endpoint only of an assignment
