@@ -976,7 +976,7 @@ public final class IncrementalFixpointEngine<V, L> {
         touched.addAll(other.graph.vertices());
         // with combination labels the join is the closure of the union: a function of the edges, where the union
         // of the closures depends on whether an edge came before or after the join (notes, section 24)
-        if (split != null && LAZY) stale = true; // the fixpoint of the union of the raw edges, when next read
+        if (split != null && LAZY) staleAll(); // the fixpoint of the union of the raw edges, when next read
         else if (split != null || DIAG_JOIN) exact("join", this::saturate);
     }
 
@@ -1216,23 +1216,15 @@ public final class IncrementalFixpointEngine<V, L> {
             if (now == null) witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, statementIndex));
         }
         reachVersion = -1;
-        if (INCR_RENAME && !stale) {
-            // what the survivors hold stays: every path through a renamed vertex is a path through its new name.
-            // The moved edges enter as new edges do.
-            Map<V, Map<V, L>> now = new LinkedHashMap<>();
+        if (LAZY) {
+            Set<V> around = new HashSet<>(rename.values());
             for (Fact<V, L> f : moved) {
-                now.computeIfAbsent(f.source(), _ -> new LinkedHashMap<>())
-                        .put(f.target(), graph.edges(f.source()).get(f.target()));
+                around.add(f.source());
+                around.add(f.target());
             }
-            List<Fact<V, L>> seeds = new ArrayList<>();
-            now.forEach((from, map) -> map.forEach((to, label) -> seeds.add(new Fact<>(from, to, label))));
-            exact("rename", () -> incrementalUpdate(seeds, statementIndex));
-        } else if (LAZY) stale = true;
-        else exact("rename", this::rebuildFromRaw);
+            staleAround(around);
+        } else exact("rename", this::rebuildFromRaw);
     }
-
-    // INCRRENAME (experiment, section 32): a rename keeps the closure of the vertices that stay
-    private static final boolean INCR_RENAME = Gate.isSet("INCRRENAME");
 
     /*
      Combination labels: after a rename, a weakening or a join the closure is the fixpoint of the raw edges as they
@@ -1242,11 +1234,59 @@ public final class IncrementalFixpointEngine<V, L> {
      */
     private static final boolean LAZY = !Gate.isSet("EAGEREXACT");
     private boolean stale;
+    /*
+     What the recomputation is around, null for everything. A fact is a path of raw edges, so only the vertices
+     connected to a changed one, by raw edges in either direction, can hold a different closure: the others keep
+     theirs. Gate WHOLEEXACT: always everything.
+     */
+    private Set<V> staleAround;
+    private static final boolean PARTIAL = !Gate.isSet("WHOLEEXACT");
+
+    private void staleAll() {
+        stale = true;
+        staleAround = null;
+    }
+
+    private void staleAround(Collection<V> vertices) {
+        if (!PARTIAL) {
+            staleAll();
+        } else if (!stale) {
+            stale = true;
+            staleAround = new HashSet<>(vertices);
+        } else if (staleAround != null) {
+            staleAround.addAll(vertices);
+        }
+    }
 
     private void clean() {
         if (!stale) return;
         stale = false;
-        exact("deferred", this::rebuildFromRaw);
+        Set<V> around = staleAround;
+        staleAround = null;
+        if (around == null) {
+            exact("deferred", () -> rebuildFromRaw(null));
+        } else {
+            Set<V> connected = connected(around);
+            exact(connected.size() == graph.vertices().size() ? "deferred" : "deferred, part",
+                    () -> rebuildFromRaw(connected));
+        }
+    }
+
+    private Set<V> connected(Set<V> around) {
+        Map<V, List<V>> neighbours = new HashMap<>();
+        for (V u : graph.vertices()) {
+            for (var edge : graph.successors(u)) {
+                neighbours.computeIfAbsent(u, _ -> new ArrayList<>()).add(edge.getKey());
+                neighbours.computeIfAbsent(edge.getKey(), _ -> new ArrayList<>()).add(u);
+            }
+        }
+        Set<V> seen = new HashSet<>();
+        Deque<V> todo = new ArrayDeque<>();
+        for (V v : around) if (graph.isKnown(v) && seen.add(v)) todo.add(v);
+        while (!todo.isEmpty()) {
+            for (V n : neighbours.getOrDefault(todo.removeFirst(), List.of())) if (seen.add(n)) todo.add(n);
+        }
+        return seen;
     }
 
     public boolean removeVertices(Set<V> vertices) {
@@ -1608,6 +1648,7 @@ public final class IncrementalFixpointEngine<V, L> {
             boolean changed = rawNow == null || !best.apply(rawNow, label).equals(rawNow);
             witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, statementIndex));
             witnessIndex.putIfBetter(r, new Witness.DirectWitness<>(r, statementIndex));
+            if (staleAround != null) staleAround.add(from);
             return changed ? 1 : 0;
         }
         // List.of, NOT Set.of: the two seeds enter the FIFO derivation queue in this order, and a
@@ -2055,7 +2096,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public void recompute(Set<V> affected, String statementIndex, Predicate<Fact<V, L>> acceptRemoval) {
         if (split != null && LAZY) {
-            stale = true;
+            staleAround(affected);
             return;
         }
         clean();
@@ -2095,8 +2136,13 @@ public final class IncrementalFixpointEngine<V, L> {
      Every raw edge keeps the statement of its direct witness.
      */
     private void rebuildFromRaw() {
+        rebuildFromRaw(null);
+    }
+
+    // 'part': null, or vertices closed under the raw edges in both directions
+    private void rebuildFromRaw(Set<V> part) {
         Map<String, List<Fact<V, L>>> seeds = new java.util.TreeMap<>();
-        Set<V> all = new HashSet<>(graph.vertices());
+        Set<V> all = new HashSet<>(part == null ? graph.vertices() : part);
         for (V u : all) {
             for (var edge : graph.successors(u)) {
                 if (u.equals(edge.getKey())) continue;
@@ -2105,7 +2151,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 seeds.computeIfAbsent(at, _ -> new ArrayList<>()).add(f);
             }
         }
-        all.addAll(closure.sources());
+        if (part == null) all.addAll(closure.sources());
         List<Fact<V, L>> removed = closure.removeFacts(all, _ -> true);
         witnessIndex.removeFacts(all, removed);
         touched.addAll(all);
