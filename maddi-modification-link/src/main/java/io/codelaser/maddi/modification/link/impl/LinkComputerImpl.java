@@ -77,6 +77,7 @@ Secondary synchronization takes place in PropertyValueMapImpl.getOrCreate().
 public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private static final Logger LOGGER = LoggerFactory.getLogger(LinkComputerImpl.class);
     private static final TimedLogger TIMED = new TimedLogger(LOGGER, 1000L);
+    private static final String GRAPH_DUMP = Gate.get("GRAPHDUMP");
 
     public static final PropertyImpl VARIABLES_LINKED_TO_OBJECT = new PropertyImpl("variablesLinkedToObject",
             ValueImpl.VariableBooleanMapImpl.EMPTY);
@@ -1991,6 +1992,19 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             if (testVisitor != null) {
                 testVisitor.visit(statementIndex, linkGraph.graph());
+            }
+            if (GRAPH_DUMP != null && methodInfo.fullyQualifiedName().contains(GRAPH_DUMP)) {
+                // GRAPHDUMP=<part of a method's name>: the vertices and the raw edges at the end of each statement
+                StringBuilder sb = new StringBuilder();
+                for (Variable v : linkGraph.graph().engine().vertices()) {
+                    sb.append("GRAPHDUMP\t").append(statementIndex).append("\tV\t").append(v).append('\n');
+                }
+                for (String line : linkGraph.graph().engine().printEdges().split("\n")) {
+                    sb.append("GRAPHDUMP\t").append(statementIndex).append("\tE\t").append(line).append('\n');
+                }
+                sb.append("GRAPHDUMP\t").append(statementIndex).append("\tN\t").append(linkGraph.graph().size())
+                        .append('\t').append(linkGraph.graph().sizeOfClosure()).append('\n');
+                System.out.print(sb);
             }
             TIMED.info("Done {} methods. End of statement {} of {} graph size {}, facts in closure {}, witnesses {}",
                     countSourceMethods,
