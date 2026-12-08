@@ -506,7 +506,7 @@ public final class IncrementalFixpointEngine<V, L> {
         L n = restrict(combine.apply(first, second), a, c, m);
         if (n == null || !valid.test(n) || isImplicit(n) || !acceptForComposite.test(c)) return;
         Fact<V, L> next = new Fact<>(a, c, n);
-        if (!acceptComposite.test(next, m)) return;
+        if (split == null && !acceptComposite.test(next, m)) return; // per member in 'restrict' otherwise
         String why = PATH_DUMP == null ? null : vertexPrinter.apply(a) + " " + first + " " + vertexPrinter.apply(m) + " "
                 + second + " " + vertexPrinter.apply(c);
         if (pathFixpointAdd(rows, todo, next) && why != null) pathWhy.computeIfAbsent(next, _ -> new ArrayList<>()).add(n + " = " + why);
