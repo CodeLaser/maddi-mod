@@ -981,3 +981,21 @@ seeds and its successors by printed name, and the digest compares by it.
 Third run, commit `58c9b0600`: **the ratchets hold.** Table monotone; 0 pairs off the fixpoint in the four suite runs;
 order, links reversed 0 of 15,188 statements (260 not compared, 12 methods abandoned or throwing), mirrors
 reversed 0 of 15,199 (243 not compared, 10 methods).
+
+## 32. Where the exact steps spend their work
+
+`EXACTSTAT` counts the exact steps of the combination labels. langchain4j with the gates, 208 s against 97 s
+without (commit `c9ac3c125`; the first printing of this table had the labels of rename and removal exchanged,
+corrected here):
+
+| step | calls | work | share |
+|---|---|---|---|
+| rename, a collapse into a shared variable | 35,278 | 783M | 80% |
+| join of alternatives | 5,584 | 97M | 10% |
+| removal of vertices | 2,671 | 64M | 6% |
+| recompute after a weakening | 1,186 | 35M | 4% |
+
+On the exchanged labels the removal was rewritten first (what went through a removed vertex becomes raw edges,
+no recomputation; gate `THROUGHREMOVE`). It gained nothing, 249 s, and left 4 pairs of
+`TestAdapterChainGrowth` off the fixpoint of their raw edges with the collapse on, not traced: it is off, and
+the removal is the recomputation again. The rename is what is to be made incremental.

@@ -1200,7 +1200,7 @@ public final class IncrementalFixpointEngine<V, L> {
             if (now == null) witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, statementIndex));
         }
         reachVersion = -1;
-        exact("remove", this::rebuildFromRaw);
+        exact("rename", this::rebuildFromRaw);
     }
 
     public boolean removeVertices(Set<V> vertices) {
@@ -1269,11 +1269,12 @@ public final class IncrementalFixpointEngine<V, L> {
      Combination labels, the removal of a vertex without a recomputation (notes, section 32). The closure is closed:
      whatever a derivation through a removed vertex r gave a pair of survivors, 'a -> r' and 'r -> b' of the closure
      compose to it. Those compositions become raw edges, each in its own direction; the closure among the survivors
-     stays as it is, and is the fixpoint of the raw edges that are left with these added. A function of the closure,
-     so of no order. It keeps more as raw edges than the recomputation did (gate EXACTREMOVE): also what the
-     survivors' own edges would have given again.
+     stays as it is. A function of the closure, so of no order. It keeps more as raw edges than the recomputation
+     does: also what the survivors' own edges would have given again.
+     Gate THROUGHREMOVE, off: it left 4 pairs of TestAdapterChainGrowth off the fixpoint of their raw edges, not
+     traced, and the removal is 6% of the exact steps' work, not the 80% a mislabelled count had said (section 32).
      */
-    private static final boolean EXACT_REMOVE = Gate.isSet("EXACTREMOVE");
+    private static final boolean EXACT_REMOVE = !Gate.isSet("THROUGHREMOVE");
 
     private List<Fact<V, L>> throughRemoved(Set<V> vertices) {
         Map<Fact<V, L>, L> through = new HashMap<>();
@@ -1327,7 +1328,7 @@ public final class IncrementalFixpointEngine<V, L> {
      are left, and what a surviving pair held and the recomputation does not give becomes a raw edge.
      */
     private void keepSurvivorFacts(List<Fact<V, L>> survivorFacts) {
-        exact("rename", this::rebuildFromRaw);
+        rebuildFromRaw();
         List<Fact<V, L>> lost = new ArrayList<>();
         for (Fact<V, L> f : survivorFacts) {
             L now = closure.label(f.source(), f.target());
