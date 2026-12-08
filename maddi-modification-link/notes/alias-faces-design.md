@@ -965,9 +965,15 @@ on an expected value with the collapse, 155 without). Order: mirrors 0 of 15,219
 all in `TestAdapterChainGrowth`, where 7 methods are abandoned at the ceiling and left out.
 
 The 6 are not the ceiling. Without the collapse that test stops on the duplicate-name check of
-`LinkGraph.compute`: two vertices print `return wrapList.delegate.delegate`, the inner `delegate` being the
-real field of `ArrayListAdapter` in one and of `RandomAccessListAdapter` in the other (two declarations, one
-name, kept apart by design in `CanonicalVirtuals.reowned`). Which method meets it first follows the order
+`LinkGraph.compute`: two vertices print `return wrapList.delegate.delegate`. (Corrected: not two declarations.)
+Both inner fields are one declaration, `ArrayListAdapter.delegate` of type `ArrayList<E>`, re-owned onto two
+owners: `java.util.ArrayList` in one variable and `java.util.List` in the other. A translation that changes a
+field reference's scope re-owns the field to the type of the scope expression
+(`VariableTranslationMap.translateVariableRecursively`), and the scope `…delegate`, one variable, is met as an
+expression of type `ArrayList<E>` in one translation and of type `List<E>` in another: the adapters' `delegate`
+fields have those types, and the scope's type is no part of what the scope variable is. A real field is one
+object per declaration and owner (`CanonicalVirtuals.reowned`), so the two are unequal and print alike. Which
+method meets it first follows the order
 (`wrapList` in the usual one, `ListAdapter.adapt` reversed), and the statements computed before differ in
 number. A method that throws is now an `A` line too. The name itself is the open point: the engine sorts its
 seeds and its successors by printed name, and the digest compares by it.
