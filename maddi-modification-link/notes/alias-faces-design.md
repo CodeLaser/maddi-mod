@@ -930,3 +930,14 @@ In the usual order the second component `§$~2` never appears as a vertex in `Ma
 edges carry it and the first component has none of them.
 
 So: two distinct virtual fields under one owner and one name, equal to each other, at different positions.
+
+Decision 11 (Bart, 2026-12-08): the position tells the two apart, not the name, which is for tests and
+decoration. A field made on a container from one of its components carries that component's index in its
+equality key (`PositionFieldKey.component`) and in its table key (`ComponentKey`): with the index in the
+equality key alone, two components of one type (`Map<String, String>`) were still one object for two positions.
+On by default, gate `NOCOMPONENTIDENTITY`.
+
+Checked, commit `ed1dccde2`: the link suite without a gate passes; langchain4j, old against new, twice each:
+the verdict dumps are identical (10,368 lines), and no field carrying a component's index is written to a
+summary (`COMPONENTINDEXCHECK=written`). The codec reads a container's field back by name, so such a field
+written would be read back without its position: not seen, and not excluded.
