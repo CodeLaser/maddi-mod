@@ -941,3 +941,10 @@ Checked, commit `ed1dccde2`: the link suite without a gate passes; langchain4j, 
 the verdict dumps are identical (10,368 lines), and no field carrying a component's index is written to a
 summary (`COMPONENTINDEXCHECK=written`). The codec reads a container's field back by name, so such a field
 written would be read back without its position: not seen, and not excluded.
+
+**After decision 11**, `NOSV`, commit `ed1dccde2`: mirrors 0 statements, links 33 in 7 methods (`Manager.solve`
+closed). What is left is the work ceiling: the reversed order reaches it where the usual one does not (8 times
+against 0 in `TestBranchReadsEvaluationStage` and `TestAdapterChainGrowth`), and a method stopped there gets a
+shallow summary. `TestBranchReadsEvaluationStage` with `NOWORKCEILING`: the digests of the two orders are
+identical, every statement, 64 s each. The whole suite with `NOSV NOWORKCEILING` does not finish in 50 minutes
+in either order, so the builder benches and the adapter chain (unbounded by construction) are not compared yet.
