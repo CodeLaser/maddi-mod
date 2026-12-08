@@ -958,8 +958,10 @@ public final class IncrementalFixpointEngine<V, L> {
      another (TestImplicitSnapshotJoin, test5; measured on four corpora, one verdict depends on it).
      */
     public void unionWith(IncrementalFixpointEngine<V, L> other) {
-        clean();
-        other.clean();
+        if (split == null || !LAZY) {
+            clean();
+            other.clean();
+        }
         if (tap != null) tap.unionWith(other);
         if (WORK_OPS) op = "union";
         graph.unionWith(other.graph, best);
@@ -974,7 +976,8 @@ public final class IncrementalFixpointEngine<V, L> {
         touched.addAll(other.graph.vertices());
         // with combination labels the join is the closure of the union: a function of the edges, where the union
         // of the closures depends on whether an edge came before or after the join (notes, section 24)
-        if (split != null || DIAG_JOIN) exact("join", this::saturate);
+        if (split != null && LAZY) stale = true; // the fixpoint of the union of the raw edges, when next read
+        else if (split != null || DIAG_JOIN) exact("join", this::saturate);
     }
 
     /*
@@ -1213,23 +1216,23 @@ public final class IncrementalFixpointEngine<V, L> {
             if (now == null) witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, statementIndex));
         }
         reachVersion = -1;
-        if (LAZY_RENAME) stale = true;
+        if (LAZY) stale = true;
         else exact("rename", this::rebuildFromRaw);
     }
 
     /*
-     LAZYRENAME: after a rename the closure is not recomputed at once but when it is next read or changed by
-     anything other than a rename or a new raw edge: several renames and the edges added between them cost one
-     recomputation (section 32: the rename was 80% of the exact steps' work). The closure every reader sees is the
-     same.
+     Combination labels: after a rename, a weakening or a join the closure is the fixpoint of the raw edges as they
+     are then. It is not recomputed at once but when it is next read, or changed by anything other than one of those
+     three or a new raw edge: what comes between costs one recomputation (section 32: the rename alone was 80% of
+     the exact steps' work on langchain4j). The closure every reader sees is the same. Gate EAGEREXACT: at once.
      */
-    private static final boolean LAZY_RENAME = Gate.isSet("LAZYRENAME");
+    private static final boolean LAZY = !Gate.isSet("EAGEREXACT");
     private boolean stale;
 
     private void clean() {
         if (!stale) return;
         stale = false;
-        exact("rename", this::rebuildFromRaw);
+        exact("deferred", this::rebuildFromRaw);
     }
 
     public boolean removeVertices(Set<V> vertices) {
@@ -2037,6 +2040,10 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public void recompute(Set<V> affected, String statementIndex, Predicate<Fact<V, L>> acceptRemoval) {
+        if (split != null && LAZY) {
+            stale = true;
+            return;
+        }
         clean();
         if (tap != null) tap.recompute(affected, statementIndex, acceptRemoval);
         if (WORK_OPS) op = "recompute@" + statementIndex;
