@@ -948,3 +948,7 @@ against 0 in `TestBranchReadsEvaluationStage` and `TestAdapterChainGrowth`), and
 shallow summary. `TestBranchReadsEvaluationStage` with `NOWORKCEILING`: the digests of the two orders are
 identical, every statement, 64 s each. The whole suite with `NOSV NOWORKCEILING` does not finish in 50 minutes
 in either order, so the builder benches and the adapter chain (unbounded by construction) are not compared yet.
+
+Decision 12 (Bart, 2026-12-08): the third ratchet is "no statement's closure differs between the orders of its
+edges, among methods that do not reach the work ceiling"; a method at the ceiling is reported, not compared.
+Making the work itself independent of the order belongs with the speed work.
