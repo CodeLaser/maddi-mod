@@ -788,8 +788,11 @@ public final class IncrementalFixpointEngine<V, L> {
     // the part of a raw label that stays on a loop, null when none
     private UnaryOperator<L> loopLabel;
 
-    public void setLoopLabel(UnaryOperator<L> loopLabel) {
+    private boolean loopsFromClosure;
+
+    public void setLoopLabel(UnaryOperator<L> loopLabel, boolean fromClosure) {
         this.loopLabel = loopLabel;
+        this.loopsFromClosure = fromClosure;
     }
 
     public Map<V, L> loops() {
@@ -1004,6 +1007,7 @@ public final class IncrementalFixpointEngine<V, L> {
         copy.touched.addAll(touched);
         copy.implicit = implicit;
         copy.loopLabel = loopLabel;
+        copy.loopsFromClosure = loopsFromClosure;
         copy.loops.putAll(loops);
         copy.reachDown = reachDown;
         copy.reachVersion = -1;
@@ -1274,6 +1278,21 @@ public final class IncrementalFixpointEngine<V, L> {
                 V b = rename.getOrDefault(e.getKey(), e.getKey());
                 if (!a.equals(b)) moved.add(new Fact<>(a, b, e.getValue()));
                 else if (!v.equals(e.getKey())) addLoop(a, e.getValue());
+            }
+        }
+        if (loopsFromClosure && loopLabel != null && !stale) {
+            // SELFEDGES=closure: also what the closure derived between two that become one
+            for (V v : rename.keySet()) {
+                for (Map.Entry<V, L> e : closure.successors(v)) {
+                    V w = e.getKey();
+                    if (!v.equals(w) && rename.get(v).equals(rename.getOrDefault(w, w))) addLoop(rename.get(v), e.getValue());
+                }
+            }
+            for (V w : rename.keySet()) {
+                V t = rename.get(w);
+                if (rename.containsKey(t) || t.equals(w)) continue;
+                L l = closure.label(t, w);
+                if (l != null) addLoop(t, l);
             }
         }
         moved.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))

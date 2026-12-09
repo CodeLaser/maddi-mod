@@ -1069,7 +1069,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             // CodeLaser/maddi-mod#92: '∩' is not derived and stored, but computed once per statement from the rest of
             // the closure (IncrementalFixpointEngine.refreshImplicit)
             if (LinkNatureImpl.COMBO_LABELS) engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::implied, LinkNatureImpl::outward);
-            if (LinkNatureImpl.COMBO_LABELS && SELF_EDGES) engine.setLoopLabel(LinkNatureImpl::loop);
+            if (LinkNatureImpl.COMBO_LABELS && SELF_EDGES) engine.setLoopLabel(LinkNatureImpl::loop, "closure".equals(Gate.get("SELFEDGES")));
             if (options.objectGraphLinks()) {
                 // the same filters as acceptComposite: a constant marker is never the middle of a composition, and
                 // under nullConstantReturns a null constant is an endpoint only of an assignment
