@@ -1094,7 +1094,8 @@ itself, and it is dropped. The second has the same look (a `≺` that the pair h
 where the renamed edges give `≤`), and is not traced.
 
 **Which of the two is right.** The fact the exact closure drops was true before the collapse: the returned
-object may be an element of the selector's content. The closure without the collapse (`NOSV`) has it. So "the
+object may be an element of the selector's content. The closure without the collapse (`NOSV`) keeps the return variable and the edge, so it should hold
+it; that is not checked on this method. So "the
 fixpoint of the renamed raw edges" loses what the edge between a member and its group said beyond the
 assignment, and the cheap rename, which keeps the old pairs, is the nearer of the two to the closure without
 the collapse, which decision 10 takes as the reference. A way to have both, not built: keep that edge as an
