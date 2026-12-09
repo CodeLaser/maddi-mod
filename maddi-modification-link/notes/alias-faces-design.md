@@ -1107,3 +1107,20 @@ a path after it, the kept pairs are in the fixpoint, and the cheap rename is the
 `ConcurrentMap.§KV`; the second has no `~2`); indexed variables such as `$__sv_return shiftRight[i-1]` (3
 vertices), `$__rv30[i-1]`, `skillIds[i+1]`; slices `§tts[-1]`, `§tts[-2]`, `§$a$ss[-1]` (up to 8 vertices);
 `items`; a parameter `e`. They are distinct vertices, the engine keeps them apart; the names do not.
+
+## 35. Self-edges (gate `SELFEDGES`; Bart, 2026-12-09: "please start building the self-edges")
+
+When variables collapse into one, a raw edge between two of them would go from the shared variable to itself.
+It was dropped. It now stays as the vertex's *loop*: what the edge says without the assignment (`≡`, `←`, `→`,
+`≡?`) and without the overlap, joined over all such edges in both directions (`LinkNatureImpl.loop`). For
+`rv ←∈ sv` the loop of `sv` is `∈∋`: the selector's content may hold a selector.
+
+A loop is a raw edge that is no pair of the closure. A fact `x P v` gives `x (P . loop) v`, a fact `v P y` gives
+`v (loop . P) y`, under the filters of any composite and with the mirror, as often as the label still grows
+(`throughLoops`). Loops follow a rename, are joined when two alternatives are joined, are copied with the
+engine, and go with their vertex. The fixpoint check composes with them as well, so "the closure is the
+fixpoint of its raw edges" now reads "of its raw edges and loops".
+
+Why: every path before the rename is a path after it, so a rename loses nothing, and the pairs a rename keeps
+are in the fixpoint. The cheap rename (keep the closure of the vertices that stay, enter the renamed edges as
+new, pass the kept facts of a vertex that got a loop through it) is then to equal the exact one.

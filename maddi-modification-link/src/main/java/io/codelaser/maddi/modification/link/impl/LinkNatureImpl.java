@@ -313,6 +313,18 @@ public class LinkNatureImpl implements LinkNature {
         return reduced == sa ? a : reduced == sb ? b : ofSet(reduced);
     }
 
+    /**
+     * SELFEDGES: what a raw edge between two variables that become one still says: its members without the
+     * assignment ('≡', '←', '→', '≡?') and without the overlap, which a variable has with itself. Null when nothing.
+     */
+    public static LinkNature loop(LinkNature ln) {
+        int set = ((LinkNatureImpl) ln).set();
+        if (set < 0) return null;
+        set &= ~(1 << IDENTICAL_TO_RANK | 1 << IS_ASSIGNED_FROM.rank() | 1 << IS_ASSIGNED_TO.rank()
+                 | 1 << MAY_BE_SAME.rank() | 1 << OBJECT_GRAPH_OVERLAPS.rank());
+        return set == 0 ? null : ofSet(set);
+    }
+
     /** COMBOLABELS: the members of a combination, strongest first; the nature itself when it is not one. */
     public static List<LinkNature> split(LinkNature ln) {
         int m = ((LinkNatureImpl) ln).members;
