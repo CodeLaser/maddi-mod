@@ -799,6 +799,24 @@ public final class IncrementalFixpointEngine<V, L> {
         return loops;
     }
 
+    /*
+     An edge that arrives when its two ends are one vertex already (two members of one group): what a rename makes
+     of an edge that came before the group. The same loop whichever came first (notes section 37).
+     */
+    public boolean addSelfEdge(V v, L label) {
+        boolean added = addVertex(v);
+        if (loopLabel == null) return added;
+        L now = loops.get(v);
+        addLoop(v, label);
+        addLoop(v, reverse.apply(label));
+        L after = loops.get(v);
+        if (after == null || after.equals(now)) return added;
+        if (!stale) {
+            exact("loop", () -> saturate(closure.factStream().filter(x -> x.source().equals(v) || x.target().equals(v)).toList()));
+        }
+        return true;
+    }
+
     private void addLoop(V v, L label) {
         if (loopLabel == null) return;
         L l = loopLabel.apply(label);

@@ -1616,7 +1616,8 @@ public class Graph {
             // assignment group): the edge would be a self-loop, which the engine forbids (Fact asserts
             // source != target). Nothing to link; just make sure the vertex exists. Mirrors the from.equals(to)
             // guard at the top of this method, now applied after translateForward.
-            return engine.addVertex(tFrom);
+            // With loops (section 35) what the edge says beyond the assignment stays, on the vertex.
+            return engine.addSelfEdge(tFrom, linkNature);
         }
         return engine.addSymmetricEdge(tFrom, tTo, linkNature, statementIndex) > 0;
     }
