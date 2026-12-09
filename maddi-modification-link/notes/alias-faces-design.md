@@ -1075,3 +1075,22 @@ carried it, not as "may".
 **Open: the consumers.** Some thirty places in the link module and the analyzers ask a link whether it is `≡`,
 or `≡`, `←` or `→`. None of them knows `≡?`. Where the table now gives `≡?` and gave `≡` before, each of them
 answers differently; that is part of the 86 expectations. They are to be gone through one by one.
+
+## 34. The cheap rename against the exact one, rename by rename (`INCRTRACE`)
+
+At every rename that finds the closure up to date, both are computed and compared; the exact one stays. Link
+suite under the gates: 1,004 renames compared, 985 the same, 19 different. In the 19 the two closures hold the
+same pairs, and 63 pairs carry another label. Four shapes:
+
+| renames | what is renamed | cheap | exact |
+|---|---|---|---|
+| 4 | a return variable into the shared variable it is `←∈` of (`TestChainedReassignment`) | `→∈∋?~≈` | `→≈` |
+| 7 | a variable and its 14 fields (`jobs`), with `≺`/`≻` between the members | `≻≺≈` | `≻≈≤` |
+| 4 | one variable, no raw edge between it and its new name (`$__sv_id`) | `→` | `≺` |
+| 4 | 2 or 3 members with `≺`/`≻` or `≤`/`≥` between them | `∈`, `⊇` | `∈?`, `~` |
+
+The first is traced: before the rename `$__sv_return` reached `$__sv_valueSelector` through the return variable
+and took the `∈` of the edge between the two; that edge is a loop after the rename and is gone. The second and
+the fourth look alike, a definite label kept where the renamed edges give the "may" one. The third has no edge
+between the two names and a label that is not the stronger of the two; it does not fit that cause and is not
+traced.
