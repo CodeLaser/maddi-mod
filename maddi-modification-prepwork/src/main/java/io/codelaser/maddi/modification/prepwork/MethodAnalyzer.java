@@ -1187,8 +1187,11 @@ public class MethodAnalyzer {
                     fr.scope().visit(this);
                 }
                 // a write through a ref local writes the location it aliases (ByReference, maddi#239)
-                for (Variable location : refLocals(currentMethod).locations(a)) {
-                    assignedByReference(location);
+                if (currentMethod != null && a.variableTarget() instanceof LocalVariable lv
+                    && lv.passing() == ParameterInfo.Passing.REF) {
+                    for (Variable location : refLocals(currentMethod).locations(a)) {
+                        assignedByReference(location);
+                    }
                 }
                 a.value().visit(this);
                 return false;
