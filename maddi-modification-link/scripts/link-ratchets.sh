@@ -11,7 +11,8 @@
 set -u
 OUT=${RATCHET_OUT:-build/link-ratchets}
 mkdir -p "$OUT"
-# RATCHET_GATES adds gates to every run, e.g. RATCHET_GATES="SELFEDGES=closure CHEAPRENAME=1 EAGERJOIN=1"
+# With them: loops, the rename that keeps the closure, the join that saturates at once (decision 20).
+# RATCHET_GATES adds gates to every run, e.g. RATCHET_GATES="EXACTRENAME=1 DEFERJOIN=1"
 GATES="MONOTABLE=raise COMBOLABELS=1 ${RATCHET_GATES:-}"
 echo "gates: $GATES"
 fail=0

@@ -777,7 +777,7 @@ public final class IncrementalFixpointEngine<V, L> {
     private Function<L, List<L>> implied;
 
     /*
-     Self-edges (gate SELFEDGES, notes section 35). When variables collapse into one, the raw edge between two of
+     Self-edges (notes section 35; gate NOSELFEDGES, and SELFEDGES=raw for the raw edges' loops only). When variables collapse into one, the raw edge between two of
      them would go from the shared variable to itself. What it says beyond the assignment ('rv ←∈ sv': the returned
      object may also be an element of the selector's content) stays, as the vertex's loop: a raw edge that is no
      pair of the closure. A fact that ends at the vertex composes with the loop, and so does one that starts there.
@@ -797,6 +797,44 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public Map<V, L> loops() {
         return loops;
+    }
+
+    /*
+     An edge that arrives when its two ends are one vertex already (two members of one group): what a rename makes
+     of an edge that came before the group. The same loop whichever came first (notes section 37).
+     */
+    public boolean addSelfEdge(V v, L label) {
+        boolean added = addVertex(v);
+        if (loopLabel == null) return added;
+        L now = loops.get(v);
+        addLoop(v, label);
+        addLoop(v, reverse.apply(label));
+        L after = loops.get(v);
+        if (after == null || after.equals(now)) return added;
+        if (!stale) {
+            exact("loop", () -> saturate(closure.factStream().filter(x -> x.source().equals(v) || x.target().equals(v)).toList()));
+        }
+        return true;
+    }
+
+    /*
+     DERIVEDLOOPS (experiment, notes section 37): a path from a vertex back to itself is a loop of that vertex, as
+     the raw edge between two members of a group is. Without it, what two variables hold between them before they
+     become one is on the loop, and what would have been derived between them after is nowhere: the closure
+     depends on whether an edge came before the group or after.
+     */
+    private static final boolean DERIVED_LOOPS = Gate.isSet("DERIVEDLOOPS");
+
+    private void derivedLoop(V v, L label, Deque<Fact<V, L>> queue) {
+        L now = loops.get(v);
+        addLoop(v, label);
+        L after = loops.get(v);
+        if (after == null || after.equals(now)) return;
+        countWork();
+        List<Fact<V, L>> at = new ArrayList<>();
+        for (Map.Entry<V, L> e : closure.successors(v)) at.add(new Fact<>(v, e.getKey(), e.getValue()));
+        for (Map.Entry<V, L> e : predecessors(v)) at.add(new Fact<>(e.getKey(), v, e.getValue()));
+        for (Fact<V, L> f : at) throughLoops(f, queue);
     }
 
     private void addLoop(V v, L label) {
@@ -1231,15 +1269,24 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public List<String> closureLines() {
+        return closureLines(UnaryOperator.identity());
+    }
+
+    public List<String> closureLines(UnaryOperator<String> names) {
         clean();
         return closure.factStream()
-                .map(f -> vertexPrinter.apply(f.source()) + " " + f.label() + " " + vertexPrinter.apply(f.target()))
+                .map(f -> names.apply(vertexPrinter.apply(f.source())) + " " + f.label() + " "
+                          + names.apply(vertexPrinter.apply(f.target())))
                 .sorted().toList();
     }
 
     /** The pairs of the closure with their labels, sorted, as one hash: equal closures, equal digest. */
     public String closureDigest() {
-        List<String> lines = closureLines();
+        return closureDigest(UnaryOperator.identity());
+    }
+
+    public String closureDigest(UnaryOperator<String> names) {
+        List<String> lines = closureLines(names);
         try {
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
             for (String line : lines) {
@@ -1437,12 +1484,12 @@ public final class IncrementalFixpointEngine<V, L> {
      the exact steps' work on langchain4j). The closure every reader sees is the same. Gate EAGEREXACT: at once.
      */
     private static final boolean LAZY = !Gate.isSet("EAGEREXACT");
-    private static final boolean EAGER_JOIN = Gate.isSet("EAGERJOIN");
+    private static final boolean EAGER_JOIN = !Gate.isSet("DEFERJOIN");
     /*
-     CHEAPRENAME, with SELFEDGES (section 35): the rename keeps the closure of the vertices that stay. The renamed
+     With loops (section 35; gate EXACTRENAME for the recomputation): the rename keeps the closure of the vertices that stay. The renamed
      raw edges enter as new edges do, and the facts of a vertex that got a loop pass through it.
      */
-    private static final boolean CHEAP_RENAME = Gate.isSet("CHEAPRENAME");
+    private static final boolean CHEAP_RENAME = !Gate.isSet("EXACTRENAME");
 
     private void renameKeeping(List<Fact<V, L>> moved, Map<V, V> rename, String statementIndex) {
         Map<V, Map<V, L>> now = new LinkedHashMap<>();
@@ -2050,6 +2097,10 @@ public final class IncrementalFixpointEngine<V, L> {
             V target = edge.getKey();
             L nextLabel = restrict(combine.apply(fact.label(), edge.getValue()), source, target, fact.target());
             if (nextLabel == null) continue;
+            if (DERIVED_LOOPS && loopLabel != null && source.equals(target)) {
+                derivedLoop(source, nextLabel, queue);
+                continue;
+            }
             if (!WORK_OPS) {
             } else if (!acceptForComposite.test(target) || source.equals(target)) detail(optimize, 'f', "target", null);
             else if (!derivable(nextLabel)) {

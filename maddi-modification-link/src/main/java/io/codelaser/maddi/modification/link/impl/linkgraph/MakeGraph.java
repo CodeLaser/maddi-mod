@@ -190,9 +190,24 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
             newLinks = new ArrayList<>(newLinks);
             Collections.reverse(newLinks);
         }
+        if (Graph.GROUPS_FIRST) {
+            // as for a statement's own links (LinkGraph.compute): the mirrors that make or join a group first
+            List<Edge> grouping = new ArrayList<>();
+            List<Edge> others = new ArrayList<>();
+            for (Edge edge : newLinks) (graph.formsGroup(edge.from(), edge.linkNature(), edge.to()) ? grouping : others).add(edge);
+            if (Graph.GROUPS_SORTED) {
+                grouping.sort(java.util.Comparator.comparing((Edge e) -> e.from().fullyQualifiedName())
+                        .thenComparing(e -> e.to().fullyQualifiedName()).thenComparing(e -> e.linkNature().toString()));
+            }
+            if (Graph.GROUPS_DEPTH) Graph.shallowFirst(grouping, Edge::from, Edge::to);
+            if (Graph.GROUPS_BATCH) graph.beforeGroupForming(grouping.stream().map(Edge::from).toList(), statementIndex);
+            grouping.addAll(others);
+            newLinks = grouping;
+        }
         for (Edge edge : newLinks) {
             change |= graph.mergeEdgeBi(edge.from(), edge.linkNature(), edge.to(), statementIndex);
         }
+        if (Graph.GROUPS_BATCH) graph.afterGroupForming();
         List<Edge> extra = new ExpandSlice(graph).completeSliceInformation();
         for (Edge edge : extra) {
             change |= graph.simpleAddToGraph(edge.from(), edge.linkNature(), edge.to(), statementIndex);

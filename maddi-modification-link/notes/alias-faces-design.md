@@ -1222,3 +1222,158 @@ that run: 82% of the samples in the engine (adding an edge 39.5%, renames 17.5%,
 reducing the set again; a label's members, what it implies, and its composition with another label, computed
 once. Nothing a label means changes: the link suite's 30,174 digests and langchain4j's verdict lines are
 identical. langchain4j 249 s → 155 s (today's engine 94 s); the link suite under the strict check 274 s → 228 s.
+
+Decision 20 (Bart, 2026-12-09, after the ratchets held with the three gates: table monotone, no pair off the
+fixpoint in four runs, no statement of 15,188 and 15,199 differing between edge orders): under `COMBOLABELS` the
+loops of the closure, the rename that keeps the closure and the join that saturates at once are the default.
+Gates to go back: `NOSELFEDGES`, `SELFEDGES=raw`, `EXACTRENAME`, `DEFERJOIN`. Without `COMBOLABELS` nothing
+changes.
+
+## 37. The groups of shared variables and the order of a statement's edges (2026-12-09)
+
+With the collapse on and the defaults of decision 20, statements whose closure differs from the usual order's
+(link suite, 16,003 statements compared; no pair off the fixpoint in any order):
+
+| | the statement's links reversed | the mirrors of a round reversed |
+|---|---|---|
+| as it is | 91 in 39 methods, 54 with another number of vertices | 23 in 5, 6 |
+| a group written by its members (`SVCANONDIGEST`) | 84 in 36 | 15 in 5 |
+| and the group-forming assignments first (`GROUPSFIRST`) | 32 in 13, 18 | 15 in 5, 6 |
+
+**The name** of a group is that of the first assignment to arrive, and of two groups that merge the one on the
+assigned side stays. It accounts for 7 and 8 statements.
+
+**The spelling of an endpoint.** `find` of `TestRecursiveResult`, `return n.first == null ? null : find(n.first)`.
+In the usual order `$__rv3 ← n.first` arrives first and puts `n.first` in a group; `return ← n.first` is then
+written against that group. Reversed, `return ← n.first` arrives while `n.first` is in no group and is written
+against `$__sv_return find.first` (n is a member of the return's group); the group of `n.first` forms after it,
+the earlier vertex stays, its field is mirrored onto the return variable, and that mirror makes a group
+`$__sv_first` the usual order does not have (`SVTRACE=<method>` prints what each assignment does to the groups).
+An endpoint is spelled by the groups there are when its link arrives, and a group that forms later does not
+spell again all that came before.
+
+`GROUPSFIRST` (experiment, commit `c72b19d0d`): a statement's assignments that can make or join a group enter
+before its other links, each part in its own order. The tests that fail are then the same in the three orders
+(90). In the usual order it changes 148 statement digests and three expectations
+(`TestFieldOfElementOfLocalArray`, `TestPrimaryOfElementOfCallResult`, one of `TestLanguageConstructs` for
+another); not looked at. The mirrors are not touched by it, and neither is the order among the group-forming
+assignments themselves.
+
+**An edge between two members of one group** (commit `538b1c26e`, part of the loops). `fd` of
+`TestRecursiveResult` ends with one group in both orders and other labels. Where two groups merge, a rename, the
+edge between `n` and its field `n.first`, both members, becomes the group's loop. Where the members join one
+by one, that edge arrives when its ends are one vertex already, and was dropped. It now goes onto the loop
+(`IncrementalFixpointEngine.addSelfEdge`): the same loop whichever came first. In the usual order 18 statement
+digests change and no expectation.
+
+| | links reversed | mirrors reversed |
+|---|---|---|
+| with `GROUPSFIRST` and this | 20 in 9 methods, 18 with another number of vertices | 15 in 5, 6 |
+
+**What is left, for the links: the order among the group-forming assignments.** `downcast` of
+`TestChainedReassignment`, `if (flag) { s = new Wrapper(s); } return s;`. The reassignment has put `s` and
+`s.inner` in one group. At `return s` two assignments arrive, `return ← s` and `s.inner.inner ← s.inner`, and each
+changes how the ends of the other are spelled: 3 vertices one way round, 2 the other. Every such assignment is
+read against the groups as the one before it left them. To be free of the order, the group-forming assignments
+of a statement have to be read against the groups as they were before the statement, the new partition made from
+all of them at once, and applied once. That is another way of building the groups, not a gate on this one. The
+nine methods: `downcast`, `filter`, `nearby`, `buildValueSelector` (the same shape), `ifReturns`, `Caller.go`,
+`use`, `Manager.solve`, `Builder.run`; only `downcast` is looked at.
+
+The mirrors' five methods (`fa`, `fg`, `removeLast`, `removeDeepChain`, `buildValueSelector`) are not looked
+at.
+
+**Evidence for the order among the group-forming assignments** (asked for by Bart before building anything).
+
+1. *The part put in one order.* `GROUPSFIRST=sorted` sorts the group-forming assignments of a statement, so that
+   part is the same whichever order the links came in. Link suite: no statement of 16,003 differs between the
+   usual order and the reversed links (20 without the sort). The mirrors' 15 in 5 methods stay. So for the links
+   the order within that part is all that is left. The sort itself is no remedy: it makes the outcome follow the
+   variables' names.
+2. *Method by method* (`SVTRACE`, with `GROUPSFIRST`), eight of the nine: in `ifReturns`, `filter`, `Caller.go`,
+   `X.use`, `Manager.solve` and `downcast` the same assignments arrive in both orders and join other groups; in
+   `buildValueSelector` (70 against 112) and `Builder.run` (696 against 744) later expansion rounds add
+   assignments in one order only. `ifReturns`, `if (..) return IList.of(elements[0]); else return
+   IList.construct(other);`: at the join `return.element` is assigned from `elements[0]` and from `other[0]`.
+   Usual order, `element ← other[0]` comes after `array[0] ← other[0]` and moves `element` into that group, 8
+   vertices; reversed, it comes before, makes a group of its own that `array[0]` then joins, 9 vertices.
+3. *langchain4j*, the collections corpus, with `GROUPSFIRST`, against the usual order: reversed links 1,291 of
+   12,396 statements in 242 of 4,292 methods; reversed mirrors 291 in 59. A difference in a callee's summary
+   reaches its callers, so the methods are not 242 independent cases; and two runs in the usual order were not
+   compared with each other on this corpus.
+
+**The mirrors of an expansion round.** `fa` of `TestRecursiveResult`: a round gives two mirrors between the
+same two variables, `A → B` and `B ← A` (A is `n.first` written through the return's group, B the return's
+field `first`); only the `←` makes a group. Usual order, `A → B` enters as an edge, the closure derives
+`≻≺≈` between the two (A is assigned to the return, the return holds B as a field), and when `B ← A` makes them
+one group that goes onto the group's loop. Reversed, the group comes first; the same derivation would go from
+the vertex back to itself, which the engine does not derive, and the loop is empty. The groups are the same in
+both orders; the loop is not.
+
+Link suite, 16,003 statements, against the usual order (no pair off the fixpoint anywhere, 90 expectations
+differ in every run):
+
+| | links reversed | mirrors reversed |
+|---|---|---|
+| `GROUPSFIRST` for a statement's links only | 20 in 9 methods | 15 in 5 |
+| `GROUPSFIRST` for the mirrors of a round too (commit `544da0453`) | 20 in 9 | 0 |
+| `GROUPSFIRST=sorted`, both | 0 | 0 |
+
+So the mirrors' five methods are the first cause again, an edge that enters before the group its ends are to be
+in, and putting the group-forming mirrors of a round first removes them. In the usual order it changes 33
+statement digests and no expectation.
+
+`DERIVEDLOOPS` (experiment, commit `e53429029`): a path from a vertex back to itself adds to that vertex's loop.
+It makes `fa` the same in both orders by itself, and it is not needed for the table above. With it 102 statement
+digests of the usual order change, no expectation; langchain4j 189.6M → 196.1M work, 170 s → 175 s, no verdict
+line. It answers another question, an edge of one statement and a group of a later one, where the order is the
+program's and not ours; left off.
+
+**What one design has to do, for both.** A batch is the links of a statement, or the mirrors of one expansion
+round. (1) The group-forming assignments of the batch before its other edges. (2) Those assignments read against
+the groups as they were before the batch, the partition made from all of them, applied once. (1) is
+`GROUPSFIRST`; (2) is what the sort stands in for and is still to be built.
+
+**Step 2, as far as it is** (`GROUPSFIRST=depth`, commits `a530bba3e` to the one of "the more specific of its two
+candidates"). Not the partition made at once: two rules that take the order out of what was found.
+
+- *Shallower first.* `ifReturns` again: `array ← other` and `array[0] ← other[0]` in one statement. `other[0]` is
+  written as element 0 of the group of `other` when that group is there, and by itself when it is not; then the
+  group's element 0 is a vertex beside the group it should be in. Among a batch's group-forming assignments those
+  between shallower variables (fewer field and element steps) enter first. An order by structure, not by name.
+- *The type of a group* is that of a member, and its virtual fields follow it (`§<$$>` or `§s<$$>`). It was the
+  type of the first assignment's recipient, and at a merge of the group on the assigned side. Now the more
+  specific of the two candidates (`II`, not `Object`, for `ii = (II) o`), and the first in a fixed order of
+  types when neither is. By printed form alone `TestCast` failed and two methods came to differ.
+- *Not needed:* what an assigned variable does to its own group (leave, eviction, plain edge) decided once per
+  batch, `GROUPSFIRST=batch`: the same counts with and without. And the loops of the raw edges only, or the
+  exact rename: the same 20.
+
+Link suite, 16,003 statements, against the usual order; no pair off the fixpoint in any run:
+
+| | links reversed | mirrors reversed | expectations |
+|---|---|---|---|
+| defaults of decision 20 | 91 in 39 methods | 23 in 5 | 87 |
+| group-forming first, links and mirrors | 20 in 9 | 0 | 90 |
+| and shallower first | 8 in 3 | 0 | 90 |
+| and the type of a group | 5 in 2 | 0 | 90 |
+
+In the usual order the last row differs from the defaults in 210 statement digests and in four expectations
+(`TestFieldOfElementOfLocalArray`, `TestPrimaryOfElementOfCallResult`, two of `TestLanguageConstructs` exchanged).
+
+Left: `buildValueSelector` (4 statements; the two orders write an assignment's source through groups of another
+name, and the variable is then a reassignment in one and a source assigned anew in the other) and
+`solveAndListen` (1; every field of the return is assigned from `this.jobs`, the groups merge in one order and
+not in the other, 14 vertices against 20). Both not understood yet.
+
+Decision 21 (Bart, 2026-12-09): with `COMBOLABELS`, the group-forming assignments of a batch first, the shallower
+ones before the deeper, and a group of the more specific type, are the default (`GROUPSFIRST=depth`; gate
+`NOGROUPSFIRST` to go back, `GROUPSFIRST=1` for the first of the three only). `buildValueSelector` and
+`solveAndListen` are parked.
+
+The four expectations it changes, looked at after the decision. Two tests exchange in `TestLanguageConstructs`
+over an extra `m∩0:g[0][0]`, with it or without. In three the summary of a parameter loses a link of an element
+to its array: `0:tokens.tokens[0]∈0:tokens.tokens` (`TestFieldOfElementOfLocalArray`, which gains
+`viaGetterAndLocal≤0:tokens.tokens`; `TestPrimaryOfElementOfCallResult`) and `0:g[0][0]∈0:g[0]` (labeled
+continue, which gains `0:g∋∋$_ce3`). An element now written through its array's group is not written back as
+the parameter's element when the summary is made: open, to be repaired in the reconstruction, not in the order.

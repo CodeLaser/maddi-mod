@@ -1438,6 +1438,17 @@ public class Graph {
 
     private static final boolean NO_SELF_REKEY = Gate.isSet("NOSELFREKEY");
 
+    // SVTRACE=<part of a method's name>: what each assignment does to the groups of shared variables
+    private static final String SV_TRACE = Gate.get("SVTRACE");
+
+    private void svTrace(String what, Variable from, Variable to) {
+        if (SV_TRACE == null || SV_TRACE.isEmpty()) return;
+        var m = io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
+        if (m != null && m.fullyQualifiedName().contains(SV_TRACE)) {
+            System.out.println("SVTRACE " + from + " <- " + to + ": " + what);
+        }
+    }
+
     boolean mergeEdgeBi(Variable from, LinkNature linkNature, Variable to, String statementIndex) {
         if (CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to))) return false;
         if (Gate.isSet("TRACEVAR")
@@ -1453,9 +1464,13 @@ public class Graph {
             return false;
         }
         if (from.equals(to)) {
+            if (linkNature.isAssignedFrom()) svTrace("both ends the same variable", from, to);
             return engine.addVertex(from); // safety measure, is technically possible
         }
-        if (invalidEdge(from, linkNature, to)) return false;
+        if (invalidEdge(from, linkNature, to)) {
+            if (linkNature.isAssignedFrom()) svTrace("invalid edge", from, to);
+            return false;
+        }
         if (linkNature.isIdenticalTo() && Util.isVirtualModification(from)) {
             boolean change = virtualModificationIdenticals.add(from, linkNature, to);
             // a VMI change never touches the engine, so record it here; the merged group's members all
@@ -1482,13 +1497,23 @@ public class Graph {
             touchAll(sharedVariables.allShared(from));
             touchAll(sharedVariables.allShared(to));
             boolean fromInGroups = sharedVariables.isKnown(from);
-            if (fromInGroups && !(from instanceof ReturnVariable)
+            if (decidedThisBatch.contains(from)) {
+                // decided for the whole batch (beforeGroupForming)
+                if (plainThisBatch.contains(from)) {
+                    svTrace("source assigned anew: plain edge (batch)", from, to);
+                    Variable tFromR = sharedVariables.translateForward(from);
+                    Variable tToR = sharedVariables.translateForward(to);
+                    if (tFromR.equals(tToR)) return engine.addVertex(tFromR);
+                    return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
+                }
+            } else if (fromInGroups && !(from instanceof ReturnVariable)
                 && sharedVariables.isReassignment(from, statementIndex)) {
                 // genuine reassignment ('from' was assigned at an earlier statement, now assigned again): drop its
                 // old group membership. A second value assigned in the SAME statement (multi-valued 'm = cond ? a : b'
                 // -> 'm ← a' and 'm ← b') is NOT a reassignment; keep 'from' so both sources join one group.
                 // A ReturnVariable is exempt: a second 'return' statement is a merge over paths, not a
                 // reassignment — removing it abandons the group rep carrying the first path's knowledge.
+                svTrace("reassignment: leaves its group", from, to);
                 sharedVariables.remove(from);
                 // TODO what with fromInGraph?
             } else if (!NO_SRC_EVICT && fromInGroups && sharedVariables.isSourceAtOtherStatement(from, statementIndex)
@@ -1500,6 +1525,7 @@ public class Graph {
                 // CodeLaser/maddi-mod#77). Only a return value accumulates: it is assigned on several paths. A
                 // parameter keeps the rep edge for now: evicted, its new value ('0:p ← 1:y') would read as the
                 // caller's.
+                svTrace("source assigned anew: evicted", from, to);
                 sharedVariables.evictSource(from);
             } else if (!Gate.isSet("NORSRC")
                        && fromInGroups && sharedVariables.isSourceAtOtherStatement(from, statementIndex)) {
@@ -1507,12 +1533,14 @@ public class Graph {
                 // being assigned ('num = amb'): its past source-participation stays valid for the OLD value, but
                 // the new value must not join the group as an alias. Keep the edge as a plain graph edge onto the
                 // rep: extraction then yields both 'method ← 1:num' (intra-group) and 'method ← 0:amb' (rep edge).
+                svTrace("source assigned anew: plain edge", from, to);
                 Variable tFromR = sharedVariables.translateForward(from);
                 Variable tToR = sharedVariables.translateForward(to);
                 if (tFromR.equals(tToR)) return engine.addVertex(tFromR);
                 return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
             }
             if (multiValued.contains(from)) {
+                svTrace("multi-valued: plain edge", from, to);
                 // one of several values assigned in this statement: a plain edge onto the source's rep, no group
                 // (see markMultiValuedRecipients)
                 Variable tFromR = sharedVariables.translateForward(from);
@@ -1521,6 +1549,7 @@ public class Graph {
                 return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
             }
             if (sharedVariables.wouldHoldOwnElement(from, to)) {
+                svTrace("own element: plain edge", from, to);
                 // an object and its own element in one group: a plain edge onto the reps, no group (see there)
                 Variable tFromR = sharedVariables.translateForward(from);
                 Variable tToR = sharedVariables.translateForward(to);
@@ -1529,6 +1558,9 @@ public class Graph {
             }
             SharedVariable sv = sharedVariables.isAssignedFrom(from, to, statementIndex);
             SharedVariable mergedAway = sharedVariables.consumeLastMergedAway();
+            svTrace(sv == null ? "same group already" : mergedAway != null ? "two groups merge into " + sv.simpleName()
+                    + ", away " + mergedAway.simpleName() : "group " + sv.simpleName() + " " + sv.variables().stream()
+                    .map(Variable::simpleName).sorted().toList(), from, to);
             if (sv != null) {
                 touchVariable(sv);
                 touchAll(sv.variables());
@@ -1593,7 +1625,8 @@ public class Graph {
             // assignment group): the edge would be a self-loop, which the engine forbids (Fact asserts
             // source != target). Nothing to link; just make sure the vertex exists. Mirrors the from.equals(to)
             // guard at the top of this method, now applied after translateForward.
-            return engine.addVertex(tFrom);
+            // With loops (section 35) what the edge says beyond the assignment stays, on the vertex.
+            return engine.addSelfEdge(tFrom, linkNature);
         }
         return engine.addSymmetricEdge(tFrom, tTo, linkNature, statementIndex) > 0;
     }
@@ -1772,6 +1805,84 @@ public class Graph {
     // EDGEORDER=links, =mirrors: one of the two only
     static final boolean EDGE_ORDER_LINKS = "reverse".equals(Gate.get("EDGEORDER")) || "links".equals(Gate.get("EDGEORDER"));
     static final boolean EDGE_ORDER_MIRRORS = "reverse".equals(Gate.get("EDGEORDER")) || "mirrors".equals(Gate.get("EDGEORDER"));
+
+    // GROUPSFIRST (experiment, section 37): see LinkGraph.compute
+    // decision 21: the default with COMBOLABELS; gate NOGROUPSFIRST to go back
+    static final boolean GROUPS_FIRST = Gate.isSet("GROUPSFIRST")
+                                        || io.codelaser.maddi.modification.link.impl.LinkNatureImpl.COMBO_LABELS
+                                           && !Gate.isSet("NOGROUPSFIRST");
+    static final boolean GROUPS_SORTED = "sorted".equals(Gate.get("GROUPSFIRST"));
+    /*
+     GROUPSFIRST=depth, =batch: among the group-forming assignments, those between shallower variables first
+     ('array ← other' before 'array[0] ← other[0]'): a field or an element is written through the group of what
+     it is a field or an element of, so that group has to be there first. Not an order by name.
+     */
+    static final boolean GROUPS_DEPTH = "depth".equals(Gate.get("GROUPSFIRST")) || "batch".equals(Gate.get("GROUPSFIRST"))
+                                        || !Gate.isSet("GROUPSFIRST") && GROUPS_FIRST;
+
+    static int depth(Variable v) {
+        int d = 0;
+        for (Variable c = v; c != null; d++) {
+            c = c instanceof DependentVariable dv ? dv.arrayVariable()
+                    : c instanceof FieldReference fr ? fr.scopeVariable() : null;
+        }
+        return d;
+    }
+
+    static <T> void shallowFirst(List<T> grouping, java.util.function.Function<T, Variable> from,
+                                 java.util.function.Function<T, Variable> to) {
+        grouping.sort(java.util.Comparator.comparingInt((T l) -> Math.max(depth(from.apply(l)), depth(to.apply(l)))));
+    }
+
+    // GROUPSFIRST=batch: and what an assigned variable does to its group decided once per batch
+    static final boolean GROUPS_BATCH = "batch".equals(Gate.get("GROUPSFIRST"));
+
+    /*
+     GROUPSFIRST, step 2 (section 37): what an assigned variable does to the group it is in, read once for the
+     whole batch against the groups as they are before it: it leaves (a reassignment), its group lets it go (a
+     source assigned anew), or its assignments of this batch stay plain edges. mergeEdgeBi asked this of every
+     assignment in turn, against what the one before had left.
+     */
+    private final Set<Variable> plainThisBatch = new HashSet<>();
+    private final Set<Variable> decidedThisBatch = new HashSet<>();
+
+    void beforeGroupForming(Collection<Variable> assigned, String statementIndex) {
+        plainThisBatch.clear();
+        decidedThisBatch.clear();
+        for (Variable from : assigned) {
+            if (!decidedThisBatch.add(from)) continue;
+            boolean fromInGroups = sharedVariables.isKnown(from);
+            if (!fromInGroups) continue;
+            boolean leaves = !(from instanceof ReturnVariable) && sharedVariables.isReassignment(from, statementIndex);
+            boolean source = sharedVariables.isSourceAtOtherStatement(from, statementIndex);
+            boolean evicted = !leaves && !NO_SRC_EVICT && source && !(from instanceof ParameterInfo)
+                              && !sharedVariables.groupHoldsReturnValue(from);
+            if (leaves || evicted) {
+                clearRepExpansionCache();
+                touchVariable(from);
+                Variable oldRep = sharedVariables.translateForward(from);
+                if (oldRep != from) touchVariable(oldRep);
+                touchAll(sharedVariables.allShared(from));
+                svTrace(leaves ? "before the batch: leaves its group" : "before the batch: evicted", from, from);
+                if (leaves) sharedVariables.remove(from);
+                else sharedVariables.evictSource(from);
+            } else if (!Gate.isSet("NORSRC") && source) {
+                plainThisBatch.add(from);
+            }
+        }
+    }
+
+    void afterGroupForming() {
+        plainThisBatch.clear();
+        decidedThisBatch.clear();
+    }
+
+    // the test of mergeEdgeBi for an assignment that may collapse into a group, without the state of the groups
+    boolean formsGroup(Variable from, LinkNature linkNature, Variable to) {
+        return !NOSV && linkNature.isAssignedFrom() && !(to instanceof MarkerVariable)
+               && !Util.virtual(from) && !Util.virtual(to) && !multiValued.contains(from)
+               && !(CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to)));
+    }
 
     static final boolean STATEMENT_ORDER = Gate.isSet("STATEMENTORDER");
     static final java.util.Comparator<LinkNature> STRONGEST_FIRST = java.util.Comparator
@@ -1975,6 +2086,10 @@ public class Graph {
 
     public int size() {
         return variables().size();
+    }
+
+    public java.util.function.UnaryOperator<String> canonicalGroupNames() {
+        return sharedVariables.canonicalNames();
     }
 
     public int sizeOfClosure() {

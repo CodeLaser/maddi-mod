@@ -145,9 +145,28 @@ public class LinkGraph {
         }
         if (Graph.STATEMENT_ORDER) Graph.statementOrder(statementLinks, Link::from, Link::to, Link::linkNature);
         if (Graph.EDGE_ORDER_LINKS) java.util.Collections.reverse(statementLinks);
+        if (Graph.GROUPS_FIRST) {
+            // the assignments that make or join a group before every other link, each part in its own order:
+            // a link then names a variable by the group it ends the statement in (notes section 37)
+            List<Link> grouping = new ArrayList<>();
+            List<Link> others = new ArrayList<>();
+            for (Link link : statementLinks) (graph.formsGroup(link.from(), link.linkNature(), link.to()) ? grouping : others).add(link);
+            // GROUPSFIRST=sorted (a test of the cause, not a remedy): the group-forming part in one order whatever
+            // the order it came in; what then still differs between edge orders is not the order within this part
+            if (Graph.GROUPS_SORTED) {
+                grouping.sort(java.util.Comparator.comparing((Link l) -> l.from().fullyQualifiedName())
+                        .thenComparing(l -> l.to().fullyQualifiedName()).thenComparing(l -> l.linkNature().toString()));
+            }
+            if (Graph.GROUPS_DEPTH) Graph.shallowFirst(grouping, Link::from, Link::to);
+            statementLinks.clear();
+            statementLinks.addAll(grouping);
+            statementLinks.addAll(others);
+            if (Graph.GROUPS_BATCH) graph.beforeGroupForming(grouping.stream().map(Link::from).toList(), statementIndex);
+        }
         for (Link link : statementLinks) {
             graph.addStatementLink(link.from(), link.linkNature(), link.to(), statementIndex, link.mediated());
         }
+        if (Graph.GROUPS_BATCH) graph.afterGroupForming();
 
         boolean change = true;
         int cycleProtection = 0;
