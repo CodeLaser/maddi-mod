@@ -413,7 +413,7 @@ public class TestShadowCloneBench extends CommonTest {
         //     bytesToHexString(byte[]), hashToString(byte[]), all 'for (byte b : arr) formatter.format(fmt, b)':
         //     position identity gave the loop variable its 'b ∈ arr.§$s' link, and the fixpoint's '∋' rule carried
         //     b's modification (Formatter.format's Object... is @Modified) to arr. The immutable-element cut
-        //     (WriteLinksAndModification.elementCanBeModified, gate NOIMMUTABLEELEMENTCUT) closes exactly those
+        //     (WriteLinksAndModification.canBeModified, gate NOIMMUTABLEELEMENTCUT) closes exactly those
         //     three: 143 -> 140, A/B on the Mac at the same commit, nothing else moves (divergences identical).
         Assertions.assertEquals(140, totalRev,
                 "reverse divergences are expected since design A (110695ece) retired the "

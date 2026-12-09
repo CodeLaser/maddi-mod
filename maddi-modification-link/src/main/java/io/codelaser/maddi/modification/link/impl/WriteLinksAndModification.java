@@ -1534,10 +1534,14 @@ class WriteLinksAndModification {
      which is @Modified, and b reads modified, yet bytes is not. The reachability pass makes the same cut
      (ShadowModificationPass.immutableVariable). Before position identity (VFIDENT=position, 776ba348d) the loop
      variable of a for-each over an array had no '∈' link at all, which hid this. Gate NOIMMUTABLEELEMENTCUT.
+     Not only over '∋' and '∋?': whatever links the immutable object to the primary, its modification carries
+     nothing. An iterator's 'String x = it.next()' gives 'items ≥ x' (#112), C#'s foreach over a List<T>.Enumerator
+     reaches the list through the enumerator's hidden content (#181, contentObjectModified): Java's each(Consumer)
+     and C#'s Each(Action) agree again (csharp TestDemoGoNoGo.parityWithJava).
      */
-    private static boolean elementCanBeModified(Variable element) {
+    private static boolean canBeModified(Variable variable) {
         if (NO_IMMUTABLE_ELEMENT_CUT) return true;
-        ParameterizedType pt = element.parameterizedType();
+        ParameterizedType pt = variable.parameterizedType();
         return pt == null || !new AnalysisHelper().typeImmutable(pt).isImmutable();
     }
 
@@ -1633,10 +1637,12 @@ class WriteLinksAndModification {
     private Set<MethodInfo> realModified(Variable v, Variable owner, Map<Variable, Set<MethodInfo>> modified) {
         if (Util.virtual(v) || v.equals(owner)) return null;
         Set<MethodInfo> causes = modified.get(v);
-        if (causes != null) return causes;
+        if (causes != null && canBeModified(v)) return causes;
         // a rep stands for its members ('$__sv_o' for o and $__rv1)
         for (Variable m : followGraph.graph().expandRepToMembers(v).toList()) {
-            if (!Util.virtual(m) && !m.equals(owner) && (causes = modified.get(m)) != null) return causes;
+            if (!Util.virtual(m) && !m.equals(owner) && (causes = modified.get(m)) != null && canBeModified(m)) {
+                return causes;
+            }
         }
         return null;
     }
@@ -1832,7 +1838,9 @@ class WriteLinksAndModification {
             }
             Variable toReal = Util.firstRealVariable(link.to());
             Set<MethodInfo> causesOfModification = modifiedVariablesAndTheirCause.get(toReal);
-            if (causesOfModification != null) {
+            // an object of an immutable type reads modified (passed to an @Modified parameter) but is not: nothing
+            // it is linked to is modified through it (canBeModified)
+            if (causesOfModification != null && canBeModified(toReal)) {
                 LinkNature ln = link.linkNature();
                 if (ln.isIdenticalTo()
                     && link.to() instanceof FieldReference fr
@@ -1873,16 +1881,15 @@ class WriteLinksAndModification {
                 if (ln == CONTAINS_AS_FIELD && (elementItselfModified(link.to(), toReal) || containsOwner(builder.primary(), toReal))
                     || ln == SHARES_FIELDS // see impl/TestInstanceOf,2
                     || ln == CONTAINS_AS_MEMBER && !structural && elementItselfModified(link.to(), toReal)
-                       && elementCanBeModified(toReal)
                     // CodeLaser/maddi-mod#152: '∋?', a tentative element ('lst.§$s ∋? e', e an element of a copy of
                     // lst's elements filled in a loop, 'ret.§$s ~ lst.§$s'): e may be one of lst's elements, so
                     // modifying it modifies lst deeply, as '∋' does. Gate NOTENTATIVEELEMENTMOD
                     || ln == COULD_CONTAIN_AS_MEMBER && !structural && !NO_TENTATIVE_ELEMENT_MOD
-                       && elementItselfModified(link.to(), toReal) && elementCanBeModified(toReal)
+                       && elementItselfModified(link.to(), toReal)
                     // #117: structurally too, when the element may be the object of an accessible field of the
                     // container's owner ('sequence.stats.§$s ∋ current', and St.first points to stats.get(0))
                     || ln == CONTAINS_AS_MEMBER && structural
-                       && elementItselfModified(link.to(), toReal) && elementCanBeModified(toReal)
+                       && elementItselfModified(link.to(), toReal)
                        && mayAliasAccessibleField(builder.primary(), link.from(), toReal)
                     // #112: 'x.map.§$$s[-2] ≥ e', e from inside the object graph of the field's hidden content (an
                     // element of a copy of one of its values): modifying it modifies x deeply, as ∋ does
