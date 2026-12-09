@@ -1182,3 +1182,18 @@ langchain4j, exact steps with loops, keeping rename and this join: 305M (578M wi
 100M, renames 84M, recomputations after a weakening 77M, joins 44M. Link work of the methods that finish 192M
 (360M; today's engine 93M). The wall time has not followed, some 230 to 250 s against 91 s, measured with
 another job on the machine; where it goes is not known and is the next thing to measure, alone on the machine.
+
+**The corpora, completed** (renames where the cheap closure is not the exact one):
+
+| corpus | renames compared | no loops | loops of the raw edges | loops of the closure |
+|---|---|---|---|---|
+| link suite | 1,004 | 11 | 0 | 0 |
+| langchain4j, collections | 34,300 | 33 | 7 | 0 |
+| fernflower | 64,600 | 178 | 71 | 0 |
+| timefold, stopped at 50 minutes | 151,000 | 79 | | 0 |
+| Guava | 374,000 | 596 | | 4 |
+| closed-core, one class with its callees (`ALIASFIELDSONDEMAND`) | 54,900 | 0 | | 0 |
+
+The closed-core class has no rename that differs, with or without loops, against the expectation that its
+parent-pointer cycles would show the most. 113 link computations there stop at the work ceiling and are compared
+up to that point; a rename that finds a recomputation pending is not compared, in any corpus.
