@@ -1205,6 +1205,21 @@ public final class IncrementalFixpointEngine<V, L> {
                 .thenComparing(f -> String.valueOf(f.label())));
         Set<V> old = new HashSet<>(rename.keySet());
         old.removeIf(v -> v.equals(rename.get(v)));
+        boolean trace = INCR_TRACE && !stale;
+        List<String> rawBefore = new ArrayList<>();
+        List<String> closureBefore = new ArrayList<>();
+        if (trace) {
+            for (V v : graph.vertices()) {
+                for (Map.Entry<V, L> e : graph.successors(v)) {
+                    if (rename.containsKey(v) || rename.containsKey(e.getKey())) {
+                        rawBefore.add(vertexPrinter.apply(v) + " " + e.getValue() + " " + vertexPrinter.apply(e.getKey()));
+                    }
+                }
+            }
+            closure.factStream().filter(x -> rename.containsKey(x.source()) || rename.containsKey(x.target()))
+                    .forEach(x -> closureBefore.add(vertexPrinter.apply(x.source()) + " " + x.label() + " "
+                                                    + vertexPrinter.apply(x.target())));
+        }
         touched.addAll(closure.removeVertices(old));
         touched.addAll(old);
         graph.removeVertices(old);
@@ -1216,6 +1231,40 @@ public final class IncrementalFixpointEngine<V, L> {
             if (now == null) witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, statementIndex));
         }
         reachVersion = -1;
+        if (trace) {
+            // the cheap rename, compared with the exact one; the exact one stays
+            Map<V, Map<V, L>> now = new LinkedHashMap<>();
+            for (Fact<V, L> f : moved) {
+                now.computeIfAbsent(f.source(), _ -> new LinkedHashMap<>())
+                        .put(f.target(), graph.edges(f.source()).get(f.target()));
+            }
+            List<Fact<V, L>> seeds = new ArrayList<>();
+            now.forEach((from, map) -> map.forEach((to, label) -> seeds.add(new Fact<>(from, to, label))));
+            incrementalUpdate(seeds, statementIndex);
+            Map<String, L> cheap = new java.util.TreeMap<>();
+            closure.factStream().forEach(x -> cheap.put(vertexPrinter.apply(x.source()) + " -> "
+                                                        + vertexPrinter.apply(x.target()), x.label()));
+            rebuildFromRaw();
+            Map<String, L> exact = new java.util.TreeMap<>();
+            closure.factStream().forEach(x -> exact.put(vertexPrinter.apply(x.source()) + " -> "
+                                                        + vertexPrinter.apply(x.target()), x.label()));
+            INCR_RENAMES.incrementAndGet();
+            if (!cheap.equals(exact)) {
+                StringBuilder sb = new StringBuilder("INCRDIFF rename at " + statementIndex + ": ");
+                rename.forEach((k, v) -> sb.append(vertexPrinter.apply(k)).append(" => ").append(vertexPrinter.apply(v)).append("; "));
+                sb.append("\n  raw before: ").append(rawBefore);
+                sb.append("\n  closure before: ").append(closureBefore);
+                Set<String> keys = new java.util.TreeSet<>(cheap.keySet());
+                keys.addAll(exact.keySet());
+                for (String k : keys) {
+                    if (!Objects.equals(cheap.get(k), exact.get(k))) {
+                        sb.append("\n  INCRPAIR ").append(k).append(" cheap ").append(cheap.get(k)).append(" exact ").append(exact.get(k));
+                    }
+                }
+                System.err.println(sb);
+            } else System.err.println("INCRSAME");
+            return;
+        }
         if (LAZY) {
             Set<V> around = new HashSet<>(rename.values());
             for (Fact<V, L> f : moved) {
@@ -1233,6 +1282,9 @@ public final class IncrementalFixpointEngine<V, L> {
      the exact steps' work on langchain4j). The closure every reader sees is the same. Gate EAGEREXACT: at once.
      */
     private static final boolean LAZY = !Gate.isSet("EAGEREXACT");
+    // INCRTRACE (diagnostic, section 32): at every rename, the cheap rename against the exact one
+    private static final boolean INCR_TRACE = Gate.isSet("INCRTRACE");
+    public static final java.util.concurrent.atomic.AtomicLong INCR_RENAMES = new java.util.concurrent.atomic.AtomicLong();
     private boolean stale;
     /*
      What the recomputation is around, null for everything. A fact is a path of raw edges, so only the vertices
