@@ -817,6 +817,26 @@ public final class IncrementalFixpointEngine<V, L> {
         return true;
     }
 
+    /*
+     DERIVEDLOOPS (experiment, notes section 37): a path from a vertex back to itself is a loop of that vertex, as
+     the raw edge between two members of a group is. Without it, what two variables hold between them before they
+     become one is on the loop, and what would have been derived between them after is nowhere: the closure
+     depends on whether an edge came before the group or after.
+     */
+    private static final boolean DERIVED_LOOPS = Gate.isSet("DERIVEDLOOPS");
+
+    private void derivedLoop(V v, L label, Deque<Fact<V, L>> queue) {
+        L now = loops.get(v);
+        addLoop(v, label);
+        L after = loops.get(v);
+        if (after == null || after.equals(now)) return;
+        countWork();
+        List<Fact<V, L>> at = new ArrayList<>();
+        for (Map.Entry<V, L> e : closure.successors(v)) at.add(new Fact<>(v, e.getKey(), e.getValue()));
+        for (Map.Entry<V, L> e : predecessors(v)) at.add(new Fact<>(e.getKey(), v, e.getValue()));
+        for (Fact<V, L> f : at) throughLoops(f, queue);
+    }
+
     private void addLoop(V v, L label) {
         if (loopLabel == null) return;
         L l = loopLabel.apply(label);
@@ -2077,6 +2097,10 @@ public final class IncrementalFixpointEngine<V, L> {
             V target = edge.getKey();
             L nextLabel = restrict(combine.apply(fact.label(), edge.getValue()), source, target, fact.target());
             if (nextLabel == null) continue;
+            if (DERIVED_LOOPS && loopLabel != null && source.equals(target)) {
+                derivedLoop(source, nextLabel, queue);
+                continue;
+            }
             if (!WORK_OPS) {
             } else if (!acceptForComposite.test(target) || source.equals(target)) detail(optimize, 'f', "target", null);
             else if (!derivable(nextLabel)) {

@@ -2036,6 +2036,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                             : linkGraph.graph().engine().closureLines()) {
                         sb.append("CLOSURELINE\t").append(statementIndex).append("\t").append(line).append('\n');
                     }
+                    linkGraph.graph().engine().loops().forEach((v, l) -> sb.append("LOOPLINE\t").append(statementIndex)
+                            .append("\t").append(v).append(" ").append(l).append('\n'));
                     for (String line : linkGraph.graph().engine().printEdges().split(" / |\n")) {
                         sb.append("RAWLINE\t").append(statementIndex).append("\t").append(line.strip()).append('\n');
                     }
