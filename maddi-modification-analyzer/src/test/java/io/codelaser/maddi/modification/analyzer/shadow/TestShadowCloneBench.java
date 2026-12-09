@@ -450,10 +450,16 @@ public class TestShadowCloneBench extends CommonTest {
         // 2026-12-07: unmodifiedField 14 -> 13 {propagated 31 -> 30}, one closed. Present with NOIMMUTABLEELEMENTCUT=1
         // as well, so it came in at or before maddi-mod 08ffd1348 (the gate's tuple, whose reverse assertion failed
         // first and hid it). ⚠ Not bisected or classified yet.
+        // 2026-12-09, maddi-mod a5419d967 (a callee's own parameter no longer enters its caller's modified set, gate
+        // NOFOREIGNPARAMETER): unmodifiedParameter 23 -> 17 {seed 6 -> 0}, reverse unchanged; A/B with the gate at the
+        // same commit, nothing else moves. Closed, all in collections_layered: the SAM parameters of ArrayList_AddAll
+        // .TwoListConsumer.implementation (0:list, 1:other), ArrayList_AddAt.TestMethod.apply (0:list),
+        // ArrayList_Contains.ListElementPredicate.implementation (0:list), ArrayList_ContainsAll.TwoListPredicate
+        // .implementation (0:list, 1:other). The pass seeded them from callers' summaries, which listed them.
         Assertions.assertEquals(
-                Map.of("unmodifiedField", 13, "unmodifiedParameter", 23),
+                Map.of("unmodifiedField", 13, "unmodifiedParameter", 17),
                 byProperty);
-        Assertions.assertEquals(Map.of("propagated", 30, "seed", 6), byClass);
+        Assertions.assertEquals(Map.of("propagated", 30), byClass);
     }
 
     private volatile int totalMethods, totalSeeds, totalEdges, totalMissingArgLinks, totalUnprojectedReceivers;
