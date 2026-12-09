@@ -1040,7 +1040,14 @@ public final class IncrementalFixpointEngine<V, L> {
         if (tap != null) tap.unionWith(other);
         if (WORK_OPS) op = "union";
         graph.unionWith(other.graph, best);
-        closure.unionWith(other.closure);
+        // the pairs this side gets or sees raised: with both sides closed, only they can compose into anything new
+        List<Fact<V, L>> raised = new ArrayList<>();
+        boolean saturateNow = split != null && LAZY && EAGER_JOIN && !stale && !other.stale;
+        if (saturateNow) {
+            other.closure.factStream().toList().forEach(x -> {
+                if (closure.add(x.source(), x.target(), x.label())) raised.add(x);
+            });
+        } else closure.unionWith(other.closure);
         witnessIndex.unionWith(other.witnessIndex);
         for (List<V> g : other.frozenGroups) if (!frozenGroups.contains(g)) frozenGroups.add(g);
         pendingDead.addAll(other.pendingDead);
@@ -1051,9 +1058,23 @@ public final class IncrementalFixpointEngine<V, L> {
         touched.addAll(other.graph.vertices());
         // with combination labels the join is the closure of the union: a function of the edges, where the union
         // of the closures depends on whether an edge came before or after the join (notes, section 24)
-        other.loops.forEach((v, l) -> loops.merge(v, l, best::apply));
+        Set<V> loopRaised = new HashSet<>();
+        other.loops.forEach((v, l) -> {
+            L now = loops.get(v);
+            L merged = now == null ? l : best.apply(now, l);
+            if (!merged.equals(now)) {
+                loops.put(v, merged);
+                loopRaised.add(v);
+            }
+        });
         // a join is read at once: deferring it only pays when a recomputation is pending anyway (section 35)
-        if (split != null && LAZY && (stale || other.stale || !EAGER_JOIN)) staleAll();
+        if (saturateNow) {
+            if (!loopRaised.isEmpty()) {
+                closure.factStream().filter(x -> loopRaised.contains(x.source()) || loopRaised.contains(x.target()))
+                        .forEach(raised::add);
+            }
+            exact("join", () -> saturate(raised));
+        } else if (split != null && LAZY) staleAll();
         else if (split != null || DIAG_JOIN) exact("join", this::saturate);
     }
 
