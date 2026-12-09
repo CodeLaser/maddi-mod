@@ -1377,3 +1377,23 @@ to its array: `0:tokens.tokens[0]∈0:tokens.tokens` (`TestFieldOfElementOfLocal
 `viaGetterAndLocal≤0:tokens.tokens`; `TestPrimaryOfElementOfCallResult`) and `0:g[0][0]∈0:g[0]` (labeled
 continue, which gains `0:g∋∋$_ce3`). An element now written through its array's group is not written back as
 the parameter's element when the summary is made: open, to be repaired in the reconstruction, not in the order.
+
+**After decision 21** (commit `36a5c1888`). The gated link suite gives the digests of `GROUPSFIRST=depth` set by
+hand; the ungated suite passes; the ratchets hold (table; no pair off the fixpoint in four runs; no statement of
+15,188 and 15,199 differing between edge orders without the collapse).
+
+langchain4j, collections, against one run in the usual order:
+
+| | statements that differ | methods |
+|---|---|---|
+| a second run in the usual order | 26 of 12,396 | 6 of 4,292 |
+| mirrors reversed | 51 | 11 (291 in 59 before the decision) |
+| links reversed | 1,057 of 12,356 | 194 (1,291 in 242 before) |
+
+Two runs in the same order are not the same: 6 methods, the measure of what a difference means on this corpus.
+The mirrors are close to that. The links are not: the suite's five statements do not stand for what real code
+has. The run with the links reversed also did not end within 25 minutes (the others take 3) and printed half the
+lines, so its count is of what it reached. The smallest methods that differ and are not among the six:
+`ContentRetriever.addListener`, `DefaultAiServiceListenerRegistrar.register` and `unregister`,
+`ChatRequest.Builder.build`, `GuardrailResult.Failure.asString`; not looked at. Why the reversed order is so
+much slower is not known either.
