@@ -1497,7 +1497,16 @@ public class Graph {
             touchAll(sharedVariables.allShared(from));
             touchAll(sharedVariables.allShared(to));
             boolean fromInGroups = sharedVariables.isKnown(from);
-            if (fromInGroups && !(from instanceof ReturnVariable)
+            if (decidedThisBatch.contains(from)) {
+                // decided for the whole batch (beforeGroupForming)
+                if (plainThisBatch.contains(from)) {
+                    svTrace("source assigned anew: plain edge (batch)", from, to);
+                    Variable tFromR = sharedVariables.translateForward(from);
+                    Variable tToR = sharedVariables.translateForward(to);
+                    if (tFromR.equals(tToR)) return engine.addVertex(tFromR);
+                    return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
+                }
+            } else if (fromInGroups && !(from instanceof ReturnVariable)
                 && sharedVariables.isReassignment(from, statementIndex)) {
                 // genuine reassignment ('from' was assigned at an earlier statement, now assigned again): drop its
                 // old group membership. A second value assigned in the SAME statement (multi-valued 'm = cond ? a : b'
@@ -1800,6 +1809,69 @@ public class Graph {
     // GROUPSFIRST (experiment, section 37): see LinkGraph.compute
     static final boolean GROUPS_FIRST = Gate.isSet("GROUPSFIRST");
     static final boolean GROUPS_SORTED = "sorted".equals(Gate.get("GROUPSFIRST"));
+    /*
+     GROUPSFIRST=depth, =batch: among the group-forming assignments, those between shallower variables first
+     ('array ← other' before 'array[0] ← other[0]'): a field or an element is written through the group of what
+     it is a field or an element of, so that group has to be there first. Not an order by name.
+     */
+    static final boolean GROUPS_DEPTH = "depth".equals(Gate.get("GROUPSFIRST")) || "batch".equals(Gate.get("GROUPSFIRST"));
+
+    static int depth(Variable v) {
+        int d = 0;
+        for (Variable c = v; c != null; d++) {
+            c = c instanceof DependentVariable dv ? dv.arrayVariable()
+                    : c instanceof FieldReference fr ? fr.scopeVariable() : null;
+        }
+        return d;
+    }
+
+    static <T> void shallowFirst(List<T> grouping, java.util.function.Function<T, Variable> from,
+                                 java.util.function.Function<T, Variable> to) {
+        grouping.sort(java.util.Comparator.comparingInt((T l) -> Math.max(depth(from.apply(l)), depth(to.apply(l)))));
+    }
+
+    // GROUPSFIRST=batch: and what an assigned variable does to its group decided once per batch
+    static final boolean GROUPS_BATCH = "batch".equals(Gate.get("GROUPSFIRST"));
+
+    /*
+     GROUPSFIRST, step 2 (section 37): what an assigned variable does to the group it is in, read once for the
+     whole batch against the groups as they are before it: it leaves (a reassignment), its group lets it go (a
+     source assigned anew), or its assignments of this batch stay plain edges. mergeEdgeBi asked this of every
+     assignment in turn, against what the one before had left.
+     */
+    private final Set<Variable> plainThisBatch = new HashSet<>();
+    private final Set<Variable> decidedThisBatch = new HashSet<>();
+
+    void beforeGroupForming(Collection<Variable> assigned, String statementIndex) {
+        plainThisBatch.clear();
+        decidedThisBatch.clear();
+        for (Variable from : assigned) {
+            if (!decidedThisBatch.add(from)) continue;
+            boolean fromInGroups = sharedVariables.isKnown(from);
+            if (!fromInGroups) continue;
+            boolean leaves = !(from instanceof ReturnVariable) && sharedVariables.isReassignment(from, statementIndex);
+            boolean source = sharedVariables.isSourceAtOtherStatement(from, statementIndex);
+            boolean evicted = !leaves && !NO_SRC_EVICT && source && !(from instanceof ParameterInfo)
+                              && !sharedVariables.groupHoldsReturnValue(from);
+            if (leaves || evicted) {
+                clearRepExpansionCache();
+                touchVariable(from);
+                Variable oldRep = sharedVariables.translateForward(from);
+                if (oldRep != from) touchVariable(oldRep);
+                touchAll(sharedVariables.allShared(from));
+                svTrace(leaves ? "before the batch: leaves its group" : "before the batch: evicted", from, from);
+                if (leaves) sharedVariables.remove(from);
+                else sharedVariables.evictSource(from);
+            } else if (!Gate.isSet("NORSRC") && source) {
+                plainThisBatch.add(from);
+            }
+        }
+    }
+
+    void afterGroupForming() {
+        plainThisBatch.clear();
+        decidedThisBatch.clear();
+    }
 
     // the test of mergeEdgeBi for an assignment that may collapse into a group, without the state of the groups
     boolean formsGroup(Variable from, LinkNature linkNature, Variable to) {

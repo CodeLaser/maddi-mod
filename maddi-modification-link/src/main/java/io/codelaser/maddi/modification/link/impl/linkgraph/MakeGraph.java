@@ -199,12 +199,15 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
                 grouping.sort(java.util.Comparator.comparing((Edge e) -> e.from().fullyQualifiedName())
                         .thenComparing(e -> e.to().fullyQualifiedName()).thenComparing(e -> e.linkNature().toString()));
             }
+            if (Graph.GROUPS_DEPTH) Graph.shallowFirst(grouping, Edge::from, Edge::to);
+            if (Graph.GROUPS_BATCH) graph.beforeGroupForming(grouping.stream().map(Edge::from).toList(), statementIndex);
             grouping.addAll(others);
             newLinks = grouping;
         }
         for (Edge edge : newLinks) {
             change |= graph.mergeEdgeBi(edge.from(), edge.linkNature(), edge.to(), statementIndex);
         }
+        if (Graph.GROUPS_BATCH) graph.afterGroupForming();
         List<Edge> extra = new ExpandSlice(graph).completeSliceInformation();
         for (Edge edge : extra) {
             change |= graph.simpleAddToGraph(edge.from(), edge.linkNature(), edge.to(), statementIndex);

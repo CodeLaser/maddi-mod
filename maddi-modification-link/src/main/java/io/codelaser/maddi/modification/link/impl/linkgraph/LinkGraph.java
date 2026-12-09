@@ -157,13 +157,16 @@ public class LinkGraph {
                 grouping.sort(java.util.Comparator.comparing((Link l) -> l.from().fullyQualifiedName())
                         .thenComparing(l -> l.to().fullyQualifiedName()).thenComparing(l -> l.linkNature().toString()));
             }
+            if (Graph.GROUPS_DEPTH) Graph.shallowFirst(grouping, Link::from, Link::to);
             statementLinks.clear();
             statementLinks.addAll(grouping);
             statementLinks.addAll(others);
+            if (Graph.GROUPS_BATCH) graph.beforeGroupForming(grouping.stream().map(Link::from).toList(), statementIndex);
         }
         for (Link link : statementLinks) {
             graph.addStatementLink(link.from(), link.linkNature(), link.to(), statementIndex, link.mediated());
         }
+        if (Graph.GROUPS_BATCH) graph.afterGroupForming();
 
         boolean change = true;
         int cycleProtection = 0;
