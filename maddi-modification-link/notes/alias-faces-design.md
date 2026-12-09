@@ -1258,3 +1258,27 @@ before its other links, each part in its own order. The tests that fail are then
 (`TestFieldOfElementOfLocalArray`, `TestPrimaryOfElementOfCallResult`, one of `TestLanguageConstructs` for
 another); not looked at. The mirrors are not touched by it, and neither is the order among the group-forming
 assignments themselves.
+
+**An edge between two members of one group** (commit `538b1c26e`, part of the loops). `fd` of
+`TestRecursiveResult` ends with one group in both orders and other labels. Where two groups merge, a rename, the
+edge between `n` and its field `n.first`, both members, becomes the group's loop. Where the members join one
+by one, that edge arrives when its ends are one vertex already, and was dropped. It now goes onto the loop
+(`IncrementalFixpointEngine.addSelfEdge`): the same loop whichever came first. In the usual order 18 statement
+digests change and no expectation.
+
+| | links reversed | mirrors reversed |
+|---|---|---|
+| with `GROUPSFIRST` and this | 20 in 9 methods, 18 with another number of vertices | 15 in 5, 6 |
+
+**What is left, for the links: the order among the group-forming assignments.** `downcast` of
+`TestChainedReassignment`, `if (flag) { s = new Wrapper(s); } return s;`. The reassignment has put `s` and
+`s.inner` in one group. At `return s` two assignments arrive, `return ← s` and `s.inner.inner ← s.inner`, and each
+changes how the ends of the other are spelled: 3 vertices one way round, 2 the other. Every such assignment is
+read against the groups as the one before it left them. To be free of the order, the group-forming assignments
+of a statement have to be read against the groups as they were before the statement, the new partition made from
+all of them at once, and applied once. That is another way of building the groups, not a gate on this one. The
+nine methods: `downcast`, `filter`, `nearby`, `buildValueSelector` (the same shape), `ifReturns`, `Caller.go`,
+`use`, `Manager.solve`, `Builder.run`; only `downcast` is looked at.
+
+The mirrors' five methods (`fa`, `fg`, `removeLast`, `removeDeepChain`, `buildValueSelector`) are not looked
+at.
