@@ -1241,26 +1241,33 @@ public final class IncrementalFixpointEngine<V, L> {
             List<Fact<V, L>> seeds = new ArrayList<>();
             now.forEach((from, map) -> map.forEach((to, label) -> seeds.add(new Fact<>(from, to, label))));
             incrementalUpdate(seeds, statementIndex);
-            Map<String, L> cheap = new java.util.TreeMap<>();
-            closure.factStream().forEach(x -> cheap.put(vertexPrinter.apply(x.source()) + " -> "
-                                                        + vertexPrinter.apply(x.target()), x.label()));
+            // by vertex, not by printed name: two vertices can print alike
+            Map<List<V>, L> cheap = new HashMap<>();
+            closure.factStream().forEach(x -> cheap.put(List.of(x.source(), x.target()), x.label()));
             rebuildFromRaw();
-            Map<String, L> exact = new java.util.TreeMap<>();
-            closure.factStream().forEach(x -> exact.put(vertexPrinter.apply(x.source()) + " -> "
-                                                        + vertexPrinter.apply(x.target()), x.label()));
-            INCR_RENAMES.incrementAndGet();
+            Map<List<V>, L> exact = new HashMap<>();
+            closure.factStream().forEach(x -> exact.put(List.of(x.source(), x.target()), x.label()));
+            Map<String, List<V>> sameName = new java.util.TreeMap<>();
+            for (V v : graph.vertices()) sameName.computeIfAbsent(vertexPrinter.apply(v), _ -> new ArrayList<>()).add(v);
+            sameName.forEach((name, list) -> {
+                if (list.size() > 1) System.err.println("INCRDUP " + list.size() + " vertices print " + name);
+            });
             if (!cheap.equals(exact)) {
                 StringBuilder sb = new StringBuilder("INCRDIFF rename at " + statementIndex + ": ");
                 rename.forEach((k, v) -> sb.append(vertexPrinter.apply(k)).append(" => ").append(vertexPrinter.apply(v)).append("; "));
                 sb.append("\n  raw before: ").append(rawBefore);
                 sb.append("\n  closure before: ").append(closureBefore);
-                Set<String> keys = new java.util.TreeSet<>(cheap.keySet());
+                Set<List<V>> keys = new HashSet<>(cheap.keySet());
                 keys.addAll(exact.keySet());
-                for (String k : keys) {
+                List<String> lines = new ArrayList<>();
+                for (List<V> k : keys) {
                     if (!Objects.equals(cheap.get(k), exact.get(k))) {
-                        sb.append("\n  INCRPAIR ").append(k).append(" cheap ").append(cheap.get(k)).append(" exact ").append(exact.get(k));
+                        L raw = graph.isKnown(k.getFirst()) ? graph.edges(k.getFirst()).get(k.getLast()) : null;
+                        lines.add("\n  INCRPAIR " + vertexPrinter.apply(k.getFirst()) + " -> " + vertexPrinter.apply(k.getLast())
+                                  + " cheap " + cheap.get(k) + " exact " + exact.get(k) + " raw " + raw);
                     }
                 }
+                lines.stream().sorted().forEach(sb::append);
                 System.err.println(sb);
             } else System.err.println("INCRSAME");
             return;
@@ -2209,12 +2216,7 @@ public final class IncrementalFixpointEngine<V, L> {
         touched.addAll(all);
         rebuilding = true; // the raw edges enter per statement, the closure holds them all only at the end
         try {
-            if (REBUILD_BATCH && !seeds.isEmpty()) {
-                // experiment (section 32): all raw edges at once, under the last statement's index
-                List<Fact<V, L>> allSeeds = new ArrayList<>();
-                seeds.values().forEach(allSeeds::addAll);
-                incrementalUpdate(allSeeds, ((java.util.TreeMap<String, List<Fact<V, L>>>) seeds).lastKey());
-            } else seeds.forEach((at, list) -> incrementalUpdate(list, at));
+            seeds.forEach((at, list) -> incrementalUpdate(list, at));
         } finally {
             rebuilding = false;
         }
@@ -2222,7 +2224,6 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     private boolean rebuilding;
-    private static final boolean REBUILD_BATCH = Gate.isSet("REBUILDBATCH");
 
     public Set<V> vertices() {
         return graph.vertices();
