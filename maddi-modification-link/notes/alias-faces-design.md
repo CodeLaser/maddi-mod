@@ -1124,3 +1124,8 @@ fixpoint of its raw edges" now reads "of its raw edges and loops".
 Why: every path before the rename is a path after it, so a rename loses nothing, and the pairs a rename keeps
 are in the fixpoint. The cheap rename (keep the closure of the vertices that stay, enter the renamed edges as
 new, pass the kept facts of a vertex that got a loop through it) is then to equal the exact one.
+
+Link suite under the gates, commit `a6a8f9be8`, with and without the loops: the same 87 expectations differ,
+no pair off the fixpoint either way, 57 of 30,174 statement digests differ (the labels the loops add). The
+comparison at every rename, loops on: 1,004 renames, the cheap closure equal to the exact one in all of them
+(11 different without the loops, section 34).
