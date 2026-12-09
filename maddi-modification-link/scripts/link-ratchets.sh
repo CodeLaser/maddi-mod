@@ -11,7 +11,9 @@
 set -u
 OUT=${RATCHET_OUT:-build/link-ratchets}
 mkdir -p "$OUT"
-GATES="MONOTABLE=raise COMBOLABELS=1"
+# RATCHET_GATES adds gates to every run, e.g. RATCHET_GATES="SELFEDGES=closure CHEAPRENAME=1 EAGERJOIN=1"
+GATES="MONOTABLE=raise COMBOLABELS=1 ${RATCHET_GATES:-}"
+echo "gates: $GATES"
 fail=0
 
 echo "== 1. monotone table"
