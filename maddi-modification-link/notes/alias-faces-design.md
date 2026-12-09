@@ -1282,3 +1282,22 @@ nine methods: `downcast`, `filter`, `nearby`, `buildValueSelector` (the same sha
 
 The mirrors' five methods (`fa`, `fg`, `removeLast`, `removeDeepChain`, `buildValueSelector`) are not looked
 at.
+
+**Evidence for the order among the group-forming assignments** (asked for by Bart before building anything).
+
+1. *The part put in one order.* `GROUPSFIRST=sorted` sorts the group-forming assignments of a statement, so that
+   part is the same whichever order the links came in. Link suite: no statement of 16,003 differs between the
+   usual order and the reversed links (20 without the sort). The mirrors' 15 in 5 methods stay. So for the links
+   the order within that part is all that is left. The sort itself is no remedy: it makes the outcome follow the
+   variables' names.
+2. *Method by method* (`SVTRACE`, with `GROUPSFIRST`), eight of the nine: in `ifReturns`, `filter`, `Caller.go`,
+   `X.use`, `Manager.solve` and `downcast` the same assignments arrive in both orders and join other groups; in
+   `buildValueSelector` (70 against 112) and `Builder.run` (696 against 744) later expansion rounds add
+   assignments in one order only. `ifReturns`, `if (..) return IList.of(elements[0]); else return
+   IList.construct(other);`: at the join `return.element` is assigned from `elements[0]` and from `other[0]`.
+   Usual order, `element ← other[0]` comes after `array[0] ← other[0]` and moves `element` into that group, 8
+   vertices; reversed, it comes before, makes a group of its own that `array[0]` then joins, 9 vertices.
+3. *langchain4j*, the collections corpus, with `GROUPSFIRST`, against the usual order: reversed links 1,291 of
+   12,396 statements in 242 of 4,292 methods; reversed mirrors 291 in 59. A difference in a callee's summary
+   reaches its callers, so the methods are not 242 independent cases; and two runs in the usual order were not
+   compared with each other on this corpus.
