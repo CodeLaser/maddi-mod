@@ -777,7 +777,7 @@ public final class IncrementalFixpointEngine<V, L> {
     private Function<L, List<L>> implied;
 
     /*
-     Self-edges (gate SELFEDGES, notes section 35). When variables collapse into one, the raw edge between two of
+     Self-edges (notes section 35; gate NOSELFEDGES, and SELFEDGES=raw for the raw edges' loops only). When variables collapse into one, the raw edge between two of
      them would go from the shared variable to itself. What it says beyond the assignment ('rv ←∈ sv': the returned
      object may also be an element of the selector's content) stays, as the vertex's loop: a raw edge that is no
      pair of the closure. A fact that ends at the vertex composes with the loop, and so does one that starts there.
@@ -1437,12 +1437,12 @@ public final class IncrementalFixpointEngine<V, L> {
      the exact steps' work on langchain4j). The closure every reader sees is the same. Gate EAGEREXACT: at once.
      */
     private static final boolean LAZY = !Gate.isSet("EAGEREXACT");
-    private static final boolean EAGER_JOIN = Gate.isSet("EAGERJOIN");
+    private static final boolean EAGER_JOIN = !Gate.isSet("DEFERJOIN");
     /*
-     CHEAPRENAME, with SELFEDGES (section 35): the rename keeps the closure of the vertices that stay. The renamed
+     With loops (section 35; gate EXACTRENAME for the recomputation): the rename keeps the closure of the vertices that stay. The renamed
      raw edges enter as new edges do, and the facts of a vertex that got a loop pass through it.
      */
-    private static final boolean CHEAP_RENAME = Gate.isSet("CHEAPRENAME");
+    private static final boolean CHEAP_RENAME = !Gate.isSet("EXACTRENAME");
 
     private void renameKeeping(List<Fact<V, L>> moved, Map<V, V> rename, String statementIndex) {
         Map<V, Map<V, L>> now = new LinkedHashMap<>();

@@ -1222,3 +1222,9 @@ that run: 82% of the samples in the engine (adding an edge 39.5%, renames 17.5%,
 reducing the set again; a label's members, what it implies, and its composition with another label, computed
 once. Nothing a label means changes: the link suite's 30,174 digests and langchain4j's verdict lines are
 identical. langchain4j 249 s → 155 s (today's engine 94 s); the link suite under the strict check 274 s → 228 s.
+
+Decision 20 (Bart, 2026-12-09, after the ratchets held with the three gates: table monotone, no pair off the
+fixpoint in four runs, no statement of 15,188 and 15,199 differing between edge orders): under `COMBOLABELS` the
+loops of the closure, the rename that keeps the closure and the join that saturates at once are the default.
+Gates to go back: `NOSELFEDGES`, `SELFEDGES=raw`, `EXACTRENAME`, `DEFERJOIN`. Without `COMBOLABELS` nothing
+changes.
