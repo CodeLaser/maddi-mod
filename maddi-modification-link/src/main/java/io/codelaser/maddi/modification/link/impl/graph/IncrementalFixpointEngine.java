@@ -1250,9 +1250,34 @@ public final class IncrementalFixpointEngine<V, L> {
             Map<String, List<V>> sameName = new java.util.TreeMap<>();
             for (V v : graph.vertices()) sameName.computeIfAbsent(vertexPrinter.apply(v), _ -> new ArrayList<>()).add(v);
             sameName.forEach((name, list) -> {
-                if (list.size() > 1) System.err.println("INCRDUP " + list.size() + " vertices print " + name);
+                if (list.size() > 1 && (!INCR_BRIEF || INCR_DUP_SEEN.add(name))) {
+                    System.err.println("INCRDUP " + list.size() + " vertices print "
+                                       + (INCR_BRIEF && name.length() > 150 ? name.substring(0, 150) + "..." : name));
+                }
             });
-            if (!cheap.equals(exact)) {
+            if (INCR_BRIEF && !cheap.equals(exact)) {
+                // corpus runs: one line per rename that differs
+                int pairs = 0, cheapOnly = 0, exactOnly = 0, cheapMore = 0, exactMore = 0, other = 0;
+                String sample = null;
+                Set<List<V>> keys = new HashSet<>(cheap.keySet());
+                keys.addAll(exact.keySet());
+                for (List<V> k : keys) {
+                    L c = cheap.get(k), e = exact.get(k);
+                    if (Objects.equals(c, e)) continue;
+                    pairs++;
+                    if (e == null) cheapOnly++;
+                    else if (c == null) exactOnly++;
+                    else if (best.apply(c, e).equals(c)) cheapMore++;
+                    else if (best.apply(c, e).equals(e)) exactMore++;
+                    else other++;
+                    String line = c + " | " + e;
+                    if (sample == null || line.compareTo(sample) < 0) sample = line;
+                }
+                System.err.println("INCRDIFF\trenamed=" + old.size() + "\tvertices=" + graph.vertices().size()
+                                   + "\tfacts=" + exact.size() + "\tpairs=" + pairs + "\tcheapOnly=" + cheapOnly
+                                   + "\texactOnly=" + exactOnly + "\tcheapMore=" + cheapMore + "\texactMore=" + exactMore
+                                   + "\tother=" + other + "\tsample=" + sample);
+            } else if (!cheap.equals(exact)) {
                 StringBuilder sb = new StringBuilder("INCRDIFF rename at " + statementIndex + ": ");
                 rename.forEach((k, v) -> sb.append(vertexPrinter.apply(k)).append(" => ").append(vertexPrinter.apply(v)).append("; "));
                 sb.append("\n  raw before: ").append(rawBefore);
@@ -1291,6 +1316,8 @@ public final class IncrementalFixpointEngine<V, L> {
     private static final boolean LAZY = !Gate.isSet("EAGEREXACT");
     // INCRTRACE (diagnostic, section 32): at every rename, the cheap rename against the exact one
     private static final boolean INCR_TRACE = Gate.isSet("INCRTRACE");
+    private static final boolean INCR_BRIEF = "brief".equals(Gate.get("INCRTRACE"));
+    private static final Set<String> INCR_DUP_SEEN = java.util.concurrent.ConcurrentHashMap.newKeySet();
     public static final java.util.concurrent.atomic.AtomicLong INCR_RENAMES = new java.util.concurrent.atomic.AtomicLong();
     private boolean stale;
     /*
