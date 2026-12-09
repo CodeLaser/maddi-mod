@@ -1270,6 +1270,9 @@ public final class IncrementalFixpointEngine<V, L> {
      */
     public void renameVertices(Map<V, V> rename, String statementIndex) {
         assert split != null;
+        // CHEAPRENAME: the closure of the vertices that stay is kept, so it has to be up to date
+        boolean keeping = CHEAP_RENAME && loopLabel != null;
+        if (keeping) clean();
         List<Fact<V, L>> moved = new ArrayList<>();
         for (V v : List.copyOf(graph.vertices())) {
             for (Map.Entry<V, L> e : graph.successors(v)) {
@@ -1332,27 +1335,13 @@ public final class IncrementalFixpointEngine<V, L> {
             if (now == null) witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, statementIndex));
         }
         reachVersion = -1;
+        if (keeping && !trace) {
+            exact("rename, kept", () -> renameKeeping(moved, rename, statementIndex));
+            return;
+        }
         if (trace) {
             // the cheap rename, compared with the exact one; the exact one stays
-            Map<V, Map<V, L>> now = new LinkedHashMap<>();
-            for (Fact<V, L> f : moved) {
-                now.computeIfAbsent(f.source(), _ -> new LinkedHashMap<>())
-                        .put(f.target(), graph.edges(f.source()).get(f.target()));
-            }
-            List<Fact<V, L>> seeds = new ArrayList<>();
-            now.forEach((from, map) -> map.forEach((to, label) -> seeds.add(new Fact<>(from, to, label))));
-            rebuilding = true; // consistent only once the loops are applied
-            try {
-                incrementalUpdate(seeds, statementIndex);
-            } finally {
-                rebuilding = false;
-            }
-            // the facts that were there meet the loops this rename made
-            Set<V> looped = new HashSet<>(rename.values());
-            looped.retainAll(loops.keySet());
-            if (!looped.isEmpty()) {
-                saturate(closure.factStream().filter(x -> looped.contains(x.source()) || looped.contains(x.target())).toList());
-            }
+            renameKeeping(moved, rename, statementIndex);
             // by vertex, not by printed name: two vertices can print alike
             Map<List<V>, L> cheap = new HashMap<>();
             closure.factStream().forEach(x -> cheap.put(List.of(x.source(), x.target()), x.label()));
@@ -1426,6 +1415,33 @@ public final class IncrementalFixpointEngine<V, L> {
      the exact steps' work on langchain4j). The closure every reader sees is the same. Gate EAGEREXACT: at once.
      */
     private static final boolean LAZY = !Gate.isSet("EAGEREXACT");
+    /*
+     CHEAPRENAME, with SELFEDGES (section 35): the rename keeps the closure of the vertices that stay. The renamed
+     raw edges enter as new edges do, and the facts of a vertex that got a loop pass through it.
+     */
+    private static final boolean CHEAP_RENAME = Gate.isSet("CHEAPRENAME");
+
+    private void renameKeeping(List<Fact<V, L>> moved, Map<V, V> rename, String statementIndex) {
+        Map<V, Map<V, L>> now = new LinkedHashMap<>();
+        for (Fact<V, L> f : moved) {
+            now.computeIfAbsent(f.source(), _ -> new LinkedHashMap<>())
+                    .put(f.target(), graph.edges(f.source()).get(f.target()));
+        }
+        List<Fact<V, L>> seeds = new ArrayList<>();
+        now.forEach((from, map) -> map.forEach((to, label) -> seeds.add(new Fact<>(from, to, label))));
+        rebuilding = true; // consistent only once the loops are applied
+        try {
+            incrementalUpdate(seeds, statementIndex);
+        } finally {
+            rebuilding = false;
+        }
+        Set<V> looped = new HashSet<>(rename.values());
+        looped.retainAll(loops.keySet());
+        if (!looped.isEmpty()) {
+            saturate(closure.factStream().filter(x -> looped.contains(x.source()) || looped.contains(x.target())).toList());
+        }
+    }
+
     // INCRTRACE (diagnostic, section 32): at every rename, the cheap rename against the exact one
     private static final boolean INCR_TRACE = Gate.isSet("INCRTRACE");
     private static final boolean INCR_BRIEF = "brief".equals(Gate.get("INCRTRACE"));
