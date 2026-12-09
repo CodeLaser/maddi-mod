@@ -124,6 +124,13 @@ public class MethodAnalyzer {
      */
     private final ThreadLocal<Map<MethodInfo, String>> getSetAssumptions = new ThreadLocal<>();
 
+    // the locations of each method's ref locals (ByReference.RefLocals), computed once per body
+    private final Map<MethodInfo, ByReference.RefLocals> refLocals = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private ByReference.RefLocals refLocals(MethodInfo methodInfo) {
+        return refLocals.computeIfAbsent(methodInfo, m -> ByReference.RefLocals.of(m.methodBody()));
+    }
+
     private void observeGetSet(MethodInfo callee, Value.FieldValue getSet) {
         Map<MethodInfo, String> map = getSetAssumptions.get();
         if (map != null && callee.typeInfo().compilationUnit() != null
@@ -1179,12 +1186,34 @@ public class MethodAnalyzer {
                 } else if (a.variableTarget() instanceof FieldReference fr) {
                     fr.scope().visit(this);
                 }
+                // a write through a ref local writes the location it aliases (ByReference, maddi#239)
+                for (Variable location : refLocals(currentMethod).locations(a)) {
+                    assignedByReference(location);
+                }
                 a.value().visit(this);
                 return false;
             }
-            if (e instanceof MethodCall mc) {
-                // also, simply ensure that modified component variables exist
-                //copyModifiedComponentsMethod(mc.methodInfo(), mc.object());
+            if (e instanceof MethodCall || e instanceof ConstructorCall) {
+                List<Variable> byReference = ByReference.assignedArguments(e);
+                if (!byReference.isEmpty()) {
+                    // an argument at a ref or out parameter: the callee may assign it (ByReference, maddi#239). The
+                    // arguments are visited here; an 'out' one is not read
+                    Expression object = e instanceof MethodCall mc ? mc.object() : ((ConstructorCall) e).object();
+                    if (object != null) object.visit(this);
+                    List<Expression> arguments = e instanceof MethodCall mc ? mc.parameterExpressions()
+                            : ((ConstructorCall) e).parameterExpressions();
+                    for (int i = 0; i < arguments.size(); i++) {
+                        Expression argument = arguments.get(i);
+                        ParameterInfo.Passing passing = ByReference.passingOfArgument(e, i);
+                        if (passing.assignsArgument() && argument instanceof VariableExpression ve) {
+                            if (passing == ParameterInfo.Passing.REF) markRead(ve.variable());
+                            assignedByReference(ve.variable());
+                        } else {
+                            argument.visit(this);
+                        }
+                    }
+                    return false;
+                }
             }
             if (e instanceof SwitchExpression switchExpression) {
                 switchExpression.selector().visit(this);
@@ -1382,6 +1411,20 @@ public class MethodAnalyzer {
                        && (dv.indexVariable() == null || acceptForCopy(dv.indexVariable(), localFields, typeHierarchy, closure));
             }
             throw new UnsupportedOperationException();
+        }
+
+        // an assignment that the CST does not spell as one (ByReference): the variable, and its scopes read, as the
+        // target of an Assignment
+        private void assignedByReference(Variable variable) {
+            assignedAdd(variable);
+            if (variable instanceof DependentVariable dv) {
+                dv.indexExpression().visit(this);
+                dv.arrayExpression().visit(this);
+                if (dv.arrayVariable() != null) markRead(dv.arrayVariable());
+                if (dv.indexVariable() != null) markRead(dv.indexVariable());
+            } else if (variable instanceof FieldReference fr) {
+                fr.scope().visit(this);
+            }
         }
 
         private void markRead(Variable v) {

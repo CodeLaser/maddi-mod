@@ -162,10 +162,36 @@ public record ExpressionVisitor(Runtime runtime,
                 yield EMPTY;
             }
         };
+        if (expression instanceof MethodCall || expression instanceof ConstructorCall) {
+            r = assignedByReference(r, expression);
+        }
         // ⛔ the return value matters: for the shared EMPTY, setEvaluated returns a copy (CodeLaser/maddi#83). Ignoring it wrote the
         // first TypeExpression ever visited into EMPTY, and every later EMPTY in the JVM carried that expression
         if (r.getEvaluated() == null) r = r.setEvaluated(expression);
         return r;
+    }
+
+    /*
+     maddi#239: an argument at a ref or out parameter is the caller's variable, which the callee may assign
+     ('Interlocked.CompareExchange(ref _entries, ..)', 'Volatile.Write(ref entry.Transformed, v)'): as for an assignment
+     of it, its scopes are modified (this, for a field of this; the array, for an element). A local passed so is
+     reassigned, which modifies nothing. Its links stay: a 'ref' argument may keep its value.
+     */
+    private Result assignedByReference(Result r, Expression call) {
+        List<Variable> assigned = io.codelaser.maddi.modification.prepwork.ByReference.assignedArguments(call);
+        if (assigned.isEmpty()) return r;
+        Set<Variable> scopes = new HashSet<>();
+        for (Variable v : assigned) scopes.addAll(writtenScopes(v));
+        if (scopes.isEmpty()) return r;
+        MethodInfo callee = call instanceof MethodCall mc ? mc.methodInfo() : ((ConstructorCall) call).constructor();
+        Result base = r == EMPTY ? new Result(LinksImpl.EMPTY, LinkedVariablesImpl.EMPTY) : r;
+        return base.addModified(scopes, callee);
+    }
+
+    // the variables a write of this variable modifies: its scopes, as for an Assignment; none for a memo slot
+    private static Set<Variable> writtenScopes(Variable target) {
+        if (target instanceof FieldReference fr && LazyCacheField.isMemoSlot(fr.fieldInfo())) return Set.of();
+        return Util.scopeVariables(target);
     }
 
     private @NotNull Result greaterThanZero(VariableData variableData, Stage stage, GreaterThanZero gt0) {
@@ -695,7 +721,14 @@ public record ExpressionVisitor(Runtime runtime,
             ((LinksImpl.Builder) builder).add(LinkNatureImpl.IS_ASSIGNED_FROM, rValue.links().primary(), mediated);
         }
         Result result = new Result(builder.build(), LinkedVariablesImpl.EMPTY);
-        result.addErase(a.variableTarget());
+        // maddi#239: 'x = v' to a ref local writes the locations x may alias ('ref int x = ref a[0]'), whose scopes are
+        // modified as for a write of them; x stays their alias, its links are not erased
+        Set<Variable> refLocations = a.variableTarget() instanceof LocalVariable lv
+                                     && lv.passing() == ParameterInfo.Passing.REF && !a.isRefReassignment()
+                && currentMethod != null
+                ? io.codelaser.maddi.modification.prepwork.ByReference.RefLocals.of(currentMethod.methodBody()).locations(a)
+                : Set.of();
+        if (refLocations.isEmpty()) result.addErase(a.variableTarget());
         // assigning an @IgnoreModifications field does not modify its owner: the disclaimed stratum
         // (road §050) covers the slot as well as the content -- symmetric with the isIgnoreModifications
         // filter MethodModification.go applies to call-through modification. No-op without the annotation.
@@ -709,6 +742,11 @@ public record ExpressionVisitor(Runtime runtime,
         if (rTarget.expressionScopePrimary() != null && scopeVariables.isEmpty()
             && !(a.variableTarget() instanceof FieldReference fr2 && LazyCacheField.isMemoSlot(fr2.fieldInfo()))) {
             scopeVariables = Set.of(rTarget.expressionScopePrimary());
+        }
+        if (!refLocations.isEmpty()) {
+            Set<Variable> all = new HashSet<>(scopeVariables);
+            for (Variable location : refLocations) all.addAll(writtenScopes(location));
+            scopeVariables = all;
         }
         return result
                 .merge(rValue)
