@@ -1204,9 +1204,10 @@ public class MethodAnalyzer {
                             : ((ConstructorCall) e).parameterExpressions();
                     for (int i = 0; i < arguments.size(); i++) {
                         Expression argument = arguments.get(i);
-                        ParameterInfo.Passing passing = ByReference.passingOfArgument(e, i);
-                        if (passing.assignsArgument() && argument instanceof VariableExpression ve) {
-                            if (passing == ParameterInfo.Passing.REF) markRead(ve.variable());
+                        ParameterInfo parameter = ByReference.parameterOfArgument(e, i);
+                        if (parameter != null && argument instanceof VariableExpression ve
+                            && ByReference.mayAssign(parameter)) {
+                            if (parameter.passing() == ParameterInfo.Passing.REF) markRead(ve.variable());
                             assignedByReference(ve.variable());
                         } else {
                             argument.visit(this);

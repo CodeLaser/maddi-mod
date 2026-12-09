@@ -74,7 +74,7 @@ public final class ByReference {
         List<Variable> result = null;
         for (int i = 0; i < arguments.size(); i++) {
             ParameterInfo pi = parameters.get(Math.min(i, parameters.size() - 1));
-            if (pi.passing().assignsArgument() && arguments.get(i) instanceof VariableExpression ve) {
+            if (pi.passing().assignsArgument() && arguments.get(i) instanceof VariableExpression ve && mayAssign(pi)) {
                 if (result == null) result = new ArrayList<>(2);
                 result.add(ve.variable());
             }
@@ -82,12 +82,75 @@ public final class ByReference {
         return result == null ? List.of() : result;
     }
 
-    /** The passing of the parameter an argument at this position goes to, VALUE for anything but a call. */
-    public static ParameterInfo.Passing passingOfArgument(Expression call, int index) {
+    private static final Map<ParameterInfo, Boolean> MAY_ASSIGN =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    /**
+     * Whether the method may assign the caller's variable through this parameter. An {@code out} parameter always; a
+     * {@code ref} one when the method has no body to read (a library method, an abstract one:
+     * {@code Interlocked.CompareExchange}), or when its body assigns the parameter, writes it through a ref local, or
+     * passes it on by reference to a method that may assign it. A {@code ref} taken only to avoid a copy
+     * ({@code Write(ref StringSlice slice)}, which reads the slice) assigns nothing. The body is the method's own, as
+     * for every other verdict of the method.
+     */
+    public static boolean mayAssign(ParameterInfo pi) {
+        ParameterInfo.Passing passing = pi.passing();
+        if (passing == ParameterInfo.Passing.OUT) return true;
+        if (passing != ParameterInfo.Passing.REF) return false;
+        Boolean cached = MAY_ASSIGN.get(pi);
+        if (cached != null) return cached;
+        boolean result = mayAssign(pi, new java.util.HashSet<>());
+        MAY_ASSIGN.put(pi, result);
+        return result;
+    }
+
+    private static boolean mayAssign(ParameterInfo pi, Set<ParameterInfo> visiting) {
+        if (pi.passing() == ParameterInfo.Passing.OUT) return true;
+        if (pi.passing() != ParameterInfo.Passing.REF) return false;
+        // a parameter already being decided higher up: its other uses decide it (least fixpoint)
+        if (!visiting.add(pi)) return false;
+        MethodInfo method = pi.methodInfo();
+        Element body = method.methodBody();
+        if (method.isAbstract() || body == null || method.typeInfo().compilationUnit() == null
+            || method.typeInfo().compilationUnit().externalLibrary()) {
+            return true;
+        }
+        RefLocals refLocals = RefLocals.of(body);
+        boolean[] found = {false};
+        body.visit(e -> {
+            if (found[0]) return false;
+            if (e instanceof Assignment a) {
+                if (!a.isRefReassignment() && pi.equals(a.variableTarget()) || refLocals.locations(a).contains(pi)) {
+                    found[0] = true;
+                    return false;
+                }
+            } else if (e instanceof MethodCall || e instanceof ConstructorCall) {
+                MethodInfo callee = e instanceof MethodCall mc ? mc.methodInfo() : ((ConstructorCall) e).constructor();
+                List<Expression> arguments = e instanceof MethodCall mc ? mc.parameterExpressions()
+                        : ((ConstructorCall) e).parameterExpressions();
+                if (callee != null && !callee.parameters().isEmpty()) {
+                    for (int i = 0; i < arguments.size(); i++) {
+                        if (arguments.get(i) instanceof VariableExpression ve && pi.equals(ve.variable())) {
+                            ParameterInfo target = callee.parameters().get(Math.min(i, callee.parameters().size() - 1));
+                            if (mayAssign(target, visiting)) {
+                                found[0] = true;
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+            return true;
+        });
+        return found[0];
+    }
+
+    /** The parameter an argument at this position goes to, null for anything but a call. */
+    public static ParameterInfo parameterOfArgument(Expression call, int index) {
         MethodInfo method = call instanceof MethodCall mc ? mc.methodInfo()
                 : call instanceof ConstructorCall cc ? cc.constructor() : null;
-        if (method == null || method.parameters().isEmpty()) return ParameterInfo.Passing.VALUE;
-        return method.parameters().get(Math.min(index, method.parameters().size() - 1)).passing();
+        if (method == null || method.parameters().isEmpty()) return null;
+        return method.parameters().get(Math.min(index, method.parameters().size() - 1));
     }
 
     /**

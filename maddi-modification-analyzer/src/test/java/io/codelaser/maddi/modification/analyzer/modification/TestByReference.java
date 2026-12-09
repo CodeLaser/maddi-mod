@@ -39,6 +39,10 @@ import io.codelaser.maddi.modification.analyzer.CommonTest;
  *     void Store(object v) { Write(ref cache, v); }               // modifying
  *     static void Put(object[] arr, object v) { Write(ref arr[0], v); }     // arr modified
  *     static void PutValue(object[] arr, object v) { Keep(arr[0], v); }     // arr unmodified
+ *     static void Peek(ref object location, object value) { value = location; }
+ *     static void Look(object[] arr, object v) { Peek(ref arr[0], v); }     // arr unmodified: a ref only read
+ *     static void Forward(ref object location, object value) { Write(ref location, value); }
+ *     static void PutForward(object[] arr, object v) { Forward(ref arr[0], v); }   // arr modified
  *     static void Bump(int[] a) { ref int x = ref a[0]; x = 5; }            // a modified
  *     static void Rebind(int[] a, int[] b) { ref int x = ref a[0]; x = ref b[0]; }   // neither
  * }
@@ -81,6 +85,15 @@ public class TestByReference extends CommonTest {
         MethodInfo put = arrayPut("Put", write, objectArray, object);
         MethodInfo putValue = arrayPut("PutValue", keep, objectArray, object);
 
+        // static void Peek(ref object location, object value) { value = location; }: a ref only read
+        MethodInfo peek = byRef("Peek", (location, value) -> statement(r.newAssignmentBuilder()
+                .setTarget(r.newVariableExpression(value)).setValue(r.newVariableExpression(location)).build(), "0"));
+        MethodInfo look = arrayPut("Look", peek, objectArray, object);
+        // static void Forward(ref object location, object value) { Write(ref location, value); }: passed on
+        MethodInfo forward = byRef("Forward", (location, value) -> statement(call(write,
+                r.newVariableExpression(location), r.newVariableExpression(value)), "0"));
+        MethodInfo putForward = arrayPut("PutForward", forward, objectArray, object);
+
         // static void Bump(int[] a) { ref int x = ref a[0]; x = 5; }
         MethodInfo bump = r.newMethod(x, "Bump", r.methodTypeStaticMethod());
         ParameterInfo bumpA = bump.builder().addParameter("a", intArray);
@@ -114,6 +127,8 @@ public class TestByReference extends CommonTest {
         assertTrue(store.isModifying(), "Store: Write(ref cache, v) may assign the field");
         assertFalse(put.parameters().getFirst().isUnmodified(), "Put: Write(ref arr[0], v) may assign the element");
         assertTrue(putValue.parameters().getFirst().isUnmodified(), "PutValue: arr[0] passed by value");
+        assertTrue(look.parameters().getFirst().isUnmodified(), "Look: Peek only reads its ref parameter");
+        assertFalse(putForward.parameters().getFirst().isUnmodified(), "PutForward: Forward passes it on to Write");
         assertFalse(bump.parameters().getFirst().isUnmodified(), "Bump: x = 5 writes a[0]");
         assertTrue(rebind.parameters().getFirst().isUnmodified(), "Rebind: x = ref b[0] writes nothing");
         assertTrue(rebind.parameters().get(1).isUnmodified(), "Rebind: x = ref b[0] writes nothing");
@@ -128,6 +143,17 @@ public class TestByReference extends CommonTest {
         value.builder().commit();
         finish(m, true, block(statement(r.newAssignmentBuilder().setTarget(r.newVariableExpression(location))
                 .setValue(r.newVariableExpression(value)).build(), "0")));
+        return m;
+    }
+
+    // static void <name>(ref object location, object value) { <body> }
+    private MethodInfo byRef(String name, java.util.function.BiFunction<ParameterInfo, ParameterInfo, Statement> body) {
+        MethodInfo m = r.newMethod(x, name, r.methodTypeStaticMethod());
+        ParameterInfo location = m.builder().addParameter("location", r.objectParameterizedType());
+        location.builder().setPassing(ParameterInfo.Passing.REF).commit();
+        ParameterInfo value = m.builder().addParameter("value", r.objectParameterizedType());
+        value.builder().commit();
+        finish(m, true, block(body.apply(location, value)));
         return m;
     }
 
