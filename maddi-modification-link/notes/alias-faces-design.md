@@ -1301,3 +1301,35 @@ at.
    12,396 statements in 242 of 4,292 methods; reversed mirrors 291 in 59. A difference in a callee's summary
    reaches its callers, so the methods are not 242 independent cases; and two runs in the usual order were not
    compared with each other on this corpus.
+
+**The mirrors of an expansion round.** `fa` of `TestRecursiveResult`: a round gives two mirrors between the
+same two variables, `A → B` and `B ← A` (A is `n.first` written through the return's group, B the return's
+field `first`); only the `←` makes a group. Usual order, `A → B` enters as an edge, the closure derives
+`≻≺≈` between the two (A is assigned to the return, the return holds B as a field), and when `B ← A` makes them
+one group that goes onto the group's loop. Reversed, the group comes first; the same derivation would go from
+the vertex back to itself, which the engine does not derive, and the loop is empty. The groups are the same in
+both orders; the loop is not.
+
+Link suite, 16,003 statements, against the usual order (no pair off the fixpoint anywhere, 90 expectations
+differ in every run):
+
+| | links reversed | mirrors reversed |
+|---|---|---|
+| `GROUPSFIRST` for a statement's links only | 20 in 9 methods | 15 in 5 |
+| `GROUPSFIRST` for the mirrors of a round too (commit `544da0453`) | 20 in 9 | 0 |
+| `GROUPSFIRST=sorted`, both | 0 | 0 |
+
+So the mirrors' five methods are the first cause again, an edge that enters before the group its ends are to be
+in, and putting the group-forming mirrors of a round first removes them. In the usual order it changes 33
+statement digests and no expectation.
+
+`DERIVEDLOOPS` (experiment, commit `e53429029`): a path from a vertex back to itself adds to that vertex's loop.
+It makes `fa` the same in both orders by itself, and it is not needed for the table above. With it 102 statement
+digests of the usual order change, no expectation; langchain4j 189.6M → 196.1M work, 170 s → 175 s, no verdict
+line. It answers another question, an edge of one statement and a group of a later one, where the order is the
+program's and not ours; left off.
+
+**What one design has to do, for both.** A batch is the links of a statement, or the mirrors of one expansion
+round. (1) The group-forming assignments of the batch before its other edges. (2) Those assignments read against
+the groups as they were before the batch, the partition made from all of them, applied once. (1) is
+`GROUPSFIRST`; (2) is what the sort stands in for and is still to be built.
