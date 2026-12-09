@@ -1799,6 +1799,7 @@ public class Graph {
 
     // GROUPSFIRST (experiment, section 37): see LinkGraph.compute
     static final boolean GROUPS_FIRST = Gate.isSet("GROUPSFIRST");
+    static final boolean GROUPS_SORTED = "sorted".equals(Gate.get("GROUPSFIRST"));
 
     // the test of mergeEdgeBi for an assignment that may collapse into a group, without the state of the groups
     boolean formsGroup(Variable from, LinkNature linkNature, Variable to) {

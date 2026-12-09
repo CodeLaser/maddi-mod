@@ -151,6 +151,12 @@ public class LinkGraph {
             List<Link> grouping = new ArrayList<>();
             List<Link> others = new ArrayList<>();
             for (Link link : statementLinks) (graph.formsGroup(link.from(), link.linkNature(), link.to()) ? grouping : others).add(link);
+            // GROUPSFIRST=sorted (a test of the cause, not a remedy): the group-forming part in one order whatever
+            // the order it came in; what then still differs between edge orders is not the order within this part
+            if (Graph.GROUPS_SORTED) {
+                grouping.sort(java.util.Comparator.comparing((Link l) -> l.from().fullyQualifiedName())
+                        .thenComparing(l -> l.to().fullyQualifiedName()).thenComparing(l -> l.linkNature().toString()));
+            }
             statementLinks.clear();
             statementLinks.addAll(grouping);
             statementLinks.addAll(others);
