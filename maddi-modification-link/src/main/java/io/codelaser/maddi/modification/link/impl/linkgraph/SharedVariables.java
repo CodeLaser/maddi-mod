@@ -217,6 +217,17 @@ public class SharedVariables {
         return false;
     }
 
+    /*
+     GROUPSFIRST=depth (section 37): a group has the type of one of its members, and its virtual fields follow
+     that type ('§<$$>' or '§s<$$>'). Which member must not follow the order of arrival: the type that comes first
+     in one fixed order of types.
+     */
+    private static int typeOrder(io.codelaser.maddi.cst.api.type.ParameterizedType a,
+                                 io.codelaser.maddi.cst.api.type.ParameterizedType b) {
+        if (a == null || b == null) return a == b ? 0 : a == null ? 1 : -1;
+        return a.detailedString().compareTo(b.detailedString());
+    }
+
     public SharedVariable isAssignedFrom(Variable from, Variable to, String statementIndex) {
         joinedBySpelling = false;
         SharedVariable sv1 = groupOfWithSiblingSpelling(from);
@@ -225,7 +236,8 @@ public class SharedVariables {
         SharedVariable sv2 = groupOfWithSiblingSpelling(to);
         boolean joined2 = joinedBySpelling;
         if (sv1 == null && sv2 == null) {
-            SharedVariable sv = create(from, to);
+            SharedVariable sv = Graph.GROUPS_DEPTH && typeOrder(to.parameterizedType(), from.parameterizedType()) < 0
+                    ? create(to, from) : create(from, to);
             sv.addAssignment(from, to, statementIndex);
             return sv;
         }
@@ -266,6 +278,11 @@ public class SharedVariables {
         }
         // merge 2 groups: sv2 folds into sv1; the caller must re-key sv2's graph vertices onto sv1
         // (Graph.mergeEdgeBi does, via lastMergedAway)
+        if (Graph.GROUPS_DEPTH && typeOrder(sv2.parameterizedType(), sv1.parameterizedType()) < 0) {
+            // the group that stays is the one whose type comes first, not the one on the assigned side
+            merge(sv2, sv1, from, to, statementIndex);
+            return sv2;
+        }
         merge(sv1, sv2, from, to, statementIndex);
         return sv1;
     }
