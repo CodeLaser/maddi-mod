@@ -1807,14 +1807,18 @@ public class Graph {
     static final boolean EDGE_ORDER_MIRRORS = "reverse".equals(Gate.get("EDGEORDER")) || "mirrors".equals(Gate.get("EDGEORDER"));
 
     // GROUPSFIRST (experiment, section 37): see LinkGraph.compute
-    static final boolean GROUPS_FIRST = Gate.isSet("GROUPSFIRST");
+    // decision 21: the default with COMBOLABELS; gate NOGROUPSFIRST to go back
+    static final boolean GROUPS_FIRST = Gate.isSet("GROUPSFIRST")
+                                        || io.codelaser.maddi.modification.link.impl.LinkNatureImpl.COMBO_LABELS
+                                           && !Gate.isSet("NOGROUPSFIRST");
     static final boolean GROUPS_SORTED = "sorted".equals(Gate.get("GROUPSFIRST"));
     /*
      GROUPSFIRST=depth, =batch: among the group-forming assignments, those between shallower variables first
      ('array ← other' before 'array[0] ← other[0]'): a field or an element is written through the group of what
      it is a field or an element of, so that group has to be there first. Not an order by name.
      */
-    static final boolean GROUPS_DEPTH = "depth".equals(Gate.get("GROUPSFIRST")) || "batch".equals(Gate.get("GROUPSFIRST"));
+    static final boolean GROUPS_DEPTH = "depth".equals(Gate.get("GROUPSFIRST")) || "batch".equals(Gate.get("GROUPSFIRST"))
+                                        || !Gate.isSet("GROUPSFIRST") && GROUPS_FIRST;
 
     static int depth(Variable v) {
         int d = 0;

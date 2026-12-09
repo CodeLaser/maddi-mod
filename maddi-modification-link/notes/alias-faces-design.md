@@ -1365,3 +1365,15 @@ Left: `buildValueSelector` (4 statements; the two orders write an assignment's s
 name, and the variable is then a reassignment in one and a source assigned anew in the other) and
 `solveAndListen` (1; every field of the return is assigned from `this.jobs`, the groups merge in one order and
 not in the other, 14 vertices against 20). Both not understood yet.
+
+Decision 21 (Bart, 2026-12-09): with `COMBOLABELS`, the group-forming assignments of a batch first, the shallower
+ones before the deeper, and a group of the more specific type, are the default (`GROUPSFIRST=depth`; gate
+`NOGROUPSFIRST` to go back, `GROUPSFIRST=1` for the first of the three only). `buildValueSelector` and
+`solveAndListen` are parked.
+
+The four expectations it changes, looked at after the decision. Two tests exchange in `TestLanguageConstructs`
+over an extra `m∩0:g[0][0]`, with it or without. In three the summary of a parameter loses a link of an element
+to its array: `0:tokens.tokens[0]∈0:tokens.tokens` (`TestFieldOfElementOfLocalArray`, which gains
+`viaGetterAndLocal≤0:tokens.tokens`; `TestPrimaryOfElementOfCallResult`) and `0:g[0][0]∈0:g[0]` (labeled
+continue, which gains `0:g∋∋$_ce3`). An element now written through its array's group is not written back as
+the parameter's element when the summary is made: open, to be repaired in the reconstruction, not in the order.
