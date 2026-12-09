@@ -246,8 +246,9 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      CodeLaser/maddi-mod#126. The callee's modified set enters ours after translating the callee's 'this', and that of
      each of its supertypes (the code it inherits or calls with 'super'), onto the receiver. What translation leaves
      unchanged entered as it was, meant for static state. But a summary also carries the parameters of the callee and
-     of its own callees, and, from deep in those callees, a 'this' of an unrelated type. The parameters do no harm: they repeat what those methods' own summaries claim (TestWriteAnalysis2 pins
-     'setAdd(R):0:r' in its caller's set). A foreign 'this' does: jenkins' BuildStepCompatibilityLayerTest.testPerform()
+     of its own callees, and, from deep in those callees, a 'this' of an unrelated type. The parameters only repeat what
+     those methods' own summaries claim, but in a call cycle they did harm (NO_FOREIGN_PARAMETER below). A foreign
+     'this' does too: jenkins' BuildStepCompatibilityLayerTest.testPerform()
      took 'this.§$' from BuildStepCompatibilityLayer's overloads, the shadow pass read it as the test instance, and a
      method that only uses locals was reported modifying. So a variable rooted in a 'this' enters only for the
      caller's own type or a type enclosing it (an inner class modifying its outer instance), or a supertype of
@@ -267,6 +268,24 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         return false;
     }
 
+    /*
+     A parameter of another method in the callee's modified set is not the caller's: what the callee does to its own
+     parameters reaches the caller through the argument (handleModifiedParameter, on the parameter's verdict). Entered
+     as it was, it travelled up the call graph, and in a cycle back to its own method as a direct modification, which
+     then sustained itself: Polly's ReloadableComponent.TryRegisterOnReload registers a callback that calls Reload(),
+     which calls TryRegisterOnReload; its read-only 'reloadTokens' was modified or not by the order the methods were
+     analysed in. The caller's own parameters stay, and those of a method enclosing it (a lambda's captured parameter).
+     Gate NOFOREIGNPARAMETER (presence): every parameter enters, as before.
+     */
+    private static final boolean NO_FOREIGN_PARAMETER = Gate.isSet("NOFOREIGNPARAMETER");
+
+    private boolean ownParameter(ParameterInfo pi) {
+        for (MethodInfo m = currentMethod; m != null; m = m.typeInfo().nearestEnclosingMethod()) {
+            if (pi.methodInfo() == m) return true;
+        }
+        return false;
+    }
+
     private boolean inCallerScope(Variable translated, boolean untranslated) {
         Variable root = translated;
         while (true) {
@@ -279,6 +298,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             }
         }
         if (root instanceof This thisVar) return ownThis(thisVar);
+        if (!NO_FOREIGN_PARAMETER && root instanceof ParameterInfo pi && !ownParameter(pi)) return false;
         return untranslated || variableData != null && variableData.isKnown(translated.fullyQualifiedName());
     }
 

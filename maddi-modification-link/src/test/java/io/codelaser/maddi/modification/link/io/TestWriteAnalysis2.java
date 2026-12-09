@@ -183,7 +183,7 @@ public class TestWriteAnalysis2 extends CommonTest {
               {"name": "Mi(2)", "data":{"getSetField":["Fi(0)",false,false]}},
               {"name": "Mlist(3)", "data":{"getSetField":["Flist(1)",false,false]}},
               {"name": "Mset(4)", "data":{"getSetField":["Fset(2)",false,false]}}]},
-             {"name": "Mmethod(0)", "data":{"methodLinks":[[],[],["F",["Ta.b.X","SR(0)","Fset(2)"],["variableExpression","10-9:10-9",["P",["Ta.b.X","MsetAdd(1,a.b.X.R)","Pr(0)"]]]],["P",["Ta.b.X","MsetAdd(1,a.b.X.R)","Pr(0)"]]],"nonModifyingMethod":1,"structurallyNonModifyingMethod":1}},
+             {"name": "Mmethod(0)", "data":{"nonModifyingMethod":1,"structurallyNonModifyingMethod":1}},
              {"name": "MsetAdd(1,a.b.X.R)", "data":{"methodLinks":[[],[[["P",["Ta.b.X","MsetAdd(1,a.b.X.R)","Pr(0)"]],[["F",["Ta.b.X","SR(0)","Fi(0)"],["variableExpression","10-19:10-19",["P",["Ta.b.X","MsetAdd(1,a.b.X.R)","Pr(0)"]]]],"∈",["F",["Tjava.util.Set","V§$s",["Tjava.lang.Integer",1,[]]],["variableExpression","0-0:0-0",["F",["Ta.b.X","SR(0)","Fset(2)"],["variableExpression","10-9:10-9",["P",["Ta.b.X","MsetAdd(1,a.b.X.R)","Pr(0)"]]]]]]]]],["F",["Ta.b.X","SR(0)","Fset(2)"],["variableExpression","10-9:10-9",["P",["Ta.b.X","MsetAdd(1,a.b.X.R)","Pr(0)"]]]],["P",["Ta.b.X","MsetAdd(1,a.b.X.R)","Pr(0)"]]],"nonModifyingMethod":1,"structurallyNonModifyingMethod":1}}]}
             ]
             """;
@@ -201,7 +201,11 @@ public class TestWriteAnalysis2 extends CommonTest {
 
         MethodInfo method = X.findUniqueMethod("method", 0);
         MethodLinkedVariables mlvMethod = method.analysis().getOrCreate(METHOD_LINKS, () -> linkComputer.doMethod(method));
-        assertEquals("a.b.X.setAdd(a.b.X.R):0:r, r.set", mlvMethod.sortedModifiedString());
+        // setAdd's own parameter (and r.set, rooted in it) is not method()'s: it reaches method() through the argument,
+        // on setAdd's verdict, which this link-only run does not compute. In a call cycle, the parameter carried up
+        // came back to setAdd as a direct modification (MethodModification.inCallerScope, gate NOFOREIGNPARAMETER;
+        // before: "a.b.X.setAdd(a.b.X.R):0:r, r.set")
+        assertEquals("", mlvMethod.sortedModifiedString());
         assertTrue(method.isNonModifying());
 
         String s = javaInspector.print2(X.compilationUnit(), new DecoratorImpl(runtime, javaInspector.mainSources()),
