@@ -1152,3 +1152,22 @@ differs on langchain4j and fernflower.
 It is not the same kind of loop. The raw edge's loop is a function of the raw edges. The closure's loop is what
 was derived by the time of the rename: an edge that arrives after the collapse and would have strengthened the
 pair between the two does not reach it.
+
+**The rename that keeps the closure** (`CHEAPRENAME` with `SELFEDGES=closure`, commit `d340b7145`). A pending
+recomputation is done first, so the closure is up to date at every rename and the loop of the closure always
+applies. Link suite, strict: no pair off the fixpoint, the same 87 expectations, 9 statement digests in 4 methods
+differ from the exact rename's; there most renames find the closure stale and take the raw edge's loop only.
+Guava with the loop of the closure: 4 of 373,994 renames differ, a `≡?` pair the exact closure does not have; not
+traced.
+
+langchain4j:
+
+| | time | methods at the ceiling | link work, finished methods | work of the exact steps |
+|---|---|---|---|---|
+| today's engine | 91 s | 0 | 93M | |
+| exact rename, loops | 241 s | 2 | 360M | 578M: 492M recomputations, 86M removals |
+| keeping rename, loops | 227 s | 1 | 246M | 372M: 65M for 39,372 renames, 216M recomputations after a join or a weakening, 91M removals |
+
+One verdict line differs between the two; 36 and 37 from today's engine. The rename is no longer the cost. What
+is left is the recomputation after a join (deferring it, section 32, made it a recomputation from nothing where
+it was a saturation of the two closures' union, 97M) and the removal.

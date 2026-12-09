@@ -1052,7 +1052,8 @@ public final class IncrementalFixpointEngine<V, L> {
         // with combination labels the join is the closure of the union: a function of the edges, where the union
         // of the closures depends on whether an edge came before or after the join (notes, section 24)
         other.loops.forEach((v, l) -> loops.merge(v, l, best::apply));
-        if (split != null && LAZY) staleAll(); // the fixpoint of the union of the raw edges, when next read
+        // a join is read at once: deferring it only pays when a recomputation is pending anyway (section 35)
+        if (split != null && LAZY && (stale || other.stale || !EAGER_JOIN)) staleAll();
         else if (split != null || DIAG_JOIN) exact("join", this::saturate);
     }
 
@@ -1415,6 +1416,7 @@ public final class IncrementalFixpointEngine<V, L> {
      the exact steps' work on langchain4j). The closure every reader sees is the same. Gate EAGEREXACT: at once.
      */
     private static final boolean LAZY = !Gate.isSet("EAGEREXACT");
+    private static final boolean EAGER_JOIN = Gate.isSet("EAGERJOIN");
     /*
      CHEAPRENAME, with SELFEDGES (section 35): the rename keeps the closure of the vertices that stay. The renamed
      raw edges enter as new edges do, and the facts of a vertex that got a loop pass through it.
