@@ -1040,3 +1040,21 @@ of 6 in work also when each rename is paid in full, so it is to come back (decis
 remains is the rename: some 300M of the 575M the exact steps take. An exact rename cheaper than a recomputation
 needs to know which pairs were derived through both a renamed vertex and its new name; the closure does not
 record that today.
+
+## 33. The rules of `≡?` (Bart, 2026-12-09)
+
+`a ≡? b`: a and b may hold the same object. It is what `a ← s`, `s → b` give. Written `≗` in sections 28 to 32;
+the symbol is `≡?` from here on, in analogy to `∋?`.
+
+- Decision 13, composition with an assignment: as section 28. `≡? . → = ≡?` and `← . ≡? = ≡?`; `→ . ≡?`,
+  `≡? . ←` and `≡? . ≡?` give nothing. The fallback, if it turns out to be the main avenue for efficiency: `≡?`
+  transitive and symmetric under every assignment, an equivalence that can be kept as classes, as the `§m`
+  groups are. It is coarser: `a = x; b = x; b = y; c = y` links a and c.
+- Decision 14, content: `≡?` passes content as an assignment does, weakened where it is definite
+  (`≡? . ≺ = ≤`, a field becomes "in the object graph").
+- Decision 15, the co-recipient rule of the shared variables (`NOSIBEQ`): it emits `≡?`, not `≡`. One meaning
+  for one situation.
+- Decision 16, modification: `≡?` carries it, as "may be modified".
+- Decision 17, fields: `≡?` is not mirrored onto fields. A question of precision, open to change later.
+- Decision 18: `≡?` between a variable and its own field path is refused, as `←` is.
+- Decision 19: the symbol.
