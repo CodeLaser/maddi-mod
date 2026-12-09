@@ -1231,15 +1231,24 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public List<String> closureLines() {
+        return closureLines(UnaryOperator.identity());
+    }
+
+    public List<String> closureLines(UnaryOperator<String> names) {
         clean();
         return closure.factStream()
-                .map(f -> vertexPrinter.apply(f.source()) + " " + f.label() + " " + vertexPrinter.apply(f.target()))
+                .map(f -> names.apply(vertexPrinter.apply(f.source())) + " " + f.label() + " "
+                          + names.apply(vertexPrinter.apply(f.target())))
                 .sorted().toList();
     }
 
     /** The pairs of the closure with their labels, sorted, as one hash: equal closures, equal digest. */
     public String closureDigest() {
-        List<String> lines = closureLines();
+        return closureDigest(UnaryOperator.identity());
+    }
+
+    public String closureDigest(UnaryOperator<String> names) {
+        List<String> lines = closureLines(names);
         try {
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
             for (String line : lines) {

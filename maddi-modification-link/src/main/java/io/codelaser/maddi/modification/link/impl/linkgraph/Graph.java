@@ -1977,6 +1977,10 @@ public class Graph {
         return variables().size();
     }
 
+    public java.util.function.UnaryOperator<String> canonicalGroupNames() {
+        return sharedVariables.canonicalNames();
+    }
+
     public int sizeOfClosure() {
         return engine.sizeOfClosure();
     }

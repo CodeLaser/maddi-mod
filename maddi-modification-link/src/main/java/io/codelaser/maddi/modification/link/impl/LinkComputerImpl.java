@@ -79,6 +79,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private static final TimedLogger TIMED = new TimedLogger(LOGGER, 1000L);
     private static final String GRAPH_DUMP = Gate.get("GRAPHDUMP");
     private static final boolean CLOSURE_DIGEST = Gate.isSet("CLOSUREDIGEST");
+    private static final boolean SV_CANON_DIGEST = Gate.isSet("SVCANONDIGEST");
     private final long degradedAtStart = DegradedAnalysisException.THROWN.get();
 
     // CLOSUREDIGEST: a method abandoned (work ceiling, ..., or any exception): none of its statements is compared,
@@ -2020,7 +2021,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // CLOSUREDIGEST: one line per statement, to compare two runs (the order ratchet, notes section 29)
                 System.out.println("CLOSUREDIGEST\t" + methodInfo.fullyQualifiedName() + "\t" + statementIndex + "\t"
                                    + linkGraph.graph().size() + "\t" + linkGraph.graph().sizeOfClosure() + "\t"
-                                   + linkGraph.graph().engine().closureDigest()
+                                   + (SV_CANON_DIGEST
+                        ? linkGraph.graph().engine().closureDigest(linkGraph.graph().canonicalGroupNames())
+                        : linkGraph.graph().engine().closureDigest())
                                    // 'C': a method was abandoned (work ceiling, ...) since this link computer began;
                                    // such a statement is reported, not compared (section 30, decision 12)
                                    + "\t" + (DegradedAnalysisException.THROWN.get() > degradedAtStart ? "C" : "-"));
@@ -2028,7 +2031,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 String part = Gate.get("CLOSUREDIGEST");
                 if (part.length() > 1 && methodInfo.fullyQualifiedName().contains(part)) {
                     StringBuilder sb = new StringBuilder();
-                    for (String line : linkGraph.graph().engine().closureLines()) {
+                    for (String line : SV_CANON_DIGEST
+                            ? linkGraph.graph().engine().closureLines(linkGraph.graph().canonicalGroupNames())
+                            : linkGraph.graph().engine().closureLines()) {
                         sb.append("CLOSURELINE\t").append(statementIndex).append("\t").append(line).append('\n');
                     }
                     for (String line : linkGraph.graph().engine().printEdges().split(" / |\n")) {

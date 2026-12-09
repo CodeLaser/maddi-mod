@@ -143,6 +143,35 @@ public class SharedVariables {
     // CodeLaser/maddi-mod#77, see evictSource and Graph.mergeEdgeBi
     private static final boolean NO_SRC_EVICT = Gate.isSet("NOSRCEVICT");
 
+    /*
+     SVCANONDIGEST (diagnostic, notes section 37): a group written by its members, not by its name, which is that
+     of the first assignment to arrive. '$__sv_x' becomes '$__SV{<first member by name>}'.
+     */
+    public java.util.function.UnaryOperator<String> canonicalNames() {
+        List<String> names = new ArrayList<>(sharedVariablesByName.keySet());
+        names.sort(java.util.Comparator.<String>comparingInt(String::length).reversed().thenComparing(java.util.Comparator.<String>naturalOrder()));
+        Map<String, String> canonical = new LinkedHashMap<>();
+        for (String name : names) {
+            SharedVariable sv = sharedVariablesByName.get(name);
+            String first = sv.variables().stream().map(Variable::simpleName).min(java.util.Comparator.<String>naturalOrder()).orElse("");
+            canonical.put(sv.simpleName(), "$__SV{" + first + "}");
+        }
+        List<Map.Entry<java.util.regex.Pattern, String>> patterns = new ArrayList<>();
+        canonical.forEach((name, to) -> patterns.add(Map.entry(
+                java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(name) + "(?![A-Za-z0-9_])"),
+                java.util.regex.Matcher.quoteReplacement(to))));
+        return s -> {
+            if (!s.contains(SharedVariable.PREFIX)) return s;
+            String now = s;
+            for (int round = 0; round < 4 && now.contains(SharedVariable.PREFIX); round++) {
+                for (Map.Entry<java.util.regex.Pattern, String> p : patterns) {
+                    now = p.getKey().matcher(now).replaceAll(p.getValue());
+                }
+            }
+            return now;
+        };
+    }
+
     public Collection<Variable> allShared(Variable variable) {
         SharedVariable sv = memberToGroup.get(variable);
         if(sv == null) return List.of(variable);
