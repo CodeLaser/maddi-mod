@@ -28,7 +28,7 @@ public class TestLinkNatureImplication {
 
     private static final List<LinkNature> ALL = all();
 
-    // MONOTABLE=raise,same adds '≗'
+    // MONOTABLE=raise,same adds '≡?'
     private static List<LinkNature> all() {
         List<LinkNature> list = new ArrayList<>(BASE);
         if (SAME) list.add(MAY_BE_SAME);

@@ -28,7 +28,7 @@ public class TestLinkNatureAlgebra {
             COULD_BE_ELEMENT_OF, COULD_CONTAIN_AS_MEMBER, IS_ELEMENT_OF, CONTAINS_AS_MEMBER,
             IS_DECORATED_WITH, CONTAINS_DECORATION,
             ID, IS_ASSIGNED_FROM, IS_ASSIGNED_TO);
-    // '≗' exists under MONOTABLE=raise only
+    // '≡?' exists under MONOTABLE=raise only
     private final List<LinkNature> all = SAME
             ? java.util.stream.Stream.concat(base.stream(), java.util.stream.Stream.of(MAY_BE_SAME)).toList() : base;
 

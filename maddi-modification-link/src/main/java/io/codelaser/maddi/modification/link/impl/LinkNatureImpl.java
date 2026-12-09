@@ -92,12 +92,12 @@ public class LinkNatureImpl implements LinkNature {
     public static final LinkNature IS_ASSIGNED_FROM = new LinkNatureImpl("←", 18, IDENTICAL_TO_SCORE);
     public static final LinkNature IS_ASSIGNED_TO = new LinkNatureImpl("→", 19, IDENTICAL_TO_SCORE);
     /*
-     MONOTABLE=raise,same (notes section 28): 'a ← m → b' gives 'a ≗ b', the two may hold the same object, where the
-     written table gives 'a ≡ b'. '≗' is its own reverse, is implied by '←' and '→', and does not compose with
-     itself: 'a ≗ m ≗ b' says nothing of a and b, as 'a → m ← b' says nothing. '≡' is the unit of composition.
+     MONOTABLE=raise,same (notes section 28): 'a ← m → b' gives 'a ≡? b', the two may hold the same object, where the
+     written table gives 'a ≡ b'. '≡?' is its own reverse, is implied by '←' and '→', and does not compose with
+     itself: 'a ≡? m ≡? b' says nothing of a and b, as 'a → m ← b' says nothing. '≡' is the unit of composition.
      Never made without the gate.
      */
-    public static final LinkNature MAY_BE_SAME = new LinkNatureImpl("≗", 20, IDENTICAL_TO_SCORE);
+    public static final LinkNature MAY_BE_SAME = new LinkNatureImpl("≡?", 20, IDENTICAL_TO_SCORE);
     private static final int N = (SAME ? MAY_BE_SAME : IS_ASSIGNED_TO).rank() + 1;
 
 
@@ -325,7 +325,7 @@ public class LinkNatureImpl implements LinkNature {
     /**
      * COMBOLABELS: every nature the label says, its members and all they imply, strongest first. A filter that
      * refuses a member must still be asked about what that member implies: '←' refused between a variable and its
-     * own field path leaves the '≗' it implies.
+     * own field path leaves the '≡?' it implies.
      */
     public static List<LinkNature> implied(LinkNature ln) {
         LinkNatureImpl l = (LinkNatureImpl) ln;
@@ -473,7 +473,7 @@ public class LinkNatureImpl implements LinkNature {
             }
             return ofSet(set);
         }
-        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≗ . ≗': alternatives, nothing
+        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≡? . ≡?': alternatives, nothing
         if (this == EMPTY) return other;
         if (other == EMPTY) return this;
         if (this == NONE || other == NONE) return NONE;
@@ -494,7 +494,7 @@ public class LinkNatureImpl implements LinkNature {
     }
 
     private LinkNature computeCombine(LinkNature other) {
-        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≗ . ≗': alternatives, nothing
+        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≡? . ≡?': alternatives, nothing
         if (this == EMPTY) return other;
         if (other == EMPTY) return this;
         if (this == NONE || other == NONE) return NONE;
@@ -519,7 +519,7 @@ public class LinkNatureImpl implements LinkNature {
 
         if (this == MAY_BE_SAME || other == MAY_BE_SAME) {
             if (!SAME) return NONE;
-            // '≗ . →' and '← . ≗' stay '≗'; against the flow, and with itself, nothing
+            // '≡? . →' and '← . ≡?' stay '≡?'; against the flow, and with itself, nothing
             if (this == MAY_BE_SAME && other == IS_ASSIGNED_TO || this == IS_ASSIGNED_FROM && other == MAY_BE_SAME) {
                 return MAY_BE_SAME;
             }
