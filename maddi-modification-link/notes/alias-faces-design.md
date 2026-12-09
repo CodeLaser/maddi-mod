@@ -1397,3 +1397,35 @@ lines, so its count is of what it reached. The smallest methods that differ and 
 `ContentRetriever.addListener`, `DefaultAiServiceListenerRegistrar.register` and `unregister`,
 `ChatRequest.Builder.build`, `GuardrailResult.Failure.asString`; not looked at. Why the reversed order is so
 much slower is not known either.
+
+**langchain4j, counted again.** The run with the links reversed stops at its time limit and never reaches the
+later iterations of the analyzer; the count above took every closure the usual run has in those iterations only
+for a difference (`GuardrailResult.Failure.asString` is the same in both orders wherever both got). Counted as
+the statements where the other run has a closure the usual run never has:
+
+| against one run in the usual order | statements | methods |
+|---|---|---|
+| a second run in the usual order | 22 | 4 |
+| mirrors reversed | 51 | 11 |
+| links reversed | 198 | 73 |
+| links reversed, both with `GROUPSFIRST=batch` | 155 | 63 |
+
+Two causes found.
+
+- *The work ceiling.* About 45 of the 73 are `JsonSchemaElementJsonUtils` (`toMap` and `fromMap`, recursive, at
+  the ceiling in both orders), `ToolSpecificationJsonUtils`, their callers and tests. A method cut off returns
+  what it had, and that follows the order. `ToolSpecificationJsonUtils.fromJson(String)`: 299K work, 84 vertices
+  and 1,312 pairs in the usual order; at the ceiling with 165 vertices and 13,166 pairs reversed, first
+  different at its call of `fromMap`. One such attempt takes three minutes for 10M of counted work: work there
+  is not counted. This is why the reversed run does not end.
+- *Two group-forming assignments to one variable in one batch.* `ContentRetriever.addListeners`:
+  `return.listeners` is assigned from the new object's field and from the group it is written through. The first
+  joins, the second is a reassignment (the variable is a recipient elsewhere by then), leaves the group and joins
+  again, and the leaving takes `return ← oc` out of the raw edges. Which is second is the order. Deciding once
+  per batch (`GROUPSFIRST=batch`, which changed nothing on the link suite and was to be removed) takes the ten
+  methods of that package off the list. In the usual order it changes 43 statements in 10 methods, against 22 in
+  4 between two runs.
+
+Left outside the ceiling's methods, not looked at: `DefaultChatRequestParameters.Builder.overrideWith` (12
+statements), `ExceptionMapper.DefaultExceptionMapper.mapHttpStatusCode` (10),
+`JsonSchemaElementUtils.polymorphicSchemaFrom` (11).
