@@ -1078,20 +1078,31 @@ answers differently; that is part of the 86 expectations. They are to be gone th
 
 ## 34. The cheap rename against the exact one, rename by rename (`INCRTRACE`)
 
-At every rename that finds the closure up to date, both are computed and compared; the exact one stays. Link
-suite under the gates: 1,004 renames compared, 985 the same, 19 different. In the 19 the two closures hold the
-same pairs, and 57 pairs carry another label (for 2 of the 19 the trace printed no pair; not looked into).
-Four shapes:
+At every rename that finds the closure up to date, both are computed and compared, by vertex; the exact one
+stays. (A first version compared by printed name and counted 19: two vertices that print alike made 8 of them,
+see below.) Link suite under the gates: 1,004 renames compared, 993 the same, 11 different. In the 11 the two
+closures hold the same pairs; some carry another label. Two shapes:
 
-| renames | what is renamed | cheap | exact |
-|---|---|---|---|
-| 4 | a return variable into the shared variable it is `←∈` of (`TestChainedReassignment`) | `→∈∋?~≈` | `→≈` |
-| 7 | a variable and its 14 fields (`jobs`), with `≺`/`≻` between the members | `≻≺≈` | `≻≈≤` |
-| 4 | one variable, no raw edge between it and its new name (`$__sv_id`) | `→` | `≺` |
-| 4 | 2 or 3 members with `≺`/`≻` or `≤`/`≥` between them | `∈`, `⊇` | `∈?`, `~` |
+| renames | what is renamed | cheap | exact | raw edge of the pair |
+|---|---|---|---|---|
+| 4 | a return variable into the shared variable it is `←∈` of (`TestChainedReassignment`) | `→∈∋?~≈` | `→≈` | `→` |
+| 7 | `$__sv_best` and its fields into `$__sv_jobs` (`TestBranchReadsEvaluationStage`) | `≻≺≈` | `≻≈≤` | `≻` |
 
 The first is traced: before the rename `$__sv_return` reached `$__sv_valueSelector` through the return variable
-and took the `∈` of the edge between the two; that edge is a loop after the rename and is gone. The second and
-the fourth look alike, a definite label kept where the renamed edges give the "may" one. The third has no edge
-between the two names and a label that is not the stronger of the two; it does not fit that cause and is not
-traced.
+and took the `∈` of the edge between the two. After the rename that edge would go from the shared variable to
+itself, and it is dropped. The second has the same look (a `≺` that the pair held through the renamed vertex,
+where the renamed edges give `≤`), and is not traced.
+
+**Which of the two is right.** The fact the exact closure drops was true before the collapse: the returned
+object may be an element of the selector's content. The closure without the collapse (`NOSV`) has it. So "the
+fixpoint of the renamed raw edges" loses what the edge between a member and its group said beyond the
+assignment, and the cheap rename, which keeps the old pairs, is the nearer of the two to the closure without
+the collapse, which decision 10 takes as the reference. A way to have both, not built: keep that edge as an
+edge from the shared variable to itself, with what it says beyond `←`/`→`. Then every path before the rename is
+a path after it, the kept pairs are in the fixpoint, and the cheap rename is the exact one.
+
+**Vertices that print alike**, reported by the same trace, 12 names in the suite: the key and the value of a
+`ConcurrentMap`'s entry container, both `this.jobs.§<$$>.§$` (types `Object` and `Job<S>`, fields of owner
+`ConcurrentMap.§KV`; the second has no `~2`); indexed variables such as `$__sv_return shiftRight[i-1]` (3
+vertices), `$__rv30[i-1]`, `skillIds[i+1]`; slices `§tts[-1]`, `§tts[-2]`, `§$a$ss[-1]` (up to 8 vertices);
+`items`; a parameter `e`. They are distinct vertices, the engine keeps them apart; the names do not.
