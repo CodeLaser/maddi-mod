@@ -1228,3 +1228,33 @@ fixpoint in four runs, no statement of 15,188 and 15,199 differing between edge 
 loops of the closure, the rename that keeps the closure and the join that saturates at once are the default.
 Gates to go back: `NOSELFEDGES`, `SELFEDGES=raw`, `EXACTRENAME`, `DEFERJOIN`. Without `COMBOLABELS` nothing
 changes.
+
+## 37. The groups of shared variables and the order of a statement's edges (2026-12-09)
+
+With the collapse on and the defaults of decision 20, statements whose closure differs from the usual order's
+(link suite, 16,003 statements compared; no pair off the fixpoint in any order):
+
+| | the statement's links reversed | the mirrors of a round reversed |
+|---|---|---|
+| as it is | 91 in 39 methods, 54 with another number of vertices | 23 in 5, 6 |
+| a group written by its members (`SVCANONDIGEST`) | 84 in 36 | 15 in 5 |
+| and the group-forming assignments first (`GROUPSFIRST`) | 32 in 13, 18 | 15 in 5, 6 |
+
+**The name** of a group is that of the first assignment to arrive, and of two groups that merge the one on the
+assigned side stays. It accounts for 7 and 8 statements.
+
+**The spelling of an endpoint.** `find` of `TestRecursiveResult`, `return n.first == null ? null : find(n.first)`.
+In the usual order `$__rv3 ← n.first` arrives first and puts `n.first` in a group; `return ← n.first` is then
+written against that group. Reversed, `return ← n.first` arrives while `n.first` is in no group and is written
+against `$__sv_return find.first` (n is a member of the return's group); the group of `n.first` forms after it,
+the earlier vertex stays, its field is mirrored onto the return variable, and that mirror makes a group
+`$__sv_first` the usual order does not have (`SVTRACE=<method>` prints what each assignment does to the groups).
+An endpoint is spelled by the groups there are when its link arrives, and a group that forms later does not
+spell again all that came before.
+
+`GROUPSFIRST` (experiment, commit `c72b19d0d`): a statement's assignments that can make or join a group enter
+before its other links, each part in its own order. The tests that fail are then the same in the three orders
+(90). In the usual order it changes 148 statement digests and three expectations
+(`TestFieldOfElementOfLocalArray`, `TestPrimaryOfElementOfCallResult`, one of `TestLanguageConstructs` for
+another); not looked at. The mirrors are not touched by it, and neither is the order among the group-forming
+assignments themselves.
