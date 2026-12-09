@@ -1080,7 +1080,8 @@ answers differently; that is part of the 86 expectations. They are to be gone th
 
 At every rename that finds the closure up to date, both are computed and compared; the exact one stays. Link
 suite under the gates: 1,004 renames compared, 985 the same, 19 different. In the 19 the two closures hold the
-same pairs, and 63 pairs carry another label. Four shapes:
+same pairs, and 57 pairs carry another label (for 2 of the 19 the trace printed no pair; not looked into).
+Four shapes:
 
 | renames | what is renamed | cheap | exact |
 |---|---|---|---|
