@@ -1129,3 +1129,26 @@ Link suite under the gates, commit `a6a8f9be8`, with and without the loops: the 
 no pair off the fixpoint either way, 57 of 30,174 statement digests differ (the labels the loops add). The
 comparison at every rename, loops on: 1,004 renames, the cheap closure equal to the exact one in all of them
 (11 different without the loops, section 34).
+
+**The corpora** (`INCRTRACE=brief`, one line per rename that differs). Renames where the cheap closure is not the
+exact one; in every pair that differs the cheap closure says more, never the exact one:
+
+| corpus | renames compared | no loops | loops of the raw edges | loops of the closure |
+|---|---|---|---|---|
+| link suite | 1,004 | 11 | 0 | |
+| langchain4j, collections | 34,300 | 33 | 7 | 0 |
+| fernflower | 64,600 | 178 | 71 | 0 |
+| timefold, stopped at 50 minutes | 152,550 | 79 | | |
+| Guava | 373,393 | 596 | | |
+
+What the raw edge's loop leaves, 7 and 71, is one shape, `←⊇⊆` against `←⊆`. Traced on langchain4j's
+`replaceLast`: the return variable's `§es` collapses into its shared variable's; the raw edge between the two is
+an assignment and leaves no loop; the closure had `⊇⊆` between them, derived through a third vertex
+(`$__sv_result.§es`, assigned to the one and a subset of the other). After the rename that pair is from the
+vertex to itself, and the engine holds no such pair. `SELFEDGES=closure` (commit `24b972c16`) puts on the loop
+what the closure holds between two that become one, when the closure is up to date at the rename: no rename
+differs on langchain4j and fernflower.
+
+It is not the same kind of loop. The raw edge's loop is a function of the raw edges. The closure's loop is what
+was derived by the time of the rename: an edge that arrives after the collapse and would have strengthened the
+pair between the two does not reach it.
