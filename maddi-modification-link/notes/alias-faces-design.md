@@ -1171,3 +1171,14 @@ langchain4j:
 One verdict line differs between the two; 36 and 37 from today's engine. The rename is no longer the cost. What
 is left is the recomputation after a join (deferring it, section 32, made it a recomputation from nothing where
 it was a saturation of the two closures' union, 97M) and the removal.
+
+**The join** (`EAGERJOIN`, commits `444d9a236`, then the one after). Saturating the whole union at once cost what
+the deferred recomputation did, 167M against 172M. Both sides of a join are closed, so only a pair this side
+gets or sees raised can compose into anything new: saturating from those alone costs 44M for 6,089 joins. The
+link suite's digests and langchain4j's verdict lines are identical to the deferred join's, no pair off the
+fixpoint.
+
+langchain4j, exact steps with loops, keeping rename and this join: 305M (578M with the exact rename): removals
+100M, renames 84M, recomputations after a weakening 77M, joins 44M. Link work of the methods that finish 192M
+(360M; today's engine 93M). The wall time has not followed, some 230 to 250 s against 91 s, measured with
+another job on the machine; where it goes is not known and is the next thing to measure, alone on the machine.
