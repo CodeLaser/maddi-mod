@@ -415,7 +415,12 @@ public class TestShadowCloneBench extends CommonTest {
         //     b's modification (Formatter.format's Object... is @Modified) to arr. The immutable-element cut
         //     (WriteLinksAndModification.canBeModified, gate NOIMMUTABLEELEMENTCUT) closes exactly those
         //     three: 143 -> 140, A/B on the Mac at the same commit, nothing else moves (divergences identical).
-        Assertions.assertEquals(140, totalRev,
+        //   2026-12-09, the cut on every fixpoint link (maddi-mod 796ec98e8, csharp TestDemoGoNoGo.parityWithJava):
+        //     140 -> 138, divergences unchanged (13 + 23; propagated 30, seed 6). Closed: Map_Foreach
+        //     .forEachUsingEntrySet(Map,BiConsumer):0:map and .jdk_version(Map,BiConsumer):0:map, a Map<String,
+        //     String> whose entry's key and value go to action.accept: a link other than '∋' carried the Strings'
+        //     modification to map (the reachability pass already cut it).
+        Assertions.assertEquals(138, totalRev,
                 "reverse divergences are expected since design A (110695ece) retired the "
                 + "walkable-summary seed channel; re-baseline deliberately, and reclassify");
         // Re-baselined 2026-09-22 for the RECEIVER-DISCLAIMER rule (@IgnoreModifications on a parameter now
