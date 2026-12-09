@@ -347,6 +347,21 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
         return result;
     }
 
+    // gate NOIDENTITYVALUELINKS: every link of the return value must point to the parameter (the old rule, A/B)
+    private static final boolean NO_IDENTITY_VALUE_LINKS = System.getenv("NOIDENTITYVALUELINKS") != null;
+
+    /*
+     Only a value link (≡, ←) says which object the method returns; a second one to something else is a second value
+     ('c ? p : other'). Any other link of the return value (∩, ∈, ≺, ...) describes that object, which is the parameter
+     when the method returns it: 'may share content with this.f' is then a fact about the parameter and does not
+     contradict @Identity. As doFluentAnalysis does for 'this'. A return of something unlinked is everyReturnYields's
+     to reject. TestIdentityThroughTryData (Tom Tourwe, maddi-mod#211): jfocus's TryData gave the return value
+     'rv ∩ this.mapEnrichmentContext' beside 'rv ← 0:solverModel'.
+     */
+    private static boolean isValueLink(Link link) {
+        return NO_IDENTITY_VALUE_LINKS || link.linkNature().isIdenticalTo() || link.linkNature().isAssignedFrom();
+    }
+
     private void doIdentityAnalysis(MethodInfo methodInfo, MethodLinkedVariables mlv) {
         boolean identity;
         if (methodInfo.hasReturnValue()
@@ -362,7 +377,9 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
             identity = mlv.ofReturnValue().stream().anyMatch(link -> link.from().equals(primaryFrom)
                                                                      && link.linkNature().isIdenticalToOrAssignedFromTo()
                                                                      && link.to().equals(p0))
-                       && mlv.ofReturnValue().stream().allMatch(link -> !link.from().equals(primaryFrom) || link.to().equals(p0))
+                       && mlv.ofReturnValue().stream().allMatch(link -> !link.from().equals(primaryFrom)
+                                                                        || !isValueLink(link)
+                                                                        || link.to().equals(p0))
                        && everyReturnYields(methodInfo, v -> v.equals(p0));
         } else {
             identity = false;

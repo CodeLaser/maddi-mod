@@ -52,8 +52,10 @@ import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
  * as written; 'x = enricher.enrich(m)' is read as 'x = m' on one side and as a call result on the other, the
  * standardized forms differ, and the near-clone check refuses.
  * <p>
- * Proposed: a "may share content" (∩) link does not contradict "returns the parameter"; the rule's other condition,
- * every return statement yields the parameter, still rejects a method returning something else on some path.
+ * The fix: only the value links of the return value (≡, ←) must point to the parameter; a "may share content" (∩)
+ * link, or any other, describes the returned object and does not contradict "returns the parameter". The rule's
+ * other condition, every return statement yields the parameter, still rejects a method returning something else on
+ * some path (TypeModIndyAnalyzerImpl.isValueLink, gate NOIDENTITYVALUELINKS; TestIdentityValueLinks).
  */
 public class TestIdentityThroughTryData extends CommonTest {
 
