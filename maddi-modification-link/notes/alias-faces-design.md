@@ -1197,3 +1197,28 @@ another job on the machine; where it goes is not known and is the next thing to 
 The closed-core class has no rename that differs, with or without loops, against the expectation that its
 parent-pointer cycles would show the most. 113 link computations there stop at the work ceiling and are compared
 up to that point; a rename that finds a recomputation pending is not compared, in any corpus.
+
+## 36. Where the time goes under the gates (2026-12-09)
+
+**The closed-core class with its callees** (`ALIASFIELDSONDEMAND` in every arm; the work of the link
+computations that finish, and the part of it charged by the extraction of links):
+
+| | time | computations at the ceiling | work | extraction |
+|---|---|---|---|---|
+| today's engine | 138 s | 35 | 317M | 162M, 51% |
+| the gates, exact rename | 198 s | 56 | 863M | 334M, 39% |
+| the gates, keeping rename and join | 191 s | 44 | 825M | 451M, 55% |
+
+For the largest computations the extraction is 72 to 79% of the work in all three. On this class the exact steps
+were never the main cost; the extraction is, and it grows with what the closure holds.
+
+**langchain4j**: 93M of work, 26M of it extraction, today; 192M and 66M with the gates, keeping rename and join.
+The work halved against the exact rename (358M) and the time did not move, 249 s against 242 s. A profile of
+that run: 82% of the samples in the engine (adding an edge 39.5%, renames 17.5%, the overlap classes 9.7%, joins
+8.0%, removals 5.1%), and by the method executing, 40% in the arithmetic of combination labels: `reduce` 12.4%,
+`ofSet` 8.5%, `combine` 7.4%, `split` 4.3%, `restrict` 3.5%, `implied` 2.7%.
+
+**The arithmetic kept** (commit `2a6b8b7ca`): one label object per set of ranks, found in an array without
+reducing the set again; a label's members, what it implies, and its composition with another label, computed
+once. Nothing a label means changes: the link suite's 30,174 digests and langchain4j's verdict lines are
+identical. langchain4j 249 s → 155 s (today's engine 94 s); the link suite under the strict check 274 s → 228 s.
