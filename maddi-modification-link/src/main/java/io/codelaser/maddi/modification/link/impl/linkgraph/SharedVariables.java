@@ -222,9 +222,19 @@ public class SharedVariables {
      that type ('§<$$>' or '§s<$$>'). Which member must not follow the order of arrival: the type that comes first
      in one fixed order of types.
      */
-    private static int typeOrder(io.codelaser.maddi.cst.api.type.ParameterizedType a,
-                                 io.codelaser.maddi.cst.api.type.ParameterizedType b) {
+    private int typeOrder(io.codelaser.maddi.cst.api.type.ParameterizedType a,
+                          io.codelaser.maddi.cst.api.type.ParameterizedType b) {
         if (a == null || b == null) return a == b ? 0 : a == null ? 1 : -1;
+        if (a.equals(b)) return 0;
+        // the more specific of the two first ('II' before 'Object' for 'ii = (II) o'): the object is at least that
+        boolean aTakesB, bTakesA;
+        try {
+            aTakesB = a.isAssignableFrom(runtime, b);
+            bTakesA = b.isAssignableFrom(runtime, a);
+        } catch (RuntimeException e) {
+            aTakesB = bTakesA = false;
+        }
+        if (aTakesB != bTakesA) return aTakesB ? 1 : -1;
         return a.detailedString().compareTo(b.detailedString());
     }
 
