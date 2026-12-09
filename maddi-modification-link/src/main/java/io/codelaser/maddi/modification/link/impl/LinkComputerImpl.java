@@ -89,6 +89,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
     }
 
+    private static final boolean SELF_EDGES = Gate.isSet("SELFEDGES");
     public static final PropertyImpl VARIABLES_LINKED_TO_OBJECT = new PropertyImpl("variablesLinkedToObject",
             ValueImpl.VariableBooleanMapImpl.EMPTY);
 
@@ -712,6 +713,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     + " steps " + IncrementalFixpointEngine.REACH_STEPS + " ms "
                     + IncrementalFixpointEngine.REACH_NANOS.get() / 1_000_000)));
         }
+        if (Gate.isSet("EXACTSTAT")) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> IncrementalFixpointEngine.EXACT_STATS.forEach((k, a) ->
+                    System.out.println("EXACTSTAT\t" + k + "\tcalls " + a[0] + "\tms " + a[1] / 1_000_000 + "\twork "
+                                       + a[2] + "\tfacts before " + a[3]))));
+        }
         if (Gate.isSet("PATHCHECK")) {
             IncrementalFixpointEngine.PATH_CONTEXT = () -> {
                 MethodInfo m = currentMethod();
@@ -1063,6 +1069,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             // CodeLaser/maddi-mod#92: '∩' is not derived and stored, but computed once per statement from the rest of
             // the closure (IncrementalFixpointEngine.refreshImplicit)
             if (LinkNatureImpl.COMBO_LABELS) engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::implied, LinkNatureImpl::outward);
+            if (LinkNatureImpl.COMBO_LABELS && SELF_EDGES) engine.setLoopLabel(LinkNatureImpl::loop, "closure".equals(Gate.get("SELFEDGES")));
             if (options.objectGraphLinks()) {
                 // the same filters as acceptComposite: a constant marker is never the middle of a composition, and
                 // under nullConstantReturns a null constant is an endpoint only of an assignment
@@ -2173,7 +2180,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
 
         private void addVL2O(Links links, Graph expandWith, Map<Variable, Boolean> variablesLinkedToObject) {
             for (Link link : links) {
-                if (!link.linkNature().isIdenticalTo()) {
+                // '≡?' as '≡': the co-recipient's alias stays out (decision 15)
+                if (!link.linkNature().isIdenticalTo() && link.linkNature() != LinkNatureImpl.MAY_BE_SAME) {
                     if (VL2O_TIER) {
                         // isIdenticalToOrAssignedFromTo minus ≡ (already excluded above) = the ← → tier
                         boolean assignmentTier = link.linkNature().isIdenticalToOrAssignedFromTo();

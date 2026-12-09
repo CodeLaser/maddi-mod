@@ -92,12 +92,12 @@ public class LinkNatureImpl implements LinkNature {
     public static final LinkNature IS_ASSIGNED_FROM = new LinkNatureImpl("←", 18, IDENTICAL_TO_SCORE);
     public static final LinkNature IS_ASSIGNED_TO = new LinkNatureImpl("→", 19, IDENTICAL_TO_SCORE);
     /*
-     MONOTABLE=raise,same (notes section 28): 'a ← m → b' gives 'a ≗ b', the two may hold the same object, where the
-     written table gives 'a ≡ b'. '≗' is its own reverse, is implied by '←' and '→', and does not compose with
-     itself: 'a ≗ m ≗ b' says nothing of a and b, as 'a → m ← b' says nothing. '≡' is the unit of composition.
+     MONOTABLE=raise,same (notes section 28): 'a ← m → b' gives 'a ≡? b', the two may hold the same object, where the
+     written table gives 'a ≡ b'. '≡?' is its own reverse, is implied by '←' and '→', and does not compose with
+     itself: 'a ≡? m ≡? b' says nothing of a and b, as 'a → m ← b' says nothing. '≡' is the unit of composition.
      Never made without the gate.
      */
-    public static final LinkNature MAY_BE_SAME = new LinkNatureImpl("≗", 20, IDENTICAL_TO_SCORE);
+    public static final LinkNature MAY_BE_SAME = new LinkNatureImpl("≡?", 20, IDENTICAL_TO_SCORE);
     private static final int N = (SAME ? MAY_BE_SAME : IS_ASSIGNED_TO).rank() + 1;
 
 
@@ -285,7 +285,18 @@ public class LinkNatureImpl implements LinkNature {
         return COMBOS.values();
     }
 
+    // the label of a set of ranks, reduced or not: one object per reduced set, found without reducing again
+    private static final LinkNature[] BY_SET = new LinkNature[1 << N];
+
     private static LinkNature ofSet(int set) {
+        LinkNature known = BY_SET[set];
+        if (known != null) return known;
+        LinkNature made = makeOfSet(set);
+        BY_SET[set] = made; // a race writes the same object
+        return made;
+    }
+
+    private static LinkNature makeOfSet(int set) {
         int reduced = reduce(set);
         if (reduced == 0) return NONE;
         if (Integer.bitCount(reduced) == 1) return BY_RANK[Integer.numberOfTrailingZeros(reduced)];
@@ -309,32 +320,57 @@ public class LinkNatureImpl implements LinkNature {
         int sa = ((LinkNatureImpl) a).set();
         int sb = ((LinkNatureImpl) b).set();
         if (sa < 0 || sb < 0) return a.best(b);
-        int reduced = reduce(sa | sb);
-        return reduced == sa ? a : reduced == sb ? b : ofSet(reduced);
+        if ((sa | sb) == sa) return a;
+        if ((sa | sb) == sb) return b;
+        LinkNature joined = ofSet(sa | sb);
+        // the same object as before the cache: 'a' or 'b' when it is the join
+        return joined.equals(a) ? a : joined.equals(b) ? b : joined;
+    }
+
+    /**
+     * SELFEDGES: what a raw edge between two variables that become one still says: its members without the
+     * assignment ('≡', '←', '→', '≡?') and without the overlap, which a variable has with itself. Null when nothing.
+     */
+    public static LinkNature loop(LinkNature ln) {
+        int set = ((LinkNatureImpl) ln).set();
+        if (set < 0) return null;
+        set &= ~(1 << IDENTICAL_TO_RANK | 1 << IS_ASSIGNED_FROM.rank() | 1 << IS_ASSIGNED_TO.rank()
+                 | 1 << MAY_BE_SAME.rank() | 1 << OBJECT_GRAPH_OVERLAPS.rank());
+        return set == 0 ? null : ofSet(set);
     }
 
     /** COMBOLABELS: the members of a combination, strongest first; the nature itself when it is not one. */
     public static List<LinkNature> split(LinkNature ln) {
-        int m = ((LinkNatureImpl) ln).members;
-        if (m == 0) return List.of(ln);
+        LinkNatureImpl l = (LinkNatureImpl) ln;
+        List<LinkNature> known = l.splitList;
+        if (known != null) return known;
+        int m = l.members;
         List<LinkNature> list = new ArrayList<>();
-        for (int r = N - 1; r >= FIRST; r--) if ((m & 1 << r) != 0) list.add(BY_RANK[r]);
-        return list;
+        if (m == 0) list.add(ln);
+        else for (int r = N - 1; r >= FIRST; r--) if ((m & 1 << r) != 0) list.add(BY_RANK[r]);
+        return l.splitList = List.copyOf(list);
     }
+
+    // computed once per label: its members, what it implies, and its composition with another label of ranks
+    private volatile List<LinkNature> splitList;
+    private volatile List<LinkNature> impliedList;
+    private volatile java.util.concurrent.ConcurrentHashMap<LinkNature, LinkNature> combined;
 
     /**
      * COMBOLABELS: every nature the label says, its members and all they imply, strongest first. A filter that
      * refuses a member must still be asked about what that member implies: '←' refused between a variable and its
-     * own field path leaves the '≗' it implies.
+     * own field path leaves the '≡?' it implies.
      */
     public static List<LinkNature> implied(LinkNature ln) {
         LinkNatureImpl l = (LinkNatureImpl) ln;
-        if (l.members == 0 && (l.rank < FIRST || !l.pass.isEmpty())) return List.of(ln);
+        List<LinkNature> known = l.impliedList;
+        if (known != null) return known;
+        if (l.members == 0 && (l.rank < FIRST || !l.pass.isEmpty())) return l.impliedList = List.of(ln);
         int all = 0;
         for (LinkNature m : split(ln)) all |= DOWN[m.rank()];
         List<LinkNature> list = new ArrayList<>();
         for (int r = N - 1; r >= FIRST; r--) if ((all & 1 << r) != 0) list.add(BY_RANK[r]);
-        return list;
+        return l.impliedList = List.copyOf(list);
     }
 
     /** COMBOLABELS: what a reader outside the engine sees, the member of highest rank. */
@@ -344,6 +380,7 @@ public class LinkNatureImpl implements LinkNature {
 
     @Override
     public boolean equals(Object object) {
+        if (this == object) return true;
         if (!(object instanceof LinkNatureImpl that)) return false;
         return rank == that.rank && Objects.equals(symbol, that.symbol) && Objects.equals(pass, that.pass);
     }
@@ -464,6 +501,14 @@ public class LinkNatureImpl implements LinkNature {
         if (members != 0 || ((LinkNatureImpl) other).members != 0) {
             if (other == EMPTY) return this;
             if (this == EMPTY) return other;
+            // a function of the two sets of ranks: kept per label, for another label that is such a set
+            boolean keep = set() > 0 && ((LinkNatureImpl) other).set() > 0;
+            if (keep) {
+                java.util.concurrent.ConcurrentHashMap<LinkNature, LinkNature> map = combined;
+                if (map == null) combined = map = new java.util.concurrent.ConcurrentHashMap<>();
+                LinkNature known = map.get(other);
+                if (known != null) return known;
+            }
             int set = 0;
             for (LinkNature a : split(this)) {
                 for (LinkNature b : split(other)) {
@@ -471,9 +516,11 @@ public class LinkNatureImpl implements LinkNature {
                     if (c > 0) set |= c;
                 }
             }
-            return ofSet(set);
+            LinkNature result = ofSet(set);
+            if (keep) combined.put(other, result);
+            return result;
         }
-        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≗ . ≗': alternatives, nothing
+        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≡? . ≡?': alternatives, nothing
         if (this == EMPTY) return other;
         if (other == EMPTY) return this;
         if (this == NONE || other == NONE) return NONE;
@@ -494,7 +541,7 @@ public class LinkNatureImpl implements LinkNature {
     }
 
     private LinkNature computeCombine(LinkNature other) {
-        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≗ . ≗': alternatives, nothing
+        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≡? . ≡?': alternatives, nothing
         if (this == EMPTY) return other;
         if (other == EMPTY) return this;
         if (this == NONE || other == NONE) return NONE;
@@ -519,7 +566,7 @@ public class LinkNatureImpl implements LinkNature {
 
         if (this == MAY_BE_SAME || other == MAY_BE_SAME) {
             if (!SAME) return NONE;
-            // '≗ . →' and '← . ≗' stay '≗'; against the flow, and with itself, nothing
+            // '≡? . →' and '← . ≡?' stay '≡?'; against the flow, and with itself, nothing
             if (this == MAY_BE_SAME && other == IS_ASSIGNED_TO || this == IS_ASSIGNED_FROM && other == MAY_BE_SAME) {
                 return MAY_BE_SAME;
             }

@@ -965,9 +965,15 @@ on an expected value with the collapse, 155 without). Order: mirrors 0 of 15,219
 all in `TestAdapterChainGrowth`, where 7 methods are abandoned at the ceiling and left out.
 
 The 6 are not the ceiling. Without the collapse that test stops on the duplicate-name check of
-`LinkGraph.compute`: two vertices print `return wrapList.delegate.delegate`, the inner `delegate` being the
-real field of `ArrayListAdapter` in one and of `RandomAccessListAdapter` in the other (two declarations, one
-name, kept apart by design in `CanonicalVirtuals.reowned`). Which method meets it first follows the order
+`LinkGraph.compute`: two vertices print `return wrapList.delegate.delegate`. (Corrected: not two declarations.)
+Both inner fields are one declaration, `ArrayListAdapter.delegate` of type `ArrayList<E>`, re-owned onto two
+owners: `java.util.ArrayList` in one variable and `java.util.List` in the other. A translation that changes a
+field reference's scope re-owns the field to the type of the scope expression
+(`VariableTranslationMap.translateVariableRecursively`), and the scope `…delegate`, one variable, is met as an
+expression of type `ArrayList<E>` in one translation and of type `List<E>` in another: the adapters' `delegate`
+fields have those types, and the scope's type is no part of what the scope variable is. A real field is one
+object per declaration and owner (`CanonicalVirtuals.reowned`), so the two are unequal and print alike. Which
+method meets it first follows the order
 (`wrapList` in the usual one, `ListAdapter.adapt` reversed), and the statements computed before differ in
 number. A method that throws is now an `A` line too. The name itself is the open point: the engine sorts its
 seeds and its successors by printed name, and the digest compares by it.
@@ -975,3 +981,244 @@ seeds and its successors by printed name, and the digest compares by it.
 Third run, commit `58c9b0600`: **the ratchets hold.** Table monotone; 0 pairs off the fixpoint in the four suite runs;
 order, links reversed 0 of 15,188 statements (260 not compared, 12 methods abandoned or throwing), mirrors
 reversed 0 of 15,199 (243 not compared, 10 methods).
+
+## 32. Where the exact steps spend their work
+
+`EXACTSTAT` counts the exact steps of the combination labels. langchain4j with the gates, 208 s against 97 s
+without (commit `c9ac3c125`; the first printing of this table had the labels of rename and removal exchanged,
+corrected here):
+
+| step | calls | work | share |
+|---|---|---|---|
+| rename, a collapse into a shared variable | 35,278 | 783M | 80% |
+| join of alternatives | 5,584 | 97M | 10% |
+| removal of vertices | 2,671 | 64M | 6% |
+| recompute after a weakening | 1,186 | 35M | 4% |
+
+On the exchanged labels the removal was rewritten first (what went through a removed vertex becomes raw edges,
+no recomputation; gate `THROUGHREMOVE`). It gained nothing, 249 s, and left 4 pairs of
+`TestAdapterChainGrowth` off the fixpoint of their raw edges with the collapse on, not traced: it is off, and
+the removal is the recomputation again. The rename is what is to be made incremental.
+
+**Deferred** (commits `86336a9bc`, `b823bf350`; on with `COMBOLABELS`, gate `EAGEREXACT` for the old behaviour).
+After a rename, a weakening or a join the closure is marked stale and recomputed when it is next read, or
+changed by anything other than one of those three or a new raw edge. The link suite's 30,174 statement
+digests are byte-identical to the eager ones, `PATHCHECK=strict` finds no pair off the fixpoint, the same 86
+expectations differ. langchain4j:
+
+| | recomputations | work | methods at the ceiling |
+|---|---|---|---|
+| eager | 41,938 + 2,677 removals | 910M + 64M | 9 |
+| rename deferred | 13,028 renames, the rest as before | 307M for the renames | 2 |
+| rename, weakening and join deferred | 20,082 + 2,881 removals | 519M + 86M | 2 |
+
+Two thirds of the renames come in runs that one recomputation serves. A weakening and a join are read at once:
+deferring them saves nothing (20,082 is the 13,028 renames plus the joins and weakenings). The time does not
+drop, 268 s against 236 s, because 7 more methods now run to their end instead of stopping at the ceiling;
+the work of the methods that finished goes from 366M to 387M. 37 verdict lines differ from the eager run; that
+they all belong to the methods that now finish is expected, and not checked.
+
+**Three further attempts** on the recomputation after a rename, each measured on the suite's digests and on
+langchain4j:
+
+- *Keep the closure of the vertices that stay, and enter the renamed edges as new ones* (`INCRRENAME`, commit
+  `f5782412e`, removed in `0bf13de7e`). The renames cost 34M instead of some 300M, and it is not exact: a path
+  that went through a renamed vertex and through its new name loses the part between the two, and the pair
+  keeps a label the renamed raw edges no longer give. `PATHCHECK=strict` found 3 such pairs in
+  `TestChainedReassignment`, 78 digests differed. This is why a rename is no monotone step.
+- *Recompute only the vertices connected, by raw edges in either direction, to a renamed or weakened one*
+  (`0bf13de7e`, on; gate `WHOLEEXACT`). Exact: digests identical, no verdict line of langchain4j changes. Of
+  19,900 recomputations 5,800 cover a part only, and the work goes from 517M to 488M: most graphs are one
+  connected piece.
+- *All raw edges at once instead of statement by statement* (`REBUILDBATCH`, reverted in `d480d5185`): more work,
+  565M against 495M, and two methods of `TestSimpleSharedVariable` throw.
+
+**What the collapse is worth.** langchain4j with the gates and without the collapse (`NOSV`): 559 s, 21 methods
+at the ceiling, 2,240M link work in the methods that finish, 181 verdict lines away from today's engine;
+with the collapse 265 s, 2 methods, 354M; today's engine 92 s, none, 94M. The collapse is a speedup of a factor
+of 6 in work also when each rename is paid in full, so it is to come back (decision 10), and the cost that
+remains is the rename: some 300M of the 575M the exact steps take. An exact rename cheaper than a recomputation
+needs to know which pairs were derived through both a renamed vertex and its new name; the closure does not
+record that today.
+
+## 33. The rules of `≡?` (Bart, 2026-12-09)
+
+`a ≡? b`: a and b may hold the same object. It is what `a ← s`, `s → b` give. Written `≗` in sections 28 to 32;
+the symbol is `≡?` from here on, in analogy to `∋?`.
+
+- Decision 13, composition with an assignment: as section 28. `≡? . → = ≡?` and `← . ≡? = ≡?`; `→ . ≡?`,
+  `≡? . ←` and `≡? . ≡?` give nothing. The fallback, if it turns out to be the main avenue for efficiency: `≡?`
+  transitive and symmetric under every assignment, an equivalence that can be kept as classes, as the `§m`
+  groups are. It is coarser: `a = x; b = x; b = y; c = y` links a and c.
+- Decision 14, content: `≡?` passes content as an assignment does, weakened where it is definite
+  (`≡? . ≺ = ≤`, a field becomes "in the object graph").
+- Decision 15, the co-recipient rule of the shared variables (`NOSIBEQ`): it emits `≡?`, not `≡`. One meaning
+  for one situation.
+- Decision 16, modification: `≡?` carries it, as "may be modified".
+- Decision 17, fields: `≡?` is not mirrored onto fields. A question of precision, open to change later.
+- Decision 18: `≡?` between a variable and its own field path is refused, as `←` is.
+- Decision 19: the symbol.
+
+**Decision 15 built** (the co-recipient rule emits `≡?`). The link suite under the gates: the closures do not
+change, and are the same with the rule switched off (`NOSIBEQ`): 30,174 digests identical three ways. The rule
+only adds a link to the statement's view. Two more expectations differ, 88: `TestVariablesLinkedToObject`
+reads `ii2≡?ii` where it expected `ii2≡ii`; `TestVl2oAliases` passes again once the set of variables linked to
+a call's object leaves a `≡?` alias out as it leaves a `≡` alias out.
+
+**Decision 16 needs no rule.** An assignment `a ← s` is mirrored onto the modification faces as
+`a.§m ≡ s.§m` (`MakeGraph`), and those are kept as groups (`VirtualModificationIdenticals`). `≡?` only comes
+from two assignments out of one source, so both sides are in the source's group already, and stay in it when
+the source leaves; a reassigned variable leaves the group with its vertex. The expectation above shows it:
+`ii2.§m≡ii.§m` beside `ii2≡?ii`. Modification is therefore carried as definite, as an assignment always
+carried it, not as "may".
+
+**Open: the consumers.** Some thirty places in the link module and the analyzers ask a link whether it is `≡`,
+or `≡`, `←` or `→`. None of them knows `≡?`. Where the table now gives `≡?` and gave `≡` before, each of them
+answers differently; that is part of the 86 expectations. They are to be gone through one by one.
+
+## 34. The cheap rename against the exact one, rename by rename (`INCRTRACE`)
+
+At every rename that finds the closure up to date, both are computed and compared, by vertex; the exact one
+stays. (A first version compared by printed name and counted 19: two vertices that print alike made 8 of them,
+see below.) Link suite under the gates: 1,004 renames compared, 993 the same, 11 different. In the 11 the two
+closures hold the same pairs; some carry another label. Two shapes:
+
+| renames | what is renamed | cheap | exact | raw edge of the pair |
+|---|---|---|---|---|
+| 4 | a return variable into the shared variable it is `←∈` of (`TestChainedReassignment`) | `→∈∋?~≈` | `→≈` | `→` |
+| 7 | `$__sv_best` and its fields into `$__sv_jobs` (`TestBranchReadsEvaluationStage`) | `≻≺≈` | `≻≈≤` | `≻` |
+
+The first is traced: before the rename `$__sv_return` reached `$__sv_valueSelector` through the return variable
+and took the `∈` of the edge between the two. After the rename that edge would go from the shared variable to
+itself, and it is dropped. The second has the same look (a `≺` that the pair held through the renamed vertex,
+where the renamed edges give `≤`), and is not traced.
+
+**Which of the two is right.** The fact the exact closure drops was true before the collapse: the returned
+object may be an element of the selector's content. The closure without the collapse (`NOSV`) keeps the return variable and the edge, so it should hold
+it; that is not checked on this method. So "the
+fixpoint of the renamed raw edges" loses what the edge between a member and its group said beyond the
+assignment, and the cheap rename, which keeps the old pairs, is the nearer of the two to the closure without
+the collapse, which decision 10 takes as the reference. A way to have both, not built: keep that edge as an
+edge from the shared variable to itself, with what it says beyond `←`/`→`. Then every path before the rename is
+a path after it, the kept pairs are in the fixpoint, and the cheap rename is the exact one.
+
+**Vertices that print alike**, reported by the same trace, 12 names in the suite: the key and the value of a
+`ConcurrentMap`'s entry container, both `this.jobs.§<$$>.§$` (types `Object` and `Job<S>`, fields of owner
+`ConcurrentMap.§KV`; the second has no `~2`); indexed variables such as `$__sv_return shiftRight[i-1]` (3
+vertices), `$__rv30[i-1]`, `skillIds[i+1]`; slices `§tts[-1]`, `§tts[-2]`, `§$a$ss[-1]` (up to 8 vertices);
+`items`; a parameter `e`. They are distinct vertices, the engine keeps them apart; the names do not.
+
+## 35. Self-edges (gate `SELFEDGES`; Bart, 2026-12-09: "please start building the self-edges")
+
+When variables collapse into one, a raw edge between two of them would go from the shared variable to itself.
+It was dropped. It now stays as the vertex's *loop*: what the edge says without the assignment (`≡`, `←`, `→`,
+`≡?`) and without the overlap, joined over all such edges in both directions (`LinkNatureImpl.loop`). For
+`rv ←∈ sv` the loop of `sv` is `∈∋`: the selector's content may hold a selector.
+
+A loop is a raw edge that is no pair of the closure. A fact `x P v` gives `x (P . loop) v`, a fact `v P y` gives
+`v (loop . P) y`, under the filters of any composite and with the mirror, as often as the label still grows
+(`throughLoops`). Loops follow a rename, are joined when two alternatives are joined, are copied with the
+engine, and go with their vertex. The fixpoint check composes with them as well, so "the closure is the
+fixpoint of its raw edges" now reads "of its raw edges and loops".
+
+Why: every path before the rename is a path after it, so a rename loses nothing, and the pairs a rename keeps
+are in the fixpoint. The cheap rename (keep the closure of the vertices that stay, enter the renamed edges as
+new, pass the kept facts of a vertex that got a loop through it) is then to equal the exact one.
+
+Link suite under the gates, commit `a6a8f9be8`, with and without the loops: the same 87 expectations differ,
+no pair off the fixpoint either way, 57 of 30,174 statement digests differ (the labels the loops add). The
+comparison at every rename, loops on: 1,004 renames, the cheap closure equal to the exact one in all of them
+(11 different without the loops, section 34).
+
+**The corpora** (`INCRTRACE=brief`, one line per rename that differs). Renames where the cheap closure is not the
+exact one; in every pair that differs the cheap closure says more, never the exact one:
+
+| corpus | renames compared | no loops | loops of the raw edges | loops of the closure |
+|---|---|---|---|---|
+| link suite | 1,004 | 11 | 0 | |
+| langchain4j, collections | 34,300 | 33 | 7 | 0 |
+| fernflower | 64,600 | 178 | 71 | 0 |
+| timefold, stopped at 50 minutes | 152,550 | 79 | | |
+| Guava | 373,393 | 596 | | |
+
+What the raw edge's loop leaves, 7 and 71, is one shape, `←⊇⊆` against `←⊆`. Traced on langchain4j's
+`replaceLast`: the return variable's `§es` collapses into its shared variable's; the raw edge between the two is
+an assignment and leaves no loop; the closure had `⊇⊆` between them, derived through a third vertex
+(`$__sv_result.§es`, assigned to the one and a subset of the other). After the rename that pair is from the
+vertex to itself, and the engine holds no such pair. `SELFEDGES=closure` (commit `24b972c16`) puts on the loop
+what the closure holds between two that become one, when the closure is up to date at the rename: no rename
+differs on langchain4j and fernflower.
+
+It is not the same kind of loop. The raw edge's loop is a function of the raw edges. The closure's loop is what
+was derived by the time of the rename: an edge that arrives after the collapse and would have strengthened the
+pair between the two does not reach it.
+
+**The rename that keeps the closure** (`CHEAPRENAME` with `SELFEDGES=closure`, commit `d340b7145`). A pending
+recomputation is done first, so the closure is up to date at every rename and the loop of the closure always
+applies. Link suite, strict: no pair off the fixpoint, the same 87 expectations, 9 statement digests in 4 methods
+differ from the exact rename's; there most renames find the closure stale and take the raw edge's loop only.
+Guava with the loop of the closure: 4 of 373,994 renames differ, a `≡?` pair the exact closure does not have; not
+traced.
+
+langchain4j:
+
+| | time | methods at the ceiling | link work, finished methods | work of the exact steps |
+|---|---|---|---|---|
+| today's engine | 91 s | 0 | 93M | |
+| exact rename, loops | 241 s | 2 | 360M | 578M: 492M recomputations, 86M removals |
+| keeping rename, loops | 227 s | 1 | 246M | 372M: 65M for 39,372 renames, 216M recomputations after a join or a weakening, 91M removals |
+
+One verdict line differs between the two; 36 and 37 from today's engine. The rename is no longer the cost. What
+is left is the recomputation after a join (deferring it, section 32, made it a recomputation from nothing where
+it was a saturation of the two closures' union, 97M) and the removal.
+
+**The join** (`EAGERJOIN`, commits `444d9a236`, then the one after). Saturating the whole union at once cost what
+the deferred recomputation did, 167M against 172M. Both sides of a join are closed, so only a pair this side
+gets or sees raised can compose into anything new: saturating from those alone costs 44M for 6,089 joins. The
+link suite's digests and langchain4j's verdict lines are identical to the deferred join's, no pair off the
+fixpoint.
+
+langchain4j, exact steps with loops, keeping rename and this join: 305M (578M with the exact rename): removals
+100M, renames 84M, recomputations after a weakening 77M, joins 44M. Link work of the methods that finish 192M
+(360M; today's engine 93M). The wall time has not followed, some 230 to 250 s against 91 s, measured with
+another job on the machine; where it goes is not known and is the next thing to measure, alone on the machine.
+
+**The corpora, completed** (renames where the cheap closure is not the exact one):
+
+| corpus | renames compared | no loops | loops of the raw edges | loops of the closure |
+|---|---|---|---|---|
+| link suite | 1,004 | 11 | 0 | 0 |
+| langchain4j, collections | 34,300 | 33 | 7 | 0 |
+| fernflower | 64,600 | 178 | 71 | 0 |
+| timefold, stopped at 50 minutes | 151,000 | 79 | | 0 |
+| Guava | 374,000 | 596 | | 4 |
+| closed-core, one class with its callees (`ALIASFIELDSONDEMAND`) | 54,900 | 0 | | 0 |
+
+The closed-core class has no rename that differs, with or without loops, against the expectation that its
+parent-pointer cycles would show the most. 113 link computations there stop at the work ceiling and are compared
+up to that point; a rename that finds a recomputation pending is not compared, in any corpus.
+
+## 36. Where the time goes under the gates (2026-12-09)
+
+**The closed-core class with its callees** (`ALIASFIELDSONDEMAND` in every arm; the work of the link
+computations that finish, and the part of it charged by the extraction of links):
+
+| | time | computations at the ceiling | work | extraction |
+|---|---|---|---|---|
+| today's engine | 138 s | 35 | 317M | 162M, 51% |
+| the gates, exact rename | 198 s | 56 | 863M | 334M, 39% |
+| the gates, keeping rename and join | 191 s | 44 | 825M | 451M, 55% |
+
+For the largest computations the extraction is 72 to 79% of the work in all three. On this class the exact steps
+were never the main cost; the extraction is, and it grows with what the closure holds.
+
+**langchain4j**: 93M of work, 26M of it extraction, today; 192M and 66M with the gates, keeping rename and join.
+The work halved against the exact rename (358M) and the time did not move, 249 s against 242 s. A profile of
+that run: 82% of the samples in the engine (adding an edge 39.5%, renames 17.5%, the overlap classes 9.7%, joins
+8.0%, removals 5.1%), and by the method executing, 40% in the arithmetic of combination labels: `reduce` 12.4%,
+`ofSet` 8.5%, `combine` 7.4%, `split` 4.3%, `restrict` 3.5%, `implied` 2.7%.
+
+**The arithmetic kept** (commit `2a6b8b7ca`): one label object per set of ranks, found in an array without
+reducing the set again; a label's members, what it implies, and its composition with another label, computed
+once. Nothing a label means changes: the link suite's 30,174 digests and langchain4j's verdict lines are
+identical. langchain4j 249 s → 155 s (today's engine 94 s); the link suite under the strict check 274 s → 228 s.

@@ -491,8 +491,9 @@ public class SharedVariables {
                                      && m instanceof DependentVariable dvM
                                      && dvS.arrayVariable() != null
                                      && dvS.arrayVariable().equals(dvM.arrayVariable()))) {
-                                builder.add(new LinksImpl.LinkImpl(emitM,
-                                        LinkNatureImpl.makeIdenticalTo(null), sib));
+                                // with '≡?' (decision 15): what the table gives for 'm ← src → sib'
+                                builder.add(new LinksImpl.LinkImpl(emitM, LinkNatureImpl.SAME
+                                        ? LinkNatureImpl.MAY_BE_SAME : LinkNatureImpl.makeIdenticalTo(null), sib));
                                 Graph.GROUP_EDGE_COUNTS.get()[2]++;
                             }
                         }
