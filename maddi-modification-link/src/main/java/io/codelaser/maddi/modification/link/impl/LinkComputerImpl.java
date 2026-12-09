@@ -2178,7 +2178,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
 
         private void addVL2O(Links links, Graph expandWith, Map<Variable, Boolean> variablesLinkedToObject) {
             for (Link link : links) {
-                if (!link.linkNature().isIdenticalTo()) {
+                // '≡?' as '≡': the co-recipient's alias stays out (decision 15)
+                if (!link.linkNature().isIdenticalTo() && link.linkNature() != LinkNatureImpl.MAY_BE_SAME) {
                     if (VL2O_TIER) {
                         // isIdenticalToOrAssignedFromTo minus ≡ (already excluded above) = the ← → tier
                         boolean assignmentTier = link.linkNature().isIdenticalToOrAssignedFromTo();

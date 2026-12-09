@@ -1058,3 +1058,20 @@ the symbol is `≡?` from here on, in analogy to `∋?`.
 - Decision 17, fields: `≡?` is not mirrored onto fields. A question of precision, open to change later.
 - Decision 18: `≡?` between a variable and its own field path is refused, as `←` is.
 - Decision 19: the symbol.
+
+**Decision 15 built** (the co-recipient rule emits `≡?`). The link suite under the gates: the closures do not
+change, and are the same with the rule switched off (`NOSIBEQ`): 30,174 digests identical three ways. The rule
+only adds a link to the statement's view. Two more expectations differ, 88: `TestVariablesLinkedToObject`
+reads `ii2≡?ii` where it expected `ii2≡ii`; `TestVl2oAliases` passes again once the set of variables linked to
+a call's object leaves a `≡?` alias out as it leaves a `≡` alias out.
+
+**Decision 16 needs no rule.** An assignment `a ← s` is mirrored onto the modification faces as
+`a.§m ≡ s.§m` (`MakeGraph`), and those are kept as groups (`VirtualModificationIdenticals`). `≡?` only comes
+from two assignments out of one source, so both sides are in the source's group already, and stay in it when
+the source leaves; a reassigned variable leaves the group with its vertex. The expectation above shows it:
+`ii2.§m≡ii.§m` beside `ii2≡?ii`. Modification is therefore carried as definite, as an assignment always
+carried it, not as "may".
+
+**Open: the consumers.** Some thirty places in the link module and the analyzers ask a link whether it is `≡`,
+or `≡`, `←` or `→`. None of them knows `≡?`. Where the table now gives `≡?` and gave `≡` before, each of them
+answers differently; that is part of the 86 expectations. They are to be gone through one by one.
