@@ -59,9 +59,9 @@ public class TestModificationFunctionalE7 extends CommonTest {
         // the captured-field write inside the lambda implicates go's receiver, at the site where
         // the lambda is created and passed (creation-site attribution)
         assertTrue(go.isModifying());
-        // run's summary has no links, and its modified set enters go's like any callee's: its own parameter
-        // repeats what run's summary claims (MethodModification, #126; CodeLaser/maddi-mod#150)
-        assertEquals("$_fi0, a.b.X.run(String,a.b.X.Op):1:op, this", mlv(go).sortedModifiedString());
+        // run's summary has no links, and its modified set enters go's like any callee's (MethodModification, #126;
+        // CodeLaser/maddi-mod#150), but for run's own parameter, which is not go's (gate NOFOREIGNPARAMETER)
+        assertEquals("$_fi0, this", mlv(go).sortedModifiedString());
         assertFalse(X.getFieldByName("j", true).isUnmodified());
     }
 
@@ -93,7 +93,7 @@ public class TestModificationFunctionalE7 extends CommonTest {
         MethodInfo go = X.findUniqueMethod("go", 2);
 
         assertTrue(run.isNonModifying());
-        assertEquals("$_fi0, a.b.X.go(java.util.Set,String):0:out, a.b.X.run(String,a.b.X.Op):1:op",
+        assertEquals("$_fi0, a.b.X.go(java.util.Set,String):0:out",
                 mlv(go).sortedModifiedString());
         // the receiver of go is untouched; the captured parameter carries the modification
         assertTrue(go.isNonModifying());
@@ -132,9 +132,8 @@ public class TestModificationFunctionalE7 extends CommonTest {
         MethodInfo go = X.findUniqueMethod("go", 1);
 
         assertTrue(run.isNonModifying());
-        // only the fiv itself is marked (and run's own parameter, from run's summary); the captured local does not
-        // escape
-        assertEquals("$_fi1, a.b.X.run(String,a.b.X.Op):1:op", mlv(go).sortedModifiedString());
+        // only the fiv itself is marked; the captured local does not escape
+        assertEquals("$_fi1", mlv(go).sortedModifiedString());
         // the modified object is method-local: no false positive on go or its parameter
         assertTrue(go.isNonModifying());
         assertTrue(go.parameters().getFirst().isUnmodified());
@@ -199,10 +198,10 @@ public class TestModificationFunctionalE7 extends CommonTest {
         // without @GetSet the application is opaque: run conservatively marks its whole td
         // parameter modified; outer inherits td-modified via argument links; at method, the
         // modified td holds the fiv, whose captured Result surfaces this.someSet.
-        // The callee's parameter apply:0:o in run's summary appeared 2026-09-24, once TryData stopped being frozen
-        // @Independent (TestIndependenceNotWrittenWhileUndecided): it is written while apply is undecided and not
-        // revisited; apply:0 itself settles unmodified (TestShadowModificationPass.testBuilderCallback).
-        assertEquals("a.b.X.ThrowingFunction.apply(a.b.X.TryData):0:o, a.b.X.run(a.b.X.TryData):0:td, run",
+        // The callee's parameter apply:0:o was in run's summary from 2026-09-24, written while apply was undecided
+        // and not revisited; apply:0 itself settles unmodified. A callee's own parameter no longer enters its
+        // caller's set (gate NOFOREIGNPARAMETER; TestShadowModificationPass.testBuilderCallback).
+        assertEquals("a.b.X.run(a.b.X.TryData):0:td, run",
                 mlv(run).sortedModifiedString());
         assertEquals("a.b.X.outer(a.b.X.TryData):0:td", mlv(outer).sortedModifiedString());
         assertTrue(method.isModifying(), "method must be modifying: its lambda writes this.someSet");
@@ -308,8 +307,7 @@ public class TestModificationFunctionalE7 extends CommonTest {
         // marker on td.throwingFunction, and apply's @Modified annotation marks td itself
         assertEquals("[0:td.throwingFunction*\u2197$_afi0] --> -", mlv(run).toString());
         assertEquals("""
-                a.b.X.ThrowingFunction.apply(a.b.X.TryData):0:o, a.b.X.run(a.b.X.TryData):0:td, \
-                run, td.throwingFunction""", mlv(run).sortedModifiedString());
+                a.b.X.run(a.b.X.TryData):0:td, run, td.throwingFunction""", mlv(run).sortedModifiedString());
         // the marker survives the outer() hop and still expands at method()
         assertTrue(method.isModifying(), "method must be modifying: its lambda writes this.someSet");
         assertEquals("this, this.someSet", mlv(method).sortedModifiedString());

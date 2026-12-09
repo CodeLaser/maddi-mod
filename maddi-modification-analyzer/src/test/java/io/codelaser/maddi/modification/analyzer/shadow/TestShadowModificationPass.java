@@ -171,10 +171,10 @@ public class TestShadowModificationPass extends CommonTest {
         // agree, and the staleness sits one level over: run's summary still lists the CALLEE's parameter
         // ThrowingFunction.apply:0:o as modified (written while apply was undecided), while apply:0 aggregates
         // unmodified=TRUE from its sole implementation (methodBody never touches tryData). The pass seeds another
-        // method's parameter from a caller's summary by design (seedVariable), so the stale entry shows as one
-        // divergence. apply:0:o is genuinely unmodified.
+        // method's parameter from a caller's summary by design (seedVariable), so the stale entry showed as one
+        // divergence. apply:0:o is genuinely unmodified. Since a callee's own parameter no longer enters its
+        // caller's set (gate NOFOREIGNPARAMETER), run's summary does not hold it, and the pass agrees.
         assertEquals(List.of(), report.reverseDivergences().stream().map(Object::toString).toList());
-        assertEquals(List.of("unmodifiedParameter a.b.X.ThrowingFunction.apply(a.b.X.TryData):0:o"),
-                report.sortedDivergenceStrings());
+        assertEquals(List.of(), report.sortedDivergenceStrings());
     }
 }
