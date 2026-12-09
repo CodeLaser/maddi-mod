@@ -1438,6 +1438,17 @@ public class Graph {
 
     private static final boolean NO_SELF_REKEY = Gate.isSet("NOSELFREKEY");
 
+    // SVTRACE=<part of a method's name>: what each assignment does to the groups of shared variables
+    private static final String SV_TRACE = Gate.get("SVTRACE");
+
+    private void svTrace(String what, Variable from, Variable to) {
+        if (SV_TRACE == null || SV_TRACE.isEmpty()) return;
+        var m = io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
+        if (m != null && m.fullyQualifiedName().contains(SV_TRACE)) {
+            System.out.println("SVTRACE " + from + " <- " + to + ": " + what);
+        }
+    }
+
     boolean mergeEdgeBi(Variable from, LinkNature linkNature, Variable to, String statementIndex) {
         if (CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to))) return false;
         if (Gate.isSet("TRACEVAR")
@@ -1453,9 +1464,13 @@ public class Graph {
             return false;
         }
         if (from.equals(to)) {
+            if (linkNature.isAssignedFrom()) svTrace("both ends the same variable", from, to);
             return engine.addVertex(from); // safety measure, is technically possible
         }
-        if (invalidEdge(from, linkNature, to)) return false;
+        if (invalidEdge(from, linkNature, to)) {
+            if (linkNature.isAssignedFrom()) svTrace("invalid edge", from, to);
+            return false;
+        }
         if (linkNature.isIdenticalTo() && Util.isVirtualModification(from)) {
             boolean change = virtualModificationIdenticals.add(from, linkNature, to);
             // a VMI change never touches the engine, so record it here; the merged group's members all
@@ -1489,6 +1504,7 @@ public class Graph {
                 // -> 'm ← a' and 'm ← b') is NOT a reassignment; keep 'from' so both sources join one group.
                 // A ReturnVariable is exempt: a second 'return' statement is a merge over paths, not a
                 // reassignment — removing it abandons the group rep carrying the first path's knowledge.
+                svTrace("reassignment: leaves its group", from, to);
                 sharedVariables.remove(from);
                 // TODO what with fromInGraph?
             } else if (!NO_SRC_EVICT && fromInGroups && sharedVariables.isSourceAtOtherStatement(from, statementIndex)
@@ -1500,6 +1516,7 @@ public class Graph {
                 // CodeLaser/maddi-mod#77). Only a return value accumulates: it is assigned on several paths. A
                 // parameter keeps the rep edge for now: evicted, its new value ('0:p ← 1:y') would read as the
                 // caller's.
+                svTrace("source assigned anew: evicted", from, to);
                 sharedVariables.evictSource(from);
             } else if (!Gate.isSet("NORSRC")
                        && fromInGroups && sharedVariables.isSourceAtOtherStatement(from, statementIndex)) {
@@ -1507,12 +1524,14 @@ public class Graph {
                 // being assigned ('num = amb'): its past source-participation stays valid for the OLD value, but
                 // the new value must not join the group as an alias. Keep the edge as a plain graph edge onto the
                 // rep: extraction then yields both 'method ← 1:num' (intra-group) and 'method ← 0:amb' (rep edge).
+                svTrace("source assigned anew: plain edge", from, to);
                 Variable tFromR = sharedVariables.translateForward(from);
                 Variable tToR = sharedVariables.translateForward(to);
                 if (tFromR.equals(tToR)) return engine.addVertex(tFromR);
                 return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
             }
             if (multiValued.contains(from)) {
+                svTrace("multi-valued: plain edge", from, to);
                 // one of several values assigned in this statement: a plain edge onto the source's rep, no group
                 // (see markMultiValuedRecipients)
                 Variable tFromR = sharedVariables.translateForward(from);
@@ -1521,6 +1540,7 @@ public class Graph {
                 return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
             }
             if (sharedVariables.wouldHoldOwnElement(from, to)) {
+                svTrace("own element: plain edge", from, to);
                 // an object and its own element in one group: a plain edge onto the reps, no group (see there)
                 Variable tFromR = sharedVariables.translateForward(from);
                 Variable tToR = sharedVariables.translateForward(to);
@@ -1529,6 +1549,9 @@ public class Graph {
             }
             SharedVariable sv = sharedVariables.isAssignedFrom(from, to, statementIndex);
             SharedVariable mergedAway = sharedVariables.consumeLastMergedAway();
+            svTrace(sv == null ? "same group already" : mergedAway != null ? "two groups merge into " + sv.simpleName()
+                    + ", away " + mergedAway.simpleName() : "group " + sv.simpleName() + " " + sv.variables().stream()
+                    .map(Variable::simpleName).sorted().toList(), from, to);
             if (sv != null) {
                 touchVariable(sv);
                 touchAll(sv.variables());
@@ -1772,6 +1795,16 @@ public class Graph {
     // EDGEORDER=links, =mirrors: one of the two only
     static final boolean EDGE_ORDER_LINKS = "reverse".equals(Gate.get("EDGEORDER")) || "links".equals(Gate.get("EDGEORDER"));
     static final boolean EDGE_ORDER_MIRRORS = "reverse".equals(Gate.get("EDGEORDER")) || "mirrors".equals(Gate.get("EDGEORDER"));
+
+    // GROUPSFIRST (experiment, section 37): see LinkGraph.compute
+    static final boolean GROUPS_FIRST = Gate.isSet("GROUPSFIRST");
+
+    // the test of mergeEdgeBi for an assignment that may collapse into a group, without the state of the groups
+    boolean formsGroup(Variable from, LinkNature linkNature, Variable to) {
+        return !NOSV && linkNature.isAssignedFrom() && !(to instanceof MarkerVariable)
+               && !Util.virtual(from) && !Util.virtual(to) && !multiValued.contains(from)
+               && !(CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to)));
+    }
 
     static final boolean STATEMENT_ORDER = Gate.isSet("STATEMENTORDER");
     static final java.util.Comparator<LinkNature> STRONGEST_FIRST = java.util.Comparator

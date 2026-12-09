@@ -145,6 +145,16 @@ public class LinkGraph {
         }
         if (Graph.STATEMENT_ORDER) Graph.statementOrder(statementLinks, Link::from, Link::to, Link::linkNature);
         if (Graph.EDGE_ORDER_LINKS) java.util.Collections.reverse(statementLinks);
+        if (Graph.GROUPS_FIRST) {
+            // the assignments that make or join a group before every other link, each part in its own order:
+            // a link then names a variable by the group it ends the statement in (notes section 37)
+            List<Link> grouping = new ArrayList<>();
+            List<Link> others = new ArrayList<>();
+            for (Link link : statementLinks) (graph.formsGroup(link.from(), link.linkNature(), link.to()) ? grouping : others).add(link);
+            statementLinks.clear();
+            statementLinks.addAll(grouping);
+            statementLinks.addAll(others);
+        }
         for (Link link : statementLinks) {
             graph.addStatementLink(link.from(), link.linkNature(), link.to(), statementIndex, link.mediated());
         }
