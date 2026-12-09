@@ -1333,3 +1333,35 @@ program's and not ours; left off.
 round. (1) The group-forming assignments of the batch before its other edges. (2) Those assignments read against
 the groups as they were before the batch, the partition made from all of them, applied once. (1) is
 `GROUPSFIRST`; (2) is what the sort stands in for and is still to be built.
+
+**Step 2, as far as it is** (`GROUPSFIRST=depth`, commits `a530bba3e` to the one of "the more specific of its two
+candidates"). Not the partition made at once: two rules that take the order out of what was found.
+
+- *Shallower first.* `ifReturns` again: `array ← other` and `array[0] ← other[0]` in one statement. `other[0]` is
+  written as element 0 of the group of `other` when that group is there, and by itself when it is not; then the
+  group's element 0 is a vertex beside the group it should be in. Among a batch's group-forming assignments those
+  between shallower variables (fewer field and element steps) enter first. An order by structure, not by name.
+- *The type of a group* is that of a member, and its virtual fields follow it (`§<$$>` or `§s<$$>`). It was the
+  type of the first assignment's recipient, and at a merge of the group on the assigned side. Now the more
+  specific of the two candidates (`II`, not `Object`, for `ii = (II) o`), and the first in a fixed order of
+  types when neither is. By printed form alone `TestCast` failed and two methods came to differ.
+- *Not needed:* what an assigned variable does to its own group (leave, eviction, plain edge) decided once per
+  batch, `GROUPSFIRST=batch`: the same counts with and without. And the loops of the raw edges only, or the
+  exact rename: the same 20.
+
+Link suite, 16,003 statements, against the usual order; no pair off the fixpoint in any run:
+
+| | links reversed | mirrors reversed | expectations |
+|---|---|---|---|
+| defaults of decision 20 | 91 in 39 methods | 23 in 5 | 87 |
+| group-forming first, links and mirrors | 20 in 9 | 0 | 90 |
+| and shallower first | 8 in 3 | 0 | 90 |
+| and the type of a group | 5 in 2 | 0 | 90 |
+
+In the usual order the last row differs from the defaults in 210 statement digests and in four expectations
+(`TestFieldOfElementOfLocalArray`, `TestPrimaryOfElementOfCallResult`, two of `TestLanguageConstructs` exchanged).
+
+Left: `buildValueSelector` (4 statements; the two orders write an assignment's source through groups of another
+name, and the variable is then a reassignment in one and a source assigned anew in the other) and
+`solveAndListen` (1; every field of the return is assigned from `this.jobs`, the groups merge in one order and
+not in the other, 14 vertices against 20). Both not understood yet.
