@@ -7,6 +7,8 @@
 #   2. no pair of a method's graph differs from the fixpoint of its raw edges (PATHCHECK=strict)
 #   3. without shared variables (NOSV), no statement's closure differs between the orders of its edges, among
 #      statements computed before any method was abandoned at the work ceiling
+#   4. with RATCHET_CORPUS=1: on langchain4j, with shared variables and on one thread, no verdict and no
+#      statement's closure outside three known methods differs between the orders (see there)
 # Test expectations are not part of it: under the gates 86 tests fail on an expected value (155 with NOSV).
 set -u
 OUT=${RATCHET_OUT:-build/link-ratchets}
@@ -72,6 +74,55 @@ for name in ('links', 'mirrors'):
     bad += len(differ)
 sys.exit(1 if bad else 0)
 PY
+
+# 4. (RATCHET_CORPUS=1; three runs of four minutes, 7 GB) a corpus, with shared variables: langchain4j on one
+#    thread (MINPARALLEL: on several, two runs of one order visit the methods in another order and differ in
+#    intermediate closures), in the three orders. No verdict line may differ, and no statement's closure outside
+#    the methods known to depend on the order (CodeLaser/maddi-mod#223 and the two group partitions beside it).
+if [ -n "${RATCHET_CORPUS:-}" ]; then
+  echo "== 4. the order of a statement's edges, langchain4j"
+  ABS=$(cd "$OUT" && pwd)
+  for name in usual links mirrors; do
+    order=A=1; [ $name = usual ] || order=EDGEORDER=$name
+    env $GATES $order MINPARALLEL=999999999 SVCANONDIGEST=1 CLOSUREDIGEST=1 FPDUMP="$ABS/lc-$name.fp" FPDUMP_PARAMS=1 \
+      TESTXMX=8G ./gradlew :maddi-run-analysis:slowTest --tests '*TestLangchain4jCollections' --rerun --no-daemon -i \
+      > "$OUT/lc-$name.log" 2>&1 || { echo "FAIL: langchain4j, $name, did not pass"; fail=1; }
+    grep -a "CLOSUREDIGEST" "$OUT/lc-$name.log" | sed 's/.*CLOSUREDIGEST/CLOSUREDIGEST/' | LC_ALL=C sort > "$OUT/lc-$name.digest"
+    rm -f "$OUT/lc-$name.log"
+  done
+  for name in links mirrors; do
+    n=$(diff "$OUT/lc-usual.fp" "$OUT/lc-$name.fp" | grep -c '^>')
+    echo "   $name: verdict lines that differ: $n"
+    [ "$n" = 0 ] || { fail=1; diff "$OUT/lc-usual.fp" "$OUT/lc-$name.fp" | grep '^[<>]' | head -6 | cut -c1-200; }
+  done
+  python3 - "$OUT" <<'PY' || fail=1
+import collections, sys
+out = sys.argv[1]
+KNOWN = ('ExceptionMapper.DefaultExceptionMapper.mapException(', 'JsonParsingUtils.extractAndParseJson(String,dev.',
+         'JsonSchemaElementUtils.jsonObjectOrReferenceSchemaFrom(')
+def load(name):
+    digests = collections.defaultdict(set); methods = set()
+    for line in open(f'{out}/lc-{name}.digest', errors='replace'):
+        p = line.rstrip('\n').split('\t')
+        if len(p) < 7: continue
+        if p[6] == 'A': methods.add(p[1])
+        else: digests[(p[1], p[2])].add(tuple(p[3:6]))
+    return digests, methods
+usual, usual_methods = load('usual')
+bad = 0
+for name in ('links', 'mirrors'):
+    other, other_methods = load(name)
+    methods = usual_methods | other_methods
+    keys = {k for k in set(usual) | set(other) if k[0] not in methods}
+    differ = [k for k in keys if usual.get(k) != other.get(k)]
+    new = [k for k in differ if not any(known in k[0] for known in KNOWN)]
+    print(f'   {name}: {len(keys)} statements compared, {len(differ)} differ, {len(new)} outside the known methods; '
+          f'{len(methods)} methods abandoned: {", ".join(sorted(m[:60] for m in methods)[:4])}')
+    for method, n in collections.Counter(k[0] for k in differ).most_common(10): print(f'      {n} {method[:110]}')
+    bad += len(new)
+sys.exit(1 if bad else 0)
+PY
+fi
 
 [ $fail = 0 ] && echo "RATCHETS HOLD" || echo "RATCHETS BROKEN"
 exit $fail
