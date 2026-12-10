@@ -1799,3 +1799,11 @@ only and the link suite was skipped as up to date. Rerun alone.)
 **The corpus stage of the ratchets** (`RATCHET_CORPUS=1` in `scripts/link-ratchets.sh`): langchain4j on one
 thread in the three orders; fails on a verdict line, or on a statement outside the three known methods. First
 run, at the commit before the fix: holds, 0 verdict lines, 4 statements (links) and 1 (mirrors), none outside.
+
+**The ratchets at the fix (commit `1a4bd9da6`): the corpus stage breaks, the others hold.** Table, fixpoint and
+the suite's order: as before. langchain4j: no verdict line differs; `mapException` no longer differs;
+`JsonSchemaElementUtils.polymorphicSchemaFrom` now does, 10 statements with the links reversed and 4 with the
+mirrors (with `extractAndParseJson` 1 and `jsonObjectOrReferenceSchemaFrom` 1 as before). Not traced.
+`polymorphicSchemaFrom` calls `jsonObjectOrReferenceSchemaFrom`, one of the two methods whose groups depend on
+the order: a return's summary keeps more links since the fix, so what was already different there may now
+reach the caller; a guess until traced. The known list of the script is not extended.
