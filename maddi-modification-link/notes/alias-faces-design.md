@@ -1646,3 +1646,19 @@ pass; with the new labels the link suite has the same 91 expectations differing 
 ratchets hold (no statement of 15,546 and 15,557 differing between edge orders without the collapse);
 langchain4j with the new labels, 110 s and no method at the ceiling against 190 s and `toMap` at it, 29 verdict
 lines of 10,368, the same as read above.
+
+**langchain4j in the three edge orders, nothing cut off** (new labels, commit `e20d69259`). All four runs end
+(138 to 170 s; the run with the links reversed did not end in 25 minutes before), no method at the ceiling in
+any, and no verdict line of 10,368 differs between any two of them.
+
+| against one run in the usual order | statements with a closure it never has | methods |
+|---|---|---|
+| a second run in the usual order | 22 | 4 |
+| mirrors reversed | 23 | 5 |
+| links reversed | 39 (198 before, 155 with decision 22) | 9 (73, 63) |
+
+The mirrors are at the level of two runs in one order. With the links reversed five methods are over it:
+`DefaultChatRequestParameters.Builder.overrideWith` (12 statements) and its test twin,
+`ExceptionMapper.DefaultExceptionMapper.mapException`, `JsonParsingUtils.extractAndParseJson`, and the guardrail
+executors, which also differ with the mirrors reversed and may be among the four of the second usual run (not
+listed). That two runs in one order differ at all is its own question: 4 methods, no verdict.
