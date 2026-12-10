@@ -845,6 +845,26 @@ public class Util {
         return Stream.of(variable);
     }
 
+    /*
+     The variable and those of its scopes a modification of it reaches, outermost first: not a disclaimed
+     (@IgnoreModifications) field, and not the scopes holding one, since the disclaimer covers the object the field
+     holds, which is all a modification below it touches. Writing an element of a disclaimed array cache
+     ('cache[i] = info') or adding to a disclaimed list marked the field's owner, 'this', modified, where assigning
+     the field itself did not (TestIgnoreModificationsArrayField, from joda-time's BasicChronology.iYearInfoCache).
+     Gate NODISCLAIMEDSCOPES=1 drops only the disclaimed variables themselves, as before.
+     */
+    public static final boolean NO_DISCLAIMED_SCOPES = System.getenv("NODISCLAIMEDSCOPES") != null;
+
+    public static Stream<Variable> modifiedVariableAndScopes(Variable variable) {
+        List<Variable> chain = variableAndScopes(variable).toList();
+        if (NO_DISCLAIMED_SCOPES) return chain.stream().filter(x -> !x.isIgnoreModifications());
+        int lastDisclaimed = -1;
+        for (int i = 0; i < chain.size(); i++) {
+            if (chain.get(i).isIgnoreModifications()) lastDisclaimed = i;
+        }
+        return chain.subList(lastDisclaimed + 1, chain.size()).stream();
+    }
+
     public static String simpleName(Variable variable) {
         return simpleName(variable, Set.of());
     }

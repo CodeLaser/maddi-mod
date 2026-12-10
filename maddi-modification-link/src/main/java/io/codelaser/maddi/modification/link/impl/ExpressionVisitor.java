@@ -746,7 +746,11 @@ public record ExpressionVisitor(Runtime runtime,
         Set<Variable> scopeVariables = a.variableTarget() instanceof FieldReference fr
                                        && LazyCacheField.isMemoSlot(fr.fieldInfo())
                 ? Set.of()
-                : Util.scopeVariables(a.variableTarget());
+                // and an element of one ('cache[i] = info', the array disclaimed): not the field's owner either
+                : Util.NO_DISCLAIMED_SCOPES ? Util.scopeVariables(a.variableTarget())
+                : Util.modifiedVariableAndScopes(a.variableTarget())
+                        .filter(v -> v != a.variableTarget())
+                        .collect(Collectors.toUnmodifiableSet());
         // a field of an expression's result ('requireNonNull(tail).next = node'): no scope VARIABLE, but the
         // expression's result is modified, and through its links whatever it stands for (guava LinkedListMultimap)
         if (rTarget.expressionScopePrimary() != null && scopeVariables.isEmpty()

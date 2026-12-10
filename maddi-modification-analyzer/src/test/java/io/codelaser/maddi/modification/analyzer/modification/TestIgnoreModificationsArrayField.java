@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -35,11 +34,14 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * (definitions.md, "Static side effects"). The typical use is a cache filled lazily: the class stays non-modifying
  * from the outside.
  * <p>
- * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
- * modification reachability): on an array field, an element write {@code cache[i] = info} still
+ * The bug, in both modes (with and without modification reachability), until a disclaimed field stopped the
+ * modification from reaching its scopes (Util.modifiedVariableAndScopes, gate NODISCLAIMEDSCOPES): on an array field, an element write {@code cache[i] = info} still
  * makes the method modifying ({@code ArrayCache.lookup}, and its caller {@code ArrayCache.year}, both read {@code M}).
- * In the default mode, without modification reachability, the callers {@code ArrayCache.year} and
- * {@code PlainArray.year} also read {@code NM}, the latter wrongly: that is the bug of TestModifyingCallFieldAccess.
+ * In the default mode the callers {@code ArrayCache.year} and {@code PlainArray.year} also read {@code NM}, the
+ * latter wrongly, until the bug of TestModifyingCallFieldAccess was fixed. That fix made {@code MethodAnnotated.year}
+ * read {@code M}: the summary of a disclaimed callee still carried its {@code this.cache} to the caller
+ * (MethodModification, gate NOCALLEEDISCLAIMER).
+ * The same for a modifying call on a disclaimed list field ({@code ListCache.lookup}, {@code seen.add(i)}).
  * On a plain field the annotation works ({@code ScalarCache.hash} is non-modifying). Without the annotation the array
  * write is rightly a modification ({@code PlainArray.lookup}).
  * <p>
@@ -85,6 +87,10 @@ public class TestIgnoreModificationsArrayField extends CommonTest {
                     }
                     int year(int y) { return lookup(y).year; }
                 }
+                static final class ListCache {
+                    @IgnoreModifications private final java.util.List<Info> seen = new java.util.ArrayList<>();
+                    Info lookup(int y) { Info i = new Info(y); seen.add(i); return i; }
+                }
                 static final class ScalarCache {
                     @IgnoreModifications private int hash;
                     int hash(int y) { if (hash == 0) hash = y; return hash; }
@@ -92,13 +98,11 @@ public class TestIgnoreModificationsArrayField extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: @IgnoreModifications on an array field does not cover element writes; the default mode also hits the bug of TestModifyingCallFieldAccess")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: @IgnoreModifications on an array field does not cover element writes; the default mode also hits the bug of TestModifyingCallFieldAccess")
     @Test
     public void modificationReachability() {
         run(true);
@@ -112,7 +116,7 @@ public class TestIgnoreModificationsArrayField extends CommonTest {
         StringBuilder sb = new StringBuilder();
         for (String[] tm : new String[][]{{"ArrayCache", "lookup"}, {"ArrayCache", "year"}, {"PlainArray", "lookup"},
                 {"PlainArray", "year"}, {"MethodAnnotated", "lookup"}, {"MethodAnnotated", "year"},
-                {"ScalarCache", "hash"}}) {
+                {"ScalarCache", "hash"}, {"ListCache", "lookup"}}) {
             boolean nm = X.findSubType(tm[0]).findUniqueMethod(tm[1], 1).isNonModifying();
             sb.append(tm[0]).append('.').append(tm[1]).append('=').append(nm ? "NM" : "M").append(' ');
         }
@@ -121,7 +125,8 @@ public class TestIgnoreModificationsArrayField extends CommonTest {
         // MethodAnnotated.lookup stays M: the method-level annotation spares its callers, not the method itself.
         // Today the analysis computes ArrayCache.lookup=M ArrayCache.year=M: the bug.
         assertEquals("ArrayCache.lookup=NM ArrayCache.year=NM PlainArray.lookup=M PlainArray.year=M "
-                     + "MethodAnnotated.lookup=M MethodAnnotated.year=NM ScalarCache.hash=NM ", sb.toString(),
+                     + "MethodAnnotated.lookup=M MethodAnnotated.year=NM ScalarCache.hash=NM "
+                     + "ListCache.lookup=NM ", sb.toString(),
                 "per method, NonModifying or Modifying. Expected: what the source code does. Actual: what the analysis computes, modReach=" + modificationViaReachability);
     }
 }
