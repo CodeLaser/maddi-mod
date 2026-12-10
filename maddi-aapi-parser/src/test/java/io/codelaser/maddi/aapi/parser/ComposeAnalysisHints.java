@@ -106,6 +106,13 @@ public class ComposeAnalysisHints {
         javaInspector.preload("java.base::java.util.");
         javaInspector.preload("io.codelaser.maddi.annotation.");
         javaInspector.preload(packagePrefix);
+        // the anchors' packages too: the import computer detects a star-import clash only between types it has loaded
+        // (jetty 7: org.eclipse.jetty.server.DispatcherType against javax.servlet.DispatcherType, which no jetty
+        // class names, so it would not be loaded)
+        for (String a : anchor.split(",")) {
+            String anchorPackage = Class.forName(a.trim()).getPackageName();
+            if (!anchorPackage.startsWith(packagePrefix)) javaInspector.preload(anchorPackage + ".");
+        }
         var inputConfiguration = new InputConfigurationImpl.Builder()
                 .addSources("none")
                 .addClassPathParts(javaBase, maddiAnnotation)
@@ -159,6 +166,41 @@ public class ComposeAnalysisHints {
         composer.write(apiTypes, new File(out), new DecoratorImpl(javaInspector.runtime(),
                 javaInspector.mainSources(), dollarMap, preload != null && !preload.isBlank()),
                 javaInspector.mainSources());
+        qualifyClashingAnnotations(new File(out), target);
+    }
+
+    private static final Pattern IMPORT = Pattern.compile("^import ([\\w.]+)\\.(\\w+);$", Pattern.MULTILINE);
+
+    /*
+     The decorator adds the imports of the annotations it prints, after the import computer has done its work, and
+     prints them by their simple name. When the library has a type of the same simple name that the file imports too
+     (jetty: org.eclipse.jetty.util.component.Container next to io.codelaser.maddi.annotation.Container), the file does
+     not compile. Here the annotation's import goes, and the annotation is written fully qualified.
+     */
+    static void qualifyClashingAnnotations(File outRoot, String targetPackage) throws IOException {
+        Path dir = outRoot.toPath().resolve(targetPackage.replace('.', '/'));
+        if (!Files.isDirectory(dir)) return;
+        try (var files = Files.list(dir)) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
+                String src = Files.readString(file);
+                Map<String, List<String>> bySimpleName = new java.util.HashMap<>();
+                Matcher m = IMPORT.matcher(src);
+                while (m.find()) {
+                    bySimpleName.computeIfAbsent(m.group(2), k -> new ArrayList<>()).add(m.group(1));
+                }
+                String updated = src;
+                for (Map.Entry<String, List<String>> e : bySimpleName.entrySet()) {
+                    String annotationPackage = e.getValue().stream()
+                            .filter(pkg -> pkg.startsWith("io.codelaser.maddi.annotation")).findFirst().orElse(null);
+                    if (annotationPackage == null || e.getValue().size() < 2) continue;
+                    String fqn = annotationPackage + "." + e.getKey();
+                    updated = updated.replace("import " + fqn + ";\n", "")
+                            .replaceAll("@" + e.getKey() + "\\b", Matcher.quoteReplacement("@" + fqn));
+                    LOGGER.info("{}: {} clashes with a library type, written fully qualified", file.getFileName(), fqn);
+                }
+                if (!updated.equals(src)) Files.writeString(file, updated);
+            }
+        }
     }
 
     /*
