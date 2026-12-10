@@ -167,10 +167,24 @@ public class Graph {
         List<State> linked = new ArrayList<>(alternatives.size());
         for (int i = 0; i < alternatives.size(); i++) {
             List<SharedVariables.JoinEdge> edges = plan.edgesPerAlternative().get(i);
-            if (edges.isEmpty()) {
+            // JOINRENAME (experiment): a member the join keeps in its group (a pure source, grouped in another
+            // alternative) is a vertex of its own in an alternative that never grouped it; after the join its
+            // name stands for the group's vertex, and that vertex of its own is one the name no longer reaches
+            Map<Variable, SharedVariable> strays = new LinkedHashMap<>();
+            if (JOIN_RENAME) {
+                Map<Variable, SharedVariable> here = alternatives.get(i).sharedVariables().memberToGroup();
+                plan.joined().memberToGroup().forEach((member, rep) -> {
+                    if (!here.containsKey(member)) strays.put(member, rep);
+                });
+            }
+            if (edges.isEmpty() && strays.isEmpty()) {
                 linked.add(alternatives.get(i));
             } else {
                 restoreState(alternatives.get(i));
+                strays.forEach((member, rep) -> {
+                    Set<Variable> inGraph = isKnownInGraph(member);
+                    if (!inGraph.isEmpty()) transformToSharedVariable(member, inGraph, rep, statementIndex);
+                });
                 for (SharedVariables.JoinEdge edge : edges) {
                     engine.addSymmetricEdge(edge.from(), edge.to(), LinkNatureImpl.IS_ASSIGNED_FROM, statementIndex);
                     mirrorFaces(edge.from(), edge.to(), statementIndex);
@@ -1449,6 +1463,7 @@ public class Graph {
     // SVTRACE=<part of a method's name>: what each assignment does to the groups of shared variables
     private static final String SV_TRACE = Gate.get("SVTRACE");
     public static final boolean RV_PLAIN = Gate.isSet("RVPLAIN");
+    private static final boolean JOIN_RENAME = Gate.isSet("JOINRENAME");
 
     // RVPLAIN: the members of the groups of 'rep's members that are spelled through such a member ('s.keys' in a
     // group of its own, 's' a member of 'rep'), each with the member it goes through
