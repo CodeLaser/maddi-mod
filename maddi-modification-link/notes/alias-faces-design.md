@@ -1576,3 +1576,33 @@ helpers and callers reading as unmodified now that it is not cut off. Not explai
 `return this`; a small copy of the shape keeps `add←this`), five `withAdditionalListeners`/`addListeners` from
 `@Independent` to `@Independent(hc=true)`, `ChatRequest.<init>`'s builder from `@Independent(hc=true)` to
 `@Dependent`. The cost moves: the one join of all the states set aside is where `fromMap` now spends.
+
+**`EXITFORK`, joined after the last statement's own links.** `TestAdapterChainGrowth` (`wrapList`: four
+branches that return, then a return) gave the cause of what was lost: joined before the last statement, the
+last `return` cleared the return variable and with it what the earlier branches held of its fields
+(`wrapList.delegate←Λ0:iterable`; only values are carried over a return). The states set aside are now joined
+after the statement's own links and before they are written out, so the written links hold them and the merge
+of the sub-blocks keeps them, as without the gate.
+
+| new labels | base | `EXITFORK` |
+|---|---|---|
+| distilled `toMap`, work | 767K | 195K |
+| distilled `fromMap` | 473K | 217K |
+| link suite, expectations differing | 90 | the same 90 |
+| pairs off the fixpoint | 0 | 0 |
+| langchain4j, methods at the ceiling | `toMap` (8 times of 20) | none |
+| `toMap`, work | 7.6M to 10M | 1.2M to 5.7M |
+| `fromMap` | 2.9M to 3.2M | 1.1M |
+| run | 171 s, 365M reported | 99 s, 187M |
+| verdict lines differing | | 29 of 10,368 |
+
+The 29 lines, read against the source. The `toMap` cluster reads as unmodified now that nothing is cut off.
+The others all become weaker, and each is right where the base was wrong:
+`ListeningEmbeddingModel.withAdditionalListeners` (`if (..) return this; ... return new ..;`) and
+`EmbeddingModel.addListeners` (`return this`, `return new ListeningEmbeddingModel(this, listeners)`) were
+`@Independent` and are `@Dependent`; the builder of `ChatRequest.<init>`
+(`if (..) { this.parameters = builder.parameters ..; return; }` and an assignment of `this.parameters` further
+down) was `@Independent(hc=true)` and is `@Dependent`. Without the gate what a branch that leaves established is
+in the one graph the later statements write to: a later `return` clears the return variable, a later
+assignment of the field erases the earlier one, though the two are on different paths. Setting the state aside
+keeps them apart. So this is a correction first, and a saving.
