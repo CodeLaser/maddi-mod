@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -35,8 +34,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * ({@code Sep finish(Object a) { after = a; return this; }}), and the variable holding the element is reassigned to
  * that call's result: {@code s = s.finish("x")}. The list's content is modified, so the list parameter is modified.
  * <p>
- * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
- * modification reachability): with the element taken from a {@code List<Object>} and cast to
+ * The bug, in both modes (with and without modification reachability), until Util.isElementTypeOf accepted a cast
+ * element: with the element taken from a {@code List<Object>} and cast to
  * {@code Sep}, the analysis says the list is NOT modified ({@code reassignCast} reads {@code U}). Each of the three
  * changes in the controls brings the modification back: no reassignment ({@code castNoReassign}), a {@code List<Sep>}
  * without a cast ({@code reassignTyped}), the element as a parameter ({@code reassignParam}).
@@ -69,13 +68,11 @@ public class TestCastElementReassigned extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: a cast list element reassigned to the result of its own modifying call (s = s.finish(..)) leaves the list parameter unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: a cast list element reassigned to the result of its own modifying call (s = s.finish(..)) leaves the list parameter unmodified")
     @Test
     public void modificationReachability() {
         run(true);

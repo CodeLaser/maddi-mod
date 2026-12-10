@@ -639,12 +639,17 @@ public class Util {
      CodeLaser/maddi-mod#62: an overlap ('tags ∩ this.map.§$$s[-2]') says 'may be one of the elements' only when the variable has the element type: the element field is an
      array of it ('Set<String>[]' for 'tags'). A whole array filled from a list's elements overlaps them too
      ('a ∩ 0:in.§$s', TestLoopFilledArray), without being one.
+     The variable's type need not be the element type itself: a cast element ('Sep s = (Sep) pairs.get(0)' from a
+     List<Object>) or an upcast one may be the same object. With an exact match only, 's = s.finish(x)' dropped the
+     modification of pairs once the reassignment left the overlap as the only link (TestCastElementReassigned,
+     from joda-time's PeriodFormatterBuilder.toFormatter).
      */
     public static boolean isElementTypeOf(ParameterizedType variable, ParameterizedType elementField) {
         if (variable == null || elementField == null || elementField.arrays() == 0) return false;
         if (variable.arrays() != elementField.arrays() - 1) return false;
         return variable.typeInfo() == null || elementField.typeInfo() == null
-               || variable.typeInfo().equals(elementField.typeInfo());
+               || variable.typeInfo().equals(elementField.typeInfo())
+               || mayBeSameObject(variable, elementField);
     }
 
     public static boolean isVirtualModification(Variable variable) {
