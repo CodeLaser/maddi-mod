@@ -1812,10 +1812,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     // forever). The merge needs the block's evaluation stage seeded from the statement before, which
                     // only the statement path does: merging the sub-block alone read "modified" for every variable.
                     try {
-                        if (EXIT_FORK && lastStatement) {
-                            joinExitStates(statement.source().index());
-                            inLastStatement = true;
-                        }
+                        if (EXIT_FORK && lastStatement) inLastStatement = true;
                         vd = doStatement(statement, vd, firstStatementOfBlock, lastStatement);
                     } catch (RuntimeException | AssertionError | StackOverflowError re) {
                         LOGGER.error("Caught exception in statement {} of {}: {}", statement.source(), methodInfo,
@@ -2133,6 +2130,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         GONE_LOCALS ? withoutGoneLocals(linked.extra().map(), vd) : linked.extra().map(),
                         linked.erase(), replaceConstants, linked.modified());
             }
+            // after this statement's own links: a return clears the return variable, and what the alternatives set
+            // aside hold of its fields must be in what is written out below (the merge of the sub-blocks keeps it)
+            if (EXIT_FORK && lastStatement) joinExitStates(statementIndex);
             Set<Variable> previouslyModified = computePreviouslyModified(vd, previousVd, stageOfPrevious, false);
             Set<Variable> previouslyStructurallyModified = computePreviouslyModified(vd, previousVd, stageOfPrevious, true);
             linkGraph.graph().refreshImplicit();
@@ -2516,7 +2516,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          undone at the join, member by member, into plain edges.
          */
         private static final boolean EXIT_FORK = Gate.isSet("EXITFORK");
-        // the end states set aside, joined into the graph before the method's last statement: what they hold of
+        // the end states set aside, joined into the graph at the method's last statement: what they hold of
         // the parameters and the return value is the method's, though not the following statements'
         private final List<Graph.State> exitStates = new ArrayList<>();
         private boolean inLastStatement;
