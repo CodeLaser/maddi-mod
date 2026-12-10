@@ -1639,3 +1639,10 @@ Decision 24 (Bart, 2026-12-10, "proceed with that", given for every mode once th
 not, so taken for the new labels only): with `COMBOLABELS` the end state of an alternative that returns or
 throws is set aside and joined at the method's last statement (gate `NOEXITFORK` to go back; `EXITFORK` asks
 for it with the other labels).
+
+Decision 24 and the repair of decision 23 verified (commit `3acffd7dc`): the ungated link and analyzer suites
+pass; with the new labels the link suite has the same 91 expectations differing with and without the handling
+(the 91st is `TestLocalNameReused`, which pins strings of the other labels), no pair off the fixpoint; the
+ratchets hold (no statement of 15,546 and 15,557 differing between edge orders without the collapse);
+langchain4j with the new labels, 110 s and no method at the ceiling against 190 s and `toMap` at it, 29 verdict
+lines of 10,368, the same as read above.
