@@ -69,6 +69,7 @@ dependencies {
     testImplementation("commons-cli:commons-cli")
     testImplementation("ch.qos.logback:logback-classic")
     testImplementation("com.fasterxml.jackson.core:jackson-databind")
+    testImplementation("org.joda:joda-convert:1.9.2") // TestJodaTime: joda-time 2.x compiles against it
 }
 
 // ---- the test JVM of maddi-run-openjdk, verbatim, for the tests that moved from there

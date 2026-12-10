@@ -59,6 +59,8 @@ dependencies {
     testImplementation("com.google.protobuf:protobuf-java:3.25.5")
     testImplementation("io.netty:netty-transport:4.1.53.Final")
     testImplementation("com.fasterxml.jackson.core:jackson-databind:2.20.2")
+    // TestJodaTimeHints, the same; TestJodaTime16Hints swaps it for 1.6 in a task of its own (testJodaTime16)
+    testImplementation("joda-time:joda-time:2.15.0")
     testImplementation("io.codelaser:maddi-java-bytecode:$maddiVersion")
     testImplementation("io.codelaser:maddi-java-parser:$maddiVersion")
 
@@ -73,6 +75,29 @@ dependencies {
     testImplementation("io.codelaser:maddi-kotlin-k2:$maddiVersion")
     testImplementation("io.codelaser:maddi-inspection-mixed:$maddiVersion")
 }
+// TestJodaTime16Hints: the libs/jodatime hints on joda-time 1.6. javac in the test JVM reads org.joda.time from the
+// JVM's class path, so 1.6 cannot share a JVM with the 2.15.0 of the test class path (measured: 1.6 asked for, 2.15.0
+// loaded). Its own task, the test class path with 1.6 in place of 2.15.0; the default test task leaves it out.
+val jodaTime16 = configurations.create("jodaTime16") {
+    isCanBeResolved = true
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies {
+    jodaTime16("joda-time:joda-time:1.6")
+}
+tasks.test {
+    filter.excludeTestsMatching("*TestJodaTime16Hints")
+}
+val testJodaTime16 = tasks.register<Test>("testJodaTime16") {
+    description = "TestJodaTime16Hints: the joda-time hints on joda-time 1.6"
+    group = "verification"
+    useJUnitPlatform()
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath.filter { !it.name.startsWith("joda-time-2.") } + jodaTime16
+    filter.includeTestsMatching("*TestJodaTime16Hints")
+}
+tasks.check { dependsOn(testJodaTime16) }
 tasks.withType<Test> {
     // pass the clone-bench corpus location through to the test JVM, as run-openjdk does for test.oss.root
     System.getProperty("testarchive.root")?.let { systemProperty("testarchive.root", it) }
