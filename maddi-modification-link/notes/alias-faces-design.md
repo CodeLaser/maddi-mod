@@ -1749,3 +1749,24 @@ summary is `[-] --> fillAfter←oc:15-20`; on langchain4j `toBuilder()` of five 
 from `@Dependent` to `@Independent`. A plain edge `rv ← x` brings no `rv.f ← x.f`. So the return variable out
 of the groups needs its fields linked to those of each value (as an assignment's mirrors do), and that is the
 form to try next.
+
+**`RVPLAIN`, second form (Bart 12-10: "try that form"): not it either.** Added: the return variable's fields
+join no group; for `rv ← x`, the fields of `x` (of the members of its group) that are members of a group of
+their own (`s.keys`) are linked to the return variable's (`rv.keys ← s.keys`, the modification field
+identical); the return variable is the middle of no composition, nor of an implied overlap.
+
+| | without | first form | second form |
+|---|---|---|---|
+| link suite, new labels: expectations that differ | 90 | 116 | 114, none off the fixpoint |
+| langchain4j, one thread: statements that differ, links / mirrors reversed | 4 in 3 / 1 in 1 | 1 in 1 / 0 | 224 in 97 / 0 |
+| langchain4j: verdict lines against without | | 24 | 58 |
+| langchain4j: at the ceiling | `fromMap` (second round) | `polymorphicSchemaFrom` | `fromMap` (second round), `OutputGuardrailResult.response`, three abandoned |
+
+The links of the first form's losses are back in the suite (`fillAfter.keys←oc:15-31`, `setS.s←this*.s`). On
+langchain4j it is worse than both: the order of the links matters in 97 methods, and the verdicts move the
+other way (`AbstractChatExecutor.execute` to `@Dependent`, parameters and fields to modified) with
+`AiMessage.withText` still `@Independent(hc=true)`. Not read further. What the suite shows of it: a field of
+the return value is assigned from the value's field where in a group it was that field (`writeReturn.t←0:box*.t`
+without `→`); derived containment appears (`make≥0:x`); `TestMediatedLinks`' path check fails. A link in one
+direction between fields is not what membership of a group gave, and the mirrors of the return variable's
+fields are made in the order of the edges. The gate stays off; the groups of a row of returns stay as they are.
