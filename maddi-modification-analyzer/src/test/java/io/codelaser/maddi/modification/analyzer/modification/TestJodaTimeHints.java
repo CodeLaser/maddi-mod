@@ -62,6 +62,8 @@ public class TestJodaTimeHints extends CommonTest {
                 Period sum(Period a, Period b) { return a.plus(b); }
                 void bump(MutableDateTime m, int days) { m.addDays(days); }
                 void copy(MutableDateTime m, ReadableInstant i) { m.setMillis(i); }
+                // getReadableInterval returns its argument when it is not null (hint corrected by hand, JODATIME.md)
+                void interval(MutableInterval i, long t) { ((MutableInterval) DateTimeUtils.getReadableInterval(i)).setStartMillis(t); }
             }
             """;
 
@@ -76,14 +78,14 @@ public class TestJodaTimeHints extends CommonTest {
                         .build());
         iterating.analyze(ao);
         StringBuilder sb = new StringBuilder();
-        for (String m : List.of("before", "zone", "year", "compare", "print", "append", "days", "sum", "bump", "copy")) {
+        for (String m : List.of("before", "zone", "year", "compare", "print", "append", "days", "sum", "bump", "copy", "interval")) {
             var params = X.findUniqueMethod(m, 2).parameters();
             sb.append(m).append('=').append(params.get(0).isUnmodified() ? "U" : "M")
                     .append(params.get(1).isUnmodified() ? "U" : "M").append(' ');
         }
         // U: the analysis says X's method does not modify that parameter; M: it does. Only the MutableDateTime
-        // (bump, copy) and the StringBuffer a formatter prints into (append) are modified.
-        assertEquals("before=UU zone=UU year=UU compare=UU print=UU append=UM days=UU sum=UU bump=MU copy=MU ",
+        // (bump, copy), the MutableInterval (interval) and the StringBuffer a formatter prints into (append) are modified.
+        assertEquals("before=UU zone=UU year=UU compare=UU print=UU append=UM days=UU sum=UU bump=MU copy=MU interval=MU ",
                 sb.toString(), "per parameter of X's methods: U unmodified, M modified, as the analysis computes it");
     }
 }
