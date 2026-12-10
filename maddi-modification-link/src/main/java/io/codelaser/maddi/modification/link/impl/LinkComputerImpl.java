@@ -1799,7 +1799,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 if (statement instanceof ExplicitConstructorInvocation eci &&
                     eci.isSuper() && eci.isSynthetic()) continue; // ignore, artifact of openjdk
                 boolean lastStatement = topBlock && statement == block.statements().getLast();
-                if (GONE_LOCALS && !GONE_FILTER_ONLY && previous != null) removeGoneLocals(previous, statement);
+                if (GONE_LOCALS && previous != null) removeGoneLocals(previous, statement);
                 previous = statement;
                 if (statement instanceof Block b && VariableDataImpl.of(b) == null) {
                     // a block without variable data of its own (prepwork skipped it): linked as its statements
@@ -1841,10 +1841,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          those name what was in scope when they were written ('0:element → obj' at every statement after the 'if'
          that bound 'obj'). A link to a local the data of this statement does not have is not given to the graph.
          */
+        private final Set<Variable> departedLocals = new HashSet<>();
+
         private Map<Variable, Links> withoutGoneLocals(Map<Variable, Links> map, VariableData vd) {
-            if (vd == null || map.isEmpty()) return map;
-            Set<Variable> known = vd.variableInfoContainerStream().map(VariableInfoContainer::variable)
-                    .collect(Collectors.toSet());
+            if (vd == null || map.isEmpty() || departedLocals.isEmpty()) return map;
             java.util.function.Predicate<Variable> gone = v -> {
                 Variable root = v;
                 while (true) {
@@ -1855,8 +1855,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     if (up == null) break;
                     root = up;
                 }
-                return root instanceof LocalVariable && !(root instanceof IntermediateVariable)
-                       && !(root instanceof MarkerVariable) && !known.contains(root);
+                // only what was seen to leave: a local of a block inside an expression (the arm of a switch
+                // expression, a lambda) is in no statement's data and is linked in this very statement
+                return departedLocals.contains(root);
             };
             Map<Variable, Links> result = null;
             for (Map.Entry<Variable, Links> e : map.entrySet()) {
@@ -1890,7 +1891,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     gone.add(v);
                 }
             });
-            if (!gone.isEmpty()) linkGraph.removeLeavingScope(gone, previous.source().index());
+            departedLocals.addAll(gone);
+            if (!gone.isEmpty() && !GONE_FILTER_ONLY) linkGraph.removeLeavingScope(gone, previous.source().index());
         }
 
         /*
