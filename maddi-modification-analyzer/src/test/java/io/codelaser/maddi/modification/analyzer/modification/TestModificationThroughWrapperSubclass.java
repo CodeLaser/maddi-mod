@@ -36,10 +36,12 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * constructor passes it to {@code super(in)}; reading or writing through the wrapper reads or writes the wrapped
  * object.
  * <p>
- * KNOWN BUG, this test FAILS until it is fixed: the analysis computes the wrapped reader as unmodified when it is
+ * KNOWN BUG, this test FAILS until it is fixed: the analysis computes the wrapped object as unmodified when it is
  * read through a subclass of {@code LineNumberReader} whose constructor calls {@code super(in)}
- * ({@code subclassRead}). The controls are computed as modified: the JDK wrapper itself ({@code jdkRead}), and the
- * writer wrapped in subclasses of {@code FilterWriter} ({@code subclassWrite}, {@code subclassWithFieldWrite}).
+ * ({@code subclassRead}), and when it is written through a subclass of {@code FilterWriter} held in a local variable
+ * ({@code subclassWriteViaLocal}). The controls are computed as modified: the JDK wrappers themselves
+ * ({@code jdkRead}, {@code jdkWriteViaLocal}), and the {@code FilterWriter} subclasses called without a local variable
+ * ({@code subclassWrite}, {@code subclassWithFieldWrite}).
  * <p>
  * Found in commons-configuration 1.4: {@code PropertiesConfigurationLayout.load(Reader)} and {@code save(Writer)} wrap
  * their argument in {@code PropertiesReader extends LineNumberReader} and
@@ -62,6 +64,8 @@ public class TestModificationThroughWrapperSubclass extends CommonTest {
                     WF(Writer out, char delimiter) { super(out); this.delimiter = delimiter; }
                 }
                 static void subclassWithFieldWrite(Writer w) throws IOException { new WF(w, ',').write("x"); }
+                static void subclassWriteViaLocal(Writer w) throws IOException { W ww = new W(w); ww.write("x"); }
+                static void jdkWriteViaLocal(Writer w) throws IOException { Writer bw = new BufferedWriter(w); bw.write("x"); }
             }
             """;
 
@@ -72,13 +76,15 @@ public class TestModificationThroughWrapperSubclass extends CommonTest {
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
                 .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
-        for (String name : List.of("subclassRead", "jdkRead", "subclassWrite", "subclassWithFieldWrite")) {
+        for (String name : List.of("subclassRead", "jdkRead", "subclassWrite", "subclassWithFieldWrite",
+                "subclassWriteViaLocal", "jdkWriteViaLocal")) {
             MethodInfo m = X.methods().stream().filter(mi -> mi.name().equals(name)).findFirst().orElseThrow();
             sb.append(name).append('=').append(m.parameters().stream().map(p -> p.isUnmodified() ? "U" : "M")
                     .collect(Collectors.joining())).append(' ');
         }
         // what the source does
-        assertEquals("subclassRead=M jdkRead=M subclassWrite=M subclassWithFieldWrite=M ", sb.toString(),
+        assertEquals("subclassRead=M jdkRead=M subclassWrite=M subclassWithFieldWrite=M subclassWriteViaLocal=M "
+                + "jdkWriteViaLocal=M ", sb.toString(),
                 "per method, each parameter U unmodified or M modified. Expected: what the source code does. "
                 + "Actual: what the analysis computes");
     }
