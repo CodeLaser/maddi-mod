@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -34,11 +33,11 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code lookup} writes a field of {@code this}, so it modifies, and so does every method that calls it on
  * {@code this}, whatever it does with the result.
  * <p>
- * KNOWN BUG in the default mode (without modification reachability), that test is disabled until it is fixed:
- * when the caller reads a field of the call's result ({@code lookup(y).year}), the call's modification is lost and
- * the caller reads {@code NM}: {@code fieldOfCall}, {@code arith}, {@code localThenField}, {@code printField}.
- * Returning the result, calling a method on it, or first assigning it to a local is right. With modification
- * reachability every method is right.
+ * In the default mode (without modification reachability), a caller that read a field of the call's result
+ * ({@code lookup(y).year}) lost the call's modification and read {@code NM}: {@code fieldOfCall}, {@code arith},
+ * {@code localThenField}, {@code printField}. ExpressionVisitor kept only the extra links of a field reference's
+ * scope, not what the scope did. Returning the result, calling a method on it, or first assigning it to a local was
+ * right, and so was every method with modification reachability.
  * <p>
  * Found while reviewing TestIgnoreModificationsArrayField (Tom Tourwé, from joda-time 2.15.0), where
  * {@code PlainArray.year}, {@code return lookup(y).year}, read {@code NM} in the default mode.
@@ -64,7 +63,6 @@ public class TestModifyingCallFieldAccess extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, default mode: reading a field of a modifying call's result loses the call's modification")
     @Test
     public void defaultMode() {
         run(false);

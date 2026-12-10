@@ -671,8 +671,12 @@ public record ExpressionVisitor(Runtime runtime,
         }
         VariableExpression newVE;
         Variable expressionScopePrimary = null;
+        Result scopeResult = EMPTY;
         if (v instanceof FieldReference fr) {
             Result r = visit(fr.scope(), variableData, stage);
+            // what the scope did travels on (its links are handled below): 'return lookup(y).year' lost lookup's
+            // modification of this, and the method read non-modifying (TestModifyingCallFieldAccess)
+            scopeResult = r.withoutLinks();
             extra = extra.merge(r.extra());
             if (fr.scopeVariable() == null && r.links() != null && r.links().primary() != null) {
                 // the scope is an expression ('requireNonNull(tail).next', 'self().next'): keep what it evaluates
@@ -707,7 +711,8 @@ public record ExpressionVisitor(Runtime runtime,
             Links links = Objects.requireNonNullElse(vi.linkedVariables(), LinksImpl.EMPTY);
             links.forEach(l -> builder.add(l.from(), l.linkNature(), l.to()));
         }
-        return new Result(builder.build(), extra).setEvaluated(newVE).setExpressionScopePrimary(expressionScopePrimary);
+        return new Result(builder.build(), extra).merge(scopeResult).setEvaluated(newVE)
+                .setExpressionScopePrimary(expressionScopePrimary);
     }
 
     private Result assignment(VariableData variableData, Stage stage, Assignment a) {
