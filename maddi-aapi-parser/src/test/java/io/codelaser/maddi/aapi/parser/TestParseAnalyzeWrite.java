@@ -114,6 +114,8 @@ public class TestParseAnalyzeWrite extends CommonTest {
                                                         || t.packageName().endsWith(".libs.kotlinx")
                                                         // libs/jetty (in libs.jar), compiled through a factory of its own
                                                         || t.packageName().endsWith(".libs.jetty")
+                                                        // libs/jodatime (in libs.jar), compiled through a factory of its own
+                                                        || t.packageName().endsWith(".libs.jodatime")
                                                         // #56: their signatures name the library's own types too
                                                         || t.packageName().endsWith(".libs.servlet")
                                                         || t.packageName().endsWith(".libs.spring")
