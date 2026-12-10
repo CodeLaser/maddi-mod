@@ -1711,3 +1711,41 @@ one of the mirrors too). One method is abandoned in every run (not read which).
 
 So a corpus can be a ratchet for the order of the edges, on one thread: two runs of one order are the same,
 statement for statement.
+
+**The three methods that remain, traced (one thread, both orders).** The method abandoned in every run is
+`JsonSchemaElementJsonUtils.fromMap`: the work ceiling in its second round, the first round stands (so "no
+method at the ceiling" above holds for first rounds only).
+
+`mapException` differs through the summary of its callee alone, `mapHttpStatusCode`, a row of
+`if (..) return new XException(cause);`. The statements' canonical closures are the same in both orders; the
+groups are not, and they are wrong in both. A return variable is exempt from leaving its group when it is
+assigned again (`Graph.mergeEdgeBi`: "a second 'return' statement is a merge over paths"), so at each return
+it forms a group with the created object, and the values the earlier returns carried join it:
+
+    mapHttpStatusCode <- oc:59-24: group $__sv_oc:59-24 [oc:59-24, return mapHttpStatusCode]
+    mapHttpStatusCode <- oc:56-24: group $__sv_oc:59-24 [oc:56-24, oc:59-24, return mapHttpStatusCode]
+    ..
+    mapHttpStatusCode <- oc:68-24: group $__sv_oc:71-24 [oc:56-24, oc:59-24, oc:62-24, oc:65-24, oc:68-24, oc:71-24, return ..]
+
+A group says its members are one object: six created exceptions are one. It links too much, it loses nothing;
+it is a defect of unicity. The summary read from it has `← oc:56-24` for one object, `∩` for the others, and
+in the usual order nothing for the last (`oc:71-24`), which is what the caller's statement shows.
+`extractAndParseJson` and `jsonObjectOrReferenceSchemaFrom` have another partition into groups as well (in the
+first, groups of the return variable); not traced to a cause. A copy of `mapException` in the link suite does
+not show the difference (it takes the JDK's summary of an exception's cause).
+
+Experiment `RVPLAIN` (off): a return variable joins no group, every value is a plain edge. Not to adopt as it is:
+
+| | without | `RVPLAIN` |
+|---|---|---|
+| link suite, new labels: expectations that differ | 90 | 116 (28 more, 2 fewer), none off the fixpoint |
+| langchain4j, one thread: statements that differ, links / mirrors reversed | 4 in 3 / 1 in 1 | 1 in 1 (`StreamingToSynchronousChatExecutor.execute`) / 0 |
+| langchain4j: verdict lines against without | | 24 |
+| langchain4j: at the ceiling | `fromMap`, second round | `polymorphicSchemaFrom`, first round |
+
+It loses links: the group is what gives the return variable the fields of what it returns.
+`TestSummaryObjectCreationFaces`: `fillAfter.keys←oc:15-31, fillAfter.keys.§es~0:keys.§es` are gone, the
+summary is `[-] --> fillAfter←oc:15-20`; on langchain4j `toBuilder()` of five types and `withText` of two go
+from `@Dependent` to `@Independent`. A plain edge `rv ← x` brings no `rv.f ← x.f`. So the return variable out
+of the groups needs its fields linked to those of each value (as an assignment's mirrors do), and that is the
+form to try next.
