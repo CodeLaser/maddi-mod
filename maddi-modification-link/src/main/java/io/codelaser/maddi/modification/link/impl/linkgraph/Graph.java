@@ -1835,7 +1835,8 @@ public class Graph {
     }
 
     // GROUPSFIRST=batch: and what an assigned variable does to its group decided once per batch
-    static final boolean GROUPS_BATCH = "batch".equals(Gate.get("GROUPSFIRST"));
+    // decision 22: the default with the rest; GROUPSFIRST=depth to go without
+    static final boolean GROUPS_BATCH = "batch".equals(Gate.get("GROUPSFIRST")) || !Gate.isSet("GROUPSFIRST") && GROUPS_FIRST;
 
     /*
      GROUPSFIRST, step 2 (section 37): what an assigned variable does to the group it is in, read once for the

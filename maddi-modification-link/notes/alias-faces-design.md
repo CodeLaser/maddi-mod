@@ -1429,3 +1429,6 @@ Two causes found.
 Left outside the ceiling's methods, not looked at: `DefaultChatRequestParameters.Builder.overrideWith` (12
 statements), `ExceptionMapper.DefaultExceptionMapper.mapHttpStatusCode` (10),
 `JsonSchemaElementUtils.polymorphicSchemaFrom` (11).
+
+Decision 22 (Bart, 2026-12-10): what an assigned variable does to its group is decided once per batch, by
+default with the rest of decision 21 (`GROUPSFIRST=depth` to go without).
