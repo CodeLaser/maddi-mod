@@ -1834,6 +1834,45 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          */
         private static final boolean GONE_LOCALS = Gate.isSet("GONELOCALS");
 
+        /*
+         GONELOCALS, the other half: a variable that is read brings the links the variable data has for it, and
+         those name what was in scope when they were written ('0:element → obj' at every statement after the 'if'
+         that bound 'obj'). A link to a local the data of this statement does not have is not given to the graph.
+         */
+        private Map<Variable, Links> withoutGoneLocals(Map<Variable, Links> map, VariableData vd) {
+            if (vd == null || map.isEmpty()) return map;
+            Set<Variable> known = vd.variableInfoContainerStream().map(VariableInfoContainer::variable)
+                    .collect(Collectors.toSet());
+            java.util.function.Predicate<Variable> gone = v -> {
+                Variable root = v;
+                while (true) {
+                    Variable real = Util.firstRealVariable(root);
+                    if (real != null) root = real;
+                    Variable up = root instanceof DependentVariable dv ? dv.arrayVariable()
+                            : root instanceof FieldReference fr ? fr.scopeVariable() : null;
+                    if (up == null) break;
+                    root = up;
+                }
+                return root instanceof LocalVariable && !(root instanceof IntermediateVariable)
+                       && !(root instanceof MarkerVariable) && !known.contains(root);
+            };
+            Map<Variable, Links> result = null;
+            for (Map.Entry<Variable, Links> e : map.entrySet()) {
+                Links links = e.getValue();
+                if (links == null || links.primary() == null) continue;
+                boolean any = false;
+                for (Link l : links.linkSet()) if (gone.test(l.from()) || gone.test(l.to())) { any = true; break; }
+                if (!any) continue;
+                if (result == null) result = new LinkedHashMap<>(map);
+                Links.Builder builder = new LinksImpl.Builder(links.primary());
+                for (Link l : links.linkSet()) {
+                    if (!gone.test(l.from()) && !gone.test(l.to())) builder.add(l.from(), l.linkNature(), l.to(), l.mediated());
+                }
+                result.put(e.getKey(), builder.build());
+            }
+            return result == null ? map : result;
+        }
+
         private void removeGoneLocals(Statement previous, Statement statement) {
             VariableData before = VariableDataImpl.of(previous);
             VariableData now = VariableDataImpl.of(statement);
@@ -2068,8 +2107,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             Result linked = withUpdaters == null ? r : withUpdaters;
             if (linked != null) {
                 this.erase.addAll(linked.erase());
-                linkGraph.compute(statementIndex, linked.extra().map(), linked.erase(), replaceConstants,
-                        linked.modified());
+                linkGraph.compute(statementIndex,
+                        GONE_LOCALS ? withoutGoneLocals(linked.extra().map(), vd) : linked.extra().map(),
+                        linked.erase(), replaceConstants, linked.modified());
             }
             Set<Variable> previouslyModified = computePreviouslyModified(vd, previousVd, stageOfPrevious, false);
             Set<Variable> previouslyStructurallyModified = computePreviouslyModified(vd, previousVd, stageOfPrevious, true);
