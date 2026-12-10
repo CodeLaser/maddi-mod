@@ -1512,3 +1512,23 @@ statements after it, not the scope of its locals.
 - Without the ceiling (`NOWORKCEILING`) langchain4j does not end in 45 minutes, against 3 with it: at the limit
   it was in `fromMap`, a graph of 284 vertices, writing 124,570 links for one variable. Whether it would end is
   not known; in practice it does not.
+
+**What brings them back, and what withholding it gives.** A variable that is read brings the links the variable
+data has for it; those name what was in scope when they were written. Every statement after the `if` that bound
+`obj` and reads `element` is given `0:element → obj` and the links of the fields.
+
+`GONELOCALS` (off), two forms:
+
+- `=1`: the local leaves the graph and its groups when the next statement's data no longer has it, and links
+  naming it are withheld. Unsound as built: four expectations of `TestVarargs` lose an overlap
+  (`0:target*.§es∩1:collections.§ess` after a loop over `collections`; the removal at the end of a sub-block
+  lifts what went through a loop variable, this one does not). And it costs: on langchain4j `toMap` has 93
+  vertices in the place of 125 to 131 and is at the ceiling 12 times of 12 in the place of 10 of 16; a removal
+  is a recomputation.
+- `=filter`: only the links are withheld, and only those to locals that were seen to leave (a local in the arm
+  of a switch expression is in no statement's data and is linked in that statement: withholding those lost
+  `r←$_ce3` in `TestNullFlowProbe`). Link suite: the same 90 expectations, no pair off the fixpoint. Distilled
+  `toMap` 94 vertices, 2,303 pairs, 1.02M to 84, 1,666, 767K. langchain4j: no verdict line of 10,368 differs;
+  `toMap` at the ceiling 8 times of 20 in the place of 10 of 16, the others at 75 to 99% of it.
+
+Sound in the second form, and small: the method stays at the ceiling.
