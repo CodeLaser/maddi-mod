@@ -2097,9 +2097,21 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 if (returnTargetVariable == returnVariable && previousVd != null
                     && previousVd.isKnown(returnVariable.fullyQualifiedName())) {
                     // #127: what earlier returns gave the return variable survives this statement (LinkGraph)
+                    Links exits = exitReturn;
                     previousVd.variableInfoStream(stageOfPrevious)
                             .filter(vi -> vi.variable().equals(returnVariable)).findFirst()
-                            .ifPresent(vi -> linkGraph.carryReturn(vi.linkedVariables()));
+                            .ifPresent(vi -> {
+                                Links before = vi.linkedVariables();
+                                if (exits != null) {
+                                    LinksImpl.Builder b = before == null || before.primary() == null
+                                            ? new LinksImpl.Builder(returnVariable) : new LinksImpl.Builder(before);
+                                    b.addAllDistinct(exits);
+                                    before = b.build();
+                                }
+                                linkGraph.carryReturn(before);
+                            });
+                } else if (returnTargetVariable == returnVariable && exitReturn != null) {
+                    linkGraph.carryReturn(exitReturn);
                 }
                 if (r != null) {
                     r = r.with(rvLinks);
@@ -2446,6 +2458,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             Graph.State before = graph.snapshot();
             List<Graph.State> ends = new ArrayList<>(blocks.size() + 1);
             List<Graph.State> exited = new ArrayList<>();
+            List<VariableData> exitedVds = new ArrayList<>();
             PendingUpdaters updaters = pendingUpdaters.remove(statement);
             graph.enterAlternatives();
             try {
@@ -2465,6 +2478,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     if (EXIT_FORK && !inLastStatement && statement instanceof IfElseStatement
                         && endsInExit(blocks.get(i))) {
                         exited.add(graph.detach());
+                        if (subVd != null) exitedVds.add(subVd);
                     } else {
                         ends.add(graph.detach());
                     }
@@ -2475,7 +2489,21 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             if (none) ends.add(before);
             if (ends.isEmpty()) ends.addAll(exited); // every alternative leaves: nothing follows, as before
-            else exitStates.addAll(exited);
+            else {
+                exitStates.addAll(exited);
+                // what the alternatives that left gave the return variable: the statements after are linked
+                // without their states, so their variable data no longer has it for carryReturn (#127)
+                for (VariableData subVd : exitedVds) {
+                    VariableInfoContainer vic = subVd.variableInfoContainerOrNull(returnVariable.fullyQualifiedName());
+                    Links links = vic == null ? null : vic.best().linkedVariables();
+                    if (links != null && links.primary() != null) {
+                        LinksImpl.Builder b = exitReturn == null ? new LinksImpl.Builder(returnVariable)
+                                : new LinksImpl.Builder(exitReturn);
+                        b.addAllDistinct(links);
+                        exitReturn = b.build();
+                    }
+                }
+            }
             graph.join(ends, statement.source().index());
         }
 
@@ -2492,6 +2520,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         // the parameters and the return value is the method's, though not the following statements'
         private final List<Graph.State> exitStates = new ArrayList<>();
         private boolean inLastStatement;
+        private Links exitReturn;
 
         private void joinExitStates(String statementIndex) {
             if (exitStates.isEmpty()) return;
