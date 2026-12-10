@@ -1826,15 +1826,17 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         /*
-         GONELOCALS (experiment, notes section 38): a local that the variable data of a statement has and that of
+         A local that the variable data of a statement has and that of
          the next statement of the block has not, has left scope between the two, and leaves the graph. The
          pattern variable of 'if (e instanceof T t) return f(t);' is such a local: in the data of the 'if', not of
          a sub-block (so the end of the sub-blocks does not remove it) and not of the statement after. It stayed,
          with its fields, until the method ended.
          */
-        private static final boolean GONE_LOCALS = Gate.isSet("GONELOCALS");
-        // GONELOCALS=filter: only the links are withheld, the vertex stays until the method ends (a removal costs)
-        private static final boolean GONE_FILTER_ONLY = "filter".equals(Gate.get("GONELOCALS"));
+        // decision 23: the links are withheld by default; gate KEEPGONELINKS to go back
+        private static final boolean GONE_LOCALS = !Gate.isSet("KEEPGONELINKS");
+        // only the links are withheld, the vertex stays until the method ends; GONELOCALS=remove (experiment, unsound
+        // after a loop: section 38) also takes the vertex out
+        private static final boolean GONE_FILTER_ONLY = !"remove".equals(Gate.get("GONELOCALS"));
 
         /*
          GONELOCALS, the other half: a variable that is read brings the links the variable data has for it, and

@@ -1532,3 +1532,7 @@ data has for it; those name what was in scope when they were written. Every stat
   `toMap` at the ceiling 8 times of 20 in the place of 10 of 16, the others at 75 to 99% of it.
 
 Sound in the second form, and small: the method stays at the ceiling.
+
+Decision 23 (Bart, 2026-12-10): links to a local that has left scope are withheld by default, in every mode,
+"because of the correction" (gate `KEEPGONELINKS` to go back; `GONELOCALS=remove` is the unsound removal, an
+experiment).
