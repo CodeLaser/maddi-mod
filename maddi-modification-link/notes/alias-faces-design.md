@@ -1662,3 +1662,30 @@ The mirrors are at the level of two runs in one order. With the links reversed f
 `ExceptionMapper.DefaultExceptionMapper.mapException`, `JsonParsingUtils.extractAndParseJson`, and the guardrail
 executors, which also differ with the mirrors reversed and may be among the four of the second usual run (not
 listed). That two runs in one order differ at all is its own question: 4 methods, no verdict.
+
+**The last clear case with the links reversed, and what two runs differ by.**
+`DefaultChatRequestParameters.Builder.overrideWith` (setters called with `getOrDefault(parameters.x(), x)`):
+the closures are the same in both orders, the number of vertices is not. `this.name ← this.name` added a vertex
+"as a safety measure", under the variable's own name; when the variable was in a group already, the vertex
+stayed beside the group to the end of the method, and in the other order it was there first and went into the
+group. A variable twice in one graph, as a member and as a vertex without edges. Under the name the variable is
+written as, the vertex is left behind in the other order instead (a field of a group that joins a group of its
+own). So `x ← x` adds no vertex (gate `SELFVERTEX` to go back).
+
+langchain4j again (commit `67b06f639`), all four runs complete, no verdict line differing:
+
+| against one run in the usual order | statements with a closure it never has | methods |
+|---|---|---|
+| a second run in the usual order | 31 | 9 |
+| mirrors reversed | 24 | 9 |
+| links reversed | 27 | 11 |
+
+The nine of the second usual run are the guardrail executors and their tests
+(`InputGuardrailExecutor.execute`, `OutputGuardrailExecutor.execute`, `InputGuardrailExecutorTests`) and
+`DefaultRetrievalAugmentor.augment`; the same ones make up the other two rows. Beyond them, with the links
+reversed: `ExceptionMapper.DefaultExceptionMapper.mapException` (2 statements) and
+`JsonParsingUtils.extractAndParseJson` (1). So on this corpus the order of the edges is down to two or three
+methods, under what two runs in one order differ by, and that is the next thing to explain.
+
+The reviewer's witness point (`WITNESSCHECK`): no direct witness without a raw edge where a return is replaced,
+over the link suite with both sets of labels and the analyzer suite.
