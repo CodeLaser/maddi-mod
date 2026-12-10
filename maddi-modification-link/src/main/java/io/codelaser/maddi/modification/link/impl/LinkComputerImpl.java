@@ -2493,7 +2493,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 exitStates.addAll(exited);
                 // what the alternatives that left gave the return variable: the statements after are linked
                 // without their states, so their variable data no longer has it for carryReturn (#127)
-                for (VariableData subVd : exitedVds) {
+                for (VariableData subVd : returnVariable == null ? List.<VariableData>of() : exitedVds) {
                     VariableInfoContainer vic = subVd.variableInfoContainerOrNull(returnVariable.fullyQualifiedName());
                     Links links = vic == null ? null : vic.best().linkedVariables();
                     if (links != null && links.primary() != null) {
