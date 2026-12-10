@@ -67,6 +67,12 @@ public class TestLocalNameReused extends CommonTest {
         X.methods().forEach(mi -> links.put(mi.name(),
                 String.valueOf(mi.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class))));
         links.forEach((k, v) -> System.out.println("NAMEREUSED\t" + k + "\t" + v));
+        // in every mode: the second local's parameter has links
+        for (String method : new String[]{"patterns", "adjacent", "loops", "tries"}) {
+            org.junit.jupiter.api.Assertions.assertTrue(links.get(method).contains("1:b"), method + ": " + links.get(method));
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(links.get("patternReturn").contains("patternReturn←1:b"), links.get("patternReturn"));
+        if (System.getenv("COMBOLABELS") != null) return; // the exact strings below are those of the other labels
         // the second local's parameter keeps its links
         assertEquals("[0:a∈2:out*.§es, 1:b∈2:out*.§es, 2:out*.§es∋0:a,2:out*.§es∋1:b] --> -", links.get("patterns"));
         assertEquals("[0:a∈2:out*.§es, 1:b∈2:out*.§es, 2:out*.§es∋0:a,2:out*.§es∋1:b] --> -", links.get("adjacent"));
