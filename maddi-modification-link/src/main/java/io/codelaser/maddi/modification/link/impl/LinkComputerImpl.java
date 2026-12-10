@@ -2531,10 +2531,15 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             linkGraph.graph().join(all, statementIndex);
         }
 
+        // control does not pass the end of the block: it ends in a return or a throw, in a block that does, or in
+        // an if-else both of whose branches do
         private static boolean endsInExit(Block block) {
-            if (block.statements().isEmpty()) return false;
+            if (block == null || block.statements().isEmpty()) return false;
             Statement last = block.statements().getLast();
-            return last instanceof ReturnStatement || last instanceof ThrowStatement;
+            if (last instanceof ReturnStatement || last instanceof ThrowStatement) return true;
+            if (last instanceof Block b) return endsInExit(b);
+            return last instanceof IfElseStatement ie && !ie.elseBlock().isEmpty()
+                   && endsInExit(ie.block()) && endsInExit(ie.elseBlock());
         }
 
         /*
