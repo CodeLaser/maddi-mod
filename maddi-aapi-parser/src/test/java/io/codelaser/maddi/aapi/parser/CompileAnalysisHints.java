@@ -82,7 +82,7 @@ public class CompileAnalysisHints {
     // pre-rename file name is the giveaway.
     static final List<String> LIBRARIES = List.of("jdk", "libs/test", "libs/log", "libs/kotlin", "libs/assertj",
             "libs/guava", "libs/hamcrest", "libs/junitparams", "libs/mockito",
-            "libs/commonsio", "libs/jackson", "libs/kotlinx", "libs/jodatime");
+            "libs/commonsio", "libs/jackson", "libs/kotlinx", "libs/jodatime", "libs/jetty");
     /**
      * Compiled like {@link #LIBRARIES}, but NOT packed into {@code libs.jar} and NOT in
      * {@code LoadAnalysisResults.ANALYZED_RESULTS}: campaign hints for third-party libraries (the analysis-hints
@@ -108,6 +108,7 @@ public class CompileAnalysisHints {
     static final String ASSERTJ_LIBRARY = "libs/assertj";
     static final String KOTLINX_LIBRARY = "libs/kotlinx";
     static final String JODATIME_LIBRARY = "libs/jodatime";
+    static final String JETTY_LIBRARY = "libs/jetty";
     static final String JDK_LIBRARY = "jdk";
     /**
      * The JDK feature release the committed {@code jdk/} results (and so {@code openjdk.jar}) were generated on.
@@ -254,6 +255,17 @@ public class CompileAnalysisHints {
                 // as for AssertJ; joda-convert too, whose @FromString/@ToString joda-time's class files carry
                 compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("org.joda.time.",
                         org.joda.time.DateTime.class, org.joda.convert.FromString.class), null, jdkPreload),
+                        library, resultsBase);
+            } else if (JETTY_LIBRARY.equals(library)) {
+                // as for AssertJ: jetty-server and jetty-webapp 7.3.0, with the jetty jars and the servlet API their
+                // signatures name, jetty-jmx included (only server and webapp are hinted, JETTY.md)
+                compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("org.eclipse.jetty.",
+                        org.eclipse.jetty.server.Server.class, org.eclipse.jetty.webapp.WebAppContext.class,
+                        org.eclipse.jetty.util.Loader.class, org.eclipse.jetty.io.Buffer.class,
+                        org.eclipse.jetty.http.HttpFields.class, org.eclipse.jetty.continuation.Continuation.class,
+                        org.eclipse.jetty.security.SecurityHandler.class, org.eclipse.jetty.servlet.ServletHandler.class,
+                        org.eclipse.jetty.xml.XmlParser.class, org.eclipse.jetty.jmx.ObjectMBean.class,
+                        javax.servlet.Servlet.class), null, jdkPreload),
                         library, resultsBase);
             } else if (JUNIT_PARAMS_LIBRARY.equals(library)) {
                 // junit-jupiter-params is not on the shared factory, which carries junit-jupiter-api only; the api and

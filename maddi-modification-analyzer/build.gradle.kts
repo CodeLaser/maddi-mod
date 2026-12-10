@@ -61,6 +61,10 @@ dependencies {
     testImplementation("com.fasterxml.jackson.core:jackson-databind:2.20.2")
     // TestJodaTimeHints, the same; TestJodaTime16Hints swaps it for 1.6 in a task of its own (testJodaTime16)
     testImplementation("joda-time:joda-time:2.15.0")
+    // TestJettyHints: the libs/jetty hints (jetty-server and -webapp 7.3.0); servlet 2.5 left out, 4.0.1 above has its types
+    testImplementation("org.eclipse.jetty:jetty-webapp:7.3.0.v20110203") {
+        exclude(group = "javax.servlet", module = "servlet-api")
+    }
     testImplementation("io.codelaser:maddi-java-bytecode:$maddiVersion")
     testImplementation("io.codelaser:maddi-java-parser:$maddiVersion")
 

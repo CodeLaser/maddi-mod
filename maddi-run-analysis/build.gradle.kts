@@ -190,3 +190,21 @@ tasks.withType<Test>().configureEach {
         listOf("-Dmaddi.test.csharpCheck=" + csharpCheck.absolutePath)
     })
 }
+
+// TestJetty: jetty 7.3.0 compiles against the servlet API 2.5 and (jetty-util's Slf4jLog) slf4j; a configuration of
+// its own, so that neither lands on the test class path next to the servlet API the other tests use
+val jettyCompile = configurations.create("jettyCompile") {
+    isCanBeResolved = true
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies {
+    jettyCompile("javax.servlet:servlet-api:2.5")
+    jettyCompile("org.slf4j:slf4j-api:1.6.1")
+}
+tasks.withType<Test>().configureEach {
+    inputs.files(jettyCompile).withPropertyName("jettyCompile")
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dmaddi.test.jettyClasspath=" + jettyCompile.asPath)
+    })
+}
