@@ -35,14 +35,13 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code MutInstant} but not the {@code Chrono} it held. {@code Limit.withZone} modifies only a fresh copy
  * ({@code m}), never {@code this}.
  * <p>
- * KNOWN BUG, pinned: the analysis computes every {@code withZone} except {@code Plain}'s modifying, and with them
+ * KNOWN BUG, this test FAILS until it is fixed: the analysis computes every {@code withZone} except {@code Plain}'s modifying, and with them
  * their caller {@code User.use}. The methods form a loop: the abstract {@code Chrono.withZone} is decided from its
  * implementations, {@code Limit.withZone} calls {@code MutInstant.setZone} on a copy that holds the same
  * {@code Chrono} object as {@code this.lower}, and {@code setZone} calls the abstract {@code Chrono.withZone} again.
  * A method not yet decided counts as modifying, and around this loop that first guess confirms itself. Without
  * {@code Limit} the same classes are all computed non-modifying. Neither {@code NODISPATCHUNION=1} nor
- * {@code @NotModified} on the abstract method repairs the callers. When the bug is fixed, the {@code M}s except
- * {@code MutInstant.setZone} become {@code NM} and the assertion below fails on purpose: change it.
+ * {@code @NotModified} on the abstract method repairs the callers.
  * <p>
  * Found in joda-time 2.15.0: {@code LimitChronology.withZone} copies its limits with {@code toMutableDateTime()} and
  * calls {@code setZoneRetainFields}, which calls {@code Chronology.withZone}. Through the loop
@@ -116,8 +115,8 @@ public class TestAbstractMethodLoopThroughCopy extends CommonTest {
             sb.append(tm[0]).append('.').append(tm[1]).append('=').append(nm ? "NM" : "M").append(' ');
         }
         // what the source says: only MutInstant.setZone modifies (its receiver); the other four are non-modifying.
-        // Chrono.withZone, Limit.withZone and User.use read M: the bug this test pins.
-        assertEquals("Chrono.withZone=M Plain.withZone=NM Limit.withZone=M MutInstant.setZone=M User.use=M ",
-                sb.toString(), "per method, whether the analysis computes it NonModifying or Modifying");
+        // Today the analysis computes Chrono.withZone=M Limit.withZone=M User.use=M: the bug.
+        assertEquals("Chrono.withZone=NM Plain.withZone=NM Limit.withZone=NM MutInstant.setZone=M User.use=NM ",
+                sb.toString(), "per method, NonModifying or Modifying. Expected: what the source code does. Actual: what the analysis computes");
     }
 }
