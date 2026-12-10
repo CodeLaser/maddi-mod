@@ -553,7 +553,8 @@ public record LinkMethodCall(JavaInspector javaInspector,
         ParameterizedType parameterizedType = link.to().parameterizedType();
         boolean extraTest;
         // Where does this return-value link point? Three leaves:
-        if (parameterizedType.isFunctionalInterface()) {
+        if (parameterizedType.isFunctionalInterface()
+            && (!SAM_BY_USE || usedAsFunction(parameterizedType, paramProvider.apply(link.to())))) {
             // LEAF A — the return relates to a functional-interface argument (the method lifts a lambda through the
             // data). E.g. 'list.stream().map(mapper)': the result's elements relate to the source's elements via the
             // mapper's own return↔param relationship. Delegated to LinkFunctionalInterface. See TestStreamMapSpec.
@@ -588,6 +589,28 @@ public record LinkMethodCall(JavaInspector javaInspector,
                 builder.add(fromTranslated, linkNature, toTranslated);
             }
         }
+    }
+
+    /*
+     Experiment SAMBYUSE (CodeLaser/maddi-mod#225): a type with one abstract method is a function where it is declared
+     as one (a standard functional interface, one annotated @FunctionalInterface or extending a standard one:
+     FunctionTypes.isLibraryFunctionType) or where the argument is a lambda or a method reference. Otherwise it is
+     an object that happens to have one abstract method: langchain4j's 'interface JsonSchemaElement { String
+     description(); }' read as a supplier, and the links of the schema passed as argument became what the result's
+     fields are assigned from ('withDiscriminator.additionalProperties ← 0:baseType', a key of a map the schema
+     overlaps).
+     */
+    private static final boolean SAM_BY_USE = Gate.isSet("SAMBYUSE");
+
+    private static boolean usedAsFunction(ParameterizedType type, List<Links> argumentLinks) {
+        if (FunctionTypes.isLibraryFunctionType(type)) return true;
+        for (Links links : argumentLinks) {
+            if (links.primary() instanceof FunctionalInterfaceVariable) return true;
+            for (Link l : links) {
+                if (Util.primary(l.to()) instanceof FunctionalInterfaceVariable) return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isReturnVariable(Variable v) {
