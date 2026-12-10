@@ -1757,7 +1757,7 @@ identical); the return variable is the middle of no composition, nor of an impli
 
 | | without | first form | second form |
 |---|---|---|---|
-| link suite, new labels: expectations that differ | 90 | 116 | 114, none off the fixpoint |
+| link suite, new labels: expectations that differ | 90 | 116 | 117, none off the fixpoint |
 | langchain4j, one thread: statements that differ, links / mirrors reversed | 4 in 3 / 1 in 1 | 1 in 1 / 0 | 224 in 97 / 0 |
 | langchain4j: verdict lines against without | | 24 | 58 |
 | langchain4j: at the ceiling | `fromMap` (second round) | `polymorphicSchemaFrom` | `fromMap` (second round), `OutputGuardrailResult.response`, three abandoned |
