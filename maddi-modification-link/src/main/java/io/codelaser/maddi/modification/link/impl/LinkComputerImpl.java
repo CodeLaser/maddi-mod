@@ -1802,8 +1802,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 if (GONE_LOCALS && previous != null) removeGoneLocals(previous, statement);
                 previous = statement;
                 if (statement instanceof Block b && VariableDataImpl.of(b) == null) {
-                    // a block without variable data of its own (prepwork skipped it): linked as its statements
-                    vd = doBlock(b, vd);
+                    // a block without variable data of its own (prepwork skipped it): linked as its statements;
+                    // when it is the method's last statement, its last statement is the method's
+                    vd = doBlock(b, vd, lastStatement);
                 } else {
                     // a bare block among the statements goes through the statement path like any other: it is its
                     // own sub-block, so its statements are linked and merged into the block's variable data (CodeLaser/maddi#84: a
@@ -1847,7 +1848,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         private final Set<Variable> departedLocals = new HashSet<>();
 
         private Map<Variable, Links> withoutGoneLocals(Map<Variable, Links> map, VariableData vd) {
-            if (vd == null || map.isEmpty() || departedLocals.isEmpty()) return map;
+            if (vd == null || departedLocals.isEmpty()) return map;
+            // a local is equal to a later local of the same name (its fully qualified name is the name): once the
+            // data of a statement has the name again, it is that later local's, and its links are its own
+            vd.variableInfoContainerStream().map(VariableInfoContainer::variable).forEach(departedLocals::remove);
+            if (map.isEmpty() || departedLocals.isEmpty()) return map;
             java.util.function.Predicate<Variable> gone = v -> {
                 Variable root = v;
                 while (true) {

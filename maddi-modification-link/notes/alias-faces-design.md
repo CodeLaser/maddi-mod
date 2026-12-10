@@ -1606,3 +1606,22 @@ down) was `@Independent(hc=true)` and is `@Dependent`. Without the gate what a b
 in the one graph the later statements write to: a later `return` clears the return variable, a later
 assignment of the field erases the earlier one, though the two are on different paths. Setting the state aside
 keeps them apart. So this is a correction first, and a saving.
+
+**Decision 23 was wrong as built** (found in review by the worktree-maddi-null session, 2026-12-10, reproduced
+here). The set of locals that left only grew, and a local is equal to a later local of the same name (a
+local's fully qualified name is its name). Every link of the second `x` of
+`for (Item x : a) ..; ..; for (Item x : b) ..` was withheld: the parameter `b` had no link at all, in four
+shapes of five (`TestLocalNameReused`), and a pattern variable's `return t` lost `patternReturn←1:b`. The suites
+and langchain4j did not show it. Repaired: a name that the variable data of a statement has again is taken out
+of the set. With that the five methods are what they are with `KEEPGONELINKS`, and the distilled `toMap` keeps
+its 84 vertices and 767K.
+
+The test also pins something that is not right and is older: `loops` links `b`'s elements to `a`'s and not to
+`out`'s, the two locals `x` being one variable in the graph. A name shared by two variables again (section 37),
+here with a wrong link and a missing one in the summary of today's default.
+
+From the same review: `addSelfEdge` while stale around a part now adds its vertex to that part (its loop was
+not composed otherwise); when the method's last statement is a block without variable data, its last statement
+is the method's last (`EXITFORK` never joined the states set aside there). Not done: the witness index is not
+purged at a removal or a rename, so a pair that is only derived after a vertex comes back may keep a direct
+witness, which `replaceReturnAffected` takes for a raw edge; to be settled with an assertion over the suite.
