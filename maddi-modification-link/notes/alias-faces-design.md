@@ -1536,3 +1536,9 @@ Sound in the second form, and small: the method stays at the ceiling.
 Decision 23 (Bart, 2026-12-10): links to a local that has left scope are withheld by default, in every mode,
 "because of the correction" (gate `KEEPGONELINKS` to go back; `GONELOCALS=remove` is the unsound removal, an
 experiment).
+
+Decision 23 verified (commit `a1cc79698`): the ungated link suite and the analyzer suite pass with it and
+without; the ratchets hold (no pair off the fixpoint in four runs; no statement of 15,473 and 15,484 differing
+between edge orders without the collapse); langchain4j ungated, no verdict line of 10,368 differs, 87 s against
+94 s. Without the collapse 155 expectations differ where 154 did, and 13 methods are abandoned where 12 were:
+one of the three new tests there, not looked at.
