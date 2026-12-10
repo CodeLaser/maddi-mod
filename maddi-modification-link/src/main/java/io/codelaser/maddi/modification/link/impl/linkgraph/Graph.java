@@ -1448,6 +1448,7 @@ public class Graph {
 
     // SVTRACE=<part of a method's name>: what each assignment does to the groups of shared variables
     private static final String SV_TRACE = Gate.get("SVTRACE");
+    private static final boolean RV_PLAIN = Gate.isSet("RVPLAIN");
 
     private void svTrace(String what, Variable from, Variable to) {
         if (SV_TRACE == null || SV_TRACE.isEmpty()) return;
@@ -1509,6 +1510,16 @@ public class Graph {
             touchAll(sharedVariables.allShared(from));
             touchAll(sharedVariables.allShared(to));
             boolean fromInGroups = sharedVariables.isKnown(from);
+            if (RV_PLAIN && from instanceof ReturnVariable) {
+                // experiment RVPLAIN (notes section 38): a return variable holds one of the values of the
+                // method's returns, it is none of them. In a group with each ('return new A(c)' .. 'return new
+                // B(c)': one group [oc:1, oc:2, rv]) the group says two created objects are one.
+                svTrace("return value: plain edge", from, to);
+                Variable tFromR = sharedVariables.translateForward(from);
+                Variable tToR = sharedVariables.translateForward(to);
+                if (tFromR.equals(tToR)) return engine.addVertex(tFromR);
+                return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
+            }
             if (decidedThisBatch.contains(from)) {
                 // decided for the whole batch (beforeGroupForming)
                 if (plainThisBatch.contains(from)) {
