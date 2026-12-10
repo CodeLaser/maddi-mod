@@ -1542,3 +1542,37 @@ without; the ratchets hold (no pair off the fixpoint in four runs; no statement 
 between edge orders without the collapse); langchain4j ungated, no verdict line of 10,368 differs, 87 s against
 94 s. Without the collapse 155 expectations differ where 154 did, and 13 methods are abandoned where 12 were:
 one of the three new tests there, not looked at.
+
+**The join of an alternative that leaves** (`EXITFORK`, experiment, off). After an `if` the graph is the union
+of the state before and of the end state of every branch, also of a branch that returns or throws, from which
+control does not reach the next statement. Each later branch is linked on a graph that holds all the earlier
+ones, and the groups made inside a branch are undone at the join, member by member, into plain edges. Linking
+the branches one after the other (`NOFORK`, unsound, to measure) halves `toMap` and takes `fromMap` to a third.
+
+Dropping such an end state is unsound: summaries lose what the branch did to a parameter (`flatten` loses
+`0:t.value∈1:out*.§es`). `EXITFORK` sets it aside, links the following statements from the other states, and
+joins the states set aside back before the method's last statement; what each gave the return variable is kept
+and carried to every later `return` (a later return clears the return variable, and the variable data of the
+statements in between no longer has the earlier values: without this `pick←0:a` was lost).
+
+Measured with the new labels (commit of "a method without a return value has none to carry"; a run before it
+crashed on every such method and is void):
+
+| | base | `EXITFORK` |
+|---|---|---|
+| distilled `toMap`, work | 767K | 389K |
+| distilled `fromMap` | 473K | 502K |
+| link suite, expectations differing | 90 | 91 (`TestAdapterChainGrowth`, "rv may hold the argument", not read) |
+| pairs off the fixpoint | 0 | 0 |
+| langchain4j `toMap`, work | 7.6M to 10M, at the ceiling 8 times of 20 | 3.3M to 4.5M, never |
+| langchain4j `fromMap` | 2.9M to 3.2M | 8.2M to 9.3M |
+| methods at the ceiling | 1 | 1 (which one not read) |
+| run | 178 s, 364M reported | 158 s, 374M |
+| verdict lines differing | | 35 of 10,368 |
+
+The summaries of the 144 methods of the three growth tests are the same. Of the 35 lines most are `toMap`, its
+helpers and callers reading as unmodified now that it is not cut off. Not explained:
+`ContentRetriever.addListeners` and `addListener` from `@Dependent` to `@Independent(hc=true)` (one branch is
+`return this`; a small copy of the shape keeps `add←this`), five `withAdditionalListeners`/`addListeners` from
+`@Independent` to `@Independent(hc=true)`, `ChatRequest.<init>`'s builder from `@Independent(hc=true)` to
+`@Dependent`. The cost moves: the one join of all the states set aside is where `fromMap` now spends.
