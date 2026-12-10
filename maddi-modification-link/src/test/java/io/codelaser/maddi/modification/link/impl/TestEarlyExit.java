@@ -90,7 +90,7 @@ public class TestEarlyExit extends CommonTest {
         links.forEach((k, v) -> System.out.println("EARLYEXIT\t" + k + "\t" + v));
         // without EXITFORK: 'C.<init>' is '[-] --> -' (the parameter's fields do not reach the object's), and 'row'
         // links its parameters to each other ('0:a→1:b,0:a→2:c'), three values of one return variable composed
-        if (System.getenv("EXITFORK") != null) {
+        if (System.getenv("EXITFORK") != null || System.getenv("COMBOLABELS") != null && System.getenv("NOEXITFORK") == null) {
             String init = links.get("C.<init>");
             assertTrue(init.contains("0:b.p→this*.p") && init.contains("0:b.names→this*.names"), init);
             assertTrue(links.get("row").startsWith("[-, -, -, -] --> "), links.get("row"));

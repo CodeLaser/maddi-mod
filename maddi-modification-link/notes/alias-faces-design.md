@@ -1625,3 +1625,24 @@ not composed otherwise); when the method's last statement is a block without var
 is the method's last (`EXITFORK` never joined the states set aside there). Not done: the witness index is not
 purged at a removal or a rename, so a pair that is only derived after a vertex comes back may keep a direct
 witness, which `replaceReturnAffected` takes for a raw edge; to be settled with an assertion over the suite.
+
+**`EXITFORK` without the new labels: not clean.** Ungated (commit before the review's fixes): five link tests
+and two analyzer tests fail, 23 verdict lines of langchain4j differ, some stronger. The smallest:
+`find1(Node n) { if (n.data != null) return n; return n.first; }` loses `find1←0:n`. The value is carried and
+the state is joined, and the alias goes at the join: the return variable is in a group with `n` in the state
+set aside and with `n.first` in the other, the join takes both members out and links each to the group's
+vertex by an assignment, and `return ← group → n` composes to nothing with these labels. With the new labels
+that pair is `≡?` (decision 16) and the test set is unchanged. `TestRecursiveResult` is among the 90 that differ
+under the new labels anyway, which hid this from the first measurements.
+
+Decision 24 (Bart, 2026-12-10, "proceed with that", given for every mode once the ungated run was clean; it was
+not, so taken for the new labels only): with `COMBOLABELS` the end state of an alternative that returns or
+throws is set aside and joined at the method's last statement (gate `NOEXITFORK` to go back; `EXITFORK` asks
+for it with the other labels).
+
+Decision 24 and the repair of decision 23 verified (commit `3acffd7dc`): the ungated link and analyzer suites
+pass; with the new labels the link suite has the same 91 expectations differing with and without the handling
+(the 91st is `TestLocalNameReused`, which pins strings of the other labels), no pair off the fixpoint; the
+ratchets hold (no statement of 15,546 and 15,557 differing between edge orders without the collapse);
+langchain4j with the new labels, 110 s and no method at the ceiling against 190 s and `toMap` at it, 29 verdict
+lines of 10,368, the same as read above.
