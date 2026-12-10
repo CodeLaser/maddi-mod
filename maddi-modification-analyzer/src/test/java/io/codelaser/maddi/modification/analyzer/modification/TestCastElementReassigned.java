@@ -34,11 +34,10 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * ({@code Sep finish(Object a) { after = a; return this; }}), and the variable holding the element is reassigned to
  * that call's result: {@code s = s.finish("x")}. The list's content is modified, so the list parameter is modified.
  * <p>
- * KNOWN BUG, pinned: with the element taken from a {@code List<Object>} and cast to {@code Sep}, the analysis says
- * the list is NOT modified ({@code reassignCast}). Each of the three changes in the controls brings the modification
- * back: no reassignment ({@code castNoReassign}), a {@code List<Sep>} without a cast ({@code reassignTyped}), the
- * element as a parameter ({@code reassignParam}). When the bug is fixed, {@code reassignCast} reads {@code M} and the
- * assertion below fails on purpose: change it to {@code M}.
+ * KNOWN BUG, this test FAILS until it is fixed: with the element taken from a {@code List<Object>} and cast to
+ * {@code Sep}, the analysis says the list is NOT modified ({@code reassignCast} reads {@code U}). Each of the three
+ * changes in the controls brings the modification back: no reassignment ({@code castNoReassign}), a {@code List<Sep>}
+ * without a cast ({@code reassignTyped}), the element as a parameter ({@code reassignParam}).
  * <p>
  * Found in joda-time 2.15.0, {@code PeriodFormatterBuilder.toFormatter(List<Object>, boolean, boolean)}: its
  * {@code elementPairs} parameter is claimed unmodified, and running joda-time's own tests under the dynamic
@@ -80,8 +79,8 @@ public class TestCastElementReassigned extends CommonTest {
                     .append(' ');
         }
         // what the source says: every method modifies its parameter's content, so all four should read M.
-        // reassignCast reads U: the bug this test pins.
-        assertEquals("reassignCast=U castNoReassign=M reassignTyped=M reassignParam=M ", sb.toString(),
-                "per method of X, whether the analysis computes its parameter Unmodified or Modified");
+        // today the analysis computes reassignCast=U: the bug.
+        assertEquals("reassignCast=M castNoReassign=M reassignTyped=M reassignParam=M ", sb.toString(),
+                "per method of X, its parameter Unmodified or Modified. Expected: what the source code does. Actual: what the analysis computes");
     }
 }

@@ -34,9 +34,9 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code if (pairs.get(0) instanceof Sep s) s.set("x");}. The list's content is modified, so the list parameter is
  * modified.
  * <p>
- * KNOWN BUG, pinned: the analysis says the list is NOT modified ({@code pattern}). The same code written with a
- * classic cast, {@code Sep s = (Sep) pairs.get(0); s.set("x");}, is computed modified ({@code cast}). When the bug is
- * fixed, {@code pattern} reads {@code M} and the assertion below fails on purpose: change it to {@code M}.
+ * KNOWN BUG, this test FAILS until it is fixed: the analysis says the list is NOT modified ({@code pattern} reads
+ * {@code U}). The same code written with a classic cast, {@code Sep s = (Sep) pairs.get(0); s.set("x");}, is computed
+ * modified ({@code cast}).
  * <p>
  * Found while reducing a joda-time 2.15.0 case ({@code PeriodFormatterBuilder.toFormatter}, see
  * TestCastElementReassigned); joda-time itself, written for Java 5, has no pattern variables.
@@ -71,8 +71,8 @@ public class TestPatternVariableModification extends CommonTest {
                     .append(' ');
         }
         // what the source says: both methods modify their parameter's content, so both should read M.
-        // pattern reads U: the bug this test pins.
-        assertEquals("pattern=U cast=M ", sb.toString(),
-                "per method of X, whether the analysis computes its parameter Unmodified or Modified");
+        // today the analysis computes pattern=U: the bug.
+        assertEquals("pattern=M cast=M ", sb.toString(),
+                "per method of X, its parameter Unmodified or Modified. Expected: what the source code does. Actual: what the analysis computes");
     }
 }

@@ -34,11 +34,10 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * (definitions.md, "Static side effects"). The typical use is a cache filled lazily: the class stays non-modifying
  * from the outside.
  * <p>
- * KNOWN BUG, pinned: on an array field, an element write {@code cache[i] = info} still makes the method modifying
- * ({@code ArrayCache.lookup}, and its caller {@code ArrayCache.year}). On a plain field the annotation works
- * ({@code ScalarCache.hash} is non-modifying). Without the annotation the array write is rightly a modification
- * ({@code PlainArray.lookup}). When the bug is fixed, {@code ArrayCache} reads {@code NM NM} and the assertion below
- * fails on purpose: change it.
+ * KNOWN BUG, this test FAILS until it is fixed: on an array field, an element write {@code cache[i] = info} still
+ * makes the method modifying ({@code ArrayCache.lookup}, and its caller {@code ArrayCache.year}, both read {@code M}).
+ * On a plain field the annotation works ({@code ScalarCache.hash} is non-modifying). Without the annotation the array
+ * write is rightly a modification ({@code PlainArray.lookup}).
  * <p>
  * The work-around, {@code @IgnoreModifications} on the method that fills the cache ({@code MethodAnnotated.lookup}),
  * leaves that method modifying but makes its caller non-modifying ({@code MethodAnnotated.year}).
@@ -103,10 +102,11 @@ public class TestIgnoreModificationsArrayField extends CommonTest {
             sb.append(tm[0]).append('.').append(tm[1]).append('=').append(nm ? "NM" : "M").append(' ');
         }
         // what the definitions say: ArrayCache's two methods and ScalarCache.hash are non-modifying (NM), because
-        // their only write is to an @IgnoreModifications field; PlainArray's are modifying (M). ArrayCache reads M M:
-        // the bug this test pins.
-        assertEquals("ArrayCache.lookup=M ArrayCache.year=M PlainArray.lookup=M PlainArray.year=M "
+        // their only write is to an @IgnoreModifications field; PlainArray's are modifying (M).
+        // MethodAnnotated.lookup stays M: the method-level annotation spares its callers, not the method itself.
+        // Today the analysis computes ArrayCache.lookup=M ArrayCache.year=M: the bug.
+        assertEquals("ArrayCache.lookup=NM ArrayCache.year=NM PlainArray.lookup=M PlainArray.year=M "
                      + "MethodAnnotated.lookup=M MethodAnnotated.year=NM ScalarCache.hash=NM ", sb.toString(),
-                "per method, whether the analysis computes it NonModifying or Modifying");
+                "per method, NonModifying or Modifying. Expected: what the source code does. Actual: what the analysis computes");
     }
 }
