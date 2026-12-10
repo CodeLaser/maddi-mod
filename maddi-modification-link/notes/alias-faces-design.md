@@ -1807,3 +1807,20 @@ mirrors (with `extractAndParseJson` 1 and `jsonObjectOrReferenceSchemaFrom` 1 as
 `polymorphicSchemaFrom` calls `jsonObjectOrReferenceSchemaFrom`, one of the two methods whose groups depend on
 the order: a return's summary keeps more links since the fix, so what was already different there may now
 reach the caller; a guess until traced. The known list of the script is not extended.
+
+**`polymorphicSchemaFrom` traced (Bart 12-10: "keep the fix and trace polymorphicSchemaFrom"): not the
+callee's summary; a false identity of its own, issue CodeLaser/maddi-mod#225.** The guess above was wrong: the
+summaries of all its callees are the same in both orders, and so is the first pass over the method. On the
+second pass the links of `withDiscriminator = addDiscriminator(subtypeSchema, baseType, subtype, ..)` include
+`withDiscriminator.additionalProperties ← 0:baseType` and `withDiscriminator.description ← 0:baseType`, a
+schema's field assigned from the `Class` parameter of the method, which no code does and the summary of
+`addDiscriminator` does not say (no `←` for either field, its second parameter not named). They are the
+statement's own links (`TRACEVAR`: `mergeEdgeBi`, no mirror). Each forms a group and the groups merge into one
+that holds `additionalProperties`, `description`, `baseType`, a string constant and created objects; which
+merge, by the order of the edges. Where the two edges are made: not found. Beside it: the summary of
+`jsonObjectOrReferenceSchemaFrom` names `visited.get(type)@282-9.jsonSchemaElement` (#212), and the `modified`
+set of `addDiscriminator`'s summary names another method's parameter (`JsonObjectSchema.Builder
+.addProperties(java.util.Map):0:properties`). Object-creation markers of two files print alike (`oc:25-16`
+four times in one group) and are distinct (#182).
+
+The corpus stage stays broken on this method until it is repaired or taken into the known list.
