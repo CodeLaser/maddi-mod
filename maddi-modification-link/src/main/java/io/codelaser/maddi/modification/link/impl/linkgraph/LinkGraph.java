@@ -92,6 +92,7 @@ public class LinkGraph {
         for (Variable v : graph.variables()) {
             if (locals.contains(Graph.root(Util.firstRealVariable(v)))) toRemove.add(Util.firstRealVariable(v));
         }
+        graph.forgetMembers(locals);
         graph.liftElementsLeavingScope(toRemove, statementIndex);
         graph.dropDetached(toRemove);
         graph.evictReassignedSources(toRemove, statementIndex);

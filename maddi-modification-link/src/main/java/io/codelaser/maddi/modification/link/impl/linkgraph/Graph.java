@@ -41,9 +41,17 @@ public class Graph {
     private final SharedVariables sharedVariables;
     // GraphTap: an optional observer of the calls from outside, set by LinkGraph when GraphTap.Install has a factory
     GraphTap tap;
+    // VERTEXDEBUG=<printed name>: who adds that vertex (diagnostic)
+    private static final String VERTEX_DEBUG = System.getenv("VERTEXDEBUG");
     private final LabeledGraph.VertexListener<Variable> vertexListener = new LabeledGraph.VertexListener<>() {
         @Override
         public void vertexAdded(Variable v) {
+            if (VERTEX_DEBUG != null && v.toString().equals(VERTEX_DEBUG)) {
+                StackTraceElement[] st = new Throwable().getStackTrace();
+                StringBuilder sb = new StringBuilder("VERTEXDEBUG added " + v + ":");
+                for (int i = 1; i < Math.min(st.length, 16); i++) sb.append(' ').append(st[i].getFileName().replace(".java", "")).append(':').append(st[i].getLineNumber());
+                System.out.println(sb);
+            }
             indexVertex(v);
         }
 
@@ -1819,6 +1827,22 @@ public class Graph {
      */
     static final boolean GROUPS_DEPTH = "depth".equals(Gate.get("GROUPSFIRST")) || "batch".equals(Gate.get("GROUPSFIRST"))
                                         || !Gate.isSet("GROUPSFIRST") && GROUPS_FIRST;
+
+    // GONELOCALS: a local that has left scope is no member of a group any more, nor is a field of it; a member
+    // that stays comes back as a vertex at the next join, where the alternatives do not agree on its group
+    void forgetMembers(Set<Variable> locals) {
+        for (Variable local : locals) {
+            Set<Variable> members = new LinkedHashSet<>(sharedVariables.membersRootedAt(local));
+            members.add(local);
+            for (Variable m : members) {
+                if (sharedVariables.isKnown(m)) {
+                    touchAll(sharedVariables.allShared(m));
+                    sharedVariables.remove(m);
+                }
+            }
+        }
+        clearRepExpansionCache();
+    }
 
     static Variable root(Variable v) {
         Variable c = v;

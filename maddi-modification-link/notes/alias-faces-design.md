@@ -1498,3 +1498,17 @@ map reads that loses the link to the parameter (maddi-mod#213).
 So the first guess of this section, that half of `toMap` is what has left scope, holds for what the graph
 contains and not for how it got there: the place to cut is what a branch that returns leaves behind for the
 statements after it, not the scope of its locals.
+
+**Followed further** (same day). The lead above was wrong: `NOCARRYRETURN` changes nothing on `toMap`.
+
+- The removal does take `obj` out: right after it the graph holds no vertex of `obj` and no member of a group.
+  The vertex is added again by the next statement's own links (`VERTEXDEBUG=obj`: `LinkGraph.compute`, from a
+  statement of the method's block, not of a sub-block). So what brings it back is in what a statement is given
+  to link: the links the variable data holds for the variables that stay (`element → obj`), which name the one
+  that left. Not followed to the line yet.
+- The join of alternatives is the larger factor: with `NOFORK` (branches linked one after the other, unsound,
+  for measurement only) `toMap` has 1,196 pairs and 518K work in the place of 2,303 and 1.02M, `fromMap` 898
+  and 135K in the place of 2,216 and 473K.
+- Without the ceiling (`NOWORKCEILING`) langchain4j does not end in 45 minutes, against 3 with it: at the limit
+  it was in `fromMap`, a graph of 284 vertices, writing 124,570 links for one variable. Whether it would end is
+  not known; in practice it does not.
