@@ -1473,7 +1473,11 @@ public class Graph {
         }
         if (from.equals(to)) {
             if (linkNature.isAssignedFrom()) svTrace("both ends the same variable", from, to);
-            return engine.addVertex(from); // safety measure, is technically possible
+            // 'x ← x' says nothing, and adds no vertex: one added here under the variable's own name stayed beside
+            // the group the variable was already in, and one under the name it is written as stayed when that name
+            // changed (a field of a group that joins a group of its own). Which, by the order of the edges (notes
+            // section 38). Gate SELFVERTEX: the vertex, as before.
+            return SELF_VERTEX && engine.addVertex(from);
         }
         if (invalidEdge(from, linkNature, to)) {
             if (linkNature.isAssignedFrom()) svTrace("invalid edge", from, to);
@@ -1819,6 +1823,7 @@ public class Graph {
     static final boolean GROUPS_FIRST = Gate.isSet("GROUPSFIRST")
                                         || io.codelaser.maddi.modification.link.impl.LinkNatureImpl.COMBO_LABELS
                                            && !Gate.isSet("NOGROUPSFIRST");
+    private static final boolean SELF_VERTEX = Gate.isSet("SELFVERTEX");
     static final boolean GROUPS_SORTED = "sorted".equals(Gate.get("GROUPSFIRST"));
     /*
      GROUPSFIRST=depth, =batch: among the group-forming assignments, those between shallower variables first
