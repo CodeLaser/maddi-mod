@@ -78,6 +78,8 @@ public class TestJettyHints extends CommonTest {
                 // the visitors, called through reflection, write the context and the descriptor (bug H); process is
                 // IterativeDescriptorProcessor's, whose TLD visitors also add to the processor's own listener list
                 void process(StandardDescriptorProcessor p, WebAppContext w, Descriptor d) throws Exception { p.process(w, d); }
+                // getRequest returns its argument when it is a Request (hint corrected by hand, JETTY.md)
+                void handled(HttpServletRequest r) { Request.getRequest(r).setHandled(true); }
             }
             """;
 
@@ -88,14 +90,14 @@ public class TestJettyHints extends CommonTest {
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
                 .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
-        for (String name : List.of("read", "stats", "lazy", "access", "create", "connector", "size", "process")) {
+        for (String name : List.of("read", "stats", "lazy", "access", "create", "connector", "size", "process", "handled")) {
             MethodInfo m = X.methods().stream().filter(mi -> mi.name().equals(name)).findFirst().orElseThrow();
             sb.append(name).append('=');
             m.parameters().forEach(p -> sb.append(p.isUnmodified() ? "U" : "M"));
             sb.append(' ');
         }
         // what jetty's source does, parameter by parameter
-        assertEquals("read=UU stats=UU lazy=M access=UM create=MM connector=MM size=M process=MMM ", sb.toString(),
+        assertEquals("read=UU stats=UU lazy=M access=UM create=MM connector=MM size=M process=MMM handled=M ", sb.toString(),
                 "per parameter of X's methods: U unmodified, M modified. Expected: what jetty's source does. "
                 + "Actual: what the analysis computes with the jetty hints");
     }
