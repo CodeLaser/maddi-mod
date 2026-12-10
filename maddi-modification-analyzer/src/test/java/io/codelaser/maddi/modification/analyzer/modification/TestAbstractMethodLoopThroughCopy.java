@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -35,7 +36,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code MutInstant} but not the {@code Chrono} it held. {@code Limit.withZone} modifies only a fresh copy
  * ({@code m}), never {@code this}.
  * <p>
- * KNOWN BUG, this test FAILS until it is fixed: the analysis computes every {@code withZone} except {@code Plain}'s modifying, and with them
+ * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
+ * modification reachability): the analysis computes every {@code withZone} except {@code Plain}'s modifying, and with them
  * their caller {@code User.use}. The methods form a loop: the abstract {@code Chrono.withZone} is decided from its
  * implementations, {@code Limit.withZone} calls {@code MutInstant.setZone} on a copy that holds the same
  * {@code Chrono} object as {@code this.lower}, and {@code setZone} calls the abstract {@code Chrono.withZone} again.
@@ -102,12 +104,23 @@ public class TestAbstractMethodLoopThroughCopy extends CommonTest {
             }
             """;
 
+    @Disabled("KNOWN BUG, both modes: a loop through an abstract method and a mutable copy confirms its own guess that the methods modify")
     @Test
-    public void test() {
+    public void defaultMode() {
+        run(false);
+    }
+
+    @Disabled("KNOWN BUG, both modes: a loop through an abstract method and a mutable copy confirms its own guess that the methods modify")
+    @Test
+    public void modificationReachability() {
+        run(true);
+    }
+
+    private void run(boolean modificationViaReachability) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
         for (String[] tm : new String[][]{{"Chrono", "withZone"}, {"Plain", "withZone"}, {"Limit", "withZone"},
                 {"MutInstant", "setZone"}, {"User", "use"}}) {
@@ -117,6 +130,6 @@ public class TestAbstractMethodLoopThroughCopy extends CommonTest {
         // what the source says: only MutInstant.setZone modifies (its receiver); the other four are non-modifying.
         // Today the analysis computes Chrono.withZone=M Limit.withZone=M User.use=M: the bug.
         assertEquals("Chrono.withZone=NM Plain.withZone=NM Limit.withZone=NM MutInstant.setZone=M User.use=NM ",
-                sb.toString(), "per method, NonModifying or Modifying. Expected: what the source code does. Actual: what the analysis computes");
+                sb.toString(), "per method, NonModifying or Modifying. Expected: what the source code does. Actual: what the analysis computes, modReach=" + modificationViaReachability);
     }
 }

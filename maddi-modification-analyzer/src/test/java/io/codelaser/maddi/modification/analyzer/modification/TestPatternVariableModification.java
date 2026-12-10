@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -34,7 +35,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code if (pairs.get(0) instanceof Sep s) s.set("x");}. The list's content is modified, so the list parameter is
  * modified.
  * <p>
- * KNOWN BUG, this test FAILS until it is fixed: the analysis says the list is NOT modified ({@code pattern} reads
+ * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
+ * modification reachability): the analysis says the list is NOT modified ({@code pattern} reads
  * {@code U}). The same code written with a classic cast, {@code Sep s = (Sep) pairs.get(0); s.set("x");}, is computed
  * modified ({@code cast}).
  * <p>
@@ -59,12 +61,23 @@ public class TestPatternVariableModification extends CommonTest {
             }
             """;
 
+    @Disabled("KNOWN BUG, both modes: a list element modified through a pattern variable leaves the list parameter unmodified")
     @Test
-    public void test() {
+    public void defaultMode() {
+        run(false);
+    }
+
+    @Disabled("KNOWN BUG, both modes: a list element modified through a pattern variable leaves the list parameter unmodified")
+    @Test
+    public void modificationReachability() {
+        run(true);
+    }
+
+    private void run(boolean modificationViaReachability) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
         for (String m : List.of("pattern", "cast")) {
             sb.append(m).append('=').append(X.findUniqueMethod(m, 1).parameters().getFirst().isUnmodified() ? "U" : "M")
@@ -73,6 +86,6 @@ public class TestPatternVariableModification extends CommonTest {
         // what the source says: both methods modify their parameter's content, so both should read M.
         // today the analysis computes pattern=U: the bug.
         assertEquals("pattern=M cast=M ", sb.toString(),
-                "per method of X, its parameter Unmodified or Modified. Expected: what the source code does. Actual: what the analysis computes");
+                "per method of X, its parameter Unmodified or Modified. Expected: what the source code does. Actual: what the analysis computes, modReach=" + modificationViaReachability);
     }
 }

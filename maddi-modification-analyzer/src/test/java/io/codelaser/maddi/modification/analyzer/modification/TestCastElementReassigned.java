@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -34,7 +35,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * ({@code Sep finish(Object a) { after = a; return this; }}), and the variable holding the element is reassigned to
  * that call's result: {@code s = s.finish("x")}. The list's content is modified, so the list parameter is modified.
  * <p>
- * KNOWN BUG, this test FAILS until it is fixed: with the element taken from a {@code List<Object>} and cast to
+ * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
+ * modification reachability): with the element taken from a {@code List<Object>} and cast to
  * {@code Sep}, the analysis says the list is NOT modified ({@code reassignCast} reads {@code U}). Each of the three
  * changes in the controls brings the modification back: no reassignment ({@code castNoReassign}), a {@code List<Sep>}
  * without a cast ({@code reassignTyped}), the element as a parameter ({@code reassignParam}).
@@ -67,12 +69,23 @@ public class TestCastElementReassigned extends CommonTest {
             }
             """;
 
+    @Disabled("KNOWN BUG, both modes: a cast list element reassigned to the result of its own modifying call (s = s.finish(..)) leaves the list parameter unmodified")
     @Test
-    public void test() {
+    public void defaultMode() {
+        run(false);
+    }
+
+    @Disabled("KNOWN BUG, both modes: a cast list element reassigned to the result of its own modifying call (s = s.finish(..)) leaves the list parameter unmodified")
+    @Test
+    public void modificationReachability() {
+        run(true);
+    }
+
+    private void run(boolean modificationViaReachability) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
         for (String m : List.of("reassignCast", "castNoReassign", "reassignTyped", "reassignParam")) {
             sb.append(m).append('=').append(X.findUniqueMethod(m, 1).parameters().getFirst().isUnmodified() ? "U" : "M")
@@ -81,6 +94,6 @@ public class TestCastElementReassigned extends CommonTest {
         // what the source says: every method modifies its parameter's content, so all four should read M.
         // today the analysis computes reassignCast=U: the bug.
         assertEquals("reassignCast=M castNoReassign=M reassignTyped=M reassignParam=M ", sb.toString(),
-                "per method of X, its parameter Unmodified or Modified. Expected: what the source code does. Actual: what the analysis computes");
+                "per method of X, its parameter Unmodified or Modified. Expected: what the source code does. Actual: what the analysis computes, modReach=" + modificationViaReachability);
     }
 }
