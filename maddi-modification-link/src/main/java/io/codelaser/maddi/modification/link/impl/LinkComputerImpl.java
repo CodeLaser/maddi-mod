@@ -957,9 +957,33 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         System.out.print(sb);
     }
 
+    /**
+     * Tests: what the link computation of a method took, the largest of its rounds. Recorded once
+     * {@link #recordWork()} has been called.
+     */
+    public record WorkOf(long work, int vertices, int closure, boolean tripped) {
+    }
+
+    private volatile Map<String, WorkOf> workOf;
+
+    public void recordWork() {
+        workOf = new java.util.concurrent.ConcurrentHashMap<>();
+    }
+
+    public Map<String, WorkOf> workOf() {
+        return workOf;
+    }
+
     private void reportWork(MethodInfo methodInfo, SourceMethodComputer computer, boolean tripped) {
         Graph graph = computer.linkGraph.graph();
         long work = graph.engine().work();
+        Map<String, WorkOf> record = workOf;
+        if (record != null) {
+            record.merge(methodInfo.fullyQualifiedName(),
+                    new WorkOf(work, graph.size(), graph.sizeOfClosure(), tripped),
+                    (x, y) -> new WorkOf(Math.max(x.work, y.work), Math.max(x.vertices, y.vertices),
+                            Math.max(x.closure, y.closure), x.tripped || y.tripped));
+        }
         if (tripped && TRIP_DIAG != null && methodInfo.fullyQualifiedName().contains(TRIP_DIAG)
             || LINK_INPUTS != null && methodInfo.fullyQualifiedName().contains(LINK_INPUTS)) {
             tripDiag(methodInfo, graph);
@@ -1761,6 +1785,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return pi != null && pi.methodInfo().typeInfo().isStrictlyEnclosedIn(methodInfo.typeInfo());
         }
 
+        private static final boolean DEAD_LOCALS = Gate.isSet("DEADLOCALS");
+
         VariableData doBlock(Block block, VariableData previousVd) {
             return doBlock(block, previousVd, false);
         }
@@ -1768,13 +1794,17 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         VariableData doBlock(Block block, VariableData previousVd, boolean topBlock) {
             VariableData vd = previousVd;
             boolean firstStatementOfBlock = true;
+            Statement previous = null;
             for (Statement statement : block.statements()) {
                 if (statement instanceof ExplicitConstructorInvocation eci &&
                     eci.isSuper() && eci.isSynthetic()) continue; // ignore, artifact of openjdk
                 boolean lastStatement = topBlock && statement == block.statements().getLast();
+                if (GONE_LOCALS && previous != null) removeGoneLocals(previous, statement);
+                previous = statement;
                 if (statement instanceof Block b && VariableDataImpl.of(b) == null) {
-                    // a block without variable data of its own (prepwork skipped it): linked as its statements
-                    vd = doBlock(b, vd);
+                    // a block without variable data of its own (prepwork skipped it): linked as its statements;
+                    // when it is the method's last statement, its last statement is the method's
+                    vd = doBlock(b, vd, lastStatement);
                 } else {
                     // a bare block among the statements goes through the statement path like any other: it is its
                     // own sub-block, so its statements are linked and merged into the block's variable data (CodeLaser/maddi#84: a
@@ -1783,6 +1813,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     // forever). The merge needs the block's evaluation stage seeded from the statement before, which
                     // only the statement path does: merging the sub-block alone read "modified" for every variable.
                     try {
+                        if (EXIT_FORK && lastStatement) inLastStatement = true;
                         vd = doStatement(statement, vd, firstStatementOfBlock, lastStatement);
                     } catch (RuntimeException | AssertionError | StackOverflowError re) {
                         LOGGER.error("Caught exception in statement {} of {}: {}", statement.source(), methodInfo,
@@ -1791,8 +1822,110 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     }
                 }
                 firstStatementOfBlock = false;
+                if (DEAD_LOCALS && topBlock && !lastStatement && vd != null) removeDeadLocals(block, statement);
             }
             return vd;
+        }
+
+        /*
+         A local that the variable data of a statement has and that of
+         the next statement of the block has not, has left scope between the two, and leaves the graph. The
+         pattern variable of 'if (e instanceof T t) return f(t);' is such a local: in the data of the 'if', not of
+         a sub-block (so the end of the sub-blocks does not remove it) and not of the statement after. It stayed,
+         with its fields, until the method ended.
+         */
+        // decision 23: the links are withheld by default; gate KEEPGONELINKS to go back
+        private static final boolean GONE_LOCALS = !Gate.isSet("KEEPGONELINKS");
+        // only the links are withheld, the vertex stays until the method ends; GONELOCALS=remove (experiment, unsound
+        // after a loop: section 38) also takes the vertex out
+        private static final boolean GONE_FILTER_ONLY = !"remove".equals(Gate.get("GONELOCALS"));
+
+        /*
+         GONELOCALS, the other half: a variable that is read brings the links the variable data has for it, and
+         those name what was in scope when they were written ('0:element → obj' at every statement after the 'if'
+         that bound 'obj'). A link to a local the data of this statement does not have is not given to the graph.
+         */
+        private final Set<Variable> departedLocals = new HashSet<>();
+
+        private Map<Variable, Links> withoutGoneLocals(Map<Variable, Links> map, VariableData vd) {
+            if (vd == null || departedLocals.isEmpty()) return map;
+            // a local is equal to a later local of the same name (its fully qualified name is the name): once the
+            // data of a statement has the name again, it is that later local's, and its links are its own
+            vd.variableInfoContainerStream().map(VariableInfoContainer::variable).forEach(departedLocals::remove);
+            if (map.isEmpty() || departedLocals.isEmpty()) return map;
+            java.util.function.Predicate<Variable> gone = v -> {
+                Variable root = v;
+                while (true) {
+                    Variable real = Util.firstRealVariable(root);
+                    if (real != null) root = real;
+                    Variable up = root instanceof DependentVariable dv ? dv.arrayVariable()
+                            : root instanceof FieldReference fr ? fr.scopeVariable() : null;
+                    if (up == null) break;
+                    root = up;
+                }
+                // only what was seen to leave: a local of a block inside an expression (the arm of a switch
+                // expression, a lambda) is in no statement's data and is linked in this very statement
+                return departedLocals.contains(root);
+            };
+            Map<Variable, Links> result = null;
+            for (Map.Entry<Variable, Links> e : map.entrySet()) {
+                Links links = e.getValue();
+                if (links == null || links.primary() == null) continue;
+                boolean any = false;
+                for (Link l : links.linkSet()) if (gone.test(l.from()) || gone.test(l.to())) { any = true; break; }
+                if (!any) continue;
+                if (result == null) result = new LinkedHashMap<>(map);
+                Links.Builder builder = new LinksImpl.Builder(links.primary());
+                for (Link l : links.linkSet()) {
+                    if (!gone.test(l.from()) && !gone.test(l.to())) builder.add(l.from(), l.linkNature(), l.to(), l.mediated());
+                }
+                result.put(e.getKey(), builder.build());
+            }
+            return result == null ? map : result;
+        }
+
+        private void removeGoneLocals(Statement previous, Statement statement) {
+            VariableData before = VariableDataImpl.of(previous);
+            VariableData now = VariableDataImpl.of(statement);
+            if (before == null || now == null) return;
+            Set<Variable> gone = new HashSet<>();
+            // the stream, not a lookup by name: the lookup also answers for what an earlier statement knew
+            Set<Variable> known = now.variableInfoContainerStream().map(VariableInfoContainer::variable)
+                    .collect(Collectors.toSet());
+            before.variableInfoContainerStream().forEach(vic -> {
+                Variable v = vic.variable();
+                if (v instanceof LocalVariable && !(v instanceof IntermediateVariable) && !(v instanceof MarkerVariable)
+                    && !known.contains(v)) {
+                    gone.add(v);
+                }
+            });
+            departedLocals.addAll(gone);
+            if (!gone.isEmpty() && !GONE_FILTER_ONLY) linkGraph.removeLeavingScope(gone, previous.source().index());
+        }
+
+        /*
+         DEADLOCALS (experiment, notes section 38): a local of the method's own block that no later statement
+         reads leaves the graph when the statement ends, as a local of a sub-block does when its block ends. A
+         pattern variable ('if (e instanceof T t) return f(t);') is a local of the block the 'if' stands in, and
+         stayed until the method ended. Only in the method's own block: its statements run once, in order, so
+         "later" is by index. The reads are those of the block's last statement, where prepwork has them all.
+         */
+        private void removeDeadLocals(Block block, Statement statement) {
+            VariableData last = VariableDataImpl.of(block.statements().getLast());
+            if (last == null) return;
+            String index = statement.source().index();
+            Set<Variable> dead = new HashSet<>();
+            last.variableInfoContainerStream().forEach(vic -> {
+                Variable v = vic.variable();
+                if (!(v instanceof LocalVariable) || v instanceof IntermediateVariable || v instanceof MarkerVariable) return;
+                List<String> reads = vic.best().reads().indices();
+                if (reads.isEmpty()) return;
+                String lastRead = reads.getLast();
+                if (lastRead.compareTo(index) > 0 && !lastRead.startsWith(index + ".")) return;
+                dead.add(v);
+            });
+            if (dead.isEmpty()) return;
+            linkGraph.removeLeavingScope(dead, index);
         }
 
         /*
@@ -1966,9 +2099,21 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 if (returnTargetVariable == returnVariable && previousVd != null
                     && previousVd.isKnown(returnVariable.fullyQualifiedName())) {
                     // #127: what earlier returns gave the return variable survives this statement (LinkGraph)
+                    Links exits = exitReturn;
                     previousVd.variableInfoStream(stageOfPrevious)
                             .filter(vi -> vi.variable().equals(returnVariable)).findFirst()
-                            .ifPresent(vi -> linkGraph.carryReturn(vi.linkedVariables()));
+                            .ifPresent(vi -> {
+                                Links before = vi.linkedVariables();
+                                if (exits != null) {
+                                    LinksImpl.Builder b = before == null || before.primary() == null
+                                            ? new LinksImpl.Builder(returnVariable) : new LinksImpl.Builder(before);
+                                    b.addAllDistinct(exits);
+                                    before = b.build();
+                                }
+                                linkGraph.carryReturn(before);
+                            });
+                } else if (returnTargetVariable == returnVariable && exitReturn != null) {
+                    linkGraph.carryReturn(exitReturn);
                 }
                 if (r != null) {
                     r = r.with(rvLinks);
@@ -1986,9 +2131,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             Result linked = withUpdaters == null ? r : withUpdaters;
             if (linked != null) {
                 this.erase.addAll(linked.erase());
-                linkGraph.compute(statementIndex, linked.extra().map(), linked.erase(), replaceConstants,
-                        linked.modified());
+                linkGraph.compute(statementIndex,
+                        GONE_LOCALS ? withoutGoneLocals(linked.extra().map(), vd) : linked.extra().map(),
+                        linked.erase(), replaceConstants, linked.modified());
             }
+            // after this statement's own links: a return clears the return variable, and what the alternatives set
+            // aside hold of its fields must be in what is written out below (the merge of the sub-blocks keeps it)
+            if (EXIT_FORK && lastStatement) joinExitStates(statementIndex);
             Set<Variable> previouslyModified = computePreviouslyModified(vd, previousVd, stageOfPrevious, false);
             Set<Variable> previouslyStructurallyModified = computePreviouslyModified(vd, previousVd, stageOfPrevious, true);
             linkGraph.graph().refreshImplicit();
@@ -2313,6 +2462,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             Graph graph = linkGraph.graph();
             Graph.State before = graph.snapshot();
             List<Graph.State> ends = new ArrayList<>(blocks.size() + 1);
+            List<Graph.State> exited = new ArrayList<>();
+            List<VariableData> exitedVds = new ArrayList<>();
             PendingUpdaters updaters = pendingUpdaters.remove(statement);
             graph.enterAlternatives();
             try {
@@ -2329,14 +2480,71 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     VariableData subVd = doBlock(blocks.get(i), vd);
                     if (subVd != null) vds.add(subVd);
                     commitUpdaters(statement, updaters);
-                    ends.add(graph.detach());
+                    if (EXIT_FORK && !inLastStatement && statement instanceof IfElseStatement
+                        && endsInExit(blocks.get(i))) {
+                        exited.add(graph.detach());
+                        if (subVd != null) exitedVds.add(subVd);
+                    } else {
+                        ends.add(graph.detach());
+                    }
                 }
             } finally {
                 graph.leaveAlternatives();
                 if (updaters != null) assignedByOpenUpdaters.removeAll(updaters.assigned());
             }
             if (none) ends.add(before);
+            if (ends.isEmpty()) ends.addAll(exited); // every alternative leaves: nothing follows, as before
+            else {
+                exitStates.addAll(exited);
+                // what the alternatives that left gave the return variable: the statements after are linked
+                // without their states, so their variable data no longer has it for carryReturn (#127)
+                for (VariableData subVd : returnVariable == null ? List.<VariableData>of() : exitedVds) {
+                    VariableInfoContainer vic = subVd.variableInfoContainerOrNull(returnVariable.fullyQualifiedName());
+                    Links links = vic == null ? null : vic.best().linkedVariables();
+                    if (links != null && links.primary() != null) {
+                        LinksImpl.Builder b = exitReturn == null ? new LinksImpl.Builder(returnVariable)
+                                : new LinksImpl.Builder(exitReturn);
+                        b.addAllDistinct(links);
+                        exitReturn = b.build();
+                    }
+                }
+            }
             graph.join(ends, statement.source().index());
+        }
+
+        /*
+         EXITFORK (experiment, notes section 38): control does not pass from an alternative that ends in a return
+         or a throw to the statement after the 'if'. Its end state is not joined into the state the following
+         statements are linked from; what it established for the return value and the parameters is in the
+         variable data, merged at the 'if' as for any sub-block. Joined, every branch of a row of
+         'if (..) return ..;' stayed in the graph of all the branches after it, and the groups made inside it were
+         undone at the join, member by member, into plain edges.
+         */
+        private static final boolean EXIT_FORK = Gate.isSet("EXITFORK");
+        // the end states set aside, joined into the graph at the method's last statement: what they hold of
+        // the parameters and the return value is the method's, though not the following statements'
+        private final List<Graph.State> exitStates = new ArrayList<>();
+        private boolean inLastStatement;
+        private Links exitReturn;
+
+        private void joinExitStates(String statementIndex) {
+            if (exitStates.isEmpty()) return;
+            List<Graph.State> all = new ArrayList<>(exitStates.size() + 1);
+            all.add(linkGraph.graph().detach());
+            all.addAll(exitStates);
+            exitStates.clear();
+            linkGraph.graph().join(all, statementIndex);
+        }
+
+        // control does not pass the end of the block: it ends in a return or a throw, in a block that does, or in
+        // an if-else both of whose branches do
+        private static boolean endsInExit(Block block) {
+            if (block == null || block.statements().isEmpty()) return false;
+            Statement last = block.statements().getLast();
+            if (last instanceof ReturnStatement || last instanceof ThrowStatement) return true;
+            if (last instanceof Block b) return endsInExit(b);
+            return last instanceof IfElseStatement ie && !ie.elseBlock().isEmpty()
+                   && endsInExit(ie.block()) && endsInExit(ie.elseBlock());
         }
 
         /*

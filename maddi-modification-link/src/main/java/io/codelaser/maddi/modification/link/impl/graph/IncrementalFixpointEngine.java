@@ -813,6 +813,9 @@ public final class IncrementalFixpointEngine<V, L> {
         if (after == null || after.equals(now)) return added;
         if (!stale) {
             exact("loop", () -> saturate(closure.factStream().filter(x -> x.source().equals(v) || x.target().equals(v)).toList()));
+        } else if (staleAround != null) {
+            // stale around a part: the vertex is of what is recomputed, or its new loop is never composed with
+            staleAround.add(v);
         }
         return true;
     }

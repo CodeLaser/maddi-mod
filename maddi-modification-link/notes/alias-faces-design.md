@@ -1377,3 +1377,251 @@ to its array: `0:tokens.tokens[0]∈0:tokens.tokens` (`TestFieldOfElementOfLocal
 `viaGetterAndLocal≤0:tokens.tokens`; `TestPrimaryOfElementOfCallResult`) and `0:g[0][0]∈0:g[0]` (labeled
 continue, which gains `0:g∋∋$_ce3`). An element now written through its array's group is not written back as
 the parameter's element when the summary is made: open, to be repaired in the reconstruction, not in the order.
+
+**After decision 21** (commit `36a5c1888`). The gated link suite gives the digests of `GROUPSFIRST=depth` set by
+hand; the ungated suite passes; the ratchets hold (table; no pair off the fixpoint in four runs; no statement of
+15,188 and 15,199 differing between edge orders without the collapse).
+
+langchain4j, collections, against one run in the usual order:
+
+| | statements that differ | methods |
+|---|---|---|
+| a second run in the usual order | 26 of 12,396 | 6 of 4,292 |
+| mirrors reversed | 51 | 11 (291 in 59 before the decision) |
+| links reversed | 1,057 of 12,356 | 194 (1,291 in 242 before) |
+
+Two runs in the same order are not the same: 6 methods, the measure of what a difference means on this corpus.
+The mirrors are close to that. The links are not: the suite's five statements do not stand for what real code
+has. The run with the links reversed also did not end within 25 minutes (the others take 3) and printed half the
+lines, so its count is of what it reached. The smallest methods that differ and are not among the six:
+`ContentRetriever.addListener`, `DefaultAiServiceListenerRegistrar.register` and `unregister`,
+`ChatRequest.Builder.build`, `GuardrailResult.Failure.asString`; not looked at. Why the reversed order is so
+much slower is not known either.
+
+**langchain4j, counted again.** The run with the links reversed stops at its time limit and never reaches the
+later iterations of the analyzer; the count above took every closure the usual run has in those iterations only
+for a difference (`GuardrailResult.Failure.asString` is the same in both orders wherever both got). Counted as
+the statements where the other run has a closure the usual run never has:
+
+| against one run in the usual order | statements | methods |
+|---|---|---|
+| a second run in the usual order | 22 | 4 |
+| mirrors reversed | 51 | 11 |
+| links reversed | 198 | 73 |
+| links reversed, both with `GROUPSFIRST=batch` | 155 | 63 |
+
+Two causes found.
+
+- *The work ceiling.* About 45 of the 73 are `JsonSchemaElementJsonUtils` (`toMap` and `fromMap`, recursive, at
+  the ceiling in both orders), `ToolSpecificationJsonUtils`, their callers and tests. A method cut off returns
+  what it had, and that follows the order. `ToolSpecificationJsonUtils.fromJson(String)`: 299K work, 84 vertices
+  and 1,312 pairs in the usual order; at the ceiling with 165 vertices and 13,166 pairs reversed, first
+  different at its call of `fromMap`. One such attempt takes three minutes for 10M of counted work: work there
+  is not counted. This is why the reversed run does not end.
+- *Two group-forming assignments to one variable in one batch.* `ContentRetriever.addListeners`:
+  `return.listeners` is assigned from the new object's field and from the group it is written through. The first
+  joins, the second is a reassignment (the variable is a recipient elsewhere by then), leaves the group and joins
+  again, and the leaving takes `return ← oc` out of the raw edges. Which is second is the order. Deciding once
+  per batch (`GROUPSFIRST=batch`, which changed nothing on the link suite and was to be removed) takes the ten
+  methods of that package off the list. In the usual order it changes 43 statements in 10 methods, against 22 in
+  4 between two runs.
+
+Left outside the ceiling's methods, not looked at: `DefaultChatRequestParameters.Builder.overrideWith` (12
+statements), `ExceptionMapper.DefaultExceptionMapper.mapHttpStatusCode` (10),
+`JsonSchemaElementUtils.polymorphicSchemaFrom` (11).
+
+Decision 22 (Bart, 2026-12-10): what an assigned variable does to its group is decided once per batch, by
+default with the rest of decision 21 (`GROUPSFIRST=depth` to go without).
+
+## 38. The work ceiling, and what a method builds before its summary leaves
+
+The ceiling is a budget, 10M units of engine work per method, not a guard on recursion or on cycles: over it in
+the first round the method falls back to shallow links, in the second round (recursive methods only) the first
+round stands. Both fallbacks are independent of the order; whether the method gets there is not, the work
+follows the order (section 37). Bart, 2026-12-10: rather than making the cut independent of the order, bound the
+expansion into fields that do not matter to the computation; and of the ways to do that, degrade a variable on
+the safe side instead of the method (collapse the fields of one variable into one content vertex when they pass
+a bound).
+
+What exists: the export of a summary collapses a lap round a field cycle, the same field twice on the same type
+(`2d6e80416`, then `ExportCollapse`, #158: "abstraction collapses, it does not delete"). It bounds what grows
+across methods and rounds. Nothing bounds the graph of one method while its statements are read.
+
+Tests added for this (`TestGraphGrowthWithinMethod`, sizes on `TestDeepStructureBench`,
+`TestSchemaMapRoundTripBench`; `LinkComputerImpl.recordWork`). Vertices, closure pairs, work, new labels:
+
+| | vertices | pairs | work |
+|---|---|---|---|
+| a chain of one field in one expression, depth 1 to 4 | 2 | 2 | 42 |
+| the same through locals | 2 to 5 | 2 to 20 | 82 to 1,930 |
+| through the elements of a collection | 3 to 12 | 5, 26, 65, 122 | 72 to 2,356 |
+| cycles of locals, mutual recursion, decomposition | 4 to 12 | 10 to 82 | under 5,000 |
+| deep-structure bench, `join` | 51 | 536 | 66,259 |
+| schema round trip distilled (all kinds of element), `toMap` | 94 | 2,303 | 1,017,939 |
+| and `fromMap` | 117 | 2,216 | 472,759 |
+| langchain4j itself, `toMap`, before it trips | 125 to 131 | 4,514 to 6,039 | 7.7M to 8.7M |
+| and `fromMap` | 167 | 5,190 | 2.9M to 3.2M |
+
+(`COMBOLABELS` with `MONOTABLE=raise`. A first version of this table was measured without `MONOTABLE=raise`, a
+shell loop that passed the gates as one word, and with eight kinds of element.)
+
+The distillation is the largest method of the link suite, a tenth of the ceiling, and still a tenth of the real
+one: a link-only test has neither the analyzer's iterations nor the corpus' library results. Work grows much
+faster than pairs: three kinds of element more took `toMap` from 76 vertices and 455K to 94 and 1.02M.
+
+What the 94 vertices of `toMap` are, at its last statement, by the printed name (several vertices print alike,
+so this is rough): 28 results of calls, 20 locals, 24 virtual fields of those, the parameter and the return
+value with their fields and groups for the rest. `toMap` is a row of `if (element instanceof T t) return f(t);`:
+the pattern variable and the call result of every branch that has returned are still in the graph at the end
+(`arr` has 36 pairs at statement 12, and it is bound in statement 1). About half the vertices are of that kind.
+So for this shape the bound that pays is on what has left scope, more than on the fields of one variable.
+
+Found on the way: a summary that names a call result of the method (maddi-mod#212), and a cast between two
+map reads that loses the link to the parameter (maddi-mod#213).
+
+**Why the pattern variables are still there** (2026-12-10; two experiments, both off).
+
+- The variable data scopes a pattern variable to its `if`: `obj` is in the data of statement 01 and not of 02.
+  The removal at the end of a statement takes what the sub-blocks have and the statement has not, so a variable
+  of the statement itself, gone by the next, is never taken out. `GONELOCALS`: what the data of a statement has
+  and that of the next has not leaves the graph, with every field of it the graph holds (the data does not list
+  those; `arr.required.§es` is a field of another subtype, mirrored onto `arr`). On `toMap`: 94 vertices and
+  2,303 pairs to 92 and 2,155, work 1.02M to 1.33M (the removals cost), no summary of the three tests changes.
+- It gives little because the variables come back. At statement 12 `obj`, `arr`, ... are in the graph again
+  with 34 pairs each. The lead, not verified: `carryReturn` (#127) puts what the return variable held before
+  back at every later `return`, from the variable data, and that names the earlier branches' variables. A row
+  of n returning branches then holds all of them at the end, and re-enters them n times.
+- `DEADLOCALS`: a local of the method's own block that no later statement reads leaves after its last read.
+  Does nothing for `toMap` (the pattern variables are not in the block's data); `local4` 1,930 to 1,310 work, and
+  it changes a summary, `local2≤0:n.next` to `local2≺0:n.next,local2≺0:n`: taking a vertex out is not neutral.
+
+So the first guess of this section, that half of `toMap` is what has left scope, holds for what the graph
+contains and not for how it got there: the place to cut is what a branch that returns leaves behind for the
+statements after it, not the scope of its locals.
+
+**Followed further** (same day). The lead above was wrong: `NOCARRYRETURN` changes nothing on `toMap`.
+
+- The removal does take `obj` out: right after it the graph holds no vertex of `obj` and no member of a group.
+  The vertex is added again by the next statement's own links (`VERTEXDEBUG=obj`: `LinkGraph.compute`, from a
+  statement of the method's block, not of a sub-block). So what brings it back is in what a statement is given
+  to link: the links the variable data holds for the variables that stay (`element → obj`), which name the one
+  that left. Not followed to the line yet.
+- The join of alternatives is the larger factor: with `NOFORK` (branches linked one after the other, unsound,
+  for measurement only) `toMap` has 1,196 pairs and 518K work in the place of 2,303 and 1.02M, `fromMap` 898
+  and 135K in the place of 2,216 and 473K.
+- Without the ceiling (`NOWORKCEILING`) langchain4j does not end in 45 minutes, against 3 with it: at the limit
+  it was in `fromMap`, a graph of 284 vertices, writing 124,570 links for one variable. Whether it would end is
+  not known; in practice it does not.
+
+**What brings them back, and what withholding it gives.** A variable that is read brings the links the variable
+data has for it; those name what was in scope when they were written. Every statement after the `if` that bound
+`obj` and reads `element` is given `0:element → obj` and the links of the fields.
+
+`GONELOCALS` (off), two forms:
+
+- `=1`: the local leaves the graph and its groups when the next statement's data no longer has it, and links
+  naming it are withheld. Unsound as built: four expectations of `TestVarargs` lose an overlap
+  (`0:target*.§es∩1:collections.§ess` after a loop over `collections`; the removal at the end of a sub-block
+  lifts what went through a loop variable, this one does not). And it costs: on langchain4j `toMap` has 93
+  vertices in the place of 125 to 131 and is at the ceiling 12 times of 12 in the place of 10 of 16; a removal
+  is a recomputation.
+- `=filter`: only the links are withheld, and only those to locals that were seen to leave (a local in the arm
+  of a switch expression is in no statement's data and is linked in that statement: withholding those lost
+  `r←$_ce3` in `TestNullFlowProbe`). Link suite: the same 90 expectations, no pair off the fixpoint. Distilled
+  `toMap` 94 vertices, 2,303 pairs, 1.02M to 84, 1,666, 767K. langchain4j: no verdict line of 10,368 differs;
+  `toMap` at the ceiling 8 times of 20 in the place of 10 of 16, the others at 75 to 99% of it.
+
+Sound in the second form, and small: the method stays at the ceiling.
+
+Decision 23 (Bart, 2026-12-10): links to a local that has left scope are withheld by default, in every mode,
+"because of the correction" (gate `KEEPGONELINKS` to go back; `GONELOCALS=remove` is the unsound removal, an
+experiment).
+
+Decision 23 verified (commit `a1cc79698`): the ungated link suite and the analyzer suite pass with it and
+without; the ratchets hold (no pair off the fixpoint in four runs; no statement of 15,473 and 15,484 differing
+between edge orders without the collapse); langchain4j ungated, no verdict line of 10,368 differs, 87 s against
+94 s. Without the collapse 155 expectations differ where 154 did, and 13 methods are abandoned where 12 were:
+one of the three new tests there, not looked at.
+
+**The join of an alternative that leaves** (`EXITFORK`, experiment, off). After an `if` the graph is the union
+of the state before and of the end state of every branch, also of a branch that returns or throws, from which
+control does not reach the next statement. Each later branch is linked on a graph that holds all the earlier
+ones, and the groups made inside a branch are undone at the join, member by member, into plain edges. Linking
+the branches one after the other (`NOFORK`, unsound, to measure) halves `toMap` and takes `fromMap` to a third.
+
+Dropping such an end state is unsound: summaries lose what the branch did to a parameter (`flatten` loses
+`0:t.value∈1:out*.§es`). `EXITFORK` sets it aside, links the following statements from the other states, and
+joins the states set aside back before the method's last statement; what each gave the return variable is kept
+and carried to every later `return` (a later return clears the return variable, and the variable data of the
+statements in between no longer has the earlier values: without this `pick←0:a` was lost).
+
+Measured with the new labels (commit of "a method without a return value has none to carry"; a run before it
+crashed on every such method and is void):
+
+| | base | `EXITFORK` |
+|---|---|---|
+| distilled `toMap`, work | 767K | 389K |
+| distilled `fromMap` | 473K | 502K |
+| link suite, expectations differing | 90 | 91 (`TestAdapterChainGrowth`, "rv may hold the argument", not read) |
+| pairs off the fixpoint | 0 | 0 |
+| langchain4j `toMap`, work | 7.6M to 10M, at the ceiling 8 times of 20 | 3.3M to 4.5M, never |
+| langchain4j `fromMap` | 2.9M to 3.2M | 8.2M to 9.3M |
+| methods at the ceiling | 1 | 1 (which one not read) |
+| run | 178 s, 364M reported | 158 s, 374M |
+| verdict lines differing | | 35 of 10,368 |
+
+The summaries of the 144 methods of the three growth tests are the same. Of the 35 lines most are `toMap`, its
+helpers and callers reading as unmodified now that it is not cut off. Not explained:
+`ContentRetriever.addListeners` and `addListener` from `@Dependent` to `@Independent(hc=true)` (one branch is
+`return this`; a small copy of the shape keeps `add←this`), five `withAdditionalListeners`/`addListeners` from
+`@Independent` to `@Independent(hc=true)`, `ChatRequest.<init>`'s builder from `@Independent(hc=true)` to
+`@Dependent`. The cost moves: the one join of all the states set aside is where `fromMap` now spends.
+
+**`EXITFORK`, joined after the last statement's own links.** `TestAdapterChainGrowth` (`wrapList`: four
+branches that return, then a return) gave the cause of what was lost: joined before the last statement, the
+last `return` cleared the return variable and with it what the earlier branches held of its fields
+(`wrapList.delegate←Λ0:iterable`; only values are carried over a return). The states set aside are now joined
+after the statement's own links and before they are written out, so the written links hold them and the merge
+of the sub-blocks keeps them, as without the gate.
+
+| new labels | base | `EXITFORK` |
+|---|---|---|
+| distilled `toMap`, work | 767K | 195K |
+| distilled `fromMap` | 473K | 217K |
+| link suite, expectations differing | 90 | the same 90 |
+| pairs off the fixpoint | 0 | 0 |
+| langchain4j, methods at the ceiling | `toMap` (8 times of 20) | none |
+| `toMap`, work | 7.6M to 10M | 1.2M to 5.7M |
+| `fromMap` | 2.9M to 3.2M | 1.1M |
+| run | 171 s, 365M reported | 99 s, 187M |
+| verdict lines differing | | 29 of 10,368 |
+
+The 29 lines, read against the source. The `toMap` cluster reads as unmodified now that nothing is cut off.
+The others all become weaker, and each is right where the base was wrong:
+`ListeningEmbeddingModel.withAdditionalListeners` (`if (..) return this; ... return new ..;`) and
+`EmbeddingModel.addListeners` (`return this`, `return new ListeningEmbeddingModel(this, listeners)`) were
+`@Independent` and are `@Dependent`; the builder of `ChatRequest.<init>`
+(`if (..) { this.parameters = builder.parameters ..; return; }` and an assignment of `this.parameters` further
+down) was `@Independent(hc=true)` and is `@Dependent`. Without the gate what a branch that leaves established is
+in the one graph the later statements write to: a later `return` clears the return variable, a later
+assignment of the field erases the earlier one, though the two are on different paths. Setting the state aside
+keeps them apart. So this is a correction first, and a saving.
+
+**Decision 23 was wrong as built** (found in review by the worktree-maddi-null session, 2026-12-10, reproduced
+here). The set of locals that left only grew, and a local is equal to a later local of the same name (a
+local's fully qualified name is its name). Every link of the second `x` of
+`for (Item x : a) ..; ..; for (Item x : b) ..` was withheld: the parameter `b` had no link at all, in four
+shapes of five (`TestLocalNameReused`), and a pattern variable's `return t` lost `patternReturn←1:b`. The suites
+and langchain4j did not show it. Repaired: a name that the variable data of a statement has again is taken out
+of the set. With that the five methods are what they are with `KEEPGONELINKS`, and the distilled `toMap` keeps
+its 84 vertices and 767K.
+
+The test also pins something that is not right and is older: `loops` links `b`'s elements to `a`'s and not to
+`out`'s, the two locals `x` being one variable in the graph. A name shared by two variables again (section 37),
+here with a wrong link and a missing one in the summary of today's default.
+
+From the same review: `addSelfEdge` while stale around a part now adds its vertex to that part (its loop was
+not composed otherwise); when the method's last statement is a block without variable data, its last statement
+is the method's last (`EXITFORK` never joined the states set aside there). Not done: the witness index is not
+purged at a removal or a rename, so a pair that is only derived after a vertex comes back may keep a direct
+witness, which `replaceReturnAffected` takes for a raw edge; to be settled with an assertion over the suite.
