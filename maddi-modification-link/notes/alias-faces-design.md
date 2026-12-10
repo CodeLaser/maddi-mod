@@ -1800,7 +1800,7 @@ only and the link suite was skipped as up to date. Rerun alone.)
 thread in the three orders; fails on a verdict line, or on a statement outside the three known methods. First
 run, at the commit before the fix: holds, 0 verdict lines, 4 statements (links) and 1 (mirrors), none outside.
 
-**The ratchets at the fix (commit `1a4bd9da6`): the corpus stage breaks, the others hold.** Table, fixpoint and
+**The ratchets at the fix (run at commit `b789d354f`, which has the updated expectation; the ungated link suite passes there): the corpus stage breaks, the others hold.** Table, fixpoint and
 the suite's order: as before. langchain4j: no verdict line differs; `mapException` no longer differs;
 `JsonSchemaElementUtils.polymorphicSchemaFrom` now does, 10 statements with the links reversed and 4 with the
 mirrors (with `extractAndParseJson` 1 and `jsonObjectOrReferenceSchemaFrom` 1 as before). Not traced.
