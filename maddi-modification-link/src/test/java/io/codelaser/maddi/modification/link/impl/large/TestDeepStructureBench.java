@@ -91,7 +91,11 @@ public class TestDeepStructureBench extends CommonTest {
         TypeInfo x = javaInspector.parse("a.b.X", INPUT);
         new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(x);
         long t1 = System.nanoTime();
-        new LinkComputerImpl(javaInspector).doPrimaryType(x);
+        LinkComputerImpl tlc = new LinkComputerImpl(javaInspector);
+        tlc.recordWork();
+        tlc.doPrimaryType(x);
+        System.out.print(io.codelaser.maddi.modification.link.impl.TestGraphGrowthWithinMethod.growth(x, tlc));
+        io.codelaser.maddi.modification.link.impl.TestGraphGrowthWithinMethod.assertSmall(tlc.workOf());
         long t2 = System.nanoTime();
         System.out.println("PROBE prep=" + (t1 - t0) / 1_000_000 + "ms  link=" + (t2 - t1) / 1_000_000 + "ms");
     }

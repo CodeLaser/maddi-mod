@@ -957,9 +957,33 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         System.out.print(sb);
     }
 
+    /**
+     * Tests: what the link computation of a method took, the largest of its rounds. Recorded once
+     * {@link #recordWork()} has been called.
+     */
+    public record WorkOf(long work, int vertices, int closure, boolean tripped) {
+    }
+
+    private volatile Map<String, WorkOf> workOf;
+
+    public void recordWork() {
+        workOf = new java.util.concurrent.ConcurrentHashMap<>();
+    }
+
+    public Map<String, WorkOf> workOf() {
+        return workOf;
+    }
+
     private void reportWork(MethodInfo methodInfo, SourceMethodComputer computer, boolean tripped) {
         Graph graph = computer.linkGraph.graph();
         long work = graph.engine().work();
+        Map<String, WorkOf> record = workOf;
+        if (record != null) {
+            record.merge(methodInfo.fullyQualifiedName(),
+                    new WorkOf(work, graph.size(), graph.sizeOfClosure(), tripped),
+                    (x, y) -> new WorkOf(Math.max(x.work, y.work), Math.max(x.vertices, y.vertices),
+                            Math.max(x.closure, y.closure), x.tripped || y.tripped));
+        }
         if (tripped && TRIP_DIAG != null && methodInfo.fullyQualifiedName().contains(TRIP_DIAG)
             || LINK_INPUTS != null && methodInfo.fullyQualifiedName().contains(LINK_INPUTS)) {
             tripDiag(methodInfo, graph);
