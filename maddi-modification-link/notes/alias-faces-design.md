@@ -1823,4 +1823,52 @@ set of `addDiscriminator`'s summary names another method's parameter (`JsonObjec
 .addProperties(java.util.Map):0:properties`). Object-creation markers of two files print alike (`oc:25-16`
 four times in one group) and are distinct (#182).
 
-The corpus stage stays broken on this method until it is repaired or taken into the known list.
+The method is in the known list of the corpus stage (Bart, 12-10: "add it to the list, then proceed").
+
+**Where the two edges are made (diagnostic `LINKORIGIN=<end of from>|<nature>|<end of to>`, the stack where such
+a link is first made): an object of a one-method interface is read as a function.**
+`LinkFunctionalInterface.addResultLinks`, from `LinkMethodCall.translateHandleFunctional` (LEAF A), from
+`objectToReturnValue`. The summary of `addDiscriminator` links its result to `0:subtypeSchema`, of type
+`JsonSchemaElement`: `interface JsonSchemaElement { String description(); }`. One abstract method, so
+`ParameterizedType.isFunctionalInterface()` holds, and LEAF A takes the path of "the method applies the function
+it was passed": the argument is a supplier, and what the argument is linked to is what the result's fields are
+assigned from. The schema overlaps the keys of `visited`, `baseType` is a key, and the overlap becomes `←`. The
+test is structural: `Iterable`, `Comparable`, `Closeable`, and any interface of an application with one abstract
+method pass it.
+
+**Experiment `SAMBYUSE` (off; commit `8657b23fd`, `TestSingleMethodInterfaceIsNoFunction`).** At LEAF A only, a type
+with one abstract method is a function where it is declared one (`FunctionTypes.isLibraryFunctionType`) or the
+argument is a lambda or a method reference (a `FunctionalInterfaceVariable` among the argument's links). The
+other places that use the structural test are not touched (`LinkMethodCall` three more, `ExpressionVisitor` two,
+`ShallowMethodLinkComputer`, `PassedFunction`, `DispatchCone`). Measured at `8657b23fd`, one lab job:
+
+| | base | `SAMBYUSE` |
+|---|---|---|
+| link suite, production labels | passes | passes |
+| analyzer suite, production labels | passes | 1 fails (`TestDelegatingUnion`) |
+| langchain4j verdict lines, production labels (several threads) | | 72 differ from base |
+| ratchets: table, fixpoint, the suite's order | hold | hold |
+| corpus stage, links reversed | `polymorphicSchemaFrom` 10, `extractAndParseJson` 1, `jsonObjectOrReferenceSchemaFrom` 1; 0 verdict lines | `extractAndParseJson` 1, `DefaultRetrievalAugmentor.retrieveFromAll` 2, its `$3.apply` 1; 4 verdict lines |
+| corpus stage, mirrors first | `polymorphicSchemaFrom` 4; 0 verdict lines | 0 statements; 0 verdict lines |
+
+- `polymorphicSchemaFrom` and `jsonObjectOrReferenceSchemaFrom` no longer depend on the order: the cause of #225
+  is this reading.
+- The 72 verdict lines all go one way: 44 `@Independent` → `@Dependent` (11 of them also unmodified or
+  non-modifying → modified), 17 `@Independent` → `@Independent(hc=true)`, 11 unmodified or non-modifying →
+  modified with the independence unchanged. They are
+  fields, constructor parameters and builders of one-method interface types (`EmbeddingModel`, `ContentRetriever`,
+  `QueryRouter`, `WebSearchEngine`, `Filter`, `Comparable`), assigned as `this.delegate = ensureNotNull(delegate,
+  "delegate")`. One class shows both: in `EmbeddingStoreIngestor`, `embeddingStore` (an interface of several
+  methods) is `@Dependent` at base, `embeddingModel` (one abstract method), assigned by the same call, is
+  `@Independent` at base and `@Dependent` with the gate. So base loses the identity through a method that
+  returns its argument, for these types. Not checked line by line.
+- New order dependence: `retrieveFromAll` (`retrievers.stream().map(retriever -> supplyAsync(() ->
+  retriever.retrieve(query), executor))`, `ContentRetriever` of one abstract method) and its inner lambda, with
+  the links reversed; 4 verdict lines (`@Dependent` usual, `@Independent` reversed). Not traced.
+- `TestDelegatingUnion`: `interface Node { Stream<String> names(); }`, `Wrap.names() { return inner.names(); }`
+  becomes `@Dependent` for the interface and every delegating implementation. With a second abstract method on
+  `Node` (a probe, not committed) all are `@Independent` with and without the gate. So with the gate a
+  one-method interface is not yet treated as an interface of two methods: one of the untouched places still reads
+  it as a function, and the two readings together give the third result. Which place: not traced.
+
+The gate at one place is half a change. It stays off.
