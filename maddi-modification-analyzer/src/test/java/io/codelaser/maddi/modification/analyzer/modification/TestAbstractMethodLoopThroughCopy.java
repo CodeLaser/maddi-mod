@@ -1,0 +1,123 @@
+/*
+ * maddi: a modification analyzer for duplication detection and immutability.
+ * Copyright 2020-2026, CodeLaser BV, https://github.com/CodeLaser/maddi
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.codelaser.maddi.modification.analyzer.modification;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.List;
+
+import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.Test;
+
+import io.codelaser.maddi.cst.api.info.Info;
+import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.modification.analyzer.CommonTest;
+import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
+
+/**
+ * Nothing in this fixture modifies anything: every {@code withZone} returns {@code this} or a new object, and
+ * {@code MutInstant.setZone} only reassigns its own field ({@code chrono = chrono.withZone(z)}), so it modifies the
+ * {@code MutInstant} but not the {@code Chrono} it held. {@code Limit.withZone} modifies only a fresh copy
+ * ({@code m}), never {@code this}.
+ * <p>
+ * KNOWN BUG, pinned: the analysis computes every {@code withZone} except {@code Plain}'s modifying, and with them
+ * their caller {@code User.use}. The methods form a loop: the abstract {@code Chrono.withZone} is decided from its
+ * implementations, {@code Limit.withZone} calls {@code MutInstant.setZone} on a copy that holds the same
+ * {@code Chrono} object as {@code this.lower}, and {@code setZone} calls the abstract {@code Chrono.withZone} again.
+ * A method not yet decided counts as modifying, and around this loop that first guess confirms itself. Without
+ * {@code Limit} the same classes are all computed non-modifying. Neither {@code NODISPATCHUNION=1} nor
+ * {@code @NotModified} on the abstract method repairs the callers. When the bug is fixed, the {@code M}s except
+ * {@code MutInstant.setZone} become {@code NM} and the assertion below fails on purpose: change it.
+ * <p>
+ * Found in joda-time 2.15.0: {@code LimitChronology.withZone} copies its limits with {@code toMutableDateTime()} and
+ * calls {@code setZoneRetainFields}, which calls {@code Chronology.withZone}. Through the loop
+ * {@code Chronology.withZone} is computed modifying, and so are {@code DateTime.withZone} and every other method
+ * that changes a date's zone.
+ */
+public class TestAbstractMethodLoopThroughCopy extends CommonTest {
+
+    @Language("java")
+    private static final String INPUT = """
+            package a.b;
+            public class X {
+                static abstract class Zone { abstract int offset(long t); }
+                static abstract class Chrono {
+                    abstract Zone getZone();
+                    abstract Chrono withZone(Zone z);
+                }
+                static abstract class Assembled extends Chrono {
+                    private final Chrono base;
+                    Assembled(Chrono base) { this.base = base; }
+                    protected final Chrono getBase() { return base; }
+                    Zone getZone() { return base.getZone(); }
+                }
+                static final class Plain extends Chrono {
+                    private final Zone zone;
+                    Plain(Zone zone) { this.zone = zone; }
+                    Zone getZone() { return zone; }
+                    Chrono withZone(Zone z) { if (z == zone) return this; return new Plain(z); }
+                }
+                static final class Instant {
+                    private final long millis;
+                    private final Chrono chrono;
+                    Instant(long m, Chrono c) { millis = m; chrono = c; }
+                    MutInstant toMutable() { return new MutInstant(millis, chrono); }
+                }
+                static final class MutInstant {
+                    private long millis;
+                    private Chrono chrono;
+                    MutInstant(long m, Chrono c) { millis = m; chrono = c; }
+                    void setZone(Zone z) { chrono = chrono.withZone(z); }
+                    Instant toInstant() { return new Instant(millis, chrono); }
+                }
+                static final class Limit extends Assembled {
+                    private final Instant lower;
+                    Limit(Chrono base, Instant lower) { super(base); this.lower = lower; }
+                    Chrono withZone(Zone z) {
+                        if (z == getZone()) return this;
+                        Instant low = lower;
+                        if (low != null) { MutInstant m = low.toMutable(); m.setZone(z); low = m.toInstant(); }
+                        return new Limit(getBase().withZone(z), low);
+                    }
+                }
+                static final class User {
+                    private final Chrono c;
+                    User(Chrono c) { this.c = c; }
+                    Chrono use(Zone z) { return c.withZone(z); }
+                }
+            }
+            """;
+
+    @Test
+    public void test() {
+        TypeInfo X = javaInspector.parse("a.b.X", INPUT);
+        List<Info> ao = prepWork(X);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+        StringBuilder sb = new StringBuilder();
+        for (String[] tm : new String[][]{{"Chrono", "withZone"}, {"Plain", "withZone"}, {"Limit", "withZone"},
+                {"MutInstant", "setZone"}, {"User", "use"}}) {
+            boolean nm = X.findSubType(tm[0]).findUniqueMethod(tm[1], 1).isNonModifying();
+            sb.append(tm[0]).append('.').append(tm[1]).append('=').append(nm ? "NM" : "M").append(' ');
+        }
+        // what the source says: only MutInstant.setZone modifies (its receiver); the other four are non-modifying.
+        // Chrono.withZone, Limit.withZone and User.use read M: the bug this test pins.
+        assertEquals("Chrono.withZone=M Plain.withZone=NM Limit.withZone=M MutInstant.setZone=M User.use=M ",
+                sb.toString(), "per method, whether the analysis computes it NonModifying or Modifying");
+    }
+}
