@@ -1455,16 +1455,26 @@ Tests added for this (`TestGraphGrowthWithinMethod`, sizes on `TestDeepStructure
 | a chain of one field in one expression, depth 1 to 4 | 2 | 2 | 42 |
 | the same through locals | 2 to 5 | 2 to 20 | 82 to 1,930 |
 | through the elements of a collection | 3 to 12 | 5, 26, 65, 122 | 72 to 2,356 |
-| cycles of locals, mutual recursion, decomposition | 4 to 12 | 10 to 84 | under 4,000 |
-| deep-structure bench, `join` | 50 | 512 | 59,254 |
-| schema round trip distilled, `toMap` | 76 | 1,644 | 455,190 |
-| and `fromMap` | 100 | 1,357 | 344,343 |
+| cycles of locals, mutual recursion, decomposition | 4 to 12 | 10 to 82 | under 5,000 |
+| deep-structure bench, `join` | 51 | 536 | 66,259 |
+| schema round trip distilled (all kinds of element), `toMap` | 94 | 2,303 | 1,017,939 |
+| and `fromMap` | 117 | 2,216 | 472,759 |
 | langchain4j itself, `toMap`, before it trips | 125 to 131 | 4,514 to 6,039 | 7.7M to 8.7M |
 | and `fromMap` | 167 | 5,190 | 2.9M to 3.2M |
 
-The distillation is the largest method of the link suite and a twentieth of the real one: it has six of the ten
-kinds of element, and a link-only test has neither the analyzer's iterations nor the corpus' library results.
-Work grows much faster than pairs (3.5 times the pairs, 20 times the work).
+(`COMBOLABELS` with `MONOTABLE=raise`. A first version of this table was measured without `MONOTABLE=raise`, a
+shell loop that passed the gates as one word, and with eight kinds of element.)
+
+The distillation is the largest method of the link suite, a tenth of the ceiling, and still a tenth of the real
+one: a link-only test has neither the analyzer's iterations nor the corpus' library results. Work grows much
+faster than pairs: three kinds of element more took `toMap` from 76 vertices and 455K to 94 and 1.02M.
+
+What the 94 vertices of `toMap` are, at its last statement, by the printed name (several vertices print alike,
+so this is rough): 28 results of calls, 20 locals, 24 virtual fields of those, the parameter and the return
+value with their fields and groups for the rest. `toMap` is a row of `if (element instanceof T t) return f(t);`:
+the pattern variable and the call result of every branch that has returned are still in the graph at the end
+(`arr` has 36 pairs at statement 12, and it is bound in statement 1). About half the vertices are of that kind.
+So for this shape the bound that pays is on what has left scope, more than on the fields of one variable.
 
 Found on the way: a summary that names a call result of the method (maddi-mod#212), and a cast between two
 map reads that loses the link to the parameter (maddi-mod#213).

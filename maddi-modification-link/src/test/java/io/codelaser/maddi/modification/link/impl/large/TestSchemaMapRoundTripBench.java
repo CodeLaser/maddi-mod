@@ -15,7 +15,7 @@ import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
  work ceiling (notes section 38): a sealed family of schema nodes with builders, written to and read back from
  a JSON tree held as Map<String, Object>. toMap dispatches on the node type into helpers that call it back for
  the children; fromMap reads the map by key, casts the values to maps and lists, recurses in lambdas, and feeds
- builders. The names are ours and the element kinds are fewer; the statements follow the original.
+ builders. The names are ours; the statements follow the original.
  */
 public class TestSchemaMapRoundTripBench extends CommonTest {
 
@@ -38,6 +38,23 @@ public class TestSchemaMapRoundTripBench extends CommonTest {
                     public String description() { return description; }
                     static NB builder() { return new NB(); }
                     static class NB { String description; NB description(String d) { this.description = d; return this; } Num build() { return new Num(this); } }
+                }
+                static class Int implements Elem {
+                    private final String description;
+                    Int(IB b) { this.description = b.description; }
+                    public String description() { return description; }
+                    static IB builder() { return new IB(); }
+                    static class IB { String description; IB description(String d) { this.description = d; return this; } Int build() { return new Int(this); } }
+                }
+                static class Bool implements Elem {
+                    private final String description;
+                    Bool(BB b) { this.description = b.description; }
+                    public String description() { return description; }
+                    static BB builder() { return new BB(); }
+                    static class BB { String description; BB description(String d) { this.description = d; return this; } Bool build() { return new Bool(this); } }
+                }
+                static class Nul implements Elem {
+                    public String description() { return null; }
                 }
                 static class En implements Elem {
                     private final String description; private final List<String> values;
@@ -138,7 +155,10 @@ public class TestSchemaMapRoundTripBench extends CommonTest {
                         return map;
                     }
                     if (element instanceof Str s) return typed("string", s.description());
+                    if (element instanceof Int i) return typed("integer", i.description());
                     if (element instanceof Num n) return typed("number", n.description());
+                    if (element instanceof Bool b) return typed("boolean", b.description());
+                    if (element instanceof Nul) return typed("null", null);
                     if (element instanceof Ref ref) {
                         Map<String, Object> map = new LinkedHashMap<>();
                         if (ref.reference() != null) {
@@ -267,6 +287,13 @@ public class TestSchemaMapRoundTripBench extends CommonTest {
                         case "number" -> isRepresentable(map, STRING_KEYS)
                                 ? Num.builder().description(optionalString(map, "description")).build()
                                 : rawFallback(map);
+                        case "integer" -> isRepresentable(map, STRING_KEYS)
+                                ? Int.builder().description(optionalString(map, "description")).build()
+                                : rawFallback(map);
+                        case "boolean" -> isRepresentable(map, STRING_KEYS)
+                                ? Bool.builder().description(optionalString(map, "description")).build()
+                                : rawFallback(map);
+                        case "null" -> isRepresentable(map, REF_KEYS) ? new Nul() : rawFallback(map);
                         case "object" -> {
                             if (!isRepresentable(map, OBJECT_KEYS)) {
                                 yield rawFallback(map);
