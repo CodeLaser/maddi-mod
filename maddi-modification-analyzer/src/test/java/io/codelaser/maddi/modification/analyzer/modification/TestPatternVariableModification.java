@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -35,8 +34,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code if (pairs.get(0) instanceof Sep s) s.set("x");}. The list's content is modified, so the list parameter is
  * modified.
  * <p>
- * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
- * modification reachability): the analysis says the list is NOT modified ({@code pattern} reads
+ * The bug, in both modes (with and without modification reachability), until ExpressionVisitor.instanceOf linked
+ * the pattern variable to a tested expression that is not a variable: the analysis says the list is NOT modified ({@code pattern} reads
  * {@code U}). The same code written with a classic cast, {@code Sep s = (Sep) pairs.get(0); s.set("x");}, is computed
  * modified ({@code cast}).
  * <p>
@@ -61,13 +60,11 @@ public class TestPatternVariableModification extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: a list element modified through a pattern variable leaves the list parameter unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: a list element modified through a pattern variable leaves the list parameter unmodified")
     @Test
     public void modificationReachability() {
         run(true);
