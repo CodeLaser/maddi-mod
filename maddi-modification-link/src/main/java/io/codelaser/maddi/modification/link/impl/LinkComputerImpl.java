@@ -1799,7 +1799,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 if (statement instanceof ExplicitConstructorInvocation eci &&
                     eci.isSuper() && eci.isSynthetic()) continue; // ignore, artifact of openjdk
                 boolean lastStatement = topBlock && statement == block.statements().getLast();
-                if (GONE_LOCALS && previous != null) removeGoneLocals(previous, statement);
+                if (GONE_LOCALS && !GONE_FILTER_ONLY && previous != null) removeGoneLocals(previous, statement);
                 previous = statement;
                 if (statement instanceof Block b && VariableDataImpl.of(b) == null) {
                     // a block without variable data of its own (prepwork skipped it): linked as its statements
@@ -1833,6 +1833,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          with its fields, until the method ended.
          */
         private static final boolean GONE_LOCALS = Gate.isSet("GONELOCALS");
+        // GONELOCALS=filter: only the links are withheld, the vertex stays until the method ends (a removal costs)
+        private static final boolean GONE_FILTER_ONLY = "filter".equals(Gate.get("GONELOCALS"));
 
         /*
          GONELOCALS, the other half: a variable that is read brings the links the variable data has for it, and
