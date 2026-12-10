@@ -2513,14 +2513,17 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         /*
-         EXITFORK (experiment, notes section 38): control does not pass from an alternative that ends in a return
+         EXITFORK (notes section 38): control does not pass from an alternative that ends in a return
          or a throw to the statement after the 'if'. Its end state is not joined into the state the following
          statements are linked from; what it established for the return value and the parameters is in the
          variable data, merged at the 'if' as for any sub-block. Joined, every branch of a row of
          'if (..) return ..;' stayed in the graph of all the branches after it, and the groups made inside it were
          undone at the join, member by member, into plain edges.
          */
-        private static final boolean EXIT_FORK = Gate.isSet("EXITFORK");
+        // decision 24: the default with COMBOLABELS (gate NOEXITFORK to go back); with the other labels only when
+        // asked for (EXITFORK), where the join loses the alias of two members it takes out of a group
+        private static final boolean EXIT_FORK = Gate.isSet("EXITFORK")
+                                                 || LinkNatureImpl.COMBO_LABELS && !Gate.isSet("NOEXITFORK");
         // the end states set aside, joined into the graph at the method's last statement: what they hold of
         // the parameters and the return value is the method's, though not the following statements'
         private final List<Graph.State> exitStates = new ArrayList<>();
