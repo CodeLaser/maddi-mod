@@ -1770,3 +1770,32 @@ the return value is assigned from the value's field where in a group it was that
 without `→`); derived containment appears (`make≥0:x`); `TestMediatedLinks`' path check fails. A link in one
 direction between fields is not what membership of a group gave, and the mirrors of the return variable's
 fields are made in the order of the edges. The gate stays off; the groups of a row of returns stay as they are.
+
+**The alias lost with the other labels: the write-out, not the join.** Issue CodeLaser/maddi-mod#223 holds the
+row of returns. `find1(Node n) { if (n.data != null) return n; return n.first; }` with `EXITFORK` and the
+production labels: after the join the return variable has `find1←0:n`, `find1←0:n.first` and the derived
+`find1≺0:n`. `suppressRedundantScopeUps` takes `find1≺0:n` for a coarser form of `find1←0:n.first`, and removed
+it with `toRemove::contains`: two links are equal when their ends are (`LinksImpl.LinkImpl.equals`), so
+`find1←0:n` went with it. Now removed by identity (gate `SUPPRESSBYPAIR` to go back), in every mode.
+Without `EXITFORK`: the analyzer suite passes, no verdict line of langchain4j differs, and one link test
+changes, `TestRecursiveCaseOne`: `leaf`, `leaf2` and `leaf1` each gain the link the other form had
+(`leaf.kids.§es∋0:n`, `leaf2∈0:n.kids.§es`), the three are alike now; expectation updated.
+
+A second thing at the join, experiment `JOINRENAME` (off): a member the join keeps in its group because it is
+a pure source (`n`, grouped with the return variable in the alternative that returned) is a vertex of its own
+in the alternative that never grouped it. One variable, two vertices: its name reaches the group's, the other
+stays with its edges. The gate renames it onto the group's vertex in that alternative before the union.
+`JOINTRACE` prints what a join keeps, evicts and links.
+
+`EXITFORK` with the production labels after the fix: still not clean. Link suite 6 tests (the same six with
+and without `JOINRENAME`): `TestRecursiveResult` (with `JOINRENAME` only `fa`, which gains `fa←0:n.first`, and
+`fd`, which has `fd.first←0:n`, not traced; without it five summaries, with an extra `find1.first≺0:n`),
+`TestRecursiveCaseOne`, `TestSharedVariable` (`method.s1∈0:r.list1.§es` and three more gone),
+`TestCastReceiver`, `TestBareBlockStatement`, `TestKotlinLinkFunctions`; analyzer suite `TestIdentity`,
+`TestWholeObjectNull`, with `JOINRENAME` `TestVarious` too; langchain4j 23 verdict lines, as before the fix.
+(The first run of these arms named both test tasks in one command; `--rerun` then holds for the last task
+only and the link suite was skipped as up to date. Rerun alone.)
+
+**The corpus stage of the ratchets** (`RATCHET_CORPUS=1` in `scripts/link-ratchets.sh`): langchain4j on one
+thread in the three orders; fails on a verdict line, or on a statement outside the three known methods. First
+run, at the commit before the fix: holds, 0 verdict lines, 4 statements (links) and 1 (mirrors), none outside.
