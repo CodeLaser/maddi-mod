@@ -1689,3 +1689,25 @@ methods, under what two runs in one order differ by, and that is the next thing 
 
 The reviewer's witness point (`WITNESSCHECK`): no direct witness without a raw edge where a return is replaced,
 over the link suite with both sets of labels and the analyzer suite.
+
+**What two runs in one order differ by: the threads.** Three runs of one order link the methods in another
+order from the first method on, neighbours exchanged: the analyzer runs a wave of 256 elements or more on up to
+eight threads (`SingleIterationAnalyzerImpl`, `MINPARALLEL`), and a method is visited before or after the summary
+of a callee is there. Within `InputGuardrailExecutor.execute` the set of closures per statement is the same in
+two runs that differ; the number of visits and their sequence are not. No verdict differs.
+
+On one thread (`MINPARALLEL=999999999`, commit `0859e4018`; 232 to 249 s a run where the parallel runs take
+130 to 170):
+
+| against one run in the usual order | statements that differ | methods |
+|---|---|---|
+| a second run in the usual order | 0 of 12,444 | 0 |
+| mirrors reversed | 1 | 1 |
+| links reversed | 4 | 3 |
+
+No verdict line differs in any. The methods: `ExceptionMapper.DefaultExceptionMapper.mapException` (2),
+`JsonParsingUtils.extractAndParseJson` (1), `JsonSchemaElementUtils.jsonObjectOrReferenceSchemaFrom` (1, the
+one of the mirrors too). One method is abandoned in every run (not read which).
+
+So a corpus can be a ratchet for the order of the edges, on one thread: two runs of one order are the same,
+statement for statement.
