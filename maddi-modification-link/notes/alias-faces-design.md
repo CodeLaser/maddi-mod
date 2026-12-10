@@ -1432,3 +1432,39 @@ statements), `ExceptionMapper.DefaultExceptionMapper.mapHttpStatusCode` (10),
 
 Decision 22 (Bart, 2026-12-10): what an assigned variable does to its group is decided once per batch, by
 default with the rest of decision 21 (`GROUPSFIRST=depth` to go without).
+
+## 38. The work ceiling, and what a method builds before its summary leaves
+
+The ceiling is a budget, 10M units of engine work per method, not a guard on recursion or on cycles: over it in
+the first round the method falls back to shallow links, in the second round (recursive methods only) the first
+round stands. Both fallbacks are independent of the order; whether the method gets there is not, the work
+follows the order (section 37). Bart, 2026-12-10: rather than making the cut independent of the order, bound the
+expansion into fields that do not matter to the computation; and of the ways to do that, degrade a variable on
+the safe side instead of the method (collapse the fields of one variable into one content vertex when they pass
+a bound).
+
+What exists: the export of a summary collapses a lap round a field cycle, the same field twice on the same type
+(`2d6e80416`, then `ExportCollapse`, #158: "abstraction collapses, it does not delete"). It bounds what grows
+across methods and rounds. Nothing bounds the graph of one method while its statements are read.
+
+Tests added for this (`TestGraphGrowthWithinMethod`, sizes on `TestDeepStructureBench`,
+`TestSchemaMapRoundTripBench`; `LinkComputerImpl.recordWork`). Vertices, closure pairs, work, new labels:
+
+| | vertices | pairs | work |
+|---|---|---|---|
+| a chain of one field in one expression, depth 1 to 4 | 2 | 2 | 42 |
+| the same through locals | 2 to 5 | 2 to 20 | 82 to 1,930 |
+| through the elements of a collection | 3 to 12 | 5, 26, 65, 122 | 72 to 2,356 |
+| cycles of locals, mutual recursion, decomposition | 4 to 12 | 10 to 84 | under 4,000 |
+| deep-structure bench, `join` | 50 | 512 | 59,254 |
+| schema round trip distilled, `toMap` | 76 | 1,644 | 455,190 |
+| and `fromMap` | 100 | 1,357 | 344,343 |
+| langchain4j itself, `toMap`, before it trips | 125 to 131 | 4,514 to 6,039 | 7.7M to 8.7M |
+| and `fromMap` | 167 | 5,190 | 2.9M to 3.2M |
+
+The distillation is the largest method of the link suite and a twentieth of the real one: it has six of the ten
+kinds of element, and a link-only test has neither the analyzer's iterations nor the corpus' library results.
+Work grows much faster than pairs (3.5 times the pairs, 20 times the work).
+
+Found on the way: a summary that names a call result of the method (maddi-mod#212), and a cast between two
+map reads that loses the link to the parameter (maddi-mod#213).
