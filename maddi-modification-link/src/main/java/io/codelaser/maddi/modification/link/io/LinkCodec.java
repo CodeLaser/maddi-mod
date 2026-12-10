@@ -727,7 +727,9 @@ public class LinkCodec {
             LazyCacheField.LAZY_CACHE_FIELD.key(), LazyCacheField.LAZY_CACHE_FIELD,
             METHOD_LINKS.key(), METHOD_LINKS,
             LinksImpl.LINKS.key(), LinksImpl.LINKS,
-            InheritedModification.INHERITED_MODIFYING.key(), InheritedModification.INHERITED_MODIFYING);
+            InheritedModification.INHERITED_MODIFYING.key(), InheritedModification.INHERITED_MODIFYING,
+            io.codelaser.maddi.modification.prepwork.Util.MODIFICATION_CAUSES.key(),
+            io.codelaser.maddi.modification.prepwork.Util.MODIFICATION_CAUSES);
     // recursiveMethod (the call graph's, present on checkpointed methods, task #34) is decoded by the
     // fallback below: it is declared in PropertyImpl and registered in PropertyProviderImpl since 2026-09-30.
 

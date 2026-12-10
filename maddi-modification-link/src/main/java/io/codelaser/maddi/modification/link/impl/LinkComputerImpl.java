@@ -20,9 +20,12 @@ import org.slf4j.LoggerFactory;
 
 import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import io.codelaser.maddi.cst.api.analysis.Codec;
+import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.element.Element;
 import io.codelaser.maddi.cst.api.expression.Assignment;
+import io.codelaser.maddi.cst.api.expression.ConstructorCall;
+import io.codelaser.maddi.cst.api.expression.Lambda;
 import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.expression.NullConstant;
@@ -93,6 +96,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private static final boolean SELF_EDGES = !Gate.isSet("NOSELFEDGES");
     public static final PropertyImpl VARIABLES_LINKED_TO_OBJECT = new PropertyImpl("variablesLinkedToObject",
             ValueImpl.VariableBooleanMapImpl.EMPTY);
+    public static final boolean NO_UNION_CAUSES = Util.NO_UNION_CAUSES;
+    public static final Property MODIFICATION_CAUSES = Util.MODIFICATION_CAUSES;
 
     // task #37 measurement (gate VL2OTIER=1): how much of the VL2O blast radius comes from
     // content-tier links (∈ ∋ ~ ⊆ ⊇ ≤ ≥ ∩ ...) vs the assignment tier (← →)? Content-tier
@@ -1012,6 +1017,23 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
     }
 
+    // an assignment to anything but a local (a field, an array element), or code whose modifications are its own
+    // (a lambda, an anonymous class): conservatively, a modification not caused by a call
+    private static boolean modifiesWithoutCause(Statement statement) {
+        boolean[] found = {false};
+        statement.visit(e -> {
+            if (found[0]) return false;
+            if (e instanceof Assignment a && !(a.variableTarget() instanceof LocalVariable)
+                || e instanceof Lambda
+                || e instanceof ConstructorCall cc && cc.anonymousClass() != null) {
+                found[0] = true;
+                return false;
+            }
+            return true;
+        });
+        return found[0];
+    }
+
     public class SourceMethodComputer {
         final MethodInfo methodInfo;
         final ExpressionVisitor expressionVisitor;
@@ -1026,6 +1048,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         final Set<Variable> assignedInCallees = new HashSet<>();
         // own parameters handed to own functional parameters (MethodModification, PassedFunction)
         final Map<ParameterInfo, Set<String>> modifiedThroughPassedFunction = new HashMap<>();
+        // MODIFICATION_CAUSES: the callees causing this method's direct modifications, and whether one had none
+        final Set<MethodInfo> modificationCauses = new HashSet<>();
+        boolean modifiedWithoutCause;
         final Stack<Links.Builder> yieldStack = new Stack<>();
         final LinkGraph linkGraph;
         final WriteLinksAndModification writeLinksAndModification;
@@ -1418,6 +1443,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             // handed to one of our own functional parameters, whole or an element of it: recorded, not marked; its
             // callers resolve the entry with the function they pass (PassedFunction, CodeLaser/maddi-mod#67, #69)
+            if (!NO_UNION_CAUSES) {
+                Value.SetOfMethodInfo causes = new ValueImpl.SetOfMethodInfoImpl();
+                if (methodModified && !modifiedWithoutCause && !modifiesOwnStaticState(methodInfo)
+                    && !Util.dispatchUnion(methodInfo)) {
+                    modificationCauses.forEach(causes::add);
+                }
+                methodInfo.analysis().overwrite(MODIFICATION_CAUSES, causes);
+            }
             Value.Bool nonModifying = ValueImpl.BoolImpl.from(!methodModified);
             if (TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), PropertyImpl.NON_MODIFYING_METHOD, nonModifying, methodInfo)) {
                 propertiesChanged.incrementAndGet();
@@ -2141,6 +2174,15 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             Set<Variable> previouslyModified = computePreviouslyModified(vd, previousVd, stageOfPrevious, false);
             Set<Variable> previouslyStructurallyModified = computePreviouslyModified(vd, previousVd, stageOfPrevious, true);
             linkGraph.graph().refreshImplicit();
+            if (!NO_UNION_CAUSES && r != null && !r.modified().isEmpty()) {
+                for (Set<MethodInfo> causes : r.modified().values()) {
+                    if (causes.isEmpty()) modifiedWithoutCause = true;
+                    else modificationCauses.addAll(causes);
+                }
+                // a cause-less mark merged into a variable a call marked as well ('chrono = chrono.withZone(z)')
+                // keeps only the call's cause: look for the sources without one in the statement itself
+                if (!modifiedWithoutCause && modifiesWithoutCause(statement)) modifiedWithoutCause = true;
+            }
             WriteLinksAndModification.WriteResult wr = writeLinksAndModification.go(statement, lastStatement, vd,
                     previouslyModified, previouslyStructurallyModified,
                     r == null ? Map.of() : r.modified(), r == null ? Set.of() : r.deepOnlyModified());

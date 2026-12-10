@@ -44,6 +44,7 @@ import io.codelaser.maddi.cst.api.statement.Block;
 import io.codelaser.maddi.cst.api.statement.ThrowStatement;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.*;
+import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
@@ -366,6 +367,18 @@ public class Util {
         }
         return false;
     }
+
+    /*
+     The callees a modifying method's modifications come from: every modification its statements make directly has
+     a calling method as its cause. Empty when one has none (an assignment, a write of its own static state) or the
+     method does not modify. AbstractMethodAnalyzerImpl leaves an implementation out of an abstract method's union
+     when all its modification comes from calls into that union (a decorator, 'return base.get()'): its verdict is
+     the union's own, and folded in, the union's first pessimistic value confirmed itself
+     (TestAbstractMethodLoopThroughCopy, from joda-time). Gate NOUNIONCAUSES: not written.
+     */
+    public static final boolean NO_UNION_CAUSES = System.getenv("NOUNIONCAUSES") != null;
+    public static final Property MODIFICATION_CAUSES = new PropertyImpl("modificationCauses",
+            ValueImpl.SetOfMethodInfoImpl.EMPTY);
 
     public static final boolean NO_ELEMENTS_MAY_HOLD = System.getenv("NOELEMENTSMAYHOLD") != null;
 
