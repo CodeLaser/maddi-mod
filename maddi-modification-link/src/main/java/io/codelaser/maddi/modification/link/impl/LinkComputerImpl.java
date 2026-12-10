@@ -1812,6 +1812,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     // forever). The merge needs the block's evaluation stage seeded from the statement before, which
                     // only the statement path does: merging the sub-block alone read "modified" for every variable.
                     try {
+                        if (EXIT_FORK && lastStatement) {
+                            joinExitStates(statement.source().index());
+                            inLastStatement = true;
+                        }
                         vd = doStatement(statement, vd, firstStatementOfBlock, lastStatement);
                     } catch (RuntimeException | AssertionError | StackOverflowError re) {
                         LOGGER.error("Caught exception in statement {} of {}: {}", statement.source(), methodInfo,
@@ -2441,6 +2445,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             Graph graph = linkGraph.graph();
             Graph.State before = graph.snapshot();
             List<Graph.State> ends = new ArrayList<>(blocks.size() + 1);
+            List<Graph.State> exited = new ArrayList<>();
             PendingUpdaters updaters = pendingUpdaters.remove(statement);
             graph.enterAlternatives();
             try {
@@ -2457,14 +2462,50 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     VariableData subVd = doBlock(blocks.get(i), vd);
                     if (subVd != null) vds.add(subVd);
                     commitUpdaters(statement, updaters);
-                    ends.add(graph.detach());
+                    if (EXIT_FORK && !inLastStatement && statement instanceof IfElseStatement
+                        && endsInExit(blocks.get(i))) {
+                        exited.add(graph.detach());
+                    } else {
+                        ends.add(graph.detach());
+                    }
                 }
             } finally {
                 graph.leaveAlternatives();
                 if (updaters != null) assignedByOpenUpdaters.removeAll(updaters.assigned());
             }
             if (none) ends.add(before);
+            if (ends.isEmpty()) ends.addAll(exited); // every alternative leaves: nothing follows, as before
+            else exitStates.addAll(exited);
             graph.join(ends, statement.source().index());
+        }
+
+        /*
+         EXITFORK (experiment, notes section 38): control does not pass from an alternative that ends in a return
+         or a throw to the statement after the 'if'. Its end state is not joined into the state the following
+         statements are linked from; what it established for the return value and the parameters is in the
+         variable data, merged at the 'if' as for any sub-block. Joined, every branch of a row of
+         'if (..) return ..;' stayed in the graph of all the branches after it, and the groups made inside it were
+         undone at the join, member by member, into plain edges.
+         */
+        private static final boolean EXIT_FORK = Gate.isSet("EXITFORK");
+        // the end states set aside, joined into the graph before the method's last statement: what they hold of
+        // the parameters and the return value is the method's, though not the following statements'
+        private final List<Graph.State> exitStates = new ArrayList<>();
+        private boolean inLastStatement;
+
+        private void joinExitStates(String statementIndex) {
+            if (exitStates.isEmpty()) return;
+            List<Graph.State> all = new ArrayList<>(exitStates.size() + 1);
+            all.add(linkGraph.graph().detach());
+            all.addAll(exitStates);
+            exitStates.clear();
+            linkGraph.graph().join(all, statementIndex);
+        }
+
+        private static boolean endsInExit(Block block) {
+            if (block.statements().isEmpty()) return false;
+            Statement last = block.statements().getLast();
+            return last instanceof ReturnStatement || last instanceof ThrowStatement;
         }
 
         /*
