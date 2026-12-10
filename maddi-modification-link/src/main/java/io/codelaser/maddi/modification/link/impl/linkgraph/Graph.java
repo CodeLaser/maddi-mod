@@ -1448,7 +1448,19 @@ public class Graph {
 
     // SVTRACE=<part of a method's name>: what each assignment does to the groups of shared variables
     private static final String SV_TRACE = Gate.get("SVTRACE");
-    private static final boolean RV_PLAIN = Gate.isSet("RVPLAIN");
+    public static final boolean RV_PLAIN = Gate.isSet("RVPLAIN");
+
+    // RVPLAIN: the members of the groups of 'rep's members that are spelled through such a member ('s.keys' in a
+    // group of its own, 's' a member of 'rep'), each with the member it goes through
+    List<Variable[]> groupedFieldsOf(Variable rep) {
+        List<Variable[]> result = new ArrayList<>();
+        for (Variable m : rep instanceof SharedVariable sv ? sv.variables() : Set.of(rep)) {
+            for (Variable g : sharedVariables.membersRootedAt(m)) {
+                if (!g.equals(m)) result.add(new Variable[]{m, g});
+            }
+        }
+        return result;
+    }
 
     private void svTrace(String what, Variable from, Variable to) {
         if (SV_TRACE == null || SV_TRACE.isEmpty()) return;
@@ -1510,7 +1522,7 @@ public class Graph {
             touchAll(sharedVariables.allShared(from));
             touchAll(sharedVariables.allShared(to));
             boolean fromInGroups = sharedVariables.isKnown(from);
-            if (RV_PLAIN && from instanceof ReturnVariable) {
+            if (RV_PLAIN && Util.primary(from) instanceof ReturnVariable) {
                 // experiment RVPLAIN (notes section 38): a return variable holds one of the values of the
                 // method's returns, it is none of them. In a group with each ('return new A(c)' .. 'return new
                 // B(c)': one group [oc:1, oc:2, rv]) the group says two created objects are one.
