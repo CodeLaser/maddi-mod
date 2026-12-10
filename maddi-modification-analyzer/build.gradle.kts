@@ -59,6 +59,9 @@ dependencies {
     testImplementation("com.google.protobuf:protobuf-java:3.25.5")
     testImplementation("io.netty:netty-transport:4.1.53.Final")
     testImplementation("com.fasterxml.jackson.core:jackson-databind:2.20.2")
+    // TestLibraryObjectParameterModified: a library without hints that writes an Object argument (found in
+    // commons-configuration 1.4's BeanHelper.initBean)
+    testImplementation("commons-beanutils:commons-beanutils:1.7.0")
     testImplementation("io.codelaser:maddi-java-bytecode:$maddiVersion")
     testImplementation("io.codelaser:maddi-java-parser:$maddiVersion")
 
