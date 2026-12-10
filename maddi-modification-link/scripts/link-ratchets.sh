@@ -8,7 +8,7 @@
 #   3. without shared variables (NOSV), no statement's closure differs between the orders of its edges, among
 #      statements computed before any method was abandoned at the work ceiling
 #   4. with RATCHET_CORPUS=1: on langchain4j, with shared variables and on one thread, no verdict and no
-#      statement's closure outside three known methods differs between the orders (see there)
+#      statement's closure outside four known methods differs between the orders (see there)
 # Test expectations are not part of it: under the gates 86 tests fail on an expected value (155 with NOSV).
 set -u
 OUT=${RATCHET_OUT:-build/link-ratchets}
@@ -78,7 +78,7 @@ PY
 # 4. (RATCHET_CORPUS=1; three runs of four minutes, 7 GB) a corpus, with shared variables: langchain4j on one
 #    thread (MINPARALLEL: on several, two runs of one order visit the methods in another order and differ in
 #    intermediate closures), in the three orders. No verdict line may differ, and no statement's closure outside
-#    the methods known to depend on the order (CodeLaser/maddi-mod#223 and the two group partitions beside it).
+#    the methods known to depend on the order (CodeLaser/maddi-mod#223, #225 and two group partitions).
 if [ -n "${RATCHET_CORPUS:-}" ]; then
   echo "== 4. the order of a statement's edges, langchain4j"
   ABS=$(cd "$OUT" && pwd)
@@ -99,7 +99,9 @@ if [ -n "${RATCHET_CORPUS:-}" ]; then
 import collections, sys
 out = sys.argv[1]
 KNOWN = ('ExceptionMapper.DefaultExceptionMapper.mapException(', 'JsonParsingUtils.extractAndParseJson(String,dev.',
-         'JsonSchemaElementUtils.jsonObjectOrReferenceSchemaFrom(')
+         'JsonSchemaElementUtils.jsonObjectOrReferenceSchemaFrom(',
+         # CodeLaser/maddi-mod#225 (Bart, 2026-12-10): a group of fields, a Class parameter and created objects
+         'JsonSchemaElementUtils.polymorphicSchemaFrom(')
 def load(name):
     digests = collections.defaultdict(set); methods = set()
     for line in open(f'{out}/lc-{name}.digest', errors='replace'):
