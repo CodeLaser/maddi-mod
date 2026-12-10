@@ -1478,3 +1478,23 @@ So for this shape the bound that pays is on what has left scope, more than on th
 
 Found on the way: a summary that names a call result of the method (maddi-mod#212), and a cast between two
 map reads that loses the link to the parameter (maddi-mod#213).
+
+**Why the pattern variables are still there** (2026-12-10; two experiments, both off).
+
+- The variable data scopes a pattern variable to its `if`: `obj` is in the data of statement 01 and not of 02.
+  The removal at the end of a statement takes what the sub-blocks have and the statement has not, so a variable
+  of the statement itself, gone by the next, is never taken out. `GONELOCALS`: what the data of a statement has
+  and that of the next has not leaves the graph, with every field of it the graph holds (the data does not list
+  those; `arr.required.§es` is a field of another subtype, mirrored onto `arr`). On `toMap`: 94 vertices and
+  2,303 pairs to 92 and 2,155, work 1.02M to 1.33M (the removals cost), no summary of the three tests changes.
+- It gives little because the variables come back. At statement 12 `obj`, `arr`, ... are in the graph again
+  with 34 pairs each. The lead, not verified: `carryReturn` (#127) puts what the return variable held before
+  back at every later `return`, from the variable data, and that names the earlier branches' variables. A row
+  of n returning branches then holds all of them at the end, and re-enters them n times.
+- `DEADLOCALS`: a local of the method's own block that no later statement reads leaves after its last read.
+  Does nothing for `toMap` (the pattern variables are not in the block's data); `local4` 1,930 to 1,310 work, and
+  it changes a summary, `local2≤0:n.next` to `local2≺0:n.next,local2≺0:n`: taking a vertex out is not neutral.
+
+So the first guess of this section, that half of `toMap` is what has left scope, holds for what the graph
+contains and not for how it got there: the place to cut is what a branch that returns leaves behind for the
+statements after it, not the scope of its locals.

@@ -1785,6 +1785,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return pi != null && pi.methodInfo().typeInfo().isStrictlyEnclosedIn(methodInfo.typeInfo());
         }
 
+        private static final boolean DEAD_LOCALS = Gate.isSet("DEADLOCALS");
+
         VariableData doBlock(Block block, VariableData previousVd) {
             return doBlock(block, previousVd, false);
         }
@@ -1792,10 +1794,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         VariableData doBlock(Block block, VariableData previousVd, boolean topBlock) {
             VariableData vd = previousVd;
             boolean firstStatementOfBlock = true;
+            Statement previous = null;
             for (Statement statement : block.statements()) {
                 if (statement instanceof ExplicitConstructorInvocation eci &&
                     eci.isSuper() && eci.isSynthetic()) continue; // ignore, artifact of openjdk
                 boolean lastStatement = topBlock && statement == block.statements().getLast();
+                if (GONE_LOCALS && previous != null) removeGoneLocals(previous, statement);
+                previous = statement;
                 if (statement instanceof Block b && VariableDataImpl.of(b) == null) {
                     // a block without variable data of its own (prepwork skipped it): linked as its statements
                     vd = doBlock(b, vd);
@@ -1815,8 +1820,61 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     }
                 }
                 firstStatementOfBlock = false;
+                if (DEAD_LOCALS && topBlock && !lastStatement && vd != null) removeDeadLocals(block, statement);
             }
             return vd;
+        }
+
+        /*
+         GONELOCALS (experiment, notes section 38): a local that the variable data of a statement has and that of
+         the next statement of the block has not, has left scope between the two, and leaves the graph. The
+         pattern variable of 'if (e instanceof T t) return f(t);' is such a local: in the data of the 'if', not of
+         a sub-block (so the end of the sub-blocks does not remove it) and not of the statement after. It stayed,
+         with its fields, until the method ended.
+         */
+        private static final boolean GONE_LOCALS = Gate.isSet("GONELOCALS");
+
+        private void removeGoneLocals(Statement previous, Statement statement) {
+            VariableData before = VariableDataImpl.of(previous);
+            VariableData now = VariableDataImpl.of(statement);
+            if (before == null || now == null) return;
+            Set<Variable> gone = new HashSet<>();
+            // the stream, not a lookup by name: the lookup also answers for what an earlier statement knew
+            Set<Variable> known = now.variableInfoContainerStream().map(VariableInfoContainer::variable)
+                    .collect(Collectors.toSet());
+            before.variableInfoContainerStream().forEach(vic -> {
+                Variable v = vic.variable();
+                if (v instanceof LocalVariable && !(v instanceof IntermediateVariable) && !(v instanceof MarkerVariable)
+                    && !known.contains(v)) {
+                    gone.add(v);
+                }
+            });
+            if (!gone.isEmpty()) linkGraph.removeLeavingScope(gone, previous.source().index());
+        }
+
+        /*
+         DEADLOCALS (experiment, notes section 38): a local of the method's own block that no later statement
+         reads leaves the graph when the statement ends, as a local of a sub-block does when its block ends. A
+         pattern variable ('if (e instanceof T t) return f(t);') is a local of the block the 'if' stands in, and
+         stayed until the method ended. Only in the method's own block: its statements run once, in order, so
+         "later" is by index. The reads are those of the block's last statement, where prepwork has them all.
+         */
+        private void removeDeadLocals(Block block, Statement statement) {
+            VariableData last = VariableDataImpl.of(block.statements().getLast());
+            if (last == null) return;
+            String index = statement.source().index();
+            Set<Variable> dead = new HashSet<>();
+            last.variableInfoContainerStream().forEach(vic -> {
+                Variable v = vic.variable();
+                if (!(v instanceof LocalVariable) || v instanceof IntermediateVariable || v instanceof MarkerVariable) return;
+                List<String> reads = vic.best().reads().indices();
+                if (reads.isEmpty()) return;
+                String lastRead = reads.getLast();
+                if (lastRead.compareTo(index) > 0 && !lastRead.startsWith(index + ".")) return;
+                dead.add(v);
+            });
+            if (dead.isEmpty()) return;
+            linkGraph.removeLeavingScope(dead, index);
         }
 
         /*

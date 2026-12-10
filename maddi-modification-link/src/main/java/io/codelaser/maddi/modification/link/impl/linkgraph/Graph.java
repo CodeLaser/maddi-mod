@@ -1820,6 +1820,16 @@ public class Graph {
     static final boolean GROUPS_DEPTH = "depth".equals(Gate.get("GROUPSFIRST")) || "batch".equals(Gate.get("GROUPSFIRST"))
                                         || !Gate.isSet("GROUPSFIRST") && GROUPS_FIRST;
 
+    static Variable root(Variable v) {
+        Variable c = v;
+        while (true) {
+            Variable up = c instanceof DependentVariable dv ? dv.arrayVariable()
+                    : c instanceof FieldReference fr ? fr.scopeVariable() : null;
+            if (up == null) return c;
+            c = up;
+        }
+    }
+
     static int depth(Variable v) {
         int d = 0;
         for (Variable c = v; c != null; d++) {

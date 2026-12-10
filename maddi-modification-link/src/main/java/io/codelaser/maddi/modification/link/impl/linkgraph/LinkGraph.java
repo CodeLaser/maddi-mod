@@ -81,6 +81,35 @@ public class LinkGraph {
      Ensure that v1 == v2 also means that v1.ts == v2.ts, v1.$m == v2.$m, so that these connections can be made.
      Filtering out ? links is done in followGraph.
      */
+    /*
+     DEADLOCALS (experiment): variables that leave the graph between two statements, with their fields and
+     their places in the groups, as the variables of a sub-block do at the end of compute.
+     */
+    public void removeLeavingScope(Set<Variable> locals, String statementIndex) {
+        // with every field and element of them the graph holds: the variable data lists those of a sub-block's
+        // locals one by one, here only the locals are given
+        Set<Variable> toRemove = new java.util.HashSet<>(locals);
+        for (Variable v : graph.variables()) {
+            if (locals.contains(Graph.root(Util.firstRealVariable(v)))) toRemove.add(Util.firstRealVariable(v));
+        }
+        graph.liftElementsLeavingScope(toRemove, statementIndex);
+        graph.dropDetached(toRemove);
+        graph.evictReassignedSources(toRemove, statementIndex);
+        graph.dropReassignedFaces(toRemove, statementIndex);
+        Set<Variable> allToRemove = graph.variables().stream()
+                .filter(v -> toRemove.contains(Util.firstRealVariable(v)))
+                .collect(Collectors.toUnmodifiableSet());
+        if (!allToRemove.isEmpty()) {
+            graph.removeInternal(allToRemove);
+        }
+        Set<Variable> allToRemove2 = graph.eqVariables()
+                .filter(v -> toRemove.contains(Util.firstRealVariable(v)))
+                .collect(Collectors.toUnmodifiableSet());
+        if (!allToRemove2.isEmpty()) {
+            graph.removeEquivalence(allToRemove2);
+        }
+    }
+
     public void compute(String statementIndex,
                         Map<Variable, Links> newLinks,
                         Set<Variable> toRemove,
