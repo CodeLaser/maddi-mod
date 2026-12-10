@@ -156,9 +156,12 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
                             if (ensureArraysWhenSubIsIndex(mg[0], mg[1], vFrom)) {
                                 Variable sub = makeComparableSub(mg[0], mg[1], vFrom);
                                 if (sub != null && !sub.equals(mg[1])) {
-                                    newLinks.add(new Edge(sub, linkNature, mg[1]));
-                                    traceMirror(sub, linkNature, mg[1], vFrom, linkNature, vTo);
-                                    if (direct) directMirrors.add(new Edge(sub, linkNature, mg[1]));
+                                    LinkNature ln = mg[1] instanceof FieldReference fr
+                                                    && Util.isVirtualModificationField(fr.fieldInfo())
+                                            ? LinkNatureImpl.makeIdenticalTo(null) : linkNature;
+                                    newLinks.add(new Edge(sub, ln, mg[1]));
+                                    traceMirror(sub, ln, mg[1], vFrom, linkNature, vTo);
+                                    if (direct) directMirrors.add(new Edge(sub, ln, mg[1]));
                                 }
                             }
                         }
