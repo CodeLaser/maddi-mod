@@ -2177,3 +2177,16 @@ fields only; `all`: virtual fields too.
 
 Not a default: the ownership of a real field is Bart's open question, and `addDiscriminator` and the 5 lines
 come first.
+
+**Decision 25 (Bart, 2026-12-11): a real field is one object, that of its declaration; that is the target.**
+Asked for the pros and cons, Bart leaned to "unique declaration" and agreed to the order proposed: first the
+triage of what the blunt form (`REALFIELDKEEP`) breaks, the 12 tests and the 30 verdict lines, to tell a real
+cost from an artefact of a gate that only stops the re-owning and adapts no reader of the owner; then the
+proper form. `EXPANDOWNER=real` stays off as a possible interim. Virtual fields stay per owner.
+
+For: the unicity holds by construction and not by a rule at every place that makes a field reference; it is
+Java's notion of a field (two declarations of one name, one hiding the other, stay two); "a field only a
+subclass has is hidden" (11-19) becomes a comparison of the declaring type with the scope's declared type; the
+vertices no longer depend on a group's representative (Lean step 3); no copies. Against, or not known:
+something relies on the copies being apart (12 tests, 30 lines towards modified, methods at the work ceiling);
+two rules, one for real and one for virtual fields; the larger change.
