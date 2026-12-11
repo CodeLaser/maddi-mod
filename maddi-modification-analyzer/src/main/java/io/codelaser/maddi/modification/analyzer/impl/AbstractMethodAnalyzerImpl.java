@@ -32,6 +32,7 @@ import java.util.stream.Stream;
 import io.codelaser.maddi.cst.api.analysis.Message;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
+import io.codelaser.maddi.cst.api.expression.BinaryOperator;
 import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.expression.InlineConditional;
 import io.codelaser.maddi.cst.api.expression.Lambda;
@@ -513,36 +514,90 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
      */
     private static final boolean NO_PARAM_FAMILY = System.getenv("NOPARAMFAMILY") != null;
 
+    /*
+     The same through a method that is not in the union, and next to an identity comparison (#224's
+     TestAbstractMethodLoopThroughCopy, joda-time's LimitChronology.withZone): 'if (z == getZone()) return this; ...
+     m.setZone(z); ... getBase().withZone(z)', with 'void setZone(Zone z) { chrono = chrono.withZone(z); }'. A
+     parameter handed to a method that cannot be overridden, at a position where that method only hands it on into
+     the union, is tied to an object exactly as the union ties its parameter to its receiver, and a comparison with
+     '==' or '!=' keeps nothing. Counted in the fold, such an implementation carried the DEPENDENT default of the
+     undecided abstract method back into it. At least one occurrence must reach the union. Gate NOPARAMFAMILYDEEP:
+     the direct call only.
+     */
+    private static final boolean NO_PARAM_FAMILY_DEEP = System.getenv("NOPARAMFAMILYDEEP") != null;
+
     private static boolean handsOnWithinFamily(MethodInfo implementation, ParameterInfo abstractParameter) {
         if (NO_PARAM_FAMILY || implementation.isAbstract() || implementation.methodBody() == null
             || implementation.methodBody().isEmpty()) {
             return false;
         }
-        MethodInfo abstractMethod = abstractParameter.methodInfo();
         int index = abstractParameter.index();
         if (index >= implementation.parameters().size()) return false;
-        ParameterInfo own = implementation.parameters().get(index);
-        if (own.isVarArgs()) return false;
+        return handsOn(implementation, index, abstractParameter, new HashSet<>()) == REACHES_UNION;
+    }
+
+    private static final int KEPT = 0, HANDED_ON = 1, REACHES_UNION = 2;
+
+    /*
+     KEPT: some occurrence of the parameter is not handed on. REACHES_UNION: every occurrence is, and one of them
+     is an argument of a call into the union. HANDED_ON: every occurrence is, none reaches the union (comparisons
+     only, or a method seen before on the way: a cycle of such methods).
+     */
+    private static int handsOn(MethodInfo method, int index, ParameterInfo abstractParameter, Set<ParameterInfo> seen) {
+        ParameterInfo own = method.parameters().get(index);
+        if (own.isVarArgs()) return KEPT;
+        if (!seen.add(own)) return HANDED_ON;
+        MethodInfo abstractMethod = abstractParameter.methodInfo();
         // the occurrences handed on, by identity; then every occurrence must be one of them
         Set<Expression> handedOn = Collections.newSetFromMap(new IdentityHashMap<>());
-        implementation.methodBody().visit(e -> {
-            if (e instanceof MethodCall mc && withinUnion(mc.methodInfo(), abstractMethod)
-                && index < mc.parameterExpressions().size()
-                && mc.parameterExpressions().get(index) instanceof VariableExpression ve && ve.variable() == own) {
-                handedOn.add(ve);
+        boolean[] reachesUnion = {false};
+        method.methodBody().visit(e -> {
+            if (e instanceof MethodCall mc) {
+                List<Expression> arguments = mc.parameterExpressions();
+                if (withinUnion(mc.methodInfo(), abstractMethod)) {
+                    if (abstractParameter.index() < arguments.size()
+                        && arguments.get(abstractParameter.index()) instanceof VariableExpression ve
+                        && ve.variable() == own) {
+                        handedOn.add(ve);
+                        reachesUnion[0] = true;
+                    }
+                } else if (!NO_PARAM_FAMILY_DEEP && notOverridableWithBody(mc.methodInfo())) {
+                    for (int i = 0; i < arguments.size() && i < mc.methodInfo().parameters().size(); i++) {
+                        if (arguments.get(i) instanceof VariableExpression ve && ve.variable() == own) {
+                            int there = handsOn(mc.methodInfo(), i, abstractParameter, seen);
+                            if (there == KEPT) continue;
+                            handedOn.add(ve);
+                            if (there == REACHES_UNION) reachesUnion[0] = true;
+                        }
+                    }
+                }
+            } else if (!NO_PARAM_FAMILY_DEEP && e instanceof BinaryOperator bo && bo.operator() != null
+                       && ("==".equals(bo.operator().name()) || "!=".equals(bo.operator().name()))) {
+                if (bo.lhs() instanceof VariableExpression ve && ve.variable() == own) handedOn.add(ve);
+                if (bo.rhs() instanceof VariableExpression ve && ve.variable() == own) handedOn.add(ve);
             }
             return true;
         });
-        if (handedOn.isEmpty()) return false;
+        if (handedOn.isEmpty()) return KEPT;
         boolean[] onlyHandedOn = {true};
-        implementation.methodBody().visit(e -> {
+        method.methodBody().visit(e -> {
             if (!onlyHandedOn[0]) return false;
             if (e instanceof VariableExpression ve && ve.variable() == own && !handedOn.contains(ve)) {
                 onlyHandedOn[0] = false;
             }
             return true;
         });
-        return onlyHandedOn[0];
+        if (!onlyHandedOn[0]) return KEPT;
+        return reachesUnion[0] ? REACHES_UNION : HANDED_ON;
+    }
+
+    // a method of the source whose body is the one that runs: static, private, final, or of a final type
+    private static boolean notOverridableWithBody(MethodInfo method) {
+        if (method.isAbstract() || method.isConstructor() || method.methodBody() == null
+            || method.methodBody().isEmpty() || method.typeInfo().compilationUnit().externalLibrary()) {
+            return false;
+        }
+        return method.isStatic() || method.isFinal() || method.access().isPrivate() || method.typeInfo().isFinal();
     }
 
     /*
