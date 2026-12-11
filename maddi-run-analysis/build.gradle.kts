@@ -69,6 +69,7 @@ dependencies {
     testImplementation("commons-cli:commons-cli")
     testImplementation("ch.qos.logback:logback-classic")
     testImplementation("com.fasterxml.jackson.core:jackson-databind")
+    testImplementation("org.joda:joda-convert:1.9.2") // TestJodaTime: joda-time 2.x compiles against it
 }
 
 // ---- the test JVM of maddi-run-openjdk, verbatim, for the tests that moved from there
@@ -187,5 +188,47 @@ tasks.withType<Test>().configureEach {
     inputs.dir(csharpCheck).withPropertyName("csharpCheck").optional()
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf("-Dmaddi.test.csharpCheck=" + csharpCheck.absolutePath)
+    })
+}
+
+// TestJetty: jetty 7.3.0 compiles against the servlet API 2.5 and (jetty-util's Slf4jLog) slf4j; a configuration of
+// its own, so that neither lands on the test class path next to the servlet API the other tests use
+val jettyCompile = configurations.create("jettyCompile") {
+    isCanBeResolved = true
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies {
+    jettyCompile("javax.servlet:servlet-api:2.5")
+    jettyCompile("org.slf4j:slf4j-api:1.6.1")
+}
+tasks.withType<Test>().configureEach {
+    inputs.files(jettyCompile).withPropertyName("jettyCompile")
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dmaddi.test.jettyClasspath=" + jettyCompile.asPath)
+    })
+}
+
+// TestCommonsConfiguration: commons-configuration 1.4 compiles against these (its pom's compile dependencies); a
+// configuration of its own, as jettyCompile
+val commonsConfigurationCompile = configurations.create("commonsConfigurationCompile") {
+    isCanBeResolved = true
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies {
+    commonsConfigurationCompile("commons-collections:commons-collections:3.2")
+    commonsConfigurationCompile("commons-lang:commons-lang:2.3")
+    commonsConfigurationCompile("commons-logging:commons-logging-api:1.0.4")
+    commonsConfigurationCompile("commons-digester:commons-digester:1.8")
+    commonsConfigurationCompile("commons-beanutils:commons-beanutils:1.7.0")
+    commonsConfigurationCompile("commons-codec:commons-codec:1.3")
+    commonsConfigurationCompile("commons-jxpath:commons-jxpath:1.2")
+    commonsConfigurationCompile("javax.servlet:servlet-api:2.4")
+}
+tasks.withType<Test>().configureEach {
+    inputs.files(commonsConfigurationCompile).withPropertyName("commonsConfigurationCompile")
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dmaddi.test.commonsConfigurationClasspath=" + commonsConfigurationCompile.asPath)
     })
 }
