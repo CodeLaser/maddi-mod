@@ -118,6 +118,25 @@ public class TestByReference extends CommonTest {
                 statement(r.newAssignmentBuilder().setTarget(r.newVariableExpression(rx)).setValue(element(rebindB, 0))
                         .setRefReassignment(true).build(), "1")));
 
+        // maddi#248, form 2: static void Redirect(object[] arr, object[] other)
+        //   { object[] y = other; ref object[] x = ref y; x = arr; y[0] = null; }
+        MethodInfo redirect = r.newMethod(x, "Redirect", r.methodTypeStaticMethod());
+        ParameterInfo redirectArr = redirect.builder().addParameter("arr", objectArray);
+        redirectArr.builder().commit();
+        ParameterInfo redirectOther = redirect.builder().addParameter("other", objectArray);
+        redirectOther.builder().commit();
+        LocalVariable ry = r.newLocalVariable("y", objectArray, r.newVariableExpression(redirectOther));
+        LocalVariable rrx = r.newLocalVariable("x", objectArray, r.newVariableExpression(ry))
+                .withPassing(ParameterInfo.Passing.REF);
+        finish(redirect, true, block(
+                r.newLocalVariableCreationBuilder().setSource(source("0")).setLocalVariable(ry).build(),
+                r.newLocalVariableCreationBuilder().setSource(source("1")).setLocalVariable(rrx).build(),
+                statement(r.newAssignmentBuilder().setTarget(r.newVariableExpression(rrx))
+                        .setValue(r.newVariableExpression(redirectArr)).build(), "2"),
+                statement(r.newAssignmentBuilder().setTarget((VariableExpression) r.newVariableExpression(
+                                r.newDependentVariable(r.newVariableExpression(ry), r.newInt(0))))
+                        .setValue(r.nullConstant()).build(), "3")));
+
         x.builder().commit();
         cu.setTypes(List.of(x));
 
@@ -132,6 +151,8 @@ public class TestByReference extends CommonTest {
         assertFalse(bump.parameters().getFirst().isUnmodified(), "Bump: x = 5 writes a[0]");
         assertTrue(rebind.parameters().getFirst().isUnmodified(), "Rebind: x = ref b[0] writes nothing");
         assertTrue(rebind.parameters().get(1).isUnmodified(), "Rebind: x = ref b[0] writes nothing");
+        assertFalse(redirect.parameters().getFirst().isUnmodified(),
+                "Redirect: x = arr writes y, the local x aliases, and y[0] = null then writes arr (maddi#248)");
     }
 
     // static void <name>(<passing> object location, object value) { location = value; }

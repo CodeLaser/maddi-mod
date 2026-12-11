@@ -776,6 +776,20 @@ public record ExpressionVisitor(Runtime runtime,
                 ? io.codelaser.maddi.modification.prepwork.ByReference.RefLocals.of(currentMethod.methodBody()).locations(a)
                 : Set.of();
         if (refLocations.isEmpty()) result.addErase(a.variableTarget());
+        // maddi#248, form 2: 'ref T x = ref y; x = v' with y a plain local writes y: y may now hold v. A may-alias
+        // (RefLocals is flow-insensitive), so y keeps what it held as well: added, not erased. A field or an element
+        // aliased is modified through its scope, below. Gate NOREFLOCALALIAS.
+        if (!NO_REF_LOCAL_ALIAS && !refLocations.isEmpty() && rValue.links() != null
+            && rValue.links().primary() != null) {
+            Map<Variable, Links> aliased = new HashMap<>();
+            for (Variable location : refLocations) {
+                if (location instanceof LocalVariable plain && plain.passing() != ParameterInfo.Passing.REF) {
+                    aliased.put(plain, new LinksImpl.Builder(plain)
+                            .add(LinkNatureImpl.IS_ASSIGNED_FROM, rValue.links().primary()).build());
+                }
+            }
+            if (!aliased.isEmpty()) result = result.addExtra(aliased);
+        }
         // assigning an @IgnoreModifications field does not modify its owner: the disclaimed stratum
         // (road §050) covers the slot as well as the content -- symmetric with the isIgnoreModifications
         // filter MethodModification.go applies to call-through modification. No-op without the annotation.
@@ -816,6 +830,7 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private static final boolean NO_SLOT_ONLY_ASSIGN = Gate.isSet("NOSLOTONLYASSIGN");
+    private static final boolean NO_REF_LOCAL_ALIAS = Gate.isSet("NOREFLOCALALIAS");
     private static final boolean NO_EXPRESSION_SCOPE_ARRAY = Gate.isSet("NOEXPRESSIONSCOPEARRAY");
 
     private Result constructorCall(VariableData variableData, Stage stage, ConstructorCall cc) {
