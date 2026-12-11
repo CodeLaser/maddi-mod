@@ -1872,3 +1872,11 @@ other places that use the structural test are not touched (`LinkMethodCall` thre
   it as a function, and the two readings together give the third result. Which place: not traced.
 
 The gate at one place is half a change. It stays off.
+
+**Verdicts between machines and between runs (Bart, 12-11: "that needs sorting out as well"): no difference on
+langchain4j at `2b5666086`.** Production labels, the experiment off. Five runs on the Mac (24 processors) and five on
+laser3 (32; both use 8 threads, `min(8, processors - 2)`): three on several threads, two on one
+(`MINPARALLEL`). The ten verdict files (10,368 lines, `FPDUMP_PARAMS`) are identical. The difference of 12-02
+(`polymorphicSchemaFrom`, `@Independent(hc=true)` on laser3, `@Independent` on the Mac) does not reproduce;
+which commit removed it is not bisected. Three runs do not exclude a rare schedule, and intermediate closures do
+differ between runs on several threads (above). Other corpora: not measured.
