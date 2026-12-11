@@ -2443,3 +2443,16 @@ Also seen: with decision 27, the one-method `SessionIf` of `TestModifiedThroughS
 bug F) passes. With `none` or `shallow` it fails: `viaInterface` is U in both modes. With `leaf` or `all` it
 passes. The test's `SessionIf` has a second method, as jetty's (it extends `HttpSession`); with decision 27 in, the
 one-method form of #218 passes as well.
+
+Guava again at `8c4aa37c9`, usual (laser1) and links (laser3) with the digests kept. The same counts: 99,977
+statements compared, 1,066 differ, in 344 methods; 122 of those are not test methods (206 statements). 61 verdict
+lines (the usual order against the first run's: 3 lines, so a run is not exactly repeatable across machines or
+commits; not looked into). `PASSJOINTRACE`: 0 lines in either order, so no join of two identities with
+exceptions on Guava either.
+
+Reading of the verdict lines: about 45 follow from one root, `RegularContiguousSet.range` and the parameter
+`range` of `ContiguousSet.create` modified in the links order and not in the usual one. `Range` is immutable
+and nothing writes it there, so the usual order is right. `ContiguousSet.create` has 5 statements that differ
+(5, 5.1.0 to 5.1.2, 6). The `Multimap.put` lines are behind `LinkedListMultimap.addNode`, abandoned in every
+order. `CLOSUREDIGEST` now takes several method parts separated by `;` and names the method of each dump
+(`CLOSUREMETHOD`).
