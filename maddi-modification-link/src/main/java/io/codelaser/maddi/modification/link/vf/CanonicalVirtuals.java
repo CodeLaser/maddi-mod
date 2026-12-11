@@ -760,6 +760,9 @@ public final class CanonicalVirtuals {
             // a copy re-owned again is its declaration re-owned: one object per declaration and owner
             FieldInfo declaration = t.declarations.getOrDefault(new Id(field), field);
             if (declaration.owner() == newOwner) return declaration;
+            // experiment REALFIELDKEEP (off; notes section 38): a real field is its declaration whatever scope
+            // it is read through, so that the object does not follow the representative of a group
+            if (REAL_FIELD_KEEP) return declaration;
             r = t.get(new ReownedKey(new Id(declaration), new Id(newOwner)), () -> {
                 FieldInfo copy = declaration.withOwner(newOwner);
                 t.declarations.put(new Id(copy), declaration);
@@ -769,6 +772,8 @@ public final class CanonicalVirtuals {
         if (VirtualNameCensus.ON) VirtualNameCensus.field('R', r);
         return r;
     }
+
+    private static final boolean REAL_FIELD_KEEP = System.getenv("REALFIELDKEEP") != null;
 
     private static FieldInfo field(Table t, char kind, TypeInfo owner, String name, ParameterizedType type,
                                    Object source, Supplier<FieldInfo> make) {

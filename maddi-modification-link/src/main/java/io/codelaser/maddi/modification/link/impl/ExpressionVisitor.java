@@ -59,6 +59,33 @@ public record ExpressionVisitor(Runtime runtime,
     public record WriteMethodCall(Expression methodCall, Links linksFromObject) {
     }
 
+    // #224: a mark without a calling cause is the current method's own (Util.VARIABLE_CAUSES); before, it had none
+    private MethodInfo own() {
+        return Util.NO_VARIABLE_CAUSES ? null : currentMethod;
+    }
+
+    /*
+     #224: modifications a sub-expression's result recorded, carried forward (a chain's object, the arguments), with
+     the causes that result has for them; the current method's own where it has none. Before, without a cause.
+     */
+    private Result carried(Result r, Set<Variable> variables, Set<Variable> deepOnly, List<Result> sources) {
+        if (variables.isEmpty()) return r;
+        if (Util.NO_VARIABLE_CAUSES) return r.addModified(variables, deepOnly, null);
+        for (Variable v : variables) {
+            Set<MethodInfo> causes = new HashSet<>();
+            for (Result source : sources) {
+                Set<MethodInfo> c = source.modified().get(v);
+                if (c != null) causes.addAll(c);
+            }
+            causes.remove(null);
+            if (causes.isEmpty()) causes.add(currentMethod);
+            Set<Variable> one = Set.of(v);
+            Set<Variable> deep = deepOnly.contains(v) ? one : Set.of();
+            for (MethodInfo cause : causes) r = r.addModified(one, deep, cause);
+        }
+        return r;
+    }
+
     private static final Logger LOGGER = LoggerFactory.getLogger(ExpressionVisitor.class);
     // gate NOEXPRSCOPEFIELD: a field of an expression's result is not linked to that result (variableExpression)
     static final boolean NO_EXPRESSION_SCOPE_FIELD = Gate.isSet("NOEXPRSCOPEFIELD");
@@ -463,7 +490,7 @@ public record ExpressionVisitor(Runtime runtime,
                 .collect(Collectors.toUnmodifiableSet())
                 : tMlv.modified();
         Set<Variable> leakedDeepOnly = deepOnlyAmong(tMlv, leakedModified);
-        Result wrapped = new Result(newRv, new LinkedVariablesImpl(map)).addModified(leakedModified, leakedDeepOnly, null);
+        Result wrapped = new Result(newRv, new LinkedVariablesImpl(map)).addModified(leakedModified, leakedDeepOnly, own());
         FunctionalInterfaceVariable fiv = new FunctionalInterfaceVariable(
                 runtime,
                 variableCounter.getAndIncrement(),
@@ -471,7 +498,7 @@ public record ExpressionVisitor(Runtime runtime,
                 wrapped);
         Links links = new LinksImpl.Builder(fiv).build();
         return new Result(links, LinkedVariablesImpl.EMPTY)
-                .addModified(leakedModified, leakedDeepOnly, null);
+                .addModified(leakedModified, leakedDeepOnly, own());
     }
 
     /*
@@ -595,7 +622,7 @@ public record ExpressionVisitor(Runtime runtime,
 
         return new ResultVd(new Result(yieldResult, new LinkedVariablesImpl(d.map))
                 .merge(rc)
-                .addModified(d.modified, d.deepOnly, null)
+                .addModified(d.modified, d.deepOnly, own())
                 .addCasts(d.casts), vd);
     }
 
@@ -762,13 +789,23 @@ public record ExpressionVisitor(Runtime runtime,
             for (Variable location : refLocations) all.addAll(writtenScopes(location));
             scopeVariables = all;
         }
-        return result
-                .merge(rValue)
-                .merge(rTarget)
-                .addModified(scopeVariables, null)
+        Result merged = result.merge(rValue).merge(rTarget);
+        // #224, gate NOSLOTONLYASSIGN: 't.l = x' modifies t in its own field only, as a setter does
+        // (MethodModification.slotOnlyReceiver); a scope further out ('this' of 'this.t.l = x') has its field's object
+        // modified. Not when a sub-expression modified t already.
+        Set<Variable> slotOnly = !NO_SLOT_ONLY_ASSIGN && refLocations.isEmpty()
+                                 && a.variableTarget() instanceof FieldReference fr3 && fr3.scopeVariable() != null
+                                 && scopeVariables.contains(fr3.scopeVariable())
+                                 && !merged.modified().containsKey(fr3.scopeVariable())
+                ? Set.of(fr3.scopeVariable()) : Set.of();
+        return merged
+                .addModified(scopeVariables, own())
+                .markSlotOnly(slotOnly)
                 .setEvaluated(rValue.getEvaluated() != a.value() || rTarget.getEvaluated() != a.target()
                         ? runtime.newAssignment((VariableExpression) rTarget.getEvaluated(), rValue.getEvaluated()) : a);
     }
+
+    private static final boolean NO_SLOT_ONLY_ASSIGN = Gate.isSet("NOSLOTONLYASSIGN");
 
     private Result constructorCall(VariableData variableData, Stage stage, ConstructorCall cc) {
         if (cc.object() != null && !cc.object().isEmpty()) {
@@ -782,7 +819,7 @@ public record ExpressionVisitor(Runtime runtime,
             Result fresh = new Result(new LinksImpl.Builder(lvOuter).build(), LinkedVariablesImpl.EMPTY);
             Variable outerPrimary = outer.links() == null ? null : outer.links().primary();
             Set<Variable> modified = outerPrimary == null ? Set.of() : Set.of(outerPrimary);
-            return fresh.merge(outer).addModified(modified, null);
+            return fresh.merge(outer).addModified(modified, own());
         }
 
         LocalVariable lv = IntermediateVariable.newObject(runtime, variableCounter.getAndIncrement(),
@@ -831,8 +868,8 @@ public record ExpressionVisitor(Runtime runtime,
                 p.modified().keySet().stream()).collect(Collectors.toUnmodifiableSet());
         Result created = new LinkMethodCall(javaInspector, runtime, linkComputerOptions, virtualFieldComputer,
                 variableCounter, currentMethod, variableData, stage)
-                .constructorCall(cc, object, params, mlvTranslated1)
-                .addModified(extraModified, deepOnlyAmong(params, extraModified), null)
+                .constructorCall(cc, object, params, mlvTranslated1);
+        created = carried(created, extraModified, deepOnlyAmong(params, extraModified), params)
                 .addVariablesRepresentingConstant(params)
                 .addVariablesRepresentingConstant(object);
         return linkInnerClassToOuterInstance(cc, created);
@@ -988,7 +1025,7 @@ public record ExpressionVisitor(Runtime runtime,
         // not leak into the caller's modified set when the functional interface is applied (e.g. via forEach).
         // Mirrors anonymousClassAsLambda. See TestStreamForEachSpec.
         Result wrapped = new Result(mlvTranslated.ofReturnValue(), new LinkedVariablesImpl(map))
-                .addModified(modifiedInLambda, deepOnlyInLambda, null);
+                .addModified(modifiedInLambda, deepOnlyInLambda, own());
 
         FunctionalInterfaceVariable fiv = new FunctionalInterfaceVariable(
                 runtime,
@@ -996,7 +1033,7 @@ public record ExpressionVisitor(Runtime runtime,
                 lambda.concreteFunctionalType(),
                 wrapped);
         Links links = new LinksImpl.Builder(fiv).build();
-        return new Result(links, LinkedVariablesImpl.EMPTY).addModified(modifiedInLambda, deepOnlyInLambda, null);
+        return new Result(links, LinkedVariablesImpl.EMPTY).addModified(modifiedInLambda, deepOnlyInLambda, own());
     }
 
     private boolean doesNotBelongToLambda(Variable v, MethodInfo methodInfo) {
@@ -1038,7 +1075,7 @@ public record ExpressionVisitor(Runtime runtime,
                     .filter(v -> doesNotBelongToLambda(v, methodInfo))
                     .collect(Collectors.toUnmodifiableSet());
             // per method, so that a variable one method modifies structurally stays structural
-            result.addModified(modifiedInMethod, deepOnlyAmong(mlv, modifiedInMethod), null);
+            result.addModified(modifiedInMethod, deepOnlyAmong(mlv, modifiedInMethod), own());
         }
         return result;
     }
@@ -1062,7 +1099,7 @@ public record ExpressionVisitor(Runtime runtime,
             ++i;
         }
         return new Result(mlvTranslated.ofReturnValue(), new LinkedVariablesImpl(map))
-                .addModified(modifiedInLambda, deepOnlyAmong(mlv, modifiedInLambda), null);
+                .addModified(modifiedInLambda, deepOnlyAmong(mlv, modifiedInLambda), own());
     }
 
     private MethodInfo anonymousTypeImplementsFunctionalInterface(TypeInfo typeInfo) {
@@ -1273,13 +1310,34 @@ public record ExpressionVisitor(Runtime runtime,
                 ownerHolders.addAll(MethodModification.structuralHolders(owner, elementTypes));
             }
         }
-        return r.addModified(modified.all(), modified.deepOnly(), mc.methodInfo())
+        // #224: the receiver modified in its own fields only, when nothing else marked it before (Modified.slotOnly)
+        Set<Variable> slotOnly = new HashSet<>();
+        for (Variable v : modified.slotOnly()) {
+            if (!r.modified().containsKey(v)) slotOnly.add(v);
+        }
+        if (!Util.NO_VARIABLE_CAUSES) {
+            // #224: a mark the callee's verdict decides takes what that verdict rests on (Modified.verdictCauses)
+            r.addModified(modified.notByVerdict(), modified.deepOnlyAmong(modified.notByVerdict()), mc.methodInfo());
+            for (Map.Entry<Variable, Set<MethodInfo>> e : modified.verdictCauses().entrySet()) {
+                Set<Variable> one = Set.of(e.getKey());
+                Set<Variable> deep = modified.deepOnlyAmong(one);
+                for (MethodInfo cause : e.getValue()) r.addModified(one, deep, cause);
+            }
+        } else {
+            r.addModified(modified.all(), modified.deepOnly(), mc.methodInfo());
+        }
+        r = carried(r, extraModified, deepOnlyAmong(params, extraModified), params);
+        r = carried(r, objectModified, object.deepOnlyAmong(objectModified), List.of(object));
+        r = carried(r, innerReceiver, Set.of(), List.of(object));
+        return r
+                // a mark the callee's own verdict does not decide is the calling method's (Modified.notByVerdict)
+                .addModified(modified.notByVerdict(), modified.deepOnlyAmong(modified.notByVerdict()), currentMethod)
                 .addModified(lazyStageElements, lazyStageElements, mc.methodInfo())
                 .addModified(elementOwners, elementOwners, mc.methodInfo())
                 .addModified(ownerHolders, Set.of(), mc.methodInfo())
-                .addModified(extraModified, deepOnlyAmong(params, extraModified), null)
-                .addModified(objectModified, object.deepOnlyAmong(objectModified), null)
-                .addModified(innerReceiver, Set.of(), null)
+                .markSlotOnly(slotOnly.stream().filter(v -> !lazyStageElements.contains(v) && !elementOwners.contains(v)
+                        && !ownerHolders.contains(v) && !extraModified.contains(v) && !objectModified.contains(v)
+                        && !innerReceiver.contains(v)).collect(Collectors.toUnmodifiableSet()))
                 .add(new WriteMethodCall(mc, object.links()))
                 .addVariablesRepresentingConstant(params)
                 .addVariablesRepresentingConstant(object);

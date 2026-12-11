@@ -61,8 +61,13 @@ class WriteLinksAndModification {
     }
 
     /** {@code modifiedOutsideDeepOnly}: the subset of {@code modifiedOutsideVariableData} that is deep-only (#25) */
+    /**
+     * {@code causes}: per variable this evaluation modifies, directly or through a link, the methods its modification
+     * comes from (#224, Util.VARIABLE_CAUSES); empty under NOVARIABLECAUSES
+     */
     record WriteResult(Map<Variable, Links> newLinks, Set<Variable> modifiedOutsideVariableData,
-                       Set<Variable> modifiedOutsideDeepOnly, int newLinksSize) {
+                       Set<Variable> modifiedOutsideDeepOnly, int newLinksSize,
+                       Map<Variable, Set<MethodInfo>> causes) {
     }
 
     /*
@@ -133,9 +138,12 @@ class WriteLinksAndModification {
                             Set<Variable> previouslyModified,
                             Set<Variable> previouslyStructurallyModified,
                             Map<Variable, Set<MethodInfo>> modifiedDuringEvaluation,
-                            Set<Variable> deepOnlyDuringEvaluation) {
+                            Set<Variable> deepOnlyDuringEvaluation,
+                            Set<Variable> slotOnlyDuringEvaluation) {
         Set<Variable> unmarkedModifications = new HashSet<>(modifiedDuringEvaluation.keySet());
+        slotOnlyNow = slotOnlyDuringEvaluation;
         receiverStructurallyModified = new HashSet<>();
+        linkedCauses = new HashMap<>();
         modifiedNow = Map.of();
         structurallyModifiedNow = Map.of();
         Map<Variable, Links.Builder> newLinkedVariables = new HashMap<>();
@@ -243,7 +251,19 @@ class WriteLinksAndModification {
                 .collect(Collectors.toUnmodifiableSet());
         // #159: the receiver, modified structurally through an element of one of its fields (holderElementModified)
         unmarkedModifications.addAll(receiverStructurallyModified);
-        return new WriteResult(builtNewLinkedVariables, unmarkedModifications, unmarkedDeepOnly, sum);
+        Map<Variable, Set<MethodInfo>> causes;
+        if (Util.NO_VARIABLE_CAUSES) {
+            causes = Map.of();
+        } else {
+            causes = new HashMap<>();
+            expandedModifiedDuringEvaluation.forEach((v, c) -> causes.put(v, c.isEmpty() ? Set.of(methodInfo) : c));
+            linkedCauses.forEach((v, c) -> causes.merge(v, c, (a, b) -> {
+                Set<MethodInfo> u = new HashSet<>(a);
+                u.addAll(b);
+                return u;
+            }));
+        }
+        return new WriteResult(builtNewLinkedVariables, unmarkedModifications, unmarkedDeepOnly, sum, causes);
     }
 
     /*
@@ -664,6 +684,23 @@ class WriteLinksAndModification {
         // two: a library method whose hints say dependentReturnValue may return its argument itself
         // ('toArray.§mT ≡ 0:t.§mT', Collection.toArray(T[]): the content comes from the receiver, so no other link
         // reaches 'a'), and the face is all the summary has to say so (CodeLaser/maddi#211).
+        // WRITETRACE=<end of the variable's name> (diagnostic): what the write-out of that variable starts from
+        if (WRITE_TRACE != null && variable.toString().endsWith(WRITE_TRACE)) {
+            System.out.println("WRITETRACE " + statement.source().index() + " " + variable + " followed="
+                               + builder2.linkSet() + " builder=" + builder.linkSet() + " faces="
+                               + followGraph.graph().virtualModificationEdgeStream(variable)
+                                       .map(l -> l + (builder.containsPrimaryOf(l.to()) ? "" : "(no primary)"))
+                                       .toList());
+            // an owner that prints as one of the builder's and is not equal to it: what the two are
+            followGraph.graph().virtualModificationEdgeStream(variable)
+                    .filter(l -> !builder.containsPrimaryOf(l.to())).forEach(l -> {
+                        Variable p = Util.primary(l.to());
+                        builder.linkSet().stream().map(x -> Util.primary(x.to()))
+                                .filter(q -> q.toString().equals(p.toString())).distinct()
+                                .forEach(q -> System.out.println("WRITETRACE same name, not equal: face "
+                                                                 + describe(p) + " builder " + describe(q)));
+                    });
+        }
         followGraph.graph().virtualModificationEdgeStream(variable)
                 .filter(link -> builder.containsPrimaryOf(link.to())
                                 || !link.linkNature().pass().isEmpty()
@@ -806,6 +843,7 @@ class WriteLinksAndModification {
         structurallyModifiedNow = structurallyModifiedInThisEvaluation;
         traceLink = null;
         traceRule = null;
+        boolean direct = modifiedInThisEvaluation.containsKey(variable);
         // 'modified by THIS statement's evaluation' — directly, or through a link to something modified now.
         // For previouslyModified variables only the direct check runs: the notLinked* probes (and
         // notLinkedToModified's completion side effect) stay short-circuited exactly as before.
@@ -818,6 +856,9 @@ class WriteLinksAndModification {
                        && (!notLinkedToModifiedVirtualModification(variable, modifiedInThisEvaluation)
                            // and other links such as ≺ IS_FIELD_OF
                            || !notLinkedToModified(builder, modifiedInThisEvaluation)));
+        if (modifiedInEval && !direct && !Util.NO_VARIABLE_CAUSES) {
+            linkedCauses.put(variable, causesThroughLinks(variable, builder, modifiedInThisEvaluation));
+        }
         boolean unmodified =
                 variable.isIgnoreModifications()
                 ||
@@ -907,6 +948,16 @@ class WriteLinksAndModification {
     }
 
     private static final String RV_TRACE = Gate.get("RVTRACE");
+    private static final String WRITE_TRACE = Gate.get("WRITETRACE");
+
+    private static String describe(Variable v) {
+        if (v instanceof FieldReference fr) {
+            return v + " {" + v.getClass().getSimpleName() + " field " + fr.fieldInfo().fullyQualifiedName() + "@"
+                   + System.identityHashCode(fr.fieldInfo()) + " type " + fr.parameterizedType() + " scope "
+                   + (fr.scopeVariable() == null ? "-" : describe(fr.scopeVariable())) + "}";
+        }
+        return v + " {" + v.getClass().getSimpleName() + " type " + v.parameterizedType() + "}";
+    }
 
     private static boolean rvTrace(ReturnVariable rv) {
         return RV_TRACE != null && ("1".equals(RV_TRACE) || rv.methodInfo().fullyQualifiedName().contains(RV_TRACE));
@@ -1467,6 +1518,29 @@ class WriteLinksAndModification {
         return vi.assignments().contains(index) && !vi.reads().indices().contains(index);
     }
 
+    /*
+     #224: the causes of a variable this evaluation modifies through a link: those of every route the two rules below
+     find, not only the first, collected without changing anything. None found: the method's own.
+     */
+    private Map<Variable, Set<MethodInfo>> linkedCauses = new HashMap<>();
+
+    private Set<MethodInfo> causesThroughLinks(Variable variable, Links.Builder builder,
+                                               Map<Variable, Set<MethodInfo>> modified) {
+        Set<MethodInfo> collect = new HashSet<>();
+        followGraph.graph().eqGroups(variable).forEach(group ->
+                group.members().stream().map(Util::firstRealVariable).forEach(m -> {
+                    if (m == null || m.equals(variable)) return;
+                    Set<MethodInfo> causes = modified.get(m);
+                    if (causes == null) return;
+                    Set<MethodInfo> pass = group.linkNature().pass();
+                    if (pass.isEmpty() || !Collections.disjoint(pass, causes)) collect.addAll(causes);
+                }));
+        notLinkedToModified0(builder, modified, false, collect);
+        collect.remove(null);
+        if (collect.isEmpty()) collect.add(methodInfo);
+        return collect;
+    }
+
     private boolean notLinkedToModifiedVirtualModification(Variable variable,
                                                            Map<Variable, Set<MethodInfo>> modifiedVariablesAndTheirCause) {
         // Respect the ☷ pass semantics per group (mirrors the ≡-branch of notLinkedToModified): a pass-marked
@@ -1758,6 +1832,50 @@ class WriteLinksAndModification {
      */
     private static final boolean NO_FACE_ELEMENT_ONLY = Gate.isSet("NOFACEELEMENTONLY");
 
+    // #224: the variables this evaluation modifies in their own fields only (Result.slotOnly)
+    private Set<Variable> slotOnlyNow = Set.of();
+
+    /*
+     #224, gate NOSLOTONLYSHARES (MethodModification.slotOnlyReceiver). x ≈ y, y modified this evaluation by a call
+     that changed only y's own fields and named whatever else it modified. The objects x and y share are those the
+     field-level links behind the ≈ reach on y's side ('lower.chrono → m.chrono'); when none of them, nor a field on
+     the way down from y, is modified, y's modification does not reach x; when some are, x is modified for their
+     causes. Returns null when the rule does not apply (not slot-only, nothing explains the ≈, x holds y itself), the
+     causes of the modified shared objects otherwise, empty when there are none. Without a field-level link, nothing is
+     known about what they share, as for sharesOnlyImmutable.
+     */
+    private Set<MethodInfo> slotOnlyShares(Links.Builder builder, Variable other, Map<Variable, Set<MethodInfo>> modified) {
+        if (MethodModification.NO_SLOT_ONLY_SHARES || !slotOnlyNow.contains(other)) return null;
+        Variable primary = builder.primary();
+        boolean any = false;
+        Set<MethodInfo> causes = new HashSet<>();
+        for (Link l : builder) {
+            if (other.equals(l.to()) && (l.from().equals(primary) || l.from() instanceof FieldReference ff
+                                                                     && Util.scopeVariables(ff).contains(primary))) {
+                // 'this.lower ≈ m': a field of the primary shares objects with y, it is not y; anything else to y
+                // itself ('this.f ← m', 'this.f ≡ m') makes y's own fields the primary's
+                if (l.linkNature() != SHARES_FIELDS) return null;
+                any = true;
+                continue;
+            }
+            if (!(l.from() instanceof FieldReference from) || !(l.to() instanceof FieldReference to)) continue;
+            if (!Util.scopeVariables(from).contains(primary) || !Util.scopeVariables(to).contains(other)) continue;
+            Variable v = to;
+            while (v != null && !v.equals(other)) {
+                Set<MethodInfo> c = modified.get(v);
+                if (c == null) {
+                    Variable real = Util.firstRealVariable(v);
+                    if (real != null && !real.equals(other)) c = modified.get(real);
+                }
+                if (c != null) causes.addAll(c);
+                v = v instanceof FieldReference fr ? fr.scopeVariable() : null;
+            }
+            if (v == null) return null;
+            any = true;
+        }
+        return any ? causes : null;
+    }
+
     private boolean elementOfFaceModified(Variable to) {
         if (NO_FACE_ELEMENT_ONLY || !Util.virtual(to) || Util.isVirtualModification(to)) return true;
         return modifiedElementOf.containsKey(to);
@@ -1781,21 +1899,28 @@ class WriteLinksAndModification {
     private boolean notLinkedToModified(Links.Builder builder,
                                         Map<Variable, Set<MethodInfo>> modifiedVariablesAndTheirCause,
                                         boolean structural) {
-        boolean result = notLinkedToModified0(builder, modifiedVariablesAndTheirCause, structural);
+        boolean result = notLinkedToModified0(builder, modifiedVariablesAndTheirCause, structural, null);
         if (MOD_TRACE != null && result) traceLink = null;
         if (MOD_TRACE != null && !result) traceRule = (structural ? "structural " : "") + traceLink.linkNature();
         return result;
     }
 
+    // collect: null to decide (the first route that modifies), else the set the causes of every route are added to,
+    // nothing else changed (causesThroughLinks)
     private boolean notLinkedToModified0(Links.Builder builder,
                                          Map<Variable, Set<MethodInfo>> modifiedVariablesAndTheirCause,
-                                         boolean structural) {
+                                         boolean structural,
+                                         Set<MethodInfo> collect) {
         Map<Variable, Set<MethodInfo>> elementOf = structural ? structurallyModifiedElementOf : modifiedElementOf;
         for (Link link : builder) {
             if (MOD_TRACE != null) traceLink = link;
             if (structural) {
                 Set<MethodInfo> causes = holderElementModified(builder.primary(), link);
                 if (causes != null) {
+                    if (collect != null) {
+                        collect.addAll(causes);
+                        continue;
+                    }
                     modifiedVariablesAndTheirCause.putIfAbsent(builder.primary(), causes);
                     return false;
                 }
@@ -1803,6 +1928,10 @@ class WriteLinksAndModification {
             if (link.linkNature() == IS_ELEMENT_OF && !elementOf.isEmpty()) {
                 Set<MethodInfo> causes = elementOf.get(link.to());
                 if (causes != null) {
+                    if (collect != null) {
+                        collect.addAll(causes);
+                        continue;
+                    }
                     // #113: a co-element of a modified element (see modifiedElementOf)
                     modifiedVariablesAndTheirCause.putIfAbsent(builder.primary(), causes);
                     return false;
@@ -1817,6 +1946,10 @@ class WriteLinksAndModification {
                     || !NO_MAPPED_ELEMENT && Util.elementsMayHold(link.from(), link.to()))) {
                 Set<MethodInfo> causes = modifiedElementOf.get(link.to());
                 if (causes != null) {
+                    if (collect != null) {
+                        collect.addAll(causes);
+                        continue;
+                    }
                     // #134: 'x.map.§$$s[-2] ∩ rv.§$s', rv filled with the elements of one of the field's values
                     // (addAll, add per element), and an element of rv modified: it may be one of x's, so x is
                     // modified, deeply, as for the copy's '≥' below. A modification of rv itself does not count.
@@ -1843,6 +1976,10 @@ class WriteLinksAndModification {
                 Variable owner = Util.virtual(link.to()) ? Util.firstRealVariable(link.to()) : link.to();
                 Set<MethodInfo> causes = contentObjectModified(link.to(), owner, modifiedVariablesAndTheirCause);
                 if (causes != null) {
+                    if (collect != null) {
+                        collect.addAll(causes);
+                        continue;
+                    }
                     modifiedVariablesAndTheirCause.putIfAbsent(builder.primary(), causes);
                     return false;
                 }
@@ -1860,6 +1997,10 @@ class WriteLinksAndModification {
                     // x.§m ≡ y.§m
                     // pass = see Iterable, whose iterator() method is @Independent(hc = true, except = "remove")
 
+                    if (collect != null) {
+                        collect.addAll(causesOfModification);
+                        continue;
+                    }
                     // because we're processing the variables in order, adding to the map here provides the completion
                     modifiedVariablesAndTheirCause.put(builder.primary(), causesOfModification);
                     return false;
@@ -1874,8 +2015,25 @@ class WriteLinksAndModification {
                     && link.to().equals(toReal)
                     && Util.virtual(link.from()) && !Util.isVirtualModification(link.from())
                     && builder.primary().equals(Util.firstRealVariable(link.from()))) {
+                    if (collect != null) {
+                        collect.addAll(causesOfModification);
+                        continue;
+                    }
                     hiddenContentHolders.putIfAbsent(builder.primary(), causesOfModification);
                     modifiedVariablesAndTheirCause.putIfAbsent(builder.primary(), causesOfModification);
+                    return false;
+                }
+                Set<MethodInfo> shared = ln == SHARES_FIELDS
+                        ? slotOnlyShares(builder, toReal, modifiedVariablesAndTheirCause) : null;
+                if (shared != null) {
+                    // #224: y modified in its own fields only: 'm = lower.toMutable(); m.setZone(z)' leaves lower
+                    // alone, unless an object the two share is modified, for the reasons that one is
+                    if (shared.isEmpty()) continue;
+                    if (collect != null) {
+                        collect.addAll(shared);
+                        continue;
+                    }
+                    modifiedVariablesAndTheirCause.putIfAbsent(builder.primary(), shared);
                     return false;
                 }
                 if (ln == SHARES_FIELDS && sharesOnlyImmutable(builder, link.to())) {
@@ -1918,6 +2076,10 @@ class WriteLinksAndModification {
                     // the completion, as for ≡ above: a later variable holding this one as an element (∋) is
                     // modified in turn. vlist.get(i).put(..) modifies vlist through its element, and versions,
                     // which holds vlist, through vlist (CodeLaser/maddi-mod#62)
+                    if (collect != null) {
+                        collect.addAll(causesOfModification);
+                        continue;
+                    }
                     modifiedVariablesAndTheirCause.putIfAbsent(builder.primary(), causesOfModification);
                     return false;
                 }
@@ -1927,7 +2089,10 @@ class WriteLinksAndModification {
                     ParameterizedType pt = toReal.parameterizedType();
                     if (!Util.needsVirtual(pt)) {
                         Value.Immutable immutable = new AnalysisHelper().typeImmutable(pt);
-                        if (!immutable.isAtLeastImmutableHC()) return false;
+                        if (!immutable.isAtLeastImmutableHC()) {
+                            if (collect == null) return false;
+                            collect.addAll(causesOfModification);
+                        }
                     }
                 }
             }
