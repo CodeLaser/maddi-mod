@@ -248,6 +248,8 @@ public record ExpressionVisitor(Runtime runtime,
                 .setEvaluated(evaluated);
     }
 
+    private static final boolean NO_INITIALIZER_ELEMENT = Gate.isSet("NOINITIALIZERELEMENT");
+
     Result arrayInitializer(VariableData variableData, Stage stage, ArrayInitializer ai) {
         List<Result> rs = ai.expressions().stream()
                 .map(e -> visit(e, variableData, stage)).toList();
@@ -259,6 +261,7 @@ public record ExpressionVisitor(Runtime runtime,
         VariableExpression cVe = runtime.newVariableExpression(c);
         LinksImpl.Builder builder = new LinksImpl.Builder(c);
         Result combined = null;
+        Map<Variable, Links> slots = new HashMap<>();
         for (Result r : rs) {
             if (combined == null) {
                 combined = r;
@@ -268,12 +271,17 @@ public record ExpressionVisitor(Runtime runtime,
             if (r.links().primary() != null) {
                 DependentVariable dv = runtime.newDependentVariable(cVe, runtime.newInt(i));
                 builder.add(dv, LinkNatureImpl.IS_ASSIGNED_FROM, r.links().primary());
+                // #234: the slot is an element of the array, as 'a[0] = c' says of 'a[0]' (variableExpression)
+                if (!NO_INITIALIZER_ELEMENT) {
+                    slots.put(dv, new LinksImpl.Builder(dv).add(LinkNatureImpl.IS_ELEMENT_OF, c).build());
+                }
             }
             ++i;
         }
         Links links = builder.build();
         if (rs.isEmpty()) return new Result(links, LinkedVariablesImpl.EMPTY);
-        return combined.with(links);
+        Result result = combined.with(links);
+        return slots.isEmpty() ? result : result.merge(new Result(LinksImpl.EMPTY, new LinkedVariablesImpl(slots))).with(links);
     }
 
     /*

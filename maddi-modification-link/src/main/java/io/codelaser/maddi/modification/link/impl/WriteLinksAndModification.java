@@ -177,6 +177,12 @@ class WriteLinksAndModification {
         Map<Variable, Set<MethodInfo>> expandedStructurallyModifiedDuringEvaluation = deepOnlyDuringEvaluation.isEmpty()
                 ? new HashMap<>(expandedModifiedDuringEvaluation)
                 : expand(modifiedDuringEvaluation, deepOnlyDuringEvaluation);
+        if (!NO_CONTAINED_ELEMENT_MOD && !modifiedDuringEvaluation.isEmpty()) {
+            containedElements(modifiedDuringEvaluation, deepOnlyDuringEvaluation).forEach((element, cause) -> {
+                expandedModifiedDuringEvaluation.putIfAbsent(element, cause);
+                expandedStructurallyModifiedDuringEvaluation.putIfAbsent(element, cause);
+            });
+        }
         closeOverModificationGroups(expandedModifiedDuringEvaluation);
         modifiedElementOf = modifiedElementOf(expandedModifiedDuringEvaluation);
         hiddenContentHolders = new HashMap<>();
@@ -382,6 +388,62 @@ class WriteLinksAndModification {
      */
     private static final boolean NO_STRUCTURAL_CO_ELEMENT = Gate.isSet("NOSTRUCTURALCOELEMENT");
     private Map<Variable, Set<MethodInfo>> structurallyModifiedElementOf = Map.of();
+
+    /*
+     CodeLaser/maddi-mod#234, the call site: a container modified only in its content ('setAll(a)', whose parameter's
+     elements are modified and whose array is not) modifies what was put into it: 'a[0] = c', 'Conn[] a = {c}',
+     'list.add(c)'. The elements are the real variables the container, or its hidden content, holds as a member
+     ('a ∋ c', 'a.§es ∋ c'). They count as modified themselves: the callee may have modified the element's own state.
+     A container modified structurally ('cs.clear()') says nothing about its elements. An array has no hidden content:
+     its elements' modification is its own, so a modification by a call of a method with a body counts. Not exact
+     in either direction: such a callee may write slots only, and a library method may modify the elements.
+     Gate NOCONTAINEDELEMENTMOD.
+     */
+    private static final boolean NO_CONTAINED_ELEMENT_MOD = Gate.isSet("NOCONTAINEDELEMENTMOD");
+
+    private boolean analysedCallee(MethodInfo cause) {
+        return cause != methodInfo && cause.methodBody() != null && !cause.methodBody().isEmpty();
+    }
+
+    private Map<Variable, Set<MethodInfo>> containedElements(Map<Variable, Set<MethodInfo>> modified,
+                                                             Set<Variable> deepOnly) {
+        Map<Variable, Set<MethodInfo>> result = new HashMap<>();
+        for (Map.Entry<Variable, Set<MethodInfo>> entry : modified.entrySet()) {
+            Variable key = entry.getKey();
+            Set<MethodInfo> cause = entry.getValue();
+            if (Util.virtual(key)) continue;
+            // an array's elements are its accessible content: their modification is the array's, structurally. Only
+            // through a call of a method with a body: a slot written here ('a[0] = c', its cause this method) modifies
+            // no element, and the library's array methods write slots (Arrays.sort, fill, System.arraycopy)
+            boolean array = key.parameterizedType().arrays() > 0 && cause.stream().anyMatch(this::analysedCallee);
+            if (!array && !deepOnly.contains(key)) continue;
+            Set<Variable> vertices = new LinkedHashSet<>();
+            for (Variable v : followGraph.graph().allShared(key)) {
+                vertices.add(v);
+                Variable rep = followGraph.graph().translateForward(v);
+                if (rep != null) vertices.add(rep);
+            }
+            Set<Variable> holders = new LinkedHashSet<>(vertices);
+            for (Variable vertex : vertices) {
+                for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(vertex)) {
+                    // the container's own hidden content, 'a.§es' of 'a'
+                    if (Util.virtual(e.getKey()) && !Util.isVirtualModification(e.getKey())
+                        && e.getKey() instanceof FieldReference fr && vertex.equals(fr.scopeVariable())) {
+                        holders.add(e.getKey());
+                    }
+                }
+            }
+            for (Variable holder : holders) {
+                for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(holder)) {
+                    if (e.getValue() != CONTAINS_AS_MEMBER || Util.virtual(e.getKey())) continue;
+                    followGraph.graph().expandRepToMembers(e.getKey()).forEach(element -> {
+                        if (!Util.virtual(element) && !vertices.contains(element)) result.putIfAbsent(element, cause);
+                    });
+                }
+            }
+        }
+        return result;
+    }
 
     private Map<Variable, Set<MethodInfo>> modifiedElementOf(Map<Variable, Set<MethodInfo>> modified) {
         if (NO_CO_ELEMENT || modified.isEmpty()) return Map.of();
