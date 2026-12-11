@@ -2385,3 +2385,20 @@ arm had the parameter `@Independent` and unmodified, losing the link through the
 `@Dependent` and modified, and the builders' `build()` and `ContentRetriever.addListener`, which pass an object to
 such a parameter, follow. Which of the three rules restores the link is not determined. The `Filter` family is
 still not checked.
+
+==== The corpus stage on Guava (12-11)
+
+`RATCHET_CORPUS=TestGuava RATCHET_CORPUS_XMX=12G RATCHET_CORPUS_ONLY=1`, at `c2b296523` (the three rules are
+defaults), laser3, one thread: about 31 minutes an order, 95 minutes in all, 8.9 GB. 99,977 statements compared,
+73,189 verdict lines in each order, 3 methods abandoned in each (`LinkedListMultimap.addNode`,
+`AbstractNetworkTest.validateNetwork`, `ImmutableNetwork.connectionsOf`).
+
+* links against usual: 1,066 statements differ (1.07%), 64 verdict lines. The lines seen are eventual labels
+  (`eventuallyUnmod`, `eventuallyNonMod` gaining `range`) on `ContiguousSet.intersection`,
+  `ImmutableSortedSet.headSetImpl`, `subSetImpl`; the 64 are not all read.
+* mirrors against usual: 155 statements differ, 0 verdict lines.
+* Most statements are in test methods (`ImmutableRangeSetTest.testSubRangeSet` 26 and 23, `MapsTest`,
+  `InetAddressesTest`, `ImmutableTableTest`).
+
+langchain4j has 2 statements in 12,518 and no verdict line; Guava is the corpus where the order of a statement's
+edges still shows. Not triaged.
