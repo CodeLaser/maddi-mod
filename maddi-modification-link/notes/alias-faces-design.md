@@ -2316,3 +2316,26 @@ representative the owner of the member's type. Opt-outs: `REALFIELDKEEP=none` (`
 a function at a call's return value and in the shallow summaries only where it is declared one.
 `SAMBYUSE=none` restores the structural test everywhere. Not checked before the decision: the 38 verdict
 lines of the Filter family that move the other way.
+
+**The representative against the second hypothesis of the groups theorem (read in `SharedVariables`,
+12-11).** A representative is a variable of its own (`$__sv_...`), so its kind is the same for every group.
+Its type is a member's, fixed when the group is made, and the group's virtual fields follow it:
+
+- at the making of a group from two variables: the type that comes first in a fixed order of types
+  (`typeOrder`: the more specific first, then by its printed form), under `GROUPSFIRST=depth`, the default
+  with `COMBOLABELS` (decision 21);
+- at the merge of two groups: the group whose type comes first stays;
+- **when a variable joins an existing group: the group's type stays, whatever the variable's type.** So the
+  type is not the first of the members' types but depends on which two made the group: `{a, b}` joined by `c`
+  has the type of `a` or `b`, `{c, a}` joined by `b` has that of `c` when `c`'s comes first.
+
+That is a way for `addDiscriminator`'s pair to follow the order (the representative of the builder chain is
+`$__rv19` in one order and `$__rv27` in the other); not shown to be the way. Experiment `GROUPTYPEMIN` (off):
+a joining variable whose type comes first gets a representative of its own type and the group merges into it,
+so that the type is the first of the members' types on every path. With the gate the shared-variable tests
+that fail under `MONOTABLE=raise COMBOLABELS PATHCHECK=strict` are the three that fail without it. To measure:
+the gated link suite, and the corpus stage.
+
+The name of a representative (`$__sv_<the member it was made for>`, numbered when taken) also follows the
+order; the digests and the dumps name a group by its members (`SVCANONDIGEST`), and nothing was found that
+reads the name otherwise. Not searched for exhaustively.
