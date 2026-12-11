@@ -271,8 +271,9 @@ public record ExpressionVisitor(Runtime runtime,
             if (r.links().primary() != null) {
                 DependentVariable dv = runtime.newDependentVariable(cVe, runtime.newInt(i));
                 builder.add(dv, LinkNatureImpl.IS_ASSIGNED_FROM, r.links().primary());
-                // #234: the slot is an element of the array, as 'a[0] = c' says of 'a[0]' (variableExpression)
-                if (!NO_INITIALIZER_ELEMENT) {
+                // #234: the slot is an element of the array, as 'a[0] = c' says of 'a[0]' (variableExpression). Not
+                // for a constant: nothing can be modified through it, and a table of constants has many
+                if (!NO_INITIALIZER_ELEMENT && !(r.links().primary() instanceof MarkerVariable)) {
                     slots.put(dv, new LinksImpl.Builder(dv).add(LinkNatureImpl.IS_ELEMENT_OF, c).build());
                 }
             }

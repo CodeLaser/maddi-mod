@@ -105,8 +105,9 @@ public class TestArrayInitializer extends CommonTest {
         // one graph, the two branches combined into that relation (LinkComputerImpl.linkAlternatives).
         // and no §m companions at all since 2026-10-12: java.io.File is @Immutable in the JDK hints (like Path), so
         // an element has no mutable content to share
+        // #234: what an initializer puts into the array is an element of it, 'add∋1:item', 'add∋this.base'
         assertEquals("""
-                [-, -] --> add←0:list,add←$_v,add[0]←1:item,add[0]←this.base,add[1]←1:item\
+                [-, -] --> add←0:list,add←$_v,add∋1:item,add[0]←1:item,add∋this.base,add[0]←this.base,add[1]←1:item\
                 """, mlv.toString());
     }
 }
