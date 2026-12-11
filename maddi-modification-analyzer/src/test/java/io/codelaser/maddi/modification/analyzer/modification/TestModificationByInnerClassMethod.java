@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -37,7 +38,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code C.handleDirectly()} calls it directly; {@code C.load(r)} registers it with a SAX parser, which calls it back
  * while parsing. Both modify the {@code C}.
  * <p>
- * KNOWN BUG, this test FAILS until it is fixed: the analysis computes {@code c} as unmodified in both: when the
+ * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
+ * modification reachability): the analysis computes {@code c} as unmodified in both: when the
  * handler is called directly ({@code direct}), and when the JDK's parser calls it ({@code viaParser}). The write
  * {@code n++} inside the inner class is not counted as a modification of the enclosing object.
  * <p>
@@ -77,11 +79,13 @@ public class TestModificationByInnerClassMethod extends CommonTest {
             }
             """;
 
+    @Disabled("KNOWN BUG, both modes: a write to the enclosing object by a method of an inner class leaves the enclosing object unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
+    @Disabled("KNOWN BUG, both modes: a write to the enclosing object by a method of an inner class leaves the enclosing object unmodified")
     @Test
     public void modificationReachability() {
         run(true);

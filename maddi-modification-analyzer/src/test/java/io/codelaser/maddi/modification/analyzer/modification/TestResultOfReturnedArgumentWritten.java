@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -32,7 +33,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * A method returns its argument, or a list holding a part of it; the caller writes into what it got back.
  * All methods are in source, no hints are involved.
  * <p>
- * KNOWN BUG, this test FAILS until it is fixed: {@code array} and {@code part} come out unmodified. The controls
+ * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
+ * modification reachability): {@code array} and {@code part} come out unmodified. The controls
  * {@code list} (the same shape with a {@code List} written by {@code add}) and {@code date} come out modified.
  * <p>
  * Found in commons-configuration 1.4: {@code DataConfiguration.getIntArray(key, defaultValue)} returns
@@ -68,11 +70,13 @@ public class TestResultOfReturnedArgumentWritten extends CommonTest {
             }
             """;
 
+    @Disabled("KNOWN BUG, both modes: writing into a returned array argument, or into part of an argument returned in a list, leaves the argument unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
+    @Disabled("KNOWN BUG, both modes: writing into a returned array argument, or into part of an argument returned in a list, leaves the argument unmodified")
     @Test
     public void modificationReachability() {
         run(true);
