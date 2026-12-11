@@ -1187,6 +1187,7 @@ public class Graph {
         touchAll(sharedVariables.allShared(variable));
         clearRepExpansionCache();
         sharedVariables.remove(variable);
+        if (!NO_CLEAR_MEMBER_SPINE && rep != variable) dropOwnerContainment(variable, rep, statementIndex);
         // remove the variable AND every graph vertex whose scope chain contains it (its virtual fields 'v.§f',
         // array accesses 'v.f[i]', ...): with the owner≻own-virtual-field spine each variable owns such vertices,
         // and leaving them orphaned (scope pointing at a removed variable) pollutes the graph and later closures.
@@ -1209,6 +1210,38 @@ public class Graph {
             return remove;
         });
         forgetDirect(set);
+    }
+
+    /*
+     #224, gate NOCLEARMEMBERSPINE. 'b = box.copy(); b.l = new ArrayList<>()'. 'b.l ← this.box.l' put the two fields in
+     one group, and their owners' containment edges went onto its rep ('$__sv_l ≺ b', '$__sv_l ≺ this.box'). When b.l
+     is reassigned it leaves the group, but the rep's edge to b stayed: the old list still looked held by b, and
+     'this.box ≈ b' was derived from it, so that b's modification (it has a new l) reached this.box. The edge goes
+     with the member, unless another member of the group is a field of the same owner. What the rep says of the old
+     object itself stays.
+     */
+    private static final boolean NO_CLEAR_MEMBER_SPINE = Gate.isSet("NOCLEARMEMBERSPINE");
+
+    private void dropOwnerContainment(Variable member, Variable rep, String statementIndex) {
+        if (!(member instanceof FieldReference fr) || fr.scopeVariable() == null) return;
+        Variable owner = fr.scopeVariable();
+        SharedVariable group = sharedVariables.groupOf(rep) == null && rep instanceof SharedVariable sv ? sv
+                : sharedVariables.groupOf(rep);
+        if (group != null && group.variables().stream().anyMatch(v -> !v.equals(member)
+                && v instanceof FieldReference f && owner.equals(f.scopeVariable()))) {
+            return;
+        }
+        Variable ownerNow = sharedVariables.translateForward(owner);
+        for (Variable o : ownerNow.equals(owner) ? List.of(owner) : List.of(owner, ownerNow)) {
+            LinkNature l = null;
+            if (engine.isKnown(rep)) {
+                for (Map.Entry<Variable, LinkNature> e : engine.edges(rep)) if (e.getKey().equals(o)) l = e.getValue();
+            }
+            if (l == LinkNatureImpl.IS_FIELD_OF) {
+                touchVariable(o);
+                engine.removeSymmetricEdge(rep, o, statementIndex);
+            }
+        }
     }
 
     // diagnostic: NOSV=1 in the environment disables the shared-variable collapse (assignments stay first-class

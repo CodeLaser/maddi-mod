@@ -729,7 +729,9 @@ public class LinkCodec {
             LinksImpl.LINKS.key(), LinksImpl.LINKS,
             InheritedModification.INHERITED_MODIFYING.key(), InheritedModification.INHERITED_MODIFYING,
             io.codelaser.maddi.modification.prepwork.Util.MODIFICATION_CAUSES.key(),
-            io.codelaser.maddi.modification.prepwork.Util.MODIFICATION_CAUSES);
+            io.codelaser.maddi.modification.prepwork.Util.MODIFICATION_CAUSES,
+            io.codelaser.maddi.modification.prepwork.Util.VARIABLE_CAUSES.key(),
+            io.codelaser.maddi.modification.prepwork.Util.VARIABLE_CAUSES);
     // recursiveMethod (the call graph's, present on checkpointed methods, task #34) is decoded by the
     // fallback below: it is declared in PropertyImpl and registered in PropertyProviderImpl since 2026-09-30.
 
@@ -751,6 +753,10 @@ public class LinkCodec {
             }
             if (LinksImpl.class.equals(clazz)) {
                 return (di, ev) -> MethodLinkedVariablesImpl.decodeLinks(di.codec(), di.context(), ev);
+            }
+            if (io.codelaser.maddi.modification.prepwork.VariableCauses.class.equals(clazz)) {
+                return (di, ev) -> io.codelaser.maddi.modification.prepwork.VariableCauses.decode(di.codec(),
+                        di.context(), ev);
             }
             // part of construction uses "set of info", which is in ValueImpl.
             return ValueImpl.decoder(clazz);

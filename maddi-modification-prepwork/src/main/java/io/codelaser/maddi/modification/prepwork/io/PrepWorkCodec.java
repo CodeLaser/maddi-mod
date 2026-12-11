@@ -89,7 +89,9 @@ public class PrepWorkCodec {
             ComputePartOfConstructionFinalField.UNREACHABLE.key(), ComputePartOfConstructionFinalField.UNREACHABLE,
             InheritedModification.INHERITED_MODIFYING.key(), InheritedModification.INHERITED_MODIFYING,
             io.codelaser.maddi.modification.prepwork.Util.MODIFICATION_CAUSES.key(),
-            io.codelaser.maddi.modification.prepwork.Util.MODIFICATION_CAUSES);
+            io.codelaser.maddi.modification.prepwork.Util.MODIFICATION_CAUSES,
+            io.codelaser.maddi.modification.prepwork.Util.VARIABLE_CAUSES.key(),
+            io.codelaser.maddi.modification.prepwork.Util.VARIABLE_CAUSES);
 
     static class P implements Codec.PropertyProvider {
         @Override
@@ -104,6 +106,10 @@ public class PrepWorkCodec {
 
         @Override
         public BiFunction<Codec.DI, Codec.EncodedValue, Value> decoder(Class<? extends Value> clazz) {
+            if (io.codelaser.maddi.modification.prepwork.VariableCauses.class.equals(clazz)) {
+                return (di, ev) -> io.codelaser.maddi.modification.prepwork.VariableCauses.decode(di.codec(),
+                        di.context(), ev);
+            }
             // part of construction uses "set of info", which is in ValueImpl.
             return ValueImpl.decoder(clazz);
         }

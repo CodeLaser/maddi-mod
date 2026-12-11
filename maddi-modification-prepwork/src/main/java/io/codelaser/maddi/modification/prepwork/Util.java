@@ -379,6 +379,16 @@ public class Util {
     public static final boolean NO_UNION_CAUSES = System.getenv("NOUNIONCAUSES") != null;
     public static final Property MODIFICATION_CAUSES = new PropertyImpl("modificationCauses",
             ValueImpl.SetOfMethodInfoImpl.EMPTY);
+    /*
+     #224: the causes per modified variable of the method's summary (VariableCauses), and the method's own causes
+     read from them: the methods whose verdicts the calls consulted, through source callees, rather than the callee
+     of each call. A loop through an abstract method and a mutable copy ('m.setZone(z)', which modifies the copy m by
+     its own assignment, and m.chrono's object only through the abstract Chrono.withZone) then sees that its
+     receiver's state is modified only through the union. Gate NOVARIABLECAUSES: per call, as before (and a mark
+     without a cause has none).
+     */
+    public static final boolean NO_VARIABLE_CAUSES = System.getenv("NOVARIABLECAUSES") != null;
+    public static final Property VARIABLE_CAUSES = new PropertyImpl("variableCauses", VariableCauses.EMPTY);
 
     public static final boolean NO_ELEMENTS_MAY_HOLD = System.getenv("NOELEMENTSMAYHOLD") != null;
 

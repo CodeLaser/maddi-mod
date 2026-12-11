@@ -70,6 +70,13 @@ public class TestDecoratorModification extends CommonTest {
                 static final class P4 extends C4 { private int n; int get() { return ++n; } }
                 static final class D4 extends C4 { private final C4 base; D4(C4 base) { this.base = base; } int get() { return base.get(); } }
                 static final class U4 { private final C4 c; U4(C4 c) { this.c = c; } int use() { return c.get(); } }
+                static abstract class C5 { abstract void fill(java.util.List<String> l); }
+                static final class P5 extends C5 { void fill(java.util.List<String> l) { l.add("x"); } }
+                static final class D5 extends C5 {
+                    private final C5 base; private final java.util.List<String> mine = new java.util.ArrayList<>();
+                    D5(C5 base) { this.base = base; }
+                    void fill(java.util.List<String> l) { base.fill(mine); }
+                }
             }
             """;
 
@@ -89,13 +96,14 @@ public class TestDecoratorModification extends CommonTest {
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
                 .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
-        for (String t : List.of("C", "P", "D", "U", "C2", "P2", "D2", "C3", "P3", "D3", "U3", "C4", "P4", "D4", "U4")) {
+        for (String t : List.of("C", "P", "D", "U", "C2", "P2", "D2", "C3", "P3", "D3", "U3", "C4", "P4", "D4", "U4", "C5", "P5", "D5")) {
             X.findSubType(t).methodStream().forEach(mi ->
                     sb.append(t).append('.').append(mi.name()).append('=').append(mi.isNonModifying() ? "NM" : "M")
                             .append(' '));
         }
         assertEquals("C.get=NM P.get=NM D.get=NM U.use=NM C2.get=NM P2.get=NM D2.get=NM "
-                     + "C3.get=M P3.get=NM D3.get=M U3.use=M C4.get=M P4.get=M D4.get=M U4.use=M ", sb.toString(),
+                     + "C3.get=M P3.get=NM D3.get=M U3.use=M C4.get=M P4.get=M D4.get=M U4.use=M "
+                     + "C5.fill=M P5.fill=NM D5.fill=M ", sb.toString(),
                 "per method, NonModifying or Modifying, modReach=" + modificationViaReachability);
     }
 }

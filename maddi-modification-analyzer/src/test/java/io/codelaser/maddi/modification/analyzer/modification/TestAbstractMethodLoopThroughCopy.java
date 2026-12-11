@@ -45,12 +45,15 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code Limit} the same classes are all computed non-modifying. Neither {@code NODISPATCHUNION=1} nor
  * {@code @NotModified} on the abstract method repairs the callers.
  * <p>
- * Two loops, it turned out. {@code Assembled.getZone()} is a decorator of the abstract {@code Chrono.getZone()}: that
- * one is fixed (TestDecoratorModification). The other remains: {@code m.setZone(z)} modifies the copy {@code m}
- * legitimately (it assigns {@code m.chrono}), and its summary also claims {@code m.chrono}'s object modified, only
- * because of the pessimistic {@code Chrono.withZone}; that object is {@code this.lower.chrono}, so {@code Limit}
- * modifies {@code this}. Telling the two apart needs the causes per modified variable carried through summaries;
- * MODIFICATION_CAUSES is per method.
+ * Two loops, it turned out. {@code Assembled.getZone()} is a decorator of the abstract {@code Chrono.getZone()}
+ * (TestDecoratorModification). The other is #224: {@code m.setZone(z)} modifies the copy {@code m} legitimately (it
+ * assigns {@code m.chrono}), and {@code m.chrono}'s object only because of the pessimistic {@code Chrono.withZone};
+ * that object is {@code this.lower.chrono}. Two changes resolve it. The causes of a modification follow the modified
+ * variable through calls and links (Util.VARIABLE_CAUSES, gate NOVARIABLECAUSES), so that {@code Limit.withZone}
+ * modifies its receiver only through the union and the abstract fold leaves it out. And the copy's own assignment no
+ * longer reaches {@code lower} through {@code this.lower ≈ m} (WriteLinksAndModification.slotOnlyShares, gate
+ * NOSLOTONLYSHARES; TestCopyModification). Either gate brings the bug back. The reachability pass does not have the
+ * second change.
  * <p>
  * Found in joda-time 2.15.0: {@code LimitChronology.withZone} copies its limits with {@code toMutableDateTime()} and
  * calls {@code setZoneRetainFields}, which calls {@code Chronology.withZone}. Through the loop
@@ -111,13 +114,12 @@ public class TestAbstractMethodLoopThroughCopy extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: a loop through an abstract method and a mutable copy confirms its own guess that the methods modify; the decorator part is fixed (TestDecoratorModification), the copy part is not")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: a loop through an abstract method and a mutable copy confirms its own guess that the methods modify; the decorator part is fixed (TestDecoratorModification), the copy part is not")
+    @Disabled("KNOWN GAP (#224): the reachability pass does not have the narrowing of x ≈ y for a copy modified in its own fields (WriteLinksAndModification.slotOnlyShares); the default mode does")
     @Test
     public void modificationReachability() {
         run(true);
