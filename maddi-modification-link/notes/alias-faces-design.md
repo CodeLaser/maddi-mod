@@ -2575,3 +2575,40 @@ owner and its own face first of all (`$__c0 ≻ $__c0.§es`): the representative
 Whether the spine was there afterwards depended on whether a later edge added it again (`addField`), so on what
 came after the group formed. The edges are now copied before the removal (gate `NOREKEYCOPY`). To do: Guava in
 both orders with the copy, against the baseline above.
+
+==== The re-keying copy does not touch the gated runs; #234 and #238 (12-12)
+
+The Guava run in both orders with the copy (maddi-mod `95dc3e70a`, both on the Mac, no undecided type): 1,066
+statements differ in 344 methods, 59 verdict lines, 3 and 2 methods abandoned: the baseline's numbers, and the
+same statements (1,071 keys with the abandoned methods' included, all 1,071 common to both pairs of runs). The
+reason is in the code, and the "candidate cause" of the previous subsection is withdrawn: with `COMBOLABELS` a
+join renames the vertices (`engine.renameVertices`) and returns before the removal, so the copy is only on the
+default path. The ratchets and the Guava runs all carry `COMBOLABELS`. (The usual arm differs from the
+baseline's usual arm in 1,839 statements; the sources between them differ by the merge of devel and by #234,
+not only by the copy, so that number says nothing about the copy.)
+
+On the default path the copy changes results. Six test expectations had pinned the loss and gain links that
+follow from the restored edge: summaries that now carry their statement's links (`TestSupplier`,
+`TestRecursiveMethodSummary`, `TestRecursiveResult`), the closure of `TestSimpleSharedVariable` at statement 4,
+which now has `$__sv_return method ≻ $__sv_return method.§es` as statement 3 has `copy ≻ copy.§es`, and
+`s.r.function≺s.r` in `TestModificationFunctional` (true, and says nothing: a field of its owner). On
+langchain4j-core, copy on against off: 3 verdict lines, the `listeners` parameter of three `addListeners`
+default methods, `@Independent(hc=true)` to `@Independent`. The source agrees (no branch stores the parameter
+in `this`). In a reduction the parameter goes from `@Dependent` to `@Independent`, and two variants that store
+it in the receiver through a pattern variable stay `@Dependent` in both arms. Seen, not explained: with the
+copy the groups of the fields form (`$__sv_listeners`, `$__sv_delegate`), without it they do not, and the
+summary then has `0:listeners.§es∩Λthis` where it had `0:listeners.§es⊇this.listeners.§es`.
+
+CodeLaser/maddi-mod#234, the rule: a container that a call modifies in its content modifies what was put into
+it. An array has no hidden content (its elements are accessible), so "deep only" never holds for it; there the
+rule asks for a call of a method with a body, or of a variable-arity method, and a slot write in the current
+method does not count. An element of an immutable type is cut. An array initializer links each slot whose
+value is not a constant as an element (`dv ∈ c`). Both writers carry the rule: `containedElements` in
+`WriteLinksAndModification`, and in the reachability pass a `Content` node per parameter, reached from a
+deep-only edge and leading to the co-elements of the argument (`handleCallSite`). #238 is the walk's side of
+the same thing: `project` goes from a slot or an element of an array to what was put into the array. Gates
+`NOCONTAINEDELEMENTMOD`, `NOINITIALIZERELEMENT`, `NOARRAYSLOTELEMENT`. Known imprecision: a library method
+taking an array is covered only when it is variable-arity; `viaFill` in `TestContainerArgumentElements` is
+marked modified though the filled value replaces the elements.
+
+Suites at `0e8b36cd9`: link 639 tests, analyzer 984, failing only the six tests devel fails itself.
