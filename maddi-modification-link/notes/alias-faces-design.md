@@ -1943,6 +1943,26 @@ group's representative (section 31; the decision on re-owning real fields is Bar
 and an implementation that calls it through a field do not settle when the implementation's summary is not
 stable. (2) is not looked at; with (1) repaired the summary is expected to be stable, not measured.
 
+**Experiment `REALFIELDKEEP` (off; commit `d34a918c8`): a real field read through another scope stays its
+declaration (`CanonicalVirtuals.reowned` returns the declaration; virtual fields as before).** One lab job:
+
+| | base | `REALFIELDKEEP` |
+|---|---|---|
+| link suite, production labels | passes | 6 fail (`TestAdapterChainGrowth`, `TestCanonicalVirtuals`, `TestCastReceiver`, `TestMapManual`, `TestSchemaMapRoundTripBench`, `TestStaticValuesRecord`) |
+| analyzer suite, production labels | passes | 6 fail (`TestModificationFunctional` 3, `TestLinkConstructorInMethodCall`, `TestModificationLoopTransform`, `TestNullGraph`) |
+| langchain4j verdict lines, production labels | | 30 differ, all unmodified or non-modifying → modified (`ToolSpecification`, `JsonSchemaElementJsonUtils.toMap` and its callees) |
+| corpus stage, links reversed, gate alone | (3 known methods; 0 verdict lines) | `extractAndParseJson` 1, `addDiscriminator` 1 (new); 0 verdict lines; 3 methods abandoned (base: 0) |
+| corpus stage, links reversed, with `SAMBYUSE=leaf,shallow` | `retrieveFromAll` 2, `$3.apply` 1, `extractAndParseJson` 1; 4 verdict lines | `extractAndParseJson` 1, `addDiscriminator` 1; 0 verdict lines; 1 method abandoned (`toMap`) |
+| corpus stage, mirrors first | 0 | 0 in both |
+
+It confirms the cause: `retrieveFromAll`, its lambda and the 4 verdict lines no longer depend on the order. As
+a repair it is too blunt: 12 tests change, 30 verdicts go to modified, `JsonSchemaElementJsonUtils.toMap` now
+reaches the work ceiling, and `addDiscriminator` differs in one statement. None of these is looked at. The
+re-owned copy is evidently relied on (a field lifted onto a supertype, `TestNullGraph`; a cast receiver,
+`TestCastReceiver`). A narrower form to try: keep the re-owning, and make the owner not follow the group's
+representative (the member a field is expanded onto gives the owner, not the representative it was read
+through).
+
 ## 39. The laws of the table, checked in Lean (Bart, 2026-12-11)
 
 Asked: "could we use Lean to prove monotonicity in the algebra, and then try to expand to other parts of the
