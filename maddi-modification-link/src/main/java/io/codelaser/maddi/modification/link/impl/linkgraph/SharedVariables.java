@@ -277,11 +277,17 @@ public class SharedVariables {
             return null; // already in the same group
         }
         if (sv1 == null) {
+            if (GROUP_TYPE_MIN && typeOrder(from.parameterizedType(), sv2.parameterizedType()) < 0) {
+                return joinUnderItsType(from, sv2, from, to, statementIndex);
+            }
             add(sv2, from);
             sv2.addAssignment(from, to, statementIndex);
             return sv2;
         }
         if (sv2 == null) {
+            if (GROUP_TYPE_MIN && typeOrder(to.parameterizedType(), sv1.parameterizedType()) < 0) {
+                return joinUnderItsType(to, sv1, from, to, statementIndex);
+            }
             add(sv1, to);
             sv1.addAssignment(from, to, statementIndex);
             return sv1;
@@ -1102,6 +1108,35 @@ public class SharedVariables {
         add(sv, referenceVariable);
         add(sv, firstAssignedTo);
         return sv;
+    }
+
+    /*
+     Experiment GROUPTYPEMIN (off; notes section 39, the second hypothesis of the theorem on groups). A group has
+     the type of a member and its virtual fields follow that type. At the making of a group and at the merge of
+     two, the type that comes first in the fixed order stays (GROUPSFIRST=depth); a variable that joined an
+     existing group left the group's type as it was, so the type followed the order of arrival: {a, b} joined by
+     c had the type of a or b, {c, a} joined by b that of c when c's comes first. With the gate a joining
+     variable whose type comes first gets a representative of its own type, and the group merges into it.
+     */
+    private static final boolean GROUP_TYPE_MIN = Gate.isSet("GROUPTYPEMIN");
+    private boolean memberStillToRekey;
+
+    private SharedVariable joinUnderItsType(Variable joining, SharedVariable group, Variable from, Variable to,
+                                            String statementIndex) {
+        String newName = makeName(SharedVariable.PREFIX + joining.simpleName());
+        SharedVariable sv = new SharedVariable(newName, joining.parameterizedType(), runtime);
+        sharedVariablesByName.put(sv.fullyQualifiedName(), sv);
+        add(sv, joining);
+        merge(sv, group, from, to, statementIndex);
+        memberStillToRekey = true;
+        return sv;
+    }
+
+    // after a merge made by joinUnderItsType: the joining variable's own vertices are still to be re-keyed
+    boolean consumeMemberStillToRekey() {
+        boolean b = memberStillToRekey;
+        memberStillToRekey = false;
+        return b;
     }
 
     private String makeName(String s) {

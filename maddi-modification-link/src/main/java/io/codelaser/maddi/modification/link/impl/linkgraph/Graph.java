@@ -1658,7 +1658,9 @@ public class Graph {
                 if (!inGraph.isEmpty()) {
                     transformToSharedVariable(mergedAway, inGraph, sv, statementIndex);
                 }
-                return true;
+                // GROUPTYPEMIN: a variable joined and took the group under a representative of its own type; its
+                // own vertices are re-keyed below, as for any joining variable
+                if (!sharedVariables.consumeMemberStillToRekey()) return true;
             }
             Set<Variable> fromInGraph = isKnownInGraph(from);
             Set<Variable> toInGraph = isKnownInGraph(to);
