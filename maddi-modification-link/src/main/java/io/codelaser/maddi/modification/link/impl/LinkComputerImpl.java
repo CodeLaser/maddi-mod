@@ -1421,9 +1421,27 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             if (methodModified && !methodCauses.isEmpty() && !methodCauses.equals(Set.of(methodInfo))) {
                 methodCauses.forEach(causes::add);
             }
+            VariableCauses variableCauses = new VariableCauses(Map.copyOf(perVariable));
+            Set<MethodInfo> before = new HashSet<>();
+            methodInfo.analysis().getOrDefault(MODIFICATION_CAUSES, ValueImpl.SetOfMethodInfoImpl.EMPTY)
+                    .methodInfoSet().forEach(before::add);
+            Set<MethodInfo> after = new HashSet<>();
+            causes.methodInfoSet().forEach(after::add);
+            boolean changed = !before.equals(after)
+                              || !methodInfo.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY)
+                    .equals(variableCauses);
             methodInfo.analysis().overwrite(MODIFICATION_CAUSES, causes);
-            methodInfo.analysis().overwrite(Util.VARIABLE_CAUSES, new VariableCauses(Map.copyOf(perVariable)));
+            methodInfo.analysis().overwrite(Util.VARIABLE_CAUSES, variableCauses);
+            // callers read these when they are computed: a change must bring them back, as a summary's does, or which
+            // causes a caller ends with depends on the order of the computation (TestIncrementalFernflower's oracle,
+            // ConstExprent.toString with or without getPiFloat). Gate NOCAUSESFIXPOINT.
+            if (changed && !NO_CAUSES_FIXPOINT) {
+                propertiesChanged.incrementAndGet();
+                TolerantWrite.markChanged(Util.VARIABLE_CAUSES, methodInfo);
+            }
         }
+
+        private static final boolean NO_CAUSES_FIXPOINT = Gate.isSet("NOCAUSESFIXPOINT");
 
         /** @param deepOnly the subset of {@code modified} modified only in its hidden content (#25) */
         private void copyModificationsIntoMethod(Set<Variable> modified, Set<Variable> deepOnly, Set<Variable> inClosure,
