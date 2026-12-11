@@ -1415,8 +1415,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             if (modifiesOwnStaticState(methodInfo) || Util.dispatchUnion(methodInfo)) methodCauses.add(methodInfo);
             Value.SetOfMethodInfo causes = new ValueImpl.SetOfMethodInfoImpl();
-            if (methodModified) {
-                if (methodCauses.isEmpty()) methodCauses.add(methodInfo);
+            // the method alone tells the fold what no causes tell it (AbstractMethodAnalyzerImpl
+            // .modifiesOnlyThroughUnion): not written, the results files stay as they were
+            if (methodModified && !methodCauses.isEmpty() && !methodCauses.equals(Set.of(methodInfo))) {
                 methodCauses.forEach(causes::add);
             }
             methodInfo.analysis().overwrite(MODIFICATION_CAUSES, causes);
