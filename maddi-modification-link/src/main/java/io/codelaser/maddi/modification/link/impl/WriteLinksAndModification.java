@@ -46,7 +46,7 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 class WriteLinksAndModification {
     private static final Logger LOGGER = LoggerFactory.getLogger(WriteLinksAndModification.class);
     private final Runtime runtime;
-    private final MethodInfo methodInfo; // for the log only
+    private final MethodInfo methodInfo; // for the log, and NOPARAMFACE's constructor test
     private final VirtualFieldComputer virtualFieldComputer;
     private final FollowGraph followGraph;
 
@@ -526,17 +526,22 @@ class WriteLinksAndModification {
     // '0:in.§m ≡ this.§m' on a parameter, kept even when nothing else links the two: 'R(Reader in) { super(in); }'
     // with LineNumberReader's constructor summary '[0:in*.§m≡this*.§m]' gives exactly this identity and no other
     // link, so the builder of 'in' never contains 'this' and the face was dropped; R's summary read '[-]' and
-    // 'new R(r).readLine()' left r unmodified (CodeLaser/maddi-mod#235). The other end is the object, one of its
-    // fields, or another parameter: what a summary can carry. Gate NOPARAMFACE.
-    private static boolean parameterFaceToObject(Link link) {
-        if (!link.linkNature().isIdenticalTo() || !Util.isVirtualModification(link.from())
+    // 'new R(r).readLine()' left r unmodified (CodeLaser/maddi-mod#235). Only in a constructor, where it says that the
+    // object built wraps the parameter: in 'append(Expression expr) { expr.toQueryBuilder(this); }' the same identity
+    // carried the builder's modification to every expression (TestCycleThroughAbstractVisitor,
+    // TestKotlinAnalyzerQueryBuilderCycle). Only the parameter's own face, and only against the object or a field of
+    // it. Not a face of one of its fields, nor
+    // another parameter, whose own write-out carries the pair ('0:d.a.§m ≡ 1:a.§m' repeated 'a's link,
+    // TestKotlinLinkTypes.dataClassCopy; TestCycleThroughAbstractVisitor). Gate NOPARAMFACE.
+    private static boolean parameterFaceToObject(Variable parameter, Link link) {
+        if (!link.linkNature().isIdenticalTo()
+            || !(link.from() instanceof FieldReference from) || !Util.isVirtualModification(from)
+            || !parameter.equals(from.scopeVariable())
             || !Util.isVirtualModification(link.to())) {
             return false;
         }
-        Variable self = Util.firstRealVariable(link.from());
         Variable other = Util.firstRealVariable(link.to());
-        return !other.equals(self)
-               && (other instanceof This || other instanceof FieldReference || other instanceof ParameterInfo);
+        return other instanceof This || other instanceof FieldReference fr && fr.scopeIsRecursivelyThis();
     }
 
     private List<Link> doVariableReturnRecompute(Statement statement,
@@ -724,7 +729,8 @@ class WriteLinksAndModification {
                                    && !Util.firstRealVariable(link.from()).equals(Util.firstRealVariable(link.to()))
                                 || variable instanceof ReturnVariable && returnFaceToSummarised(link)
                                 || !NO_PARAM_FACE && variable instanceof ParameterInfo
-                                   && parameterFaceToObject(link))
+                                   && methodInfo != null && methodInfo.isConstructor()
+                                   && parameterFaceToObject(variable, link))
                 .filter(link -> !builder.contains(link.from(), link.linkNature(), link.to()))
                 .forEach(link -> builder.add(link.from(), link.linkNature(), link.to()));
 
