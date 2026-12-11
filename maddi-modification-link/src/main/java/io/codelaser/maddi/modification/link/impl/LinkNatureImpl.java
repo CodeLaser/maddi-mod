@@ -317,6 +317,7 @@ public class LinkNatureImpl implements LinkNature {
     /** COMBOLABELS: the combination of the two; equal to {@code a} exactly when {@code a} implies {@code b}. */
     public static LinkNature join(LinkNature a, LinkNature b) {
         if (a == b) return a;
+        if (PASS_JOIN_TRACE) passJoinTrace(a, b);
         int sa = ((LinkNatureImpl) a).set();
         int sb = ((LinkNatureImpl) b).set();
         if (sa < 0 || sb < 0) return a.best(b);
@@ -325,6 +326,24 @@ public class LinkNatureImpl implements LinkNature {
         LinkNature joined = ofSet(sa | sb);
         // the same object as before the cache: 'a' or 'b' when it is the join
         return joined.equals(a) ? a : joined.equals(b) ? b : joined;
+    }
+
+    /*
+     Diagnostic PASSJOINTRACE: every distinct pair of unequal labels that is joined with an identity with exceptions
+     among them, once. The join takes the label of higher rank and, at equal rank, the first: '≡' and '☷{remove}'
+     in one order give '≡', in the other '☷{remove}' (TestLinkNaturePass; notes section 39).
+     */
+    private static final boolean PASS_JOIN_TRACE = Gate.isSet("PASSJOINTRACE");
+    private static final Set<String> PASS_JOINS_SEEN = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static void passJoinTrace(LinkNature a, LinkNature b) {
+        if (a.pass().isEmpty() && b.pass().isEmpty() || a.equals(b)) return;
+        String s = showPass(a) + " , " + showPass(b);
+        if (PASS_JOINS_SEEN.add(s)) System.out.println("PASSJOINTRACE " + s);
+    }
+
+    private static String showPass(LinkNature ln) {
+        return ln + (ln.pass().isEmpty() ? "" : ln.pass().stream().map(MethodInfo::fullyQualifiedName).toList().toString());
     }
 
     /**
@@ -443,6 +462,7 @@ public class LinkNatureImpl implements LinkNature {
 
     @Override
     public LinkNature best(LinkNature other) {
+        if (PASS_JOIN_TRACE && this != other) passJoinTrace(this, other);
         return rank < other.rank() ? other : this;
     }
 
