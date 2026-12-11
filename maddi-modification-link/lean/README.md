@@ -45,6 +45,9 @@ all of them.
 - `Raise.overlaps_ideal`, `Raise.graph_natures_ideal`: `∩`, and `∩ ≤ ≥` together, can be left out of the closure
   without changing the other natures: what they imply is among them, and a composition with one of them is
   one of them or nothing.
+- `LinkAlgebra/Pass.lean`: the identity with exceptions as a second component of the label, the set of methods
+  whose modifications pass (union, intersection). `pass_order_independent`: with it the theorem holds. The code
+  keeps the set inside the nature and does not meet the theorem there (`TestLinkNaturePass`).
 
 No axiom beyond `propext` and `Quot.sound` (two labels with the same members are equal, two states with the
 same labels are equal); no `sorry`, no `native_decide`.
