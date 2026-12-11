@@ -1880,3 +1880,35 @@ laser3 (32; both use 8 threads, `min(8, processors - 2)`): three on several thre
 (`polymorphicSchemaFrom`, `@Independent(hc=true)` on laser3, `@Independent` on the Mac) does not reproduce;
 which commit removed it is not bisected. Three runs do not exclude a rare schedule, and intermediate closures do
 differ between runs on several threads (above). Other corpora: not measured.
+
+**`SAMBYUSE` per place (commit `060e462f6`; a list of places, or `all`; `1` stays the call's return value).**
+`TestDelegatingUnion` is `@Independent` again with `leaf,shallow`: the place that mattered is the summary made
+for a method without a body (`ShallowMethodLinkComputer`); none of the other places changes that test. `DispatchCone`
+(a lambda may implement any interface of one method) and the anonymous class implementing one keep the
+structural test. One lab job, production labels unless said:
+
+| | base | `leaf,shallow` | `all` |
+|---|---|---|---|
+| link suite | passes | passes | 2 fail (`TestAdapterChainGrowth`, `TestShallowSamTwin`) |
+| analyzer suite | passes | passes | 8 fail in 5 classes (`TestModificationFunctional`, `TestModificationThroughPassedFunction`, `TestHiddenContentToModifiedArgument`, `TestLinkConstructorInMethodCall`, `TestStructuralModification`) |
+| langchain4j verdict lines against base | | 106 | 108 (2 against `leaf,shallow`) |
+| ratchets 1-3 | | not run | hold |
+| corpus stage, links reversed: statements; verdict lines | | `retrieveFromAll` 2, `$3.apply` 1, `extractAndParseJson` 1; 4 | those and `ToolSpecificationJsonUtils.fromJson` 15, `JsonSchemaElementJsonUtils.fromMap` 3; 4 |
+| corpus stage, mirrors first | | 0; 0 | 0; 0 |
+
+- `all` is rejected: where only the type is seen (a parameter, a variable), an application's own interface of one
+  method that receives lambdas and is not annotated loses the function reading; the failing tests are those of
+  functions passed as parameters. It moves 2 more verdict lines than `leaf,shallow` and adds two methods that
+  depend on the order.
+- The 106 lines of `leaf,shallow` go both ways. Towards dependence or modification, as with `leaf` alone: 35
+  `@Independent` → `@Dependent` (11 also modified), 22 → `@Independent(hc=true)`, 11 modified only. The other way,
+  new with `shallow`: 21 `@Dependent` → `@Independent(hc=true)` and 10 → `@Independent` (the `Filter` family:
+  `And.left`, `Filter.test(Object):0:object`), 4 types `@FinalFields` → `@Immutable(hc=true)` (`Filter`, `And`,
+  `Or`, `Not`), 3 `@Independent(hc=true)` → `@Independent` (`ImageModel`). Not checked line by line.
+- `retrieveFromAll`, first look (digests of the corpus stage, `leaf,shallow`): the last closure of each statement
+  is the same in both orders. With the links reversed the method is computed 9 times and not 4, its lambda
+  `$3.apply` 9 and not 4, and the first 6 passes have a smaller closure (statement 0: 13 vertices and not 16;
+  the lambda 7 and not 8). The verdicts that differ (`$3.apply` and `ContentRetriever.retrieve:0:query`,
+  `@Dependent` usual, `@Independent` reversed) then come from a pass before the closure was complete and are
+  not lowered afterwards; a reading of the digests, not traced. If so it is the analyzer's "decided before the
+  union and cannot come down" (the note in `TestDelegatingUnion`), reached here through the order of the edges.
