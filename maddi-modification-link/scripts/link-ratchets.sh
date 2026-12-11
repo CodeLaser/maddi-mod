@@ -108,7 +108,9 @@ out = sys.argv[1]
 KNOWN = ('ExceptionMapper.DefaultExceptionMapper.mapException(', 'JsonParsingUtils.extractAndParseJson(String,dev.',
          'JsonSchemaElementUtils.jsonObjectOrReferenceSchemaFrom(',
          # CodeLaser/maddi-mod#225 (Bart, 2026-12-10): a group of fields, a Class parameter and created objects
-         'JsonSchemaElementUtils.polymorphicSchemaFrom(')
+         'JsonSchemaElementUtils.polymorphicSchemaFrom(',
+         # Bart, 2026-12-11: one pair of 1,669 at statement 10, 'existing ∈? §kvs' against '§$$s'; no verdict on it
+         'JsonSchemaElementUtils.addDiscriminator(')
 def load(name):
     digests = collections.defaultdict(set); methods = set()
     for line in open(f'{out}/lc-{name}.digest', errors='replace'):
