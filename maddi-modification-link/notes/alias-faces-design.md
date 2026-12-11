@@ -1872,3 +1872,73 @@ other places that use the structural test are not touched (`LinkMethodCall` thre
   it as a function, and the two readings together give the third result. Which place: not traced.
 
 The gate at one place is half a change. It stays off.
+
+**Verdicts between machines and between runs (Bart, 12-11: "that needs sorting out as well"): no difference on
+langchain4j at `2b5666086`.** Production labels, the experiment off. Five runs on the Mac (24 processors) and five on
+laser3 (32; both use 8 threads, `min(8, processors - 2)`): three on several threads, two on one
+(`MINPARALLEL`). The ten verdict files (10,368 lines, `FPDUMP_PARAMS`) are identical. The difference of 12-02
+(`polymorphicSchemaFrom`, `@Independent(hc=true)` on laser3, `@Independent` on the Mac) does not reproduce;
+which commit removed it is not bisected. Three runs do not exclude a rare schedule, and intermediate closures do
+differ between runs on several threads (above). Other corpora: not measured.
+
+**`SAMBYUSE` per place (commit `060e462f6`; a list of places, or `all`; `1` stays the call's return value).**
+`TestDelegatingUnion` is `@Independent` again with `leaf,shallow`: the place that mattered is the summary made
+for a method without a body (`ShallowMethodLinkComputer`); none of the other places changes that test. `DispatchCone`
+(a lambda may implement any interface of one method) and the anonymous class implementing one keep the
+structural test. One lab job, production labels unless said:
+
+| | base | `leaf,shallow` | `all` |
+|---|---|---|---|
+| link suite | passes | passes | 2 fail (`TestAdapterChainGrowth`, `TestShallowSamTwin`) |
+| analyzer suite | passes | passes | 8 fail in 5 classes (`TestModificationFunctional`, `TestModificationThroughPassedFunction`, `TestHiddenContentToModifiedArgument`, `TestLinkConstructorInMethodCall`, `TestStructuralModification`) |
+| langchain4j verdict lines against base | | 106 | 108 (2 against `leaf,shallow`) |
+| ratchets 1-3 | | not run | hold |
+| corpus stage, links reversed: statements; verdict lines | | `retrieveFromAll` 2, `$3.apply` 1, `extractAndParseJson` 1; 4 | those and `ToolSpecificationJsonUtils.fromJson` 15, `JsonSchemaElementJsonUtils.fromMap` 3; 4 |
+| corpus stage, mirrors first | | 0; 0 | 0; 0 |
+
+- `all` is rejected: where only the type is seen (a parameter, a variable), an application's own interface of one
+  method that receives lambdas and is not annotated loses the function reading; the failing tests are those of
+  functions passed as parameters. It moves 2 more verdict lines than `leaf,shallow` and adds two methods that
+  depend on the order.
+- The 106 lines of `leaf,shallow` go both ways. Towards dependence or modification, as with `leaf` alone: 35
+  `@Independent` → `@Dependent` (11 also modified), 22 → `@Independent(hc=true)`, 11 modified only. The other way,
+  new with `shallow`: 21 `@Dependent` → `@Independent(hc=true)` and 10 → `@Independent` (the `Filter` family:
+  `And.left`, `Filter.test(Object):0:object`), 4 types `@FinalFields` → `@Immutable(hc=true)` (`Filter`, `And`,
+  `Or`, `Not`), 3 `@Independent(hc=true)` → `@Independent` (`ImageModel`). Not checked line by line.
+- `retrieveFromAll`, first look (digests of the corpus stage, `leaf,shallow`): the last closure of each statement
+  is the same in both orders. With the links reversed the method is computed 9 times and not 4, its lambda
+  `$3.apply` 9 and not 4, and the first 6 passes have a smaller closure (statement 0: 13 vertices and not 16;
+  the lambda 7 and not 8). The verdicts that differ (`$3.apply` and `ContentRetriever.retrieve:0:query`,
+  `@Dependent` usual, `@Independent` reversed) then come from a pass before the closure was complete and are
+  not lowered afterwards; a reading of the digests, not traced. If so it is the analyzer's "decided before the
+  union and cannot come down" (the note in `TestDelegatingUnion`), reached here through the order of the edges.
+
+**`retrieveFromAll` traced (one thread, `leaf,shallow`, commit `26750319e` and the diagnostic `WRITETRACE`): the
+reading above was wrong. It is the name shared by two fields of section 31, on a corpus, and it reaches the
+verdicts.** The summary of the abstract `ContentRetriever.retrieve` alternates, with the links reversed,
+between `[0:query*.§m≡this*.§m]` and `[-]` from one computation to the next; `retrieveFromAll` and its lambda
+follow it. It is the union over the implementations, and one of them, `ListeningContentRetriever.retrieve`
+(`delegate.retrieve(query)`, calling the abstract method), has another summary in the two orders with equal
+closures: of the three pairs of `retrieve.§m`, `0:query.§m`, `this.delegate.§m` the usual order writes all
+three at every computation, the reversed one never `0:query.§m≡this.delegate.§m` and in 4 of 8 computations
+not `retrieve.§m≡0:query.§m`. `NORL` (no suppression of transitive links) changes nothing in this.
+
+The pair is offered to the write-out in both orders, and kept only where the parameter already links to the
+owner of the face (`builder.containsPrimaryOf`). Reversed, the builder holds `0:query∩Λthis.delegate` and the
+test fails: two fields print `this.delegate`, both with scope `this` of type `ListeningContentRetriever`:
+
+- the face's: the declaration `ListeningContentRetriever.delegate`;
+- the builder's: that field re-owned to the interface, `ContentRetriever.delegate`.
+
+The group of `this` and the `contentRetriever` fields of the context builders has `this` as representative in
+the usual order (`0:query∩$__sv_this`) and `contentRetriever`, declared `ContentRetriever`, in the reversed one
+(`0:query∩Λ$__sv_contentRetriever`). A field read through the representative is re-owned to the representative's
+declared type (`CanonicalVirtuals.reowned`, one object per declaration and owner), and expanded back onto `this`
+it keeps that owner. So which member represents a group decides which object `this.delegate` is, and every test
+by equality after it (here the owner of a face; the modification of the field; a link's place in a set).
+`SAMBYUSE=all` does not change the four verdict lines: the function reading is not part of this.
+
+Two things, then: (1) a real field has one object per owner it was read through, and the owner follows the
+group's representative (section 31; the decision on re-owning real fields is Bart's); (2) an abstract method
+and an implementation that calls it through a field do not settle when the implementation's summary is not
+stable. (2) is not looked at; with (1) repaired the summary is expected to be stable, not measured.
