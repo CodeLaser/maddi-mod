@@ -2286,3 +2286,21 @@ differ), which is the next thing to read.
 The Lean project now covers, for `MONOTABLE=raise COMBOLABELS`: the table's laws, the order independence of
 the fixpoint, the filters, the leaving out of `∩ ≤ ≥`, a form of the identity with exceptions that fits, and
 the groups. Left to the code in each case: that it is the model.
+
+**`REALFIELDKEEP=inherited` measured (Mac, 12-11; the last stage rerun at the commit of step 3).** The
+declaration is kept exactly where the new owner inherits the field.
+
+| | `inherited` | with `EXPANDOWNER=real` |
+|---|---|---|
+| link suite, production labels | `TestCanonicalVirtuals` "one hiding the other" (expects the copy) | the same |
+| analyzer suite | passes | passes |
+| langchain4j verdict lines against base | 9: the subclass constructors' `attributes` | 14: those and the 5 of `EmbeddingModel` |
+| corpus stage, links reversed | 13 statements, 0 verdict lines, `fromMap` abandoned (as `EXPANDOWNER` alone) | not run |
+| the same with `SAMBYUSE=leaf,shallow` | 5 statements, 4 verdict lines: `retrieveFromAll`, `$3.apply` are back | 2 statements (`extractAndParseJson`, `addDiscriminator`), 0 verdict lines, none abandoned |
+| mirrors reversed, with `SAMBYUSE=leaf,shallow` | 0 | 0 |
+
+The two do different work and neither replaces the other: `inherited` takes away the split downwards (the 9
+corrections, none of the 16 lines of `toMap`), and leaves `retrieveFromAll` as it was, which is the case
+upwards; `EXPANDOWNER=real` takes away the dependence on the representative. Together: 1 test whose
+expectation follows the decision, 14 verdict lines read as corrections, and the corpus stage down to the known
+`extractAndParseJson` and the one tentative pair of `addDiscriminator`.
