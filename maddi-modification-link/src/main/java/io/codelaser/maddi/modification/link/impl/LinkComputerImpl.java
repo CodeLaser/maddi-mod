@@ -2121,15 +2121,20 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // the iterator().next() path produces no link, so link the loop variable to an array element
                 // instead. For an array of a type that carries hidden content (e.g. a varargs Collection<X>...),
                 // the iterable path already links correctly (via §iss), so keep using it.
-                // #234: an array of a plain type ('Conn[]') was sent down the iterable path too, which links
-                // the loop variable to nothing: 'for (Conn x : a) x.set()' did not reach 'a'. Every array but one
-                // whose elements carry hidden content now links its loop variable to an element. Gate NOARRAYLOOPELEMENT.
                 boolean arrayOfTypeParameter = e.parameterizedType().arrays() > 0
-                        && (forEachLv.parameterizedType().typeParameter() != null
-                            || !NO_ARRAY_LOOP_ELEMENT && forEachLv.parameterizedType().parameters().isEmpty());
+                        && forEachLv.parameterizedType().typeParameter() != null;
                 Result u = arrayOfTypeParameter
                         ? forEach.linkIntoArray(e, previousVd, stageOfPrevious)
                         : forEach.linkIntoIterable(forEachLv.parameterizedType(), e, previousVd, stageOfPrevious);
+                // #234: over a LOCAL array of a plain type ('Conn[] a = {c}', 'a[0] = c') the iterable path links the
+                // loop variable to the array's hidden-content face, which the slots written in this method are not
+                // connected to: 'for (Conn x : a) x.set()' reached neither the array nor what was put in it. Then the
+                // loop variable is an element, as for a type-parameter array. An array in a field or a parameter keeps
+                // the iterable path, whose faces its stores use ('this.elements.§$s'). Gate NOARRAYLOOPELEMENT.
+                if (!NO_ARRAY_LOOP_ELEMENT && !arrayOfTypeParameter && e.parameterizedType().arrays() > 0
+                    && e instanceof VariableExpression ave && ave.variable() instanceof LocalVariable) {
+                    u = forEach.linkIntoArray(e, previousVd, stageOfPrevious);
+                }
                 if (u.links().primary() != null) {
                     Links newLinks = new LinksImpl.Builder(forEachLv)
                             .add(LinkNatureImpl.IS_ASSIGNED_FROM, u.links().primary())
