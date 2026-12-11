@@ -789,13 +789,23 @@ public record ExpressionVisitor(Runtime runtime,
             for (Variable location : refLocations) all.addAll(writtenScopes(location));
             scopeVariables = all;
         }
-        return result
-                .merge(rValue)
-                .merge(rTarget)
+        Result merged = result.merge(rValue).merge(rTarget);
+        // #224, gate NOSLOTONLYASSIGN: 't.l = x' modifies t in its own field only, as a setter does
+        // (MethodModification.slotOnlyReceiver); a scope further out ('this' of 'this.t.l = x') has its field's object
+        // modified. Not when a sub-expression modified t already.
+        Set<Variable> slotOnly = !NO_SLOT_ONLY_ASSIGN && refLocations.isEmpty()
+                                 && a.variableTarget() instanceof FieldReference fr3 && fr3.scopeVariable() != null
+                                 && scopeVariables.contains(fr3.scopeVariable())
+                                 && !merged.modified().containsKey(fr3.scopeVariable())
+                ? Set.of(fr3.scopeVariable()) : Set.of();
+        return merged
                 .addModified(scopeVariables, own())
+                .markSlotOnly(slotOnly)
                 .setEvaluated(rValue.getEvaluated() != a.value() || rTarget.getEvaluated() != a.target()
                         ? runtime.newAssignment((VariableExpression) rTarget.getEvaluated(), rValue.getEvaluated()) : a);
     }
+
+    private static final boolean NO_SLOT_ONLY_ASSIGN = Gate.isSet("NOSLOTONLYASSIGN");
 
     private Result constructorCall(VariableData variableData, Stage stage, ConstructorCall cc) {
         if (cc.object() != null && !cc.object().isEmpty()) {

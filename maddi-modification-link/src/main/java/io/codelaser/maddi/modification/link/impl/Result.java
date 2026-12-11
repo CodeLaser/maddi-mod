@@ -35,7 +35,7 @@ public class Result {
     /*
      #224, gate NOSLOTONLYSHARES (WriteLinksAndModification.slotOnlyShares): per modified variable, whether every
      mark it has is a modification of its own fields only, by a call whose summary names what else it modifies
-     (MethodModification.Modified.slotOnly). Absent: not known, read as false. Not carried by the constructors.
+     (MethodModification.Modified.slotOnly). Absent: not known, read as false. Kept by the copies that keep the modified variables.
      */
     private final Map<Variable, Boolean> slotOnly = new HashMap<>();
 
@@ -136,9 +136,9 @@ public class Result {
 
     public @NotNull Result addExtra(Map<Variable, Links> linkedVariables) {
         if (!linkedVariables.isEmpty()) {
-            return new Result(links, extra.merge(new LinkedVariablesImpl(linkedVariables)),
+            return keepSlotOnly(new Result(links, extra.merge(new LinkedVariablesImpl(linkedVariables)),
                     modified, deepOnlyModified, writeMethodCalls, casts, erase,
-                    variablesRepresentingConstants);
+                    variablesRepresentingConstants));
         }
         return this;
     }
@@ -228,6 +228,12 @@ public class Result {
         return writeMethodCalls;
     }
 
+    /* a copy with the same modified variables keeps what is known of them (#224); absent reads as false */
+    private Result keepSlotOnly(Result copy) {
+        copy.slotOnly.putAll(slotOnly);
+        return copy;
+    }
+
     /** Marks modified variables whose only marks so far are this one call's modification of their own fields. */
     public Result markSlotOnly(Set<Variable> variables) {
         for (Variable v : variables) {
@@ -258,8 +264,8 @@ public class Result {
     }
 
     public Result with(Links links) {
-        return new Result(links, extra, modified, deepOnlyModified, writeMethodCalls, casts,
-                erase, variablesRepresentingConstants).setEvaluated(evaluated);
+        return keepSlotOnly(new Result(links, extra, modified, deepOnlyModified, writeMethodCalls, casts,
+                erase, variablesRepresentingConstants)).setEvaluated(evaluated);
     }
 
     public Result merge(Result other) {
@@ -298,15 +304,15 @@ public class Result {
 
     /** everything but the links and the extra links: what a sub-expression did, to merge into an enclosing result */
     public Result withoutLinks() {
-        return new Result(LinksImpl.EMPTY, LinkedVariablesImpl.EMPTY, modified, deepOnlyModified, writeMethodCalls,
-                casts, erase, variablesRepresentingConstants).setEvaluated(evaluated);
+        return keepSlotOnly(new Result(LinksImpl.EMPTY, LinkedVariablesImpl.EMPTY, modified, deepOnlyModified,
+                writeMethodCalls, casts, erase, variablesRepresentingConstants)).setEvaluated(evaluated);
     }
 
     public Result moveLinksToExtra() {
         if (links.primary() != null) {
             LinkedVariables newExtra = this.extra.merge(new LinkedVariablesImpl(Map.of(links.primary(), links)));
-            return new Result(LinksImpl.EMPTY, newExtra, modified, deepOnlyModified, writeMethodCalls, casts, erase,
-                    variablesRepresentingConstants).setEvaluated(evaluated);
+            return keepSlotOnly(new Result(LinksImpl.EMPTY, newExtra, modified, deepOnlyModified, writeMethodCalls,
+                    casts, erase, variablesRepresentingConstants)).setEvaluated(evaluated);
         }
         return this;
     }
@@ -314,8 +320,8 @@ public class Result {
     public Result copyLinksToExtra() {
         if (links.primary() != null) {
             LinkedVariables newExtra = this.extra.merge(new LinkedVariablesImpl(Map.of(links.primary(), links)));
-            return new Result(links, newExtra, modified, deepOnlyModified, writeMethodCalls, casts, erase,
-                    variablesRepresentingConstants).setEvaluated(evaluated);
+            return keepSlotOnly(new Result(links, newExtra, modified, deepOnlyModified, writeMethodCalls, casts,
+                    erase, variablesRepresentingConstants)).setEvaluated(evaluated);
         }
         return this;
     }

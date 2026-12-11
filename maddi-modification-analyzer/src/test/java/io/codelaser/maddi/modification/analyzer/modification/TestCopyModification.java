@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -39,9 +38,13 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * The controls: a call on the copy that modifies a shared object ({@code b.add(..)}, the list both boxes hold)
  * modifies the original, and so does a call on a copy that does not name what it modifies (an abstract method).
  * <p>
- * {@code setOnCopy} is a separate gap: {@code b.set(new ArrayList<>())} replaces the copy's list inside the callee,
- * but the caller keeps the link {@code this.box.l.§m ≡ b.l.§m} that {@code copy()} made, and the new list, modified by
- * its own construction, reaches {@code this.box.l} through it.
+ * A field of the copy reassigned ({@code b.l = new ArrayList<>()}) leaves the shared group of the two lists, and the
+ * group's containment by b goes with it (Graph.dropOwnerContainment, gate NOCLEARMEMBERSPINE); the assignment
+ * modifies b in its own field only (gate NOSLOTONLYASSIGN), so a copy that still shares another list ({@code Two}) is
+ * not modified through it either. A call that certainly replaces the field ({@code b.set(..)} on a final type, as a
+ * statement of its own) clears it the same way (DefinitelyAssigned, gate NOCLEARBYCALL); after it, adding to the
+ * copy's list leaves the original alone. The controls: an alias, a list still shared and added to, a setter that may
+ * return first, one in an expression that may not evaluate it, and one an override may replace.
  */
 public class TestCopyModification extends CommonTest {
 
@@ -58,12 +61,36 @@ public class TestCopyModification extends CommonTest {
                     void set(List<String> x) { l = x; }
                     void count() { n++; }
                     void add(String s) { l.add(s); }
+                    void maybeSet(boolean c, List<String> x) { if (c) return; l = x; }
+                    boolean trySet(List<String> x) { l = x; return true; }
+                }
+                static class Open {
+                    List<String> l;
+                    Open(List<String> l) { this.l = l; }
+                    Open copy() { return new Open(l); }
+                    void set(List<String> x) { l = x; }
+                }
+                static final class Two {
+                    List<String> l;
+                    List<String> k;
+                    Two(List<String> l, List<String> k) { this.l = l; this.k = k; }
+                    Two copy() { return new Two(l, k); }
                 }
                 static abstract class Sink { abstract void take(Box b); }
                 private final Box box = new Box(new ArrayList<>());
                 private final Sink sink;
+                private final Open open = new Open(new ArrayList<>());
+                private final Two two = new Two(new ArrayList<>(), new ArrayList<>());
                 X(Sink sink) { this.sink = sink; }
                 int setOnCopy() { Box b = box.copy(); b.set(new ArrayList<>()); return b.l.size(); }
+                int assignOnCopy() { Box b = box.copy(); b.l = new ArrayList<>(); return b.l.size(); }
+                int assignOnAlias() { Box b = box; b.l = new ArrayList<>(); return b.l.size(); }
+                int assignOneOfTwo() { Two t = two.copy(); t.l = new ArrayList<>(); return t.l.size(); }
+                int assignOneOfTwoAddOther() { Two t = two.copy(); t.l = new ArrayList<>(); t.k.add("x"); return 0; }
+                int maybeSetOnCopy(boolean c) { Box b = box.copy(); b.maybeSet(c, new ArrayList<>()); b.add("x"); return 0; }
+                int trySetOnCopy(boolean c) { Box b = box.copy(); boolean d = c && b.trySet(new ArrayList<>()); b.add("x"); return 0; }
+                int setOnOpenCopy() { Open o = open.copy(); o.set(new ArrayList<>()); o.l.add("x"); return 0; }
+                int setThenAdd() { Box b = box.copy(); b.set(new ArrayList<>()); b.add("x"); return 0; }
                 int countOnCopy() { Box b = box.copy(); b.count(); return b.n; }
                 void addOnCopy() { Box b = box.copy(); b.add("x"); }
                 void sinkCopy() { Box b = box.copy(); sink.take(b); }
@@ -75,10 +102,16 @@ public class TestCopyModification extends CommonTest {
         assertEquals("countOnCopy=NM addOnCopy=M sinkCopy=M ", run("countOnCopy", "addOnCopy", "sinkCopy"));
     }
 
-    @Disabled("KNOWN GAP: a field the callee replaces keeps the caller's link to the original's field (see the class comment)")
+    @Test
+    public void reassignedField() {
+        assertEquals("assignOnCopy=NM assignOnAlias=M assignOneOfTwo=NM assignOneOfTwoAddOther=M ",
+                run("assignOnCopy", "assignOnAlias", "assignOneOfTwo", "assignOneOfTwoAddOther"));
+    }
+
     @Test
     public void setterReplacingTheSharedField() {
-        assertEquals("setOnCopy=NM ", run("setOnCopy"));
+        assertEquals("setOnCopy=NM setThenAdd=NM maybeSetOnCopy=M trySetOnCopy=M setOnOpenCopy=M ",
+                run("setOnCopy", "setThenAdd", "maybeSetOnCopy", "trySetOnCopy", "setOnOpenCopy"));
     }
 
     private String run(String... methods) {
@@ -88,7 +121,7 @@ public class TestCopyModification extends CommonTest {
                 .setMaxIterations(10).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
         for (String m : methods) {
-            sb.append(m).append('=').append(X.findUniqueMethod(m, 0).isNonModifying() ? "NM" : "M").append(' ');
+            sb.append(m).append('=').append(X.methodStream().filter(mi -> mi.name().equals(m)).findFirst().orElseThrow().isNonModifying() ? "NM" : "M").append(' ');
         }
         return sb.toString();
     }

@@ -2396,6 +2396,17 @@ public final class IncrementalFixpointEngine<V, L> {
         return outward == null ? x.equals(y) : outward.apply(x).equals(outward.apply(y));
     }
 
+    /*
+     A raw edge that no longer holds, in both directions; the facts derived through it go with it (no materialization:
+     unlike a vertex leaving scope, what the edge said is false now). Graph.clear, a field leaving its shared group.
+     */
+    public void removeSymmetricEdge(V from, V to, String statementIndex) {
+        clean();
+        if (!graph.removeEdge(from, to)) return;
+        if (TRACE) lt("removeEdge@" + statementIndex + " " + vertexPrinter.apply(from) + " " + vertexPrinter.apply(to));
+        recompute(Set.of(from, to), statementIndex, _ -> true);
+    }
+
     public void recompute(Set<V> affected, String statementIndex, Predicate<Fact<V, L>> acceptRemoval) {
         if (split != null && LAZY) {
             staleAround(affected);

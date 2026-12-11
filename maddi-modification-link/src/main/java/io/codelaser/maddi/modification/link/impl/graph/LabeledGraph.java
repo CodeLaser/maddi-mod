@@ -121,6 +121,15 @@ public final class LabeledGraph<V, L> {
         return change;
     }
 
+    /* both directions; true when either was there */
+    public boolean removeEdge(V from, V to) {
+        Map<V, L> f = map.get(from);
+        Map<V, L> t = map.get(to);
+        boolean a = f != null && f.remove(to) != null;
+        boolean b = t != null && t.remove(from) != null;
+        return a || b;
+    }
+
     public boolean replace(V from, V to, L label, L reverseLabel) {
         L prev = row(from).put(to, label);
         row(to).put(from, reverseLabel);

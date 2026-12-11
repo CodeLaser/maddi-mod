@@ -2201,6 +2201,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             // the graph links the updaters only for the variable data written below, then forgets them
             Graph.State beforeUpdaters = withUpdaters == null ? null : linkGraph.graph().snapshot();
             Result linked = withUpdaters == null ? r : withUpdaters;
+            // #224: a call that certainly replaces a field of its receiver clears it, as an assignment does
+            for (Variable cleared : DefinitelyAssigned.clearedBy(javaInspector.runtime(), statement)) {
+                linkGraph.graph().clear(cleared, statementIndex);
+            }
             if (linked != null) {
                 this.erase.addAll(linked.erase());
                 linkGraph.compute(statementIndex,
