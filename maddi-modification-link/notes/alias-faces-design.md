@@ -1912,3 +1912,33 @@ structural test. One lab job, production labels unless said:
   `@Dependent` usual, `@Independent` reversed) then come from a pass before the closure was complete and are
   not lowered afterwards; a reading of the digests, not traced. If so it is the analyzer's "decided before the
   union and cannot come down" (the note in `TestDelegatingUnion`), reached here through the order of the edges.
+
+**`retrieveFromAll` traced (one thread, `leaf,shallow`, commit `26750319e` and the diagnostic `WRITETRACE`): the
+reading above was wrong. It is the name shared by two fields of section 31, on a corpus, and it reaches the
+verdicts.** The summary of the abstract `ContentRetriever.retrieve` alternates, with the links reversed,
+between `[0:query*.§m≡this*.§m]` and `[-]` from one computation to the next; `retrieveFromAll` and its lambda
+follow it. It is the union over the implementations, and one of them, `ListeningContentRetriever.retrieve`
+(`delegate.retrieve(query)`, calling the abstract method), has another summary in the two orders with equal
+closures: of the three pairs of `retrieve.§m`, `0:query.§m`, `this.delegate.§m` the usual order writes all
+three at every computation, the reversed one never `0:query.§m≡this.delegate.§m` and in 4 of 8 computations
+not `retrieve.§m≡0:query.§m`. `NORL` (no suppression of transitive links) changes nothing in this.
+
+The pair is offered to the write-out in both orders, and kept only where the parameter already links to the
+owner of the face (`builder.containsPrimaryOf`). Reversed, the builder holds `0:query∩Λthis.delegate` and the
+test fails: two fields print `this.delegate`, both with scope `this` of type `ListeningContentRetriever`:
+
+- the face's: the declaration `ListeningContentRetriever.delegate`;
+- the builder's: that field re-owned to the interface, `ContentRetriever.delegate`.
+
+The group of `this` and the `contentRetriever` fields of the context builders has `this` as representative in
+the usual order (`0:query∩$__sv_this`) and `contentRetriever`, declared `ContentRetriever`, in the reversed one
+(`0:query∩Λ$__sv_contentRetriever`). A field read through the representative is re-owned to the representative's
+declared type (`CanonicalVirtuals.reowned`, one object per declaration and owner), and expanded back onto `this`
+it keeps that owner. So which member represents a group decides which object `this.delegate` is, and every test
+by equality after it (here the owner of a face; the modification of the field; a link's place in a set).
+`SAMBYUSE=all` does not change the four verdict lines: the function reading is not part of this.
+
+Two things, then: (1) a real field has one object per owner it was read through, and the owner follows the
+group's representative (section 31; the decision on re-owning real fields is Bart's); (2) an abstract method
+and an implementation that calls it through a field do not settle when the implementation's summary is not
+stable. (2) is not looked at; with (1) repaired the summary is expected to be stable, not measured.
