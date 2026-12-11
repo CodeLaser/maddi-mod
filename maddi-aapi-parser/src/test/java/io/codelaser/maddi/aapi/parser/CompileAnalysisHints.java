@@ -83,7 +83,7 @@ public class CompileAnalysisHints {
     static final List<String> LIBRARIES = List.of("jdk", "libs/test", "libs/log", "libs/kotlin", "libs/assertj",
             "libs/guava", "libs/hamcrest", "libs/junitparams", "libs/mockito",
             "libs/commonsio", "libs/jackson", "libs/kotlinx", "libs/jodatime", "libs/jetty",
-            "libs/commonsconfiguration");
+            "libs/commonsconfiguration", "libs/commonsbeanutils");
     /**
      * Compiled like {@link #LIBRARIES}, but NOT packed into {@code libs.jar} and NOT in
      * {@code LoadAnalysisResults.ANALYZED_RESULTS}: campaign hints for third-party libraries (the analysis-hints
@@ -111,6 +111,7 @@ public class CompileAnalysisHints {
     static final String JODATIME_LIBRARY = "libs/jodatime";
     static final String JETTY_LIBRARY = "libs/jetty";
     static final String COMMONS_CONFIGURATION_LIBRARY = "libs/commonsconfiguration";
+    static final String COMMONS_BEANUTILS_LIBRARY = "libs/commonsbeanutils";
     static final String JDK_LIBRARY = "jdk";
     /**
      * The JDK feature release the committed {@code jdk/} results (and so {@code openjdk.jar}) were generated on.
@@ -279,6 +280,12 @@ public class CompileAnalysisHints {
                         org.apache.commons.beanutils.DynaBean.class, org.apache.commons.logging.Log.class,
                         javax.servlet.Servlet.class), null, jdkPreload),
                         library, resultsBase);
+            } else if (COMMONS_BEANUTILS_LIBRARY.equals(library)) {
+                // as for AssertJ: commons-beanutils 1.7.0, the version commons-configuration 1.4 declares, with the
+                // collections and logging jars its class files name (CodeLaser/maddi-mod#230, COMMONSBEANUTILS.md)
+                compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("org.apache.commons.beanutils.",
+                        org.apache.commons.beanutils.BeanUtils.class, org.apache.commons.collections.Predicate.class,
+                        org.apache.commons.logging.Log.class), null, jdkPreload), library, resultsBase);
             } else if (JUNIT_PARAMS_LIBRARY.equals(library)) {
                 // junit-jupiter-params is not on the shared factory, which carries junit-jupiter-api only; the api and
                 // platform-commons jars too, which its class files reference (otherwise JUnitException and

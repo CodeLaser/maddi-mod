@@ -23,7 +23,6 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -36,8 +35,10 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * A library method without hints whose parameter is declared {@code Object}, and which writes that argument:
  * commons-beanutils' {@code BeanUtils.setProperty(bean, name, value)} calls the bean's setter.
  * <p>
- * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
- * modification reachability): the analysis computes {@code bean} as unmodified, both when it is
+ * Fixed by a hint, not by a rule (#230): libs/commonsbeanutils marks the bean of {@code setProperty} modified. The
+ * paragraph below is the analysis without that hint, which is still what a library without hints gets.
+ * <p>
+ * Without the hint, in both modes, with and without modification reachability, the analysis computes {@code bean} as unmodified, both when it is
  * declared {@code Object} ({@code untyped}) and when it is declared as a class with a setter ({@code typed}). The
  * default for a parameter of a method without hints is "modified", except for a parameter whose type is immutable;
  * {@code java.lang.Object} is annotated {@code @ImmutableContainer(hc = true)} in the JDK hints, so a parameter
@@ -49,7 +50,7 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
  * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
  * 2b5666086 the analysis computes, with modification reachability on: untyped and typed both unmodified, the bug; off:
- * the same.
+ * the same. With libs/commonsbeanutils: both modified, in both modes.
  */
 public class TestLibraryObjectParameterModified extends CommonTest {
 
@@ -70,13 +71,11 @@ public class TestLibraryObjectParameterModified extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG (#230), both modes: an argument written by a library method without hints (commons-beanutils' setProperty) is unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG (#230), both modes: an argument written by a library method without hints (commons-beanutils' setProperty) is unmodified")
     @Test
     public void modificationReachability() {
         run(true);
