@@ -59,6 +59,8 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
     private static final boolean NO_SHALLOW_DEEP_ONLY = Gate.isSet("NOSHALLOWDEEPONLY");
     private static final Logger LOGGER = LoggerFactory.getLogger(ShallowMethodLinkComputer.class);
 
+    private static final boolean NO_ABSTRACT_FLUENT = System.getenv("NOABSTRACTFLUENT") != null;
+
     public MethodLinkedVariables go(MethodInfo methodInfo) {
         LOGGER.debug("Computing method linked variables of {}", methodInfo);
         ParameterizedType returnType = methodInfo.returnType();
@@ -292,6 +294,11 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
         // dedicated code for the @Identity annotation; from parameter directly into return value
         if (methodInfo.isIdentity()) {
             ofReturnValue.add(IS_ASSIGNED_FROM, methodInfo.parameters().getFirst());
+        }
+        // an abstract @Fluent method returns its receiver, as each implementation does (AbstractMethodAnalyzerImpl
+        // .methodFluent, gate NOABSTRACTFLUENT): a modification of the result reaches the receiver
+        if (!NO_ABSTRACT_FLUENT && methodInfo.isAbstract() && methodInfo.isFluent() && methodInfo.hasReturnValue()) {
+            ofReturnValue.add(IS_ASSIGNED_FROM, runtime.newThis(typeInfo.asParameterizedType()));
         }
 
         // #25: what is modified in its hidden content only (@Modified(hc=true)) says so in the summary, as a computed

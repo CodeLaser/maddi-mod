@@ -127,6 +127,15 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     }
 
     public Modified go(Variable objectPrimary, List<Result> params, MethodLinkedVariables methodLinkedVariables) {
+        return go(objectPrimary, params, methodLinkedVariables, pi -> true);
+    }
+
+    /**
+     * As {@link #go(Variable, List, MethodLinkedVariables)}, with the parameter part restricted to the parameters
+     * {@code parameterPart} accepts (a constructor call: only those its body modifies, ExpressionVisitor).
+     */
+    public Modified go(Variable objectPrimary, List<Result> params, MethodLinkedVariables methodLinkedVariables,
+                       java.util.function.Predicate<ParameterInfo> parameterPart) {
         Collector modified = new Collector();
         MethodInfo methodInfo = mc.methodInfo();
         // The RECEIVER carries @IgnoreModifications: the author has declared that whatever this object does is
@@ -183,6 +192,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         Set<Variable> recordedThroughPassedFunction = new HashSet<>();
         if (!receiverDisclaimed) {
             for (ParameterInfo pi : methodInfo.parameters()) {
+                if (!parameterPart.test(pi)) continue;
                 // an unmodified parameter with entries: it, or an element of it, reaches a function (PassedFunction)
                 boolean throughOnly = !pi.isModified() && !pi.isVarArgs() && PassedFunction.hasEntries(pi);
                 if (inRecursion && pi.analysis().getOrNull(PropertyImpl.UNMODIFIED_PARAMETER,

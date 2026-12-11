@@ -466,6 +466,35 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 m.deepOnlyModified());
     }
 
+    /*
+     Callers read a method's causes (Util.MODIFICATION_CAUSES, Util.VARIABLE_CAUSES) when they are computed: a change
+     must bring them back, as a summary's does, or which causes a caller ends with depends on the order of the
+     computation (TestIncrementalFernflower's oracle, ConstExprent.toString with or without getPiFloat). Gate
+     NOCAUSESFIXPOINT.
+     ⛔ Compared once per computation of the method, the final value against the one before it, not per write: a method
+     that calls itself is computed in two rounds (#127, secondRound), and each writes its causes. The first round's,
+     without the self summary, differ from the second's; counted per write, the two rounds changed them every
+     iteration, back and forth, and the analysis never settled (fernflower MergeHelper.getLastDirectData: 30 of 30
+     iterations, every TestIncrementalFernflower re-analysis fell back to the cold one; TestCausesOfARecursiveMethod).
+     */
+    private static final boolean NO_CAUSES_FIXPOINT = Gate.isSet("NOCAUSESFIXPOINT");
+
+    private record CausesSnapshot(Set<MethodInfo> methodCauses, VariableCauses variableCauses) {
+        static CausesSnapshot of(MethodInfo methodInfo) {
+            Set<MethodInfo> set = new HashSet<>();
+            methodInfo.analysis().getOrDefault(MODIFICATION_CAUSES, ValueImpl.SetOfMethodInfoImpl.EMPTY)
+                    .methodInfoSet().forEach(set::add);
+            return new CausesSnapshot(set,
+                    methodInfo.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY));
+        }
+    }
+
+    private void causesChanged(MethodInfo methodInfo, CausesSnapshot before) {
+        if (NO_CAUSES_FIXPOINT || before.equals(CausesSnapshot.of(methodInfo))) return;
+        propertiesChanged.incrementAndGet();
+        TolerantWrite.markChanged(Util.VARIABLE_CAUSES, methodInfo);
+    }
+
     /** #127: the second round of a method that called itself in the first; see {@link #selfSummary}. */
     private MethodLinkedVariables secondRound(MethodInfo methodInfo, MethodLinkedVariables first) {
         if (!selfCalls.get().remove(methodInfo) || first.isDefault()) return first;
@@ -581,6 +610,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 System.out.println("LT >>> pass=" + diagPass.get() + " " + methodInfo.fullyQualifiedName());
             }
             SourceMethodComputer computer = new SourceMethodComputer(methodInfo);
+            CausesSnapshot causesBefore = CausesSnapshot.of(methodInfo);
             // this method's own attempt: callees computed inside it save and restore their own
             boolean altSourcesOff = Graph.altSourcesOff();
             boolean altSourcesUsed = Graph.altSourcesUsed();
@@ -607,6 +637,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     }
                     reportWork(methodInfo, computer, false);
                     tlv = secondRound(methodInfo, tlv);
+                    causesChanged(methodInfo, causesBefore);
                     printStatementLinks(methodInfo);
                     boolean changed = false;
                     if (write) {
@@ -1422,26 +1453,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 methodCauses.forEach(causes::add);
             }
             VariableCauses variableCauses = new VariableCauses(Map.copyOf(perVariable));
-            Set<MethodInfo> before = new HashSet<>();
-            methodInfo.analysis().getOrDefault(MODIFICATION_CAUSES, ValueImpl.SetOfMethodInfoImpl.EMPTY)
-                    .methodInfoSet().forEach(before::add);
-            Set<MethodInfo> after = new HashSet<>();
-            causes.methodInfoSet().forEach(after::add);
-            boolean changed = !before.equals(after)
-                              || !methodInfo.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY)
-                    .equals(variableCauses);
             methodInfo.analysis().overwrite(MODIFICATION_CAUSES, causes);
             methodInfo.analysis().overwrite(Util.VARIABLE_CAUSES, variableCauses);
-            // callers read these when they are computed: a change must bring them back, as a summary's does, or which
-            // causes a caller ends with depends on the order of the computation (TestIncrementalFernflower's oracle,
-            // ConstExprent.toString with or without getPiFloat). Gate NOCAUSESFIXPOINT.
-            if (changed && !NO_CAUSES_FIXPOINT) {
-                propertiesChanged.incrementAndGet();
-                TolerantWrite.markChanged(Util.VARIABLE_CAUSES, methodInfo);
-            }
         }
-
-        private static final boolean NO_CAUSES_FIXPOINT = Gate.isSet("NOCAUSESFIXPOINT");
 
         /** @param deepOnly the subset of {@code modified} modified only in its hidden content (#25) */
         private void copyModificationsIntoMethod(Set<Variable> modified, Set<Variable> deepOnly, Set<Variable> inClosure,
@@ -2088,8 +2102,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     r = r == null ? u : r.merge(u);
                 }
                 if (ECI_LINKS && statement instanceof ExplicitConstructorInvocation eci && !eci.isSynthetic()) {
-                    Result u = expressionVisitor.visit(asCallOnThis(eci), previousVd, stageOfPrevious);
+                    MethodCall onThis = asCallOnThis(eci);
+                    Result u = expressionVisitor.visit(onThis, previousVd, stageOfPrevious);
                     r = r == null ? u : r.merge(u);
+                    // the call is made here, for the visit: its argument links go to the statement, where the
+                    // reachability pass reads them (ShadowModificationPass.handleBlock), as a 'new' keeps its own
+                    LinkComputer.ListOfLinks arguments = onThis.analysis().getOrNull(LINKED_VARIABLES_ARGUMENTS,
+                            ListOfLinksImpl.class);
+                    if (arguments != null) ExpressionVisitor.writeArgumentLinks(eci.analysis(), arguments);
                 }
             }
             if (forEachLv != null) {

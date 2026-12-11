@@ -2409,3 +2409,37 @@ eventual labels.
 
 The fold rule (`NOPARAMFAMILYDEEP`) checked at `6e46ac7a9` (Mac): analyzer and run-analysis suites pass;
 langchain4j verdicts with the rule against without, 0 lines.
+
+**Decision 27 checked (2026-12-11, measured on `ws/maddi-null` at `27e3e3fae`, before decision 27 was merged:
+there `SAMBYUSE` was still off by default, so both settings were given explicitly).** Decision 27 left the verdict lines of the
+`Filter` family that move towards independence unchecked. langchain4j (`TestLangchain4jCollections`, one thread,
+`FPDUMP` with parameters), `SAMBYUSE=none` against `SAMBYUSE=leaf,shallow`: 107 of 10,368 lines differ.
+
+- 38 move towards independence, and each is correct against the sources:
+  - `Filter`, `And`, `Or`, `Not`: `@FinalFields` → `@Immutable(hc=true)`. No lambda implements `Filter` in
+    the repository. Its twelve implementations in core hold only final fields of type `String`, `Object`,
+    `Comparable`, or an unmodifiable copy of a collection (`IsIn`, `IsNotIn`).
+  - `Filter.test(Object):0:object`, and the same parameter of `And`, `Or`, `Not`: `@Dependent` → `@Independent`.
+    No implementation of `test` keeps its argument.
+  - `And.left`/`right`, `Or.left`/`right`, `Not.expression`, `EmbeddingSearchRequest.filter` (and its
+    builder), `RemoveAllFilter.filter`, with their accessors: `@Dependent` → `@Independent(hc=true)`. Each holds
+    a `Filter`, which is now immutable with hidden content.
+  - `ImageModel.generate(String,int)` and both `edit`: `@Independent(hc=true)` → `@Independent`. Their bodies
+    only throw, so they return nothing.
+  - `EmbeddingStoreContentRetriever`'s builder lambda `$2.apply`: `@Dependent` → `@Independent(hc=true)`. It
+    returns a `Filter`.
+  - The rest are fields and types of langchain4j's own tests that hold a `Filter`.
+- 69 move towards dependence or modification, as with `leaf` alone in section 38: fields and parameters of
+  one-method interface types (`EmbeddingModel`, `ContentRetriever`, `WebSearchEngine`, `QueryRouter`,
+  `Comparable`) assigned through `ensureNotNull`. Nine of them are `Filter`-family lines in this direction, for
+  example `IsGreaterThan(String,Comparable):1:comparisonValue` going from `@Independent` to
+  `@Independent(hc=true)`: the value is stored, so this is right. One was checked against the code:
+  - `EmbeddingModel.addListener` now reads as modifying. It wraps `this` in a `ListeningEmbeddingModel`, whose
+    `delegate` field is modified through `delegate.embed(..)`.
+  - That follows the rule that an object stored in a field that gets modified is itself modified.
+  - The other 68 were not checked line by line.
+
+Also seen: with decision 27, the one-method `SessionIf` of `TestModifiedThroughSelfReturningGetter` (#218,
+bug F) passes. With `none` or `shallow` it fails: `viaInterface` is U in both modes. With `leaf` or `all` it
+passes. The test's `SessionIf` has a second method, as jetty's (it extends `HttpSession`); with decision 27 in, the
+one-method form of #218 passes as well.
