@@ -2102,3 +2102,40 @@ Outside what is proved:
 - That the implicit `∩` computed per statement (`refreshImplicit`) is the `∩` the closure would hold: the law
   says it can be computed apart, not that the code computes it right.
 - Points 1, 2 and 4 of the list above.
+
+**The identity with exceptions (Bart, 12-11: "proceed to the identity-with-exceptions labels").** `☷{remove}`
+between two modification fields says: the modifications made by `remove` pass, no others
+(`@Independent(hc = true, except = "remove")` on `Iterable.iterator()`; an inner class's methods that modify
+the outer object). The plain `≡` has an empty set and lets all pass, so the empty set is the strongest and
+every other set is weaker: `≡` says more than `☷{add,remove}`, which says more than `☷{remove}`. The reader is
+`WriteLinksAndModification` (a modification passes when the set is empty or holds its cause).
+
+What the operations do with it, from `TestLinkNaturePass` (a report; the same with the production labels and
+under `MONOTABLE=raise COMBOLABELS`, where the label is no member of a set and falls back to the rank):
+
+| operation | result | should be |
+|---|---|---|
+| join `≡`, `☷{add}` | the first of the two | `≡` |
+| join `☷{add}`, `☷{remove}` | the first of the two | `☷{add,remove}` |
+| join `☷{add}`, `☷{add,remove}` | the first of the two | `☷{add,remove}` |
+| join `☷{add}`, `∈` or `{∈ *}` | `☷{add}`, in both orders: the rest is dropped | both |
+| `☷{add} . ☷{remove}` | `≡`: all pass | nothing passes |
+| `☷{add} . ☷{add,remove}` | `☷{add}` | the same |
+| `← . ☷{add}`, `☷{add} . →` | `←`, `→`: the exception is dropped | open |
+| `☷{add} . x`, `x . ☷{add}` for the others | `x` | the same |
+| implies `≡ ⇒ ☷{add}`, `☷{add,remove} ⇒ ☷{add}` | false | true |
+| reverse | itself | the same |
+
+Three defects against the model of step 2, all in the code and none in the table:
+
+1. **The join depends on the order** whenever two identities of different sets meet on one pair: the label
+   stored first stays, since the engine's test "nothing new" (`best(stored, new).equals(stored)`) holds for
+   any two labels of the identity's rank. A `≡` that arrives after a `☷{remove}` is lost.
+2. **The join drops** every other nature on the pair: the identity has the highest rank but for the
+   assignments.
+3. **A composition of two identities with nothing in common gives the plain `≡`**: the empty intersection is
+   read as "no exceptions". Two labels that each let one method's modifications pass compose to one that lets
+   all pass. This is on the side of more modification, and it is not monotone against "nothing".
+
+How often two such labels meet on one pair: diagnostic `PASSJOINTRACE` (every distinct pair of unequal labels
+joined with such an identity among them), measured below.
