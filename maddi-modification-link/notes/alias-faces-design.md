@@ -1942,3 +1942,52 @@ Two things, then: (1) a real field has one object per owner it was read through,
 group's representative (section 31; the decision on re-owning real fields is Bart's); (2) an abstract method
 and an implementation that calls it through a field do not settle when the implementation's summary is not
 stable. (2) is not looked at; with (1) repaired the summary is expected to be stable, not measured.
+
+## 39. The laws of the table, checked in Lean (Bart, 2026-12-11)
+
+Asked: "could we use Lean to prove monotonicity in the algebra, and then try to expand to other parts of the
+linker?" Plan agreed: (1) export the table and check its laws; (2) prove that the fixpoint does not depend on
+the order, from those laws; (3) the groups of shared variables as a quotient: under which conditions collapsing
+a class commutes with the closure. This section is step 1. `maddi-modification-link/lean` (README there):
+`TestLinkNatureLean` writes the engine's table as a Lean file and fails when the committed file is not the
+engine's; `lean/check.sh` builds the proofs (Lean 4.36, core only, 15 seconds).
+
+A table is the implication between natures, the composition and the reverse, over "no link" and the natures.
+Each law is the list of its counterexamples; a theorem says the list is empty, proved by evaluation over all
+natures. Under `COMBOLABELS` a label is a set of natures composed member by member, so the laws of the table
+are what the labels inherit.
+
+| | written table (18 natures) | `MONOTABLE=raise` (19, with `≡?`) |
+|---|---|---|
+| the implication is a partial order, "no link" at the bottom | holds | proved |
+| composition monotone in both arguments | 82 entries give less than an entry they imply | proved |
+| reverse an involution, monotone | holds | proved |
+| `reverse (a . b) = reverse b . reverse a` | holds | proved |
+| a unit of the composition | | `≡`, the only one; proved |
+| composition associative | no: 424 of 5,832 triples | no: 174 of 6,859; proved |
+| the two bracketings of a triple comparable | in all | in all; proved |
+
+**What is new: the composition is not associative, also under `raise`.** In all 174 triples one bracketing
+implies the other; in 108 the weaker one is "no link" (the stronger is the left one in 87, the right one in 87).
+60 triples involve no assignment, `≡?` or decoration, e.g.
+
+- `(∋ . ∈) . ∈ = ∩`, `∋ . (∈ . ∈) = ~`;
+- `(∈ . ⊆) . ∈ = ∈`, `∈ . (⊆ . ∈) = ≤`;
+- `(≻ . ≺) . ≺ = ∩`, `≻ . (≺ . ≺) = ≈`;
+- `(~ . ∋) . ∈ = ∩`, `~ . (∋ . ∈) = ~`.
+
+The rest come from the pairs that compose to nothing: `→ . ←` (two values assigned into one variable, kept
+apart on purpose), `→ . ≡?`, `≡? . ←`, `≡? . ≡?`, and the decorations: `(∩ . →) . ← = ∩`, `∩ . (→ . ←)` nothing.
+
+What it means for the fixpoint. The least fixpoint of "the raw edges, and every composition of two pairs held"
+exists and is one, from monotonicity alone; associativity is not needed for that. But a path of three edges
+then has two values, and the fixpoint holds the stronger only if both bracketings are composed. An iteration
+that extends a pair by a raw edge on one side only computes one bracketing of each path and can stop below the
+fixpoint, at a value that depends on which side it extends. The engine propagates over the closure, forward
+and backward (its header, features 5 and 6), and `PATHCHECK` finds no pair off the fixpoint of the raw edges
+in the suite; whether its work order covers both bracketings of every path is the first thing step 2 has to
+state. Not looked at in the code yet.
+
+Beside it: the engine's header says the reverse and the composition "do not play well together:
+rev(∋ + ∈) = rev(~) != rev(∋) + rev(∈) = X". With the factors turned around they do, in both tables:
+`reverse (a . b) = reverse b . reverse a` has no counterexample.

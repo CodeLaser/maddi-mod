@@ -1,0 +1,5 @@
+name = "LinkAlgebra"
+defaultTargets = ["LinkAlgebra"]
+
+[[lean_lib]]
+name = "LinkAlgebra"
