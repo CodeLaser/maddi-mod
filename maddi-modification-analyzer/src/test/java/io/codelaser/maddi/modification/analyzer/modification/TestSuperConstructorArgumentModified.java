@@ -43,6 +43,11 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code AbstractSessionManager.Session(HttpServletRequest)} sets an attribute on the request. The analysis has
  * {@code HashSessionManager.newSession(request)} and {@code AbstractSessionManager.newHttpSession(request)} leave the
  * request unmodified; jetty's own tests see the attribute written.
+ *
+ * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
+ * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
+ * 2b5666086 the analysis computes, with modification reachability on: Sub(r) and create(r) unmodified, the bug; off:
+ * only create(r) unmodified, the bug.
  */
 public class TestSuperConstructorArgumentModified extends CommonTest {
 
@@ -67,19 +72,30 @@ public class TestSuperConstructorArgumentModified extends CommonTest {
             """;
 
     @Test
-    public void test() {
+    public void defaultMode() {
+        run(false);
+    }
+
+    @Test
+    public void modificationReachability() {
+        run(true);
+    }
+
+    private void run(boolean modificationViaReachability) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         MethodInfo base = X.findSubType("Base").findConstructor(1);
         MethodInfo sub = X.findSubType("Sub").findConstructor(1);
         MethodInfo create = X.findUniqueMethod("create", 1);
         String actual = "Base(r)=" + verdict(base) + " Sub(r)=" + verdict(sub) + " create(r)=" + verdict(create);
-        // what the source says: all three modify r. Today the analysis computes Sub(r)=U create(r)=U: the bug.
+        // what the source says: all three modify r. With modification reachability on the
+        // analysis computes Sub(r)=U create(r)=U, off create(r)=U: the bug.
         assertEquals("Base(r)=M Sub(r)=M create(r)=M", actual,
                 "per constructor or method, its parameter r Unmodified or Modified. Expected: what the source code does. "
-                + "Actual: what the analysis computes");
+                + "Actual: what the analysis computes, modification reachability "
+                + (modificationViaReachability ? "on" : "off"));
     }
 
     private static String verdict(MethodInfo m) {
