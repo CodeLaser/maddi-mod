@@ -88,6 +88,7 @@ class WriteLinksAndModification {
     private static final boolean NO_REUSE = Gate.isSet("NOREUSE");
     private static final boolean NO_STRUCTURAL_FLIP = Gate.isSet("NOSTRUCTURALFLIP");
     private static final boolean NO_VMIDIR_EXPAND = Gate.isSet("NOVMIDIREXPAND");
+    private static final boolean NO_PARAM_FACE = Gate.isSet("NOPARAMFACE");
     private final Map<Variable, Links> lastExtracted = new HashMap<>();
 
     static class ReuseContext {
@@ -522,6 +523,22 @@ class WriteLinksAndModification {
         return other instanceof ParameterInfo || other instanceof FieldReference;
     }
 
+    // '0:in.§m ≡ this.§m' on a parameter, kept even when nothing else links the two: 'R(Reader in) { super(in); }'
+    // with LineNumberReader's constructor summary '[0:in*.§m≡this*.§m]' gives exactly this identity and no other
+    // link, so the builder of 'in' never contains 'this' and the face was dropped; R's summary read '[-]' and
+    // 'new R(r).readLine()' left r unmodified (CodeLaser/maddi-mod#235). The other end is the object, one of its
+    // fields, or another parameter: what a summary can carry. Gate NOPARAMFACE.
+    private static boolean parameterFaceToObject(Link link) {
+        if (!link.linkNature().isIdenticalTo() || !Util.isVirtualModification(link.from())
+            || !Util.isVirtualModification(link.to())) {
+            return false;
+        }
+        Variable self = Util.firstRealVariable(link.from());
+        Variable other = Util.firstRealVariable(link.to());
+        return !other.equals(self)
+               && (other instanceof This || other instanceof FieldReference || other instanceof ParameterInfo);
+    }
+
     private List<Link> doVariableReturnRecompute(Statement statement,
                                                  boolean lastStatement,
                                                  VariableInfo vi,
@@ -705,7 +722,9 @@ class WriteLinksAndModification {
                 .filter(link -> builder.containsPrimaryOf(link.to())
                                 || !link.linkNature().pass().isEmpty()
                                    && !Util.firstRealVariable(link.from()).equals(Util.firstRealVariable(link.to()))
-                                || variable instanceof ReturnVariable && returnFaceToSummarised(link))
+                                || variable instanceof ReturnVariable && returnFaceToSummarised(link)
+                                || !NO_PARAM_FACE && variable instanceof ParameterInfo
+                                   && parameterFaceToObject(link))
                 .filter(link -> !builder.contains(link.from(), link.linkNature(), link.to()))
                 .forEach(link -> builder.add(link.from(), link.linkNature(), link.to()));
 
