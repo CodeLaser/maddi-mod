@@ -294,7 +294,8 @@ public class SharedVariables {
         }
         // merge 2 groups: sv2 folds into sv1; the caller must re-key sv2's graph vertices onto sv1
         // (Graph.mergeEdgeBi does, via lastMergedAway)
-        if (Graph.GROUPS_DEPTH && typeOrder(sv2.parameterizedType(), sv1.parameterizedType()) < 0) {
+        int byType = Graph.GROUPS_DEPTH ? typeOrder(sv2.parameterizedType(), sv1.parameterizedType()) : 0;
+        if (byType < 0 || byType == 0 && MERGE_OLDEST && olderThan(sv2, sv1)) {
             // the group that stays is the one whose type comes first, not the one on the assigned side
             merge(sv2, sv1, from, to, statementIndex);
             return sv2;
@@ -1119,6 +1120,23 @@ public class SharedVariables {
      variable whose type comes first gets a representative of its own type, and the group merges into it.
      */
     private static final boolean GROUP_TYPE_MIN = Gate.isSet("GROUPTYPEMIN");
+
+    /*
+     Experiment MERGEOLDEST (off; notes section 39). Of two groups of one type that merge, the one on the assigned
+     side stayed, so the representative that survives followed the order of the statement's edges. The join of
+     alternatives (planJoin) keeps a member whose representative is the same object in every alternative, so it
+     kept and evicted other members in another order (TestLoopLocalEdgeOrder, Guava's Stats.meanOf). With the gate
+     the group that was made first stays.
+     */
+    private static final boolean MERGE_OLDEST = Gate.isSet("MERGEOLDEST");
+
+    private boolean olderThan(SharedVariable a, SharedVariable b) {
+        for (SharedVariable sv : sharedVariablesByName.values()) {
+            if (sv == a) return true;
+            if (sv == b) return false;
+        }
+        return false;
+    }
     private boolean memberStillToRekey;
 
     private SharedVariable joinUnderItsType(Variable joining, SharedVariable group, Variable from, Variable to,
