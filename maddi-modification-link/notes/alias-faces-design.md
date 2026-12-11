@@ -2233,3 +2233,20 @@ equal by their qualified name (`FieldInfoImpl.equals`, where no identity is set)
 seven objects that are one vertex. That they are equal objects and not one object is the open part. Experiment
 `REALFIELDKEEP=inherited` (off): the declaration is kept exactly where the new owner inherits it. Measured
 next, alone and with `EXPANDOWNER=real`.
+
+**`addDiscriminator`, the statement left under `EXPANDOWNER` (dump with `CLOSUREDIGEST=addDiscriminator`
+`SVTRACE`, one thread, `EXPANDOWNER=real SAMBYUSE=leaf,shallow`, 12-11).** Statement 10, the `return` of the
+builder chain: 85 vertices and 1,669 printed pairs in both orders, and one pair differs:
+
+    usual:  existing ∈ §$$s[-2]   existing ∈? §kvs[-2]     $__rv4 ∈ §$$s[-2]   $__rv4 ∈? §kvs[-2]
+    links:  existing ∈ §$$s[-2]   existing ∈? §$$s[-2]     $__rv4 ∈ §$$s[-2]   $__rv4 ∈? §kvs[-2]
+
+`existing ← $__rv4` (the pattern variable of `obj.properties().get(...) instanceof JsonEnumSchema existing`).
+With the links reversed `existing` has `∈` and `∈?` to a target of one printed name: two objects print
+`§$$s[-2]`, and the tentative membership that `$__rv4` has in the map's `§kvs` reaches `existing` on another
+object than the one it has on `$__rv4`. The groups form in another sequence in the two orders (the builder
+chain's representative is `$__rv19` in one and `$__rv27` in the other, the descriptions merge under
+`$__sv_$__rv21` or `$__sv_description1`), with the same members at the end. So this is the same kind as
+`retrieveFromAll`, for a virtual field: which object stands for the entries of the map follows the order, and
+two of them share a name (the family of section 31 and the `VFNAMECHECK` census). No verdict depends on it
+here. Not traced further: which two fields they are, and where the second is made.
