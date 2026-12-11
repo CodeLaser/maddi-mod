@@ -115,6 +115,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
 
     public static final PropertyImpl LINKED_VARIABLES_ARGUMENTS = new PropertyImpl("linkedVariablesArguments",
             ListOfLinksImpl.EMPTY);
+    /*
+     The argument links of 'super(..)' / 'this(..)', on the statement (#218): read by the reachability pass only
+     (ShadowModificationPass.handleBlock). Not under LINKED_VARIABLES_ARGUMENTS: the nullability walker reads that at
+     every call site, and links it never had at an explicit constructor invocation changed its verdicts
+     (TestTolerance, #93's 'this(new Function[] { rightMapping }, ..)').
+     */
+    public static final PropertyImpl LINKED_VARIABLES_SUPER_ARGUMENTS = new PropertyImpl(
+            "linkedVariablesSuperArguments", ListOfLinksImpl.EMPTY);
 
     public record ListOfLinksImpl(List<Links> list) implements ListOfLinks {
         public static final ListOfLinks EMPTY = new ListOfLinksImpl(List.of());
@@ -322,6 +330,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         return n;
     }
 
+    // gate NOSUPERARGUMENTS (also in ShadowModificationPass): the argument links of 'super(..)' stay on the call made
+    // for the visit, as before #218
+    private static final boolean NO_SUPER_ARGUMENTS = System.getenv("NOSUPERARGUMENTS") != null;
     // MLVDUMP=<fqn substring> in the environment: print every computed summary of the matching methods (diagnostic)
     private static final String MLV_DUMP = System.getenv("MLVDUMP");
     @Override
@@ -2109,7 +2120,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     // reachability pass reads them (ShadowModificationPass.handleBlock), as a 'new' keeps its own
                     LinkComputer.ListOfLinks arguments = onThis.analysis().getOrNull(LINKED_VARIABLES_ARGUMENTS,
                             ListOfLinksImpl.class);
-                    if (arguments != null) ExpressionVisitor.writeArgumentLinks(eci.analysis(), arguments);
+                    if (arguments != null && !NO_SUPER_ARGUMENTS) {
+                        ExpressionVisitor.writeArgumentLinks(eci.analysis(), LINKED_VARIABLES_SUPER_ARGUMENTS,
+                                arguments);
+                    }
                 }
             }
             if (forEachLv != null) {

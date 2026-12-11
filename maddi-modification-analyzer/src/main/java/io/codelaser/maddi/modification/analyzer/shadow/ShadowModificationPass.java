@@ -920,12 +920,14 @@ public class ShadowModificationPass {
                 // one: what it does to its parameters reaches the arguments. Without it, a constructor that only
                 // passed its argument on read unmodified (jetty HashSessionManager.HashedSession(request), whose
                 // superclass constructor sets an attribute on the request; TestSuperConstructorArgumentModified).
-                // The argument links are the engine's, written onto the statement (LinkComputerImpl, asCallOnThis).
+                // The argument links are the engine's, written onto the statement under their own key
+                // (LinkComputerImpl.LINKED_VARIABLES_SUPER_ARGUMENTS, asCallOnThis).
                 // Gate NOSUPERARGUMENTS.
                 currentSite = eci;
                 currentSiteMethod = mi;
                 seedBoundaryCalleeParameters(mi, eci.methodInfo());
-                handleCallSite(mi, vd, eci.methodInfo(), eci.analysis(), eci.parameterExpressions(), null, null);
+                handleCallSite(mi, vd, eci.methodInfo(), eci.analysis(),
+                        LinkComputerImpl.LINKED_VARIABLES_SUPER_ARGUMENTS, eci.parameterExpressions(), null, null);
             }
             statement.visit(e -> {
                 if (e instanceof Lambda lambda) {
@@ -1156,12 +1158,20 @@ public class ShadowModificationPass {
                                 List<Expression> argumentExpressions,
                                 ParameterizedType receiverType,
                                 Variable receiver) {
+        handleCallSite(mi, vd, callee, analysis, LinkComputerImpl.LINKED_VARIABLES_ARGUMENTS, argumentExpressions,
+                receiverType, receiver);
+    }
+
+    private void handleCallSite(MethodInfo mi, VariableData vd, MethodInfo callee, PropertyValueMap analysis,
+                                io.codelaser.maddi.cst.api.analysis.Property argumentLinks,
+                                List<Expression> argumentExpressions,
+                                ParameterizedType receiverType,
+                                Variable receiver) {
         if (callee == null || callee.parameters().isEmpty()) return;
         // engine mirror (MethodModification.functionalReceiver): the SAM of one of our own functional parameters
         boolean ownFunctionalReceiver = receiver instanceof ParameterInfo fp && fp.methodInfo() == mi
                                         && PassedFunction.sam(callee) && PassedFunction.functional(fp);
-        LinkComputer.ListOfLinks list = analysis.getOrNull(LinkComputerImpl.LINKED_VARIABLES_ARGUMENTS,
-                LinkComputerImpl.ListOfLinksImpl.class);
+        LinkComputer.ListOfLinks list = analysis.getOrNull(argumentLinks, LinkComputerImpl.ListOfLinksImpl.class);
         if (list == null) {
             callSitesWithoutArgumentLinks++;
             // P2.2b classification: a missing-link site at an ANALYZED callee is a genuine E1
