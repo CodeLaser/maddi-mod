@@ -2456,3 +2456,22 @@ and nothing writes it there, so the usual order is right. `ContiguousSet.create`
 (5, 5.1.0 to 5.1.2, 6). The `Multimap.put` lines are behind `LinkedListMultimap.addNode`, abandoned in every
 order. `CLOSUREDIGEST` now takes several method parts separated by `;` and names the method of each dump
 (`CLOSUREMETHOD`).
+
+Six Guava methods dumped in both orders (`d3f70d466`; usual on the Mac, links on laser3), the last closure of each
+statement compared. Three kinds of difference, by example:
+
+. The representative's type. `TypeToken.isSubtypeOfParameterizedType`, statement 0
+  (`Class<?> matchedClass = of(supertype).getRawType()`): one group `{matchedClass, $__rv0}` in both orders; its
+  virtual field is `§$` in the usual order and `§t` in the links order. The two members have different types
+  (`Class<?>` and the call's `Class<? super T>`), and the representative has one or the other. The same in
+  `SortedIterables.comparator` (`§$` against `§t`). Equal numbers of pairs on both sides in every such statement.
+  This is hypothesis 2 of the groups theorem failing, as read in the code before; `GROUPTYPEMIN` is its experiment.
+. A discriminator on a virtual field. `ContiguousSet.create`, from statement 5 on:
+  `$__SV{INSTANCE}.§c‹com.google.common.collect.Cut›` in the usual order, `$__SV{INSTANCE}.§c` in the links order;
+  again equal numbers. Two fields `§c` on one owner are told apart in one order and not in the other. Not traced.
+. A representative without members. `Stats.meanOf`, statement 2: the links order has a third representative
+  (`$__sv_mean1`, canonical name `$__SV{}`: no member) with its own pairs (`≡? $__SV{NaN}`, `≡? mean`,
+  `∈ 0:values`); the usual order has two groups and 20 pairs, the links order 26. A difference in content, not in
+  names. Not traced.
+
+Not yet connected to the verdict lines: whether the false modification of `range` comes from the second kind.
