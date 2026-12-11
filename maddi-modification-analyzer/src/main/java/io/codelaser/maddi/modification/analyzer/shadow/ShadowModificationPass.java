@@ -1178,6 +1178,14 @@ public class ShadowModificationPass {
     }
 
     private static final boolean NO_CONTAINED_ELEMENT_MOD = Gate.isSet("NOCONTAINEDELEMENTMOD");
+    private static final boolean NO_ARRAY_SLOT_ELEMENT = Gate.isSet("NOARRAYSLOTELEMENT");
+
+    // the real variables put into an array variable, by the statement's links of it
+    private static List<Variable> arrayElementsOf(VariableData vd, Variable array) {
+        VariableInfoContainer vic = vd.variableInfoContainerOrNull(array.fullyQualifiedName());
+        Links links = vic == null ? null : vic.best().linkedVariables();
+        return links == null || links.primary() == null ? List.of() : arrayElements(vd, links);
+    }
 
     // the real variables put into the array an argument's links are of: 'a[0] ← c' and 'a ∋ c', in the argument's own
     // links ('new Conn[]{c}') and in the statement's links of the array ('Conn[] a = {c}', 'a[0] = c')
@@ -1728,7 +1736,13 @@ public class ShadowModificationPass {
                 case ParameterInfo pi -> {
                     if (!pi.isIgnoreModifications() && ownParameter(mi, pi)) out.add(pi);
                 }
-                case DependentVariable dv -> pushT(todo, v, parents, dv.arrayVariable());
+                case DependentVariable dv -> {
+                    pushT(todo, v, parents, dv.arrayVariable());
+                    // #238: the slot's object is one that was put into the array ('Conn[] a = {c}; a[0].set()')
+                    if (!NO_ARRAY_SLOT_ELEMENT && dv.arrayVariable() != null) {
+                        for (Variable element : arrayElementsOf(vd, dv.arrayVariable())) pushT(todo, v, parents, element);
+                    }
+                }
                 default -> {
                     if (!NO_VIEW_LOCAL && v instanceof LocalVariable lv) out.addAll(projectViewLocal(mi, vd, lv));
                     hiddenContentHolders(vd, v, containers);
@@ -1767,6 +1781,14 @@ public class ShadowModificationPass {
                                         .forEach(l -> {
                                             Variable container = Util.firstRealVariable(l.to());
                                             if (container != null) containers.add(container);
+                                            // #238: an element of an array ('for (Conn x : a) x.set()') may be
+                                            // any object put into it, in the element's own mode
+                                            if (!NO_ARRAY_SLOT_ELEMENT && !Util.virtual(l.to())
+                                                && l.to().parameterizedType().arrays() > 0) {
+                                                for (Variable element : arrayElementsOf(vd, l.to())) {
+                                                    if (!element.equals(v)) pushT(todo, v, parents, element);
+                                                }
+                                            }
                                             if (!NO_CO_ELEMENT) {
                                                 if (NO_STRUCTURAL_CO_ELEMENT) coElements(vd, l.to(), containers);
                                                 else {
