@@ -710,7 +710,7 @@ public record ExpressionVisitor(Runtime runtime,
         }
 
         Links.Builder builder = new LinksImpl.Builder(newVE.variable());
-        if (newVE.variable().parameterizedType().isFunctionalInterface()
+        if (Util.functionalAt("var", newVE.variable().parameterizedType())
             && variableData != null && variableData.isKnown(newVE.variable().fullyQualifiedName())) {
             VariableInfo vi = variableData.variableInfo(newVE.variable(), stage);
             Links links = Objects.requireNonNullElse(vi.linkedVariables(), LinksImpl.EMPTY);

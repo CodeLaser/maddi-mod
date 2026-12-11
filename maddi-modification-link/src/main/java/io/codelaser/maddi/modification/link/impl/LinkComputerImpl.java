@@ -1109,7 +1109,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     // direct link, from a literal argument; a null carried by a variable is the nullability
                     // pass's to follow, as it follows every write into a slot from the call site. Modification
                     // never reads a null-marker fact. Gate NULLCOMPOSE restores.
+                    // RVPLAIN: nor is a return variable the middle of one: it holds one of the values returned, and
+                    // two values that are returned are not each other's ('a → rv' + 'rv ← b')
                     (fact, middle) -> !(middle instanceof MarkerVariable mv && mv.isConstant())
+                            && !(Graph.RV_PLAIN && middle instanceof ReturnVariable)
                             && (!nullTerminal || nullOnlyAssigned(fact))
                             && sharesAtElementDepth(fact, middle)
                             && (Util.notOwnFieldPath(fact.source(), fact.target())
@@ -1124,7 +1127,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // the same filters as acceptComposite: a constant marker is never the middle of a composition, and
                 // under nullConstantReturns a null constant is an endpoint only of an assignment
                 engine.setImplicitLabel(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS,
-                        v -> !(v instanceof MarkerVariable mv && mv.isConstant()),
+                        v -> !(v instanceof MarkerVariable mv && mv.isConstant())
+                             && !(Graph.RV_PLAIN && v instanceof ReturnVariable),
                         (a, b) -> !nullTerminal || !isNullConstant(a) && !isNullConstant(b));
             }
             if ((REACH_CHECK || Gate.isSet("REACHIMPLICIT")) && options.objectGraphLinks()) engine.setReachCheck(LinkNatureImpl.OBJECT_GRAPH_CONTAINS);

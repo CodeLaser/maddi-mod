@@ -476,7 +476,22 @@ public class LinksImpl implements Links {
             this(from, linkNature, to, mediated, false);
         }
 
+        // LINKORIGIN=<end of from>|<nature>|<end of to> in the environment (diagnostic): where such a link is made
+        private static final String[] LINK_ORIGIN = System.getenv("LINKORIGIN") == null ? null
+                : System.getenv("LINKORIGIN").split("\\|");
+
         public LinkImpl {
+            if (LINK_ORIGIN != null && LINK_ORIGIN.length == 3 && from != null && to != null
+                && linkNature.toString().equals(LINK_ORIGIN[1])
+                && from.toString().endsWith(LINK_ORIGIN[0]) && to.toString().endsWith(LINK_ORIGIN[2])) {
+                StackTraceElement[] st = Thread.currentThread().getStackTrace();
+                StringBuilder sb = new StringBuilder("LINKORIGIN " + from + " " + linkNature + " " + to + " :");
+                for (int i = 2; i < Math.min(st.length, 16); i++) {
+                    sb.append(' ').append(st[i].getClassName().replaceAll(".*\\.", "")).append('.')
+                            .append(st[i].getMethodName()).append(':').append(st[i].getLineNumber());
+                }
+                System.out.println(sb);
+            }
             assert from != null;
             assert to != null;
             from = LinkEndInterner.intern(from);
@@ -521,7 +536,7 @@ public class LinksImpl implements Links {
             } else {
                 ln = linkNature.toString();
             }
-            String lambda = to.parameterizedType().isFunctionalInterface() ? LAMBDA : "";
+            String lambda = io.codelaser.maddi.modification.prepwork.Util.functionalAt("print", to.parameterizedType()) ? LAMBDA : "";
             return Util.simpleName(from, modified) + ln + lambda + Util.simpleName(to, modified);
         }
 

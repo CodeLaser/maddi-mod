@@ -995,9 +995,29 @@ public class Util {
      * {@code first(Sequence)} linked to nothing (CodeLaser/maddi#78). {@link #needsVirtual} still uses the shape (see its note).
      */
     public static boolean isFunctionType(ParameterizedType pt) {
-        if (!pt.isFunctionalInterface()) return false;
+        if (!functionalAt("type", pt)) return false;
         MethodInfo sam = pt.typeInfo().singleAbstractMethod();
         return sam == null || !("iterator".equals(sam.name()) && sam.parameters().isEmpty());
+    }
+
+    /*
+     Experiment SAMBYUSE (off; notes section 38, CodeLaser/maddi-mod#225): a type with one abstract method is a
+     function only where it is declared one (FunctionTypes.isLibraryFunctionType: a standard functional interface,
+     one annotated @FunctionalInterface, one extending a standard one). The value is a list of the places where
+     that holds, or 'all'; '1' is the call's return value alone ('leaf', which also accepts an argument that is a
+     lambda or a method reference). Places: leaf, type, virtual, var, passed, consumer, receiver, shallow, print.
+     */
+    private static final Set<String> SAM_BY_USE = System.getenv("SAMBYUSE") == null ? Set.of()
+            : Set.of(System.getenv("SAMBYUSE").replace("1", "leaf").split(","));
+
+    public static boolean samByUse(String place) {
+        return SAM_BY_USE.contains(place) || SAM_BY_USE.contains("all");
+    }
+
+    /** The structural test "one abstract method", or under SAMBYUSE at this place, "declared a function". */
+    public static boolean functionalAt(String place, ParameterizedType pt) {
+        if (!pt.isFunctionalInterface()) return false;
+        return !samByUse(place) || io.codelaser.maddi.modification.common.FunctionTypes.isLibraryFunctionType(pt);
     }
 
     public static boolean needsVirtual(ParameterizedType pt) {
@@ -1007,7 +1027,7 @@ public class Util {
         // load-bearing: functional-interface values are handled via the SAM/lambda linking path, not via
         // virtual-field hidden content, and aligning this to compute() breaks TestModificationFunctional
         // (modification propagation through custom functional interfaces such as ThrowingFunction).
-        if (pt.isFunctionalInterface()) return false;
+        if (functionalAt("virtual", pt)) return false;
         TypeInfo best = pt.bestTypeInfo();
         return best != null && (best.isAbstract() || best.compilationUnit().externalLibrary());
     }

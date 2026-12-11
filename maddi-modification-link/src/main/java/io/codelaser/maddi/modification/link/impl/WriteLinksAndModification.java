@@ -976,6 +976,7 @@ class WriteLinksAndModification {
      (TestWrapUnwrapRing; Guava's TypeResolver; convergence-in-call-cycles.adoc).
      */
     private static final boolean RV_COMPLETE = Gate.isSet("RVCOMPLETE");
+    private static final boolean SUPPRESS_BY_PAIR = Gate.isSet("SUPPRESSBYPAIR");
 
     private void suppressRedundantScopeUps(Links.Builder builder) {
         List<Link> links = new ArrayList<>(builder.linkSet());
@@ -1016,7 +1017,7 @@ class WriteLinksAndModification {
                 }
             }
         }
-        Set<Link> toRemove = new HashSet<>();
+        List<Link> toRemove = new ArrayList<>();
         for (Link coarse : links) {
             VPair key = new VPair(coarse.from(), coarse.to());
             var f = fromUp.get(key);
@@ -1028,7 +1029,17 @@ class WriteLinksAndModification {
                 toRemove.add(coarse);
             }
         }
-        builder.removeIf(toRemove::contains);
+        if (toRemove.isEmpty()) return;
+        // by identity: two links are equal when their ends are (LinksImpl.LinkImpl.equals), so 'contains' took the
+        // assignment 'find1 ← 0:n' along with the coarser 'find1 ≺ 0:n' that 'find1 ← 0:n.first' stands in for
+        // (gate SUPPRESSBYPAIR: as before)
+        if (SUPPRESS_BY_PAIR) {
+            builder.removeIf(toRemove::contains);
+        } else {
+            Set<Link> identity = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            identity.addAll(toRemove);
+            builder.removeIf(identity::contains);
+        }
     }
 
     private void handleReturnVariable(ReturnVariable rv, Links.Builder builder) {

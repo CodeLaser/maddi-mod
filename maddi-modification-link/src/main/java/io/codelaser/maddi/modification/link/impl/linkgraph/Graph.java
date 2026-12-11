@@ -167,10 +167,24 @@ public class Graph {
         List<State> linked = new ArrayList<>(alternatives.size());
         for (int i = 0; i < alternatives.size(); i++) {
             List<SharedVariables.JoinEdge> edges = plan.edgesPerAlternative().get(i);
-            if (edges.isEmpty()) {
+            // JOINRENAME (experiment): a member the join keeps in its group (a pure source, grouped in another
+            // alternative) is a vertex of its own in an alternative that never grouped it; after the join its
+            // name stands for the group's vertex, and that vertex of its own is one the name no longer reaches
+            Map<Variable, SharedVariable> strays = new LinkedHashMap<>();
+            if (JOIN_RENAME) {
+                Map<Variable, SharedVariable> here = alternatives.get(i).sharedVariables().memberToGroup();
+                plan.joined().memberToGroup().forEach((member, rep) -> {
+                    if (!here.containsKey(member)) strays.put(member, rep);
+                });
+            }
+            if (edges.isEmpty() && strays.isEmpty()) {
                 linked.add(alternatives.get(i));
             } else {
                 restoreState(alternatives.get(i));
+                strays.forEach((member, rep) -> {
+                    Set<Variable> inGraph = isKnownInGraph(member);
+                    if (!inGraph.isEmpty()) transformToSharedVariable(member, inGraph, rep, statementIndex);
+                });
                 for (SharedVariables.JoinEdge edge : edges) {
                     engine.addSymmetricEdge(edge.from(), edge.to(), LinkNatureImpl.IS_ASSIGNED_FROM, statementIndex);
                     mirrorFaces(edge.from(), edge.to(), statementIndex);
@@ -1448,6 +1462,20 @@ public class Graph {
 
     // SVTRACE=<part of a method's name>: what each assignment does to the groups of shared variables
     private static final String SV_TRACE = Gate.get("SVTRACE");
+    public static final boolean RV_PLAIN = Gate.isSet("RVPLAIN");
+    private static final boolean JOIN_RENAME = Gate.isSet("JOINRENAME");
+
+    // RVPLAIN: the members of the groups of 'rep's members that are spelled through such a member ('s.keys' in a
+    // group of its own, 's' a member of 'rep'), each with the member it goes through
+    List<Variable[]> groupedFieldsOf(Variable rep) {
+        List<Variable[]> result = new ArrayList<>();
+        for (Variable m : rep instanceof SharedVariable sv ? sv.variables() : Set.of(rep)) {
+            for (Variable g : sharedVariables.membersRootedAt(m)) {
+                if (!g.equals(m)) result.add(new Variable[]{m, g});
+            }
+        }
+        return result;
+    }
 
     private void svTrace(String what, Variable from, Variable to) {
         if (SV_TRACE == null || SV_TRACE.isEmpty()) return;
@@ -1473,7 +1501,11 @@ public class Graph {
         }
         if (from.equals(to)) {
             if (linkNature.isAssignedFrom()) svTrace("both ends the same variable", from, to);
-            return engine.addVertex(from); // safety measure, is technically possible
+            // 'x ← x' says nothing, and adds no vertex: one added here under the variable's own name stayed beside
+            // the group the variable was already in, and one under the name it is written as stayed when that name
+            // changed (a field of a group that joins a group of its own). Which, by the order of the edges (notes
+            // section 38). Gate SELFVERTEX: the vertex, as before.
+            return SELF_VERTEX && engine.addVertex(from);
         }
         if (invalidEdge(from, linkNature, to)) {
             if (linkNature.isAssignedFrom()) svTrace("invalid edge", from, to);
@@ -1505,6 +1537,16 @@ public class Graph {
             touchAll(sharedVariables.allShared(from));
             touchAll(sharedVariables.allShared(to));
             boolean fromInGroups = sharedVariables.isKnown(from);
+            if (RV_PLAIN && Util.primary(from) instanceof ReturnVariable) {
+                // experiment RVPLAIN (notes section 38): a return variable holds one of the values of the
+                // method's returns, it is none of them. In a group with each ('return new A(c)' .. 'return new
+                // B(c)': one group [oc:1, oc:2, rv]) the group says two created objects are one.
+                svTrace("return value: plain edge", from, to);
+                Variable tFromR = sharedVariables.translateForward(from);
+                Variable tToR = sharedVariables.translateForward(to);
+                if (tFromR.equals(tToR)) return engine.addVertex(tFromR);
+                return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
+            }
             if (decidedThisBatch.contains(from)) {
                 // decided for the whole batch (beforeGroupForming)
                 if (plainThisBatch.contains(from)) {
@@ -1819,6 +1861,7 @@ public class Graph {
     static final boolean GROUPS_FIRST = Gate.isSet("GROUPSFIRST")
                                         || io.codelaser.maddi.modification.link.impl.LinkNatureImpl.COMBO_LABELS
                                            && !Gate.isSet("NOGROUPSFIRST");
+    private static final boolean SELF_VERTEX = Gate.isSet("SELFVERTEX");
     static final boolean GROUPS_SORTED = "sorted".equals(Gate.get("GROUPSFIRST"));
     /*
      GROUPSFIRST=depth, =batch: among the group-forming assignments, those between shallower variables first

@@ -148,6 +148,24 @@ public record MakeGraph(JavaInspector javaInspector, Runtime runtime, Graph grap
                             }
                         }
                     }
+                    if (Graph.RV_PLAIN && linkNature == LinkNatureImpl.IS_ASSIGNED_FROM
+                        && Util.primary(vFrom) instanceof io.codelaser.maddi.modification.prepwork.variable.ReturnVariable) {
+                        // the return variable is in no group: the fields of the value that are in a group of their
+                        // own ('s.keys', 's' in the group returned) are the return variable's by a link
+                        for (Variable[] mg : graph.groupedFieldsOf(vTo)) {
+                            if (ensureArraysWhenSubIsIndex(mg[0], mg[1], vFrom)) {
+                                Variable sub = makeComparableSub(mg[0], mg[1], vFrom);
+                                if (sub != null && !sub.equals(mg[1])) {
+                                    LinkNature ln = mg[1] instanceof FieldReference fr
+                                                    && Util.isVirtualModificationField(fr.fieldInfo())
+                                            ? LinkNatureImpl.makeIdenticalTo(null) : linkNature;
+                                    newLinks.add(new Edge(sub, ln, mg[1]));
+                                    traceMirror(sub, ln, mg[1], vFrom, linkNature, vTo);
+                                    if (direct) directMirrors.add(new Edge(sub, ln, mg[1]));
+                                }
+                            }
+                        }
+                    }
                     Set<Variable> subsOfTo = subs.get(vTo);
                     if (subsOfTo != null && vFrom.equals(Util.firstRealVariable(vFrom)) && isNotNullConstant(vFrom)) {
                         for (Variable s : subsOfTo) {
