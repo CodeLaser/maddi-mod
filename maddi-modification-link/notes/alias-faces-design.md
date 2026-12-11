@@ -2139,3 +2139,15 @@ Three defects against the model of step 2, all in the code and none in the table
 
 How often two such labels meet on one pair: diagnostic `PASSJOINTRACE` (every distinct pair of unequal labels
 joined with such an identity among them), measured below.
+
+*Measured (`PASSJOINTRACE`, laser1, at the commit of the diagnostic, production labels and
+`MONOTABLE=raise COMBOLABELS`):* in the link suite the only such joins are those `TestLinkNaturePass` makes
+itself (36 and 42 distinct pairs, all on its own `a.b.X`); the analyzer suite and langchain4j have none, in
+either mode. So no pair in these runs carries an identity with exceptions together with another label, and
+defects 1 and 2 are not what moves a verdict there. Not measured: whether such identities occur in these runs
+at all (the diagnostic sees joins, not labels), the compositions (defect 3), and a corpus with many inner
+classes and iterators (Guava), where they are made most.
+
+*A form that meets the model (`lean/LinkAlgebra/Pass.lean`):* the set of methods whose modifications pass as a
+second component of the label, all methods for a plain identity, joined by union, composed by intersection.
+`pass_order_independent`: with it the theorem of step 2 holds. A model only; no engine code is changed.
