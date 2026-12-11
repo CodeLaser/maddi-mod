@@ -217,11 +217,11 @@ public class TestRewireInheritedPrivateField {
         newSub.constructorAndMethodStream().forEach(m -> linksAfter.put(m.name(), String.valueOf(m.analysis()
                 .getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class))));
         assertEquals(linksBefore, linksAfter, "the links are carried as they were");
-        // and every field they name belongs to the new generation: Base.map itself, or Base.map seen through Sub
+        // and every field they name belongs to the new generation. Sub inherits Base.map, so the links name the
+        // declaration itself (design note, decision 26); under REALFIELDKEEP=none it is a copy owned by Sub
         TypeInfo newBase = pr1.findType("a.b.Base");
         List<FieldInfo> fields = fieldsIn(newSub).stream().filter(f -> "map".equals(f.name())).toList();
         assertFalse(fields.isEmpty());
-                assertTrue(fields.stream().anyMatch(f -> f.owner() == newSub), "Base.map seen through Sub: " + fields);
         fields.forEach(f -> assertTrue(f.owner() == newSub || f.owner() == newBase,
                 () -> f + " is owned by an old generation's " + f.owner()));
         }

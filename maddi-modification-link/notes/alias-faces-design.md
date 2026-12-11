@@ -2339,3 +2339,30 @@ the gated link suite, and the corpus stage.
 The name of a representative (`$__sv_<the member it was made for>`, numbered when taken) also follows the
 order; the digests and the dumps name a group by its members (`SVCANONDIGEST`), and nothing was found that
 reads the name otherwise. Not searched for exhaustively.
+
+==== Pre-merge check of decisions 26 and 27 (12-11)
+
+Run at `8c0917f7f` on the Mac, one script: four module suites, langchain4j verdicts with the three rules against
+`REALFIELDKEEP=none EXPANDOWNER=none SAMBYUSE=none`, the full ratchets.
+
+* prepwork and link suites pass. Ratchet 2: 0 pairs off the fixpoint in all four runs. Ratchet 3: 0 statements differ
+  (10 and 9 methods abandoned). Ratchet 4 (langchain4j): 0 verdict lines in both orders; 2 statements differ in the
+  links order (`addDiscriminator`, `extractAndParseJson`), 0 in mirrors, nothing abandoned.
+* run-analysis: `TestRewireInheritedPrivateField` asserted a copy of `Base.map` owned by `Sub`. Under decision 26 `Sub`
+  inherits the field and the links name the declaration; the assertion is removed, the generation check stays.
+* analyzer: `TestAbstractMethodLoopThroughCopy.defaultMode` (#224) fails: `Chrono.withZone`, `Limit.withZone` and
+  `User.use` are modifying again. It passes with either `REALFIELDKEEP=none` or `EXPANDOWNER=none`. The closure of
+  `Limit.withZone` prints the same in both arms. What differs is the summaries at the end: in the failing arm the
+  abstract `Chrono.withZone` has `0:z*.§$→this*.§$`, and `Limit.withZone` has `0:z*.§$→this.base*.§$`; in the passing
+  arms neither has a link from `z`. Nothing in the source stores `z` in the receiver: the link is the first guess for
+  the undecided abstract method, carried by `getBase().withZone(z)` into `Limit`'s summary and from there back into
+  the abstract method's. Under `REALFIELDKEEP=none` the summary of `Limit.withZone` prints
+  `withZone.base.§m≡this.base.§m` twice, two fields of one name that are not equal. Reading, not shown: in the old
+  arms the loop was broken because those copies did not join; with one declaration they do, and the first guess
+  sustains itself. If so the defect is the pessimistic first guess of the analyzer's iteration (a fixpoint that is
+  not the least one), not the field rule.
+* 115 verdict lines differ on langchain4j, same 10,368 elements. About 35 stronger (`Filter` family to `@Immutable`
+  and `@Independent`, `EmbeddingSearchRequest`), 22 gain `hc=true`, about 55 weaker (14
+  `EmbeddingStoreRequestContext` constructor parameters, the corrections triaged before; `ListeningEmbeddingModel`;
+  `DefaultRetrievalAugmentor` and its builder; `ContentRetriever.addListener`; web search), 3 lose `hc=true`
+  (`ImageModel.edit`). The `rag` lines (about 30) and the `Filter` family are not checked one by one.
