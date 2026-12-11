@@ -30,6 +30,7 @@ import io.codelaser.maddi.cst.api.expression.TypeExpression;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.*;
 import io.codelaser.maddi.cst.api.statement.Block;
+import io.codelaser.maddi.cst.api.statement.IfElseStatement;
 import io.codelaser.maddi.cst.api.statement.LocalTypeDeclaration;
 import io.codelaser.maddi.cst.api.statement.Statement;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
@@ -46,6 +47,7 @@ import io.codelaser.maddi.modification.common.util.Culprits;
 import io.codelaser.maddi.modification.common.util.OwnStaticState;
 import io.codelaser.maddi.modification.link.LinkComputer;
 import io.codelaser.maddi.modification.link.impl.Gate;
+import io.codelaser.maddi.modification.link.impl.IdentityGuards;
 import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.LinkVariable;
@@ -907,12 +909,23 @@ public class ShadowModificationPass {
 
     private static final boolean NO_SUPER_ARGUMENTS = System.getenv("NOSUPERARGUMENTS") != null;
 
+    // #232, engine mirror (IdentityGuards): the identity guards of the if-statements whose sub-block is being walked
+    private final List<IdentityGuards.Guard> activeIdentityGuards = new ArrayList<>();
+
     private void handleBlock(MethodInfo mi, Block block) {
         for (Statement statement : block.statements()) {
             Set<Block> subBlocks = Collections.newSetFromMap(new IdentityHashMap<>());
             statement.subBlockStream().forEach(sb -> {
                 subBlocks.add(sb);
-                handleBlock(mi, sb);
+                List<IdentityGuards.Guard> guards = statement instanceof IfElseStatement ie
+                        ? IdentityGuards.of(ie, sb) : List.of();
+                activeIdentityGuards.addAll(guards);
+                try {
+                    handleBlock(mi, sb);
+                } finally {
+                    activeIdentityGuards.subList(activeIdentityGuards.size() - guards.size(),
+                            activeIdentityGuards.size()).clear();
+                }
             });
             VariableData vd = VariableDataImpl.of(statement);
             if (vd == null) continue; // synthetic, e.g. implicit super()
@@ -922,12 +935,14 @@ public class ShadowModificationPass {
                 // one: what it does to its parameters reaches the arguments. Without it, a constructor that only
                 // passed its argument on read unmodified (jetty HashSessionManager.HashedSession(request), whose
                 // superclass constructor sets an attribute on the request; TestSuperConstructorArgumentModified).
-                // The argument links are the engine's, written onto the statement (LinkComputerImpl, asCallOnThis).
+                // The argument links are the engine's, written onto the statement under their own key
+                // (LinkComputerImpl.LINKED_VARIABLES_SUPER_ARGUMENTS, asCallOnThis).
                 // Gate NOSUPERARGUMENTS.
                 currentSite = eci;
                 currentSiteMethod = mi;
                 seedBoundaryCalleeParameters(mi, eci.methodInfo());
-                handleCallSite(mi, vd, eci.methodInfo(), eci.analysis(), eci.parameterExpressions(), null, null);
+                handleCallSite(mi, vd, eci.methodInfo(), eci.analysis(),
+                        LinkComputerImpl.LINKED_VARIABLES_SUPER_ARGUMENTS, eci.parameterExpressions(), null, null);
             }
             statement.visit(e -> {
                 if (e instanceof Lambda lambda) {
@@ -1138,6 +1153,14 @@ public class ShadowModificationPass {
                 }
             }
             case DependentVariable dv -> {
+                if (dv.arrayVariable() == null && dv.arrayExpression() != null) {
+                    // #236: an element of an expression's result ('getArray(null, a)[0] = 1'), as a field of one
+                    // above (engine mirror: ExpressionVisitor's expressionScopePrimary for an array element)
+                    for (Object node : projectReceiverChain(mi, vd, dv.arrayExpression(), null)) {
+                        seedWithOrigin(node, mi, "array-element assignment " + dv.fullyQualifiedName());
+                    }
+                    return;
+                }
                 for (Object node : project(mi, vd, dv.arrayVariable(), true)) {
                     if (unwrap(node) instanceof FieldInfo fi && constructionPhaseWrite(mi, fi)) continue;
                     seedWithOrigin(node, mi, "array-element assignment " + dv.fullyQualifiedName());
@@ -1183,12 +1206,20 @@ public class ShadowModificationPass {
                                 List<Expression> argumentExpressions,
                                 ParameterizedType receiverType,
                                 Variable receiver) {
+        handleCallSite(mi, vd, callee, analysis, LinkComputerImpl.LINKED_VARIABLES_ARGUMENTS, argumentExpressions,
+                receiverType, receiver);
+    }
+
+    private void handleCallSite(MethodInfo mi, VariableData vd, MethodInfo callee, PropertyValueMap analysis,
+                                io.codelaser.maddi.cst.api.analysis.Property argumentLinks,
+                                List<Expression> argumentExpressions,
+                                ParameterizedType receiverType,
+                                Variable receiver) {
         if (callee == null || callee.parameters().isEmpty()) return;
         // engine mirror (MethodModification.functionalReceiver): the SAM of one of our own functional parameters
         boolean ownFunctionalReceiver = receiver instanceof ParameterInfo fp && fp.methodInfo() == mi
                                         && PassedFunction.sam(callee) && PassedFunction.functional(fp);
-        LinkComputer.ListOfLinks list = analysis.getOrNull(LinkComputerImpl.LINKED_VARIABLES_ARGUMENTS,
-                LinkComputerImpl.ListOfLinksImpl.class);
+        LinkComputer.ListOfLinks list = analysis.getOrNull(argumentLinks, LinkComputerImpl.ListOfLinksImpl.class);
         if (list == null) {
             callSitesWithoutArgumentLinks++;
             // P2.2b classification: a missing-link site at an ANALYZED callee is a genuine E1
@@ -1562,6 +1593,13 @@ public class ShadowModificationPass {
         List<Variable> containers = new ArrayList<>();
         Written written = start == null ? null : new Written(start.parameterizedType(), exact);
         project(mi, vd, start, false, done, out, containers, written);
+        // #232: inside 'if (x == l)', what modifies x modifies l
+        if (start != null) {
+            for (IdentityGuards.Guard guard : activeIdentityGuards) {
+                Variable partner = guard.partnerOf(start);
+                if (partner != null) project(mi, vd, partner, false, done, out, containers, written);
+            }
+        }
         // an element's container can be an element in turn: the list grows while we walk it
         for (int i = 0; i < containers.size(); i++) {
             project(mi, vd, containers.get(i), true, done, out, containers, written);

@@ -23,7 +23,6 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -66,13 +65,11 @@ public class TestModificationOfArgumentFoundByIdentity extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: an element found identical (==) to the parameter and then written leaves the parameter unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: an element found identical (==) to the parameter and then written leaves the parameter unmodified")
     @Test
     public void modificationReachability() {
         run(true);

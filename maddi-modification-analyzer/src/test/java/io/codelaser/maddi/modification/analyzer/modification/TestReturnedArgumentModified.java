@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -94,13 +93,11 @@ public class TestReturnedArgumentModified extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: the hint printed from source analysis drops that getList may return its defaultValue argument")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: the hint printed from source analysis drops that getList may return its defaultValue argument")
     @Test
     public void modificationReachability() {
         run(true);
@@ -123,7 +120,9 @@ public class TestReturnedArgumentModified extends CommonTest {
                 new DecoratorImpl(runtime, javaInspector.mainSources(), null, true),
                 javaInspector.importComputer(4, javaInspector.mainSources()));
         String getListLine = printed.lines().filter(l -> l.contains("List getList(")).findFirst().orElseThrow();
-        String hint = getListLine.contains("@Independent(dependentReturnValue = true) List defaultValue")
+        // other annotations may sit in between, as in the hand-written hint:
+        // '@Independent(dependentReturnValue = true) @NotModified List defaultValue'
+        String hint = getListLine.matches(".*@Independent\\(dependentReturnValue = true\\)( @\\w+)* List defaultValue.*")
                 ? "returned" : "not-returned";
 
         assertEquals("viaGetList=MM hint=returned", "viaGetList=" + viaGetList + " hint=" + hint,

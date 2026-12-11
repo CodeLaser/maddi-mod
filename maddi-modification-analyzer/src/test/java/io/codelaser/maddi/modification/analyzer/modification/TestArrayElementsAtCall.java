@@ -94,11 +94,13 @@ public class TestArrayElementsAtCall extends CommonTest {
 
         assertEquals("[0:other*~this.§es] --> toArrayLocal←0:other*,toArrayLocal~this.§es",
                 links(X.findUniqueMethod("toArrayLocal", 1)));
-        assertEquals("@Independent(hc=true)", independent(X.findUniqueMethod("toArrayLocal", 1)));
+        // #237: it returns its argument
+        assertEquals("@Independent(hc=true, dependentReturnValue=true)", independent(X.findUniqueMethod("toArrayLocal", 1)));
 
         assertEquals("[0:other*~this.§es] --> toArray←0:other*,toArray~this.§es",
                 links(X.findUniqueMethod("toArray", 1)));
-        assertEquals("@Independent(hc=true)", independent(X.findUniqueMethod("toArray", 1)));
+        // #237: it returns its argument
+        assertEquals("@Independent(hc=true, dependentReturnValue=true)", independent(X.findUniqueMethod("toArray", 1)));
 
         // the elements of the field's values: Guava's ImmutableMultimap.Values.copyIntoArray (NOARRAYOVERLAP)
         String nested = links(X.findUniqueMethod("copyNested", 2));

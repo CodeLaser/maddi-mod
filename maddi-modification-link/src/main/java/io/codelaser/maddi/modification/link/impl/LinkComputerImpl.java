@@ -117,6 +117,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
 
     public static final PropertyImpl LINKED_VARIABLES_ARGUMENTS = new PropertyImpl("linkedVariablesArguments",
             ListOfLinksImpl.EMPTY);
+    /*
+     The argument links of 'super(..)' / 'this(..)', on the statement (#218): read by the reachability pass only
+     (ShadowModificationPass.handleBlock). Not under LINKED_VARIABLES_ARGUMENTS: the nullability walker reads that at
+     every call site, and links it never had at an explicit constructor invocation changed its verdicts
+     (TestTolerance, #93's 'this(new Function[] { rightMapping }, ..)').
+     */
+    public static final PropertyImpl LINKED_VARIABLES_SUPER_ARGUMENTS = new PropertyImpl(
+            "linkedVariablesSuperArguments", ListOfLinksImpl.EMPTY);
 
     public record ListOfLinksImpl(List<Links> list) implements ListOfLinks {
         public static final ListOfLinks EMPTY = new ListOfLinksImpl(List.of());
@@ -324,6 +332,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         return n;
     }
 
+    // gate NOSUPERARGUMENTS (also in ShadowModificationPass): the argument links of 'super(..)' stay on the call made
+    // for the visit, as before #218
+    private static final boolean NO_SUPER_ARGUMENTS = System.getenv("NOSUPERARGUMENTS") != null;
     // MLVDUMP=<fqn substring> in the environment: print every computed summary of the matching methods (diagnostic)
     private static final String MLV_DUMP = System.getenv("MLVDUMP");
     @Override
@@ -1898,6 +1909,60 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         VariableData doBlock(Block block, VariableData previousVd, boolean topBlock) {
+            List<IdentityGuards.Guard> guards = identityGuardsOf.get(block);
+            if (guards == null) return doBlockStatements(block, previousVd, topBlock);
+            activeIdentityGuards.addAll(guards);
+            try {
+                return doBlockStatements(block, previousVd, topBlock);
+            } finally {
+                activeIdentityGuards.subList(activeIdentityGuards.size() - guards.size(),
+                        activeIdentityGuards.size()).clear();
+            }
+        }
+
+        // #232, see IdentityGuards: the guards of the sub-blocks of the if-statements being linked
+        private final Map<Block, List<IdentityGuards.Guard>> identityGuardsOf = new IdentityHashMap<>();
+        private final List<IdentityGuards.Guard> activeIdentityGuards = new ArrayList<>();
+
+        private void registerIdentityGuards(IfElseStatement ie) {
+            for (Block block : List.of(ie.block(), ie.elseBlock())) {
+                List<IdentityGuards.Guard> guards = IdentityGuards.of(ie, block);
+                if (!guards.isEmpty() && !block.isEmpty()) identityGuardsOf.put(block, guards);
+            }
+        }
+
+        private Map<Variable, Set<MethodInfo>> withIdentityPartners(Map<Variable, Set<MethodInfo>> modified) {
+            if (activeIdentityGuards.isEmpty() || modified.isEmpty()) return modified;
+            Map<Variable, Set<MethodInfo>> result = null;
+            for (Map.Entry<Variable, Set<MethodInfo>> entry : modified.entrySet()) {
+                for (IdentityGuards.Guard guard : activeIdentityGuards) {
+                    Variable partner = guard.partnerOf(entry.getKey());
+                    if (partner == null || modified.containsKey(partner)) continue;
+                    if (result == null) result = new HashMap<>(modified);
+                    result.merge(partner, entry.getValue(), (a, b) -> {
+                        Set<MethodInfo> union = new HashSet<>(a);
+                        union.addAll(b);
+                        return Set.copyOf(union);
+                    });
+                }
+            }
+            return result == null ? modified : result;
+        }
+
+        // a partner is deep-only when the side itself was: a field of it modified is a structural modification
+        private Set<Variable> deepOnlyWithIdentityPartners(Set<Variable> deepOnly) {
+            if (activeIdentityGuards.isEmpty() || deepOnly.isEmpty()) return deepOnly;
+            Set<Variable> result = new HashSet<>(deepOnly);
+            for (Variable v : deepOnly) {
+                for (IdentityGuards.Guard guard : activeIdentityGuards) {
+                    if (guard.a().equals(v)) result.add(guard.b());
+                    else if (guard.b().equals(v)) result.add(guard.a());
+                }
+            }
+            return result;
+        }
+
+        VariableData doBlockStatements(Block block, VariableData previousVd, boolean topBlock) {
             VariableData vd = previousVd;
             boolean firstStatementOfBlock = true;
             Statement previous = null;
@@ -2111,7 +2176,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     // reachability pass reads them (ShadowModificationPass.handleBlock), as a 'new' keeps its own
                     LinkComputer.ListOfLinks arguments = onThis.analysis().getOrNull(LINKED_VARIABLES_ARGUMENTS,
                             ListOfLinksImpl.class);
-                    if (arguments != null) ExpressionVisitor.writeArgumentLinks(eci.analysis(), arguments);
+                    if (arguments != null && !NO_SUPER_ARGUMENTS) {
+                        ExpressionVisitor.writeArgumentLinks(eci.analysis(), LINKED_VARIABLES_SUPER_ARGUMENTS,
+                                arguments);
+                    }
                 }
             }
             if (forEachLv != null) {
@@ -2277,7 +2345,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             WriteLinksAndModification.WriteResult wr = writeLinksAndModification.go(statement, lastStatement, vd,
                     previouslyModified, previouslyStructurallyModified,
-                    r == null ? Map.of() : r.modified(), r == null ? Set.of() : r.deepOnlyModified(),
+                    r == null ? Map.of() : IdentityGuards.DISABLED ? r.modified() : withIdentityPartners(r.modified()),
+                    r == null ? Set.of() : IdentityGuards.DISABLED ? r.deepOnlyModified()
+                            : deepOnlyWithIdentityPartners(r.deepOnlyModified()),
                     r == null ? Set.of() : r.slotOnly());
             copyEvalIntoVariableData(wr.newLinks(), vd);
             wr.causes().forEach((v, c) -> causesByVariable.computeIfAbsent(v, _ -> new HashSet<>()).addAll(c));
@@ -2522,6 +2592,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         private void handleSubBlocks(Statement statement, VariableData vd) {
+            if (!IdentityGuards.DISABLED && statement instanceof IfElseStatement ie) registerIdentityGuards(ie);
             List<Block> blocks = subBlocksForLinking(statement).filter(block -> !block.isEmpty()).toList();
             List<VariableData> vds = new ArrayList<>();
             Set<LocalVariable> varied = !NO_LOOP_VARIED && statement instanceof LoopStatement ? variedIn(blocks) : Set.of();

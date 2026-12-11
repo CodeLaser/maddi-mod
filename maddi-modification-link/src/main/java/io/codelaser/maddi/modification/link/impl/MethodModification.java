@@ -127,7 +127,24 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     }
 
     public Modified go(Variable objectPrimary, List<Result> params, MethodLinkedVariables methodLinkedVariables) {
-        return go(objectPrimary, params, methodLinkedVariables, pi -> true);
+        return go(objectPrimary, params, methodLinkedVariables,
+                !NO_CONSTRUCTOR_BODY_ONLY && mc.methodInfo().isConstructor()
+                        ? bodyModifies(methodLinkedVariables) : pi -> true);
+    }
+
+    /*
+     A constructor called, by 'new' or by 'super(..)' / 'this(..)', modifies an argument only where its body modifies
+     the parameter: one in its summary's modified set. Its verdict also counts what later methods do through a field
+     the parameter is stored in, and the links of the object carry that already. Applied at 'super(base)' with
+     'Assembled(Chrono base) { this.base = base; }', base @Modified through a field modified elsewhere, the verdict put
+     base into the modified set of Limit's constructor, and 'new Limit(getBase().withZone(z), low)' then modified
+     Limit.withZone's own object (TestAbstractMethodLoopThroughCopy, #218). Gate NOCONSTRUCTORBODYONLY: the verdict, as
+     before, at 'super(..)'.
+     */
+    private static final boolean NO_CONSTRUCTOR_BODY_ONLY = System.getenv("NOCONSTRUCTORBODYONLY") != null;
+
+    static java.util.function.Predicate<ParameterInfo> bodyModifies(MethodLinkedVariables summary) {
+        return pi -> summary.modified().stream().anyMatch(v -> Util.primary(v) == pi);
     }
 
     /**
