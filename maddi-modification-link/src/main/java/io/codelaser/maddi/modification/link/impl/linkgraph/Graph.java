@@ -1724,6 +1724,24 @@ public class Graph {
     }
 
 
+    /*
+     CodeLaser/maddi-mod#228: the engine's edges are a view, and the vertices are removed before their edges are added
+     again under the representative. An edge between two of the removed vertices was gone from the view by then: the
+     owner and its own face ('$__c0 ≻ $__c0.§es') came back as a representative without its face's spine, and
+     'es.§es ⊇ $__sv.§es' reached nothing the representative is an element of ('byKey.put(k, new ArrayList<>(es))'
+     with object creations tracked: the parameter independent of the map). A copy, taken before the removal.
+     Gate NOREKEYCOPY: the view.
+     */
+    private static final boolean NO_REKEY_COPY = Gate.isSet("NOREKEYCOPY");
+
+    private Iterable<Map.Entry<Variable, LinkNature>> edgesNow(Variable v) {
+        Iterable<Map.Entry<Variable, LinkNature>> view = engine.edges(v);
+        if (NO_REKEY_COPY) return view;
+        List<Map.Entry<Variable, LinkNature>> copy = new ArrayList<>();
+        for (Map.Entry<Variable, LinkNature> e : view) copy.add(Map.entry(e.getKey(), e.getValue()));
+        return copy;
+    }
+
     private void transformToSharedVariable(Variable variable,
                                            Set<Variable> variablesInGraph,
                                            SharedVariable sharedVariable,
@@ -1734,7 +1752,7 @@ public class Graph {
         var forwardLinksList = variablesInGraph
                 .stream()
                 .sorted(Comparator.comparing(Variable::fullyQualifiedName).thenComparing(CanonicalVirtuals.TIE_BREAK))
-                .map(v -> new AbstractMap.SimpleEntry<>(v, engine.edges(v)))
+                .map(v -> new AbstractMap.SimpleEntry<>(v, edgesNow(v)))
                 .toList();
         if (io.codelaser.maddi.modification.link.impl.LinkNatureImpl.COMBO_LABELS) {
             // a rename of the vertices, see IncrementalFixpointEngine.renameVertices

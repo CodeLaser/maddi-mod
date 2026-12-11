@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -75,7 +74,6 @@ public class TestCopiedListElementsShared extends CommonTest {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, modification reachability: a copy of a list argument put into a map field (byKey.put(k, new ArrayList<>(es))) leaves the parameter independent of the receiver")
     @Test
     public void modificationReachability() {
         run(true);
