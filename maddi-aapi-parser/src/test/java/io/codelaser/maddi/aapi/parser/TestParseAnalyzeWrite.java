@@ -112,6 +112,8 @@ public class TestParseAnalyzeWrite extends CommonTest {
         long sideLoadedUnits = types.stream().filter(t -> t.packageName().endsWith(".libs.eclipsecollections")
                                                         || t.packageName().endsWith(".libs.guava")
                                                         || t.packageName().endsWith(".libs.kotlinx")
+                                                        // libs/jetty (in libs.jar), compiled through a factory of its own
+                                                        || t.packageName().endsWith(".libs.jetty")
                                                         // libs/jodatime (in libs.jar), compiled through a factory of its own
                                                         || t.packageName().endsWith(".libs.jodatime")
                                                         // #56: their signatures name the library's own types too
