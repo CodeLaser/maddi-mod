@@ -852,7 +852,12 @@ normal methods: does a modification to the return value imply any modification i
      */
     private static Independent withReturned(ParameterInfo pi, MethodLinkedVariables mlv, Independent independent) {
         if (independent == null || NO_SOURCE_RETURNED_PARAMETER || mlv.ofReturnValue() == null
-            || !pi.methodInfo().hasReturnValue() || independent.linkToParametersReturnValue().containsKey(-1)) {
+            || !pi.methodInfo().hasReturnValue() || independent.linkToParametersReturnValue().containsKey(-1)
+            // a DEPENDENT value whose only entry is the return value reads, as a hint does, "dependent ONLY on the
+            // return value" (ShallowMethodLinkComputer: no link into this). A parameter dependent on the fields as
+            // well keeps its plain DEPENDENT: an abstract filler whose overrides add the receiver's parts to the
+            // returned list lost 'l.§m ≡ this.§m' (TestAbstractFillerIndependence)
+            || independent.isDependent()) {
             return independent;
         }
         boolean returned = false;
