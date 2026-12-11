@@ -2366,3 +2366,22 @@ Run at `8c0917f7f` on the Mac, one script: four module suites, langchain4j verdi
   `EmbeddingStoreRequestContext` constructor parameters, the corrections triaged before; `ListeningEmbeddingModel`;
   `DefaultRetrievalAugmentor` and its builder; `ContentRetriever.addListener`; web search), 3 lose `hc=true`
   (`ImageModel.edit`). The `rag` lines (about 30) and the `Filter` family are not checked one by one.
+
+The #224 test, traced (12-11). In the first iteration the parameter `z` of `Limit.withZone` has
+`0:z≈this.lower, 0:z.§$→this.base.§$` in the old arms and is decided `@Independent`; under the defaults it has
+`0:z.§m≡this.base.§m` as well and is decided `@Dependent`. That link is the abstract method's shallow summary
+(`z.§m≡this.§m`, its parameter not decided yet, so dependent) on the receiver `getBase()`; the old arms lost it. The
+fold over the implementations then writes the abstract parameter `@Dependent`, which is what `Limit` read: the
+default confirms itself, and independence is only ever raised. So the reading above holds for independence. Fixed
+in the fold, where the same loop was broken before for a parameter that only occurs as the argument of a call into
+the union (`AbstractMethodAnalyzerImpl.handsOnWithinFamily`): now also as the argument of a method that cannot be
+overridden and itself only hands it on (`m.setZone(z)`), and in a comparison with `==` or `!=`. Gate
+`NOPARAMFAMILYDEEP`. As the rule it extends, it does not look at what the union returns.
+
+The `rag` and web-search lines of the 115 (about 30, weaker) are corrections. Their root is constructors of the
+form `this.f = ensureNotNull(p, "p")` or `getOrDefault(p, ...)` where a method of the type modifies `f`
+(`WebSearchTool`, `ListeningContentRetriever`, `WebSearchContentRetriever`, `DefaultRetrievalAugmentor`): the old
+arm had the parameter `@Independent` and unmodified, losing the link through the pass-through method; now it is
+`@Dependent` and modified, and the builders' `build()` and `ContentRetriever.addListener`, which pass an object to
+such a parameter, follow. Which of the three rules restores the link is not determined. The `Filter` family is
+still not checked.
