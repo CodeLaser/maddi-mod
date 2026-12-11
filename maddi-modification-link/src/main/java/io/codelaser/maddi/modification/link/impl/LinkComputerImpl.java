@@ -2301,10 +2301,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                    // 'C': a method was abandoned (work ceiling, ...) since this link computer began;
                                    // such a statement is reported, not compared (section 30, decision 12)
                                    + "\t" + (DegradedAnalysisException.THROWN.get() > degradedAtStart ? "C" : "-"));
-                // CLOSUREDIGEST=<part of a method's name>: the pairs themselves too, and the raw edges
-                String part = Gate.get("CLOSUREDIGEST");
-                if (part.length() > 1 && methodInfo.fullyQualifiedName().contains(part)) {
+                // CLOSUREDIGEST=<part of a method's name>[;<part>...]: the pairs themselves too, and the raw edges,
+                // after a line that names the method
+                String parts = Gate.get("CLOSUREDIGEST");
+                String fqn = methodInfo.fullyQualifiedName();
+                if (parts.length() > 1 && java.util.Arrays.stream(parts.split(";")).anyMatch(fqn::contains)) {
                     StringBuilder sb = new StringBuilder();
+                    sb.append("CLOSUREMETHOD\t").append(statementIndex).append("\t").append(fqn).append('\n');
                     for (String line : SV_CANON_DIGEST
                             ? linkGraph.graph().engine().closureLines(linkGraph.graph().canonicalGroupNames())
                             : linkGraph.graph().engine().closureLines()) {
