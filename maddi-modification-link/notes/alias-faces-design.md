@@ -2190,3 +2190,45 @@ subclass has is hidden" (11-19) becomes a comparison of the declaring type with 
 vertices no longer depend on a group's representative (Lean step 3); no copies. Against, or not known:
 something relies on the copies being apart (12 tests, 30 lines towards modified, methods at the work ceiling);
 two rules, one for real and one for virtual fields; the larger change.
+
+**Triage of the blunt form (`REALFIELDKEEP`), 12-11: the cost is real in one case and it names the case.**
+
+The 30 verdict lines on langchain4j, three families:
+
+| family | lines | reading |
+|---|---|---|
+| the constructors of the subclasses of `EmbeddingStoreRequestContext` (`Add`, `AddAll`, `Search`, `Remove...`), parameter `attributes` | 9 | corrections. At base the superclass's constructor has `attributes` modified and the field modified, and every subclass constructor that hands the same map to `super(...)` has it unmodified: the field inherited, read through the subclass, was another object |
+| `EmbeddingModel`, `ListeningEmbeddingModel` | 5 | the 5 of `EXPANDOWNER`; corrections by the source (the field holds a constructor argument; the segment goes to listeners and to an abstract method) |
+| `toMap` and what hangs on it (`JsonSchemaElementJsonUtils`, `ToolSpecification`, two schema fields, a test method) | 16 | `toMap` is abandoned at the work ceiling in these runs; see below for why |
+
+The 12 tests (assertion messages read from the reports):
+
+| test | what fails | kind |
+|---|---|---|
+| `TestSchemaMapRoundTripBench` | name check: `arr.items.description` is seven objects, the `description` of `AnyOf`, `Arr`, `Bool`, `En`, `Int`, `Num`, ..., all under one scope of declared type `Elem` | **the real cost** |
+| `TestAdapterChainGrowth` | name check: `$__sv_return wrapList.delegate` is two objects | the same |
+| `TestStaticValuesRecord` "interface in between" | `method←Λ$_fi1*` is lost | a reader of the owner, not adapted |
+| `TestModificationFunctional` (3), `TestModificationLoopTransform` | a verdict expected true is false (the `LoopData` interface over `LoopDataImpl`) | the same, presumably; not traced |
+| `TestNullGraph` "a field lifted onto a supertype" | the nullability graph follows the lifted field | a reader of the owner |
+| `TestLinkConstructorInMethodCall` | `Exit.exception#LoopData.exit` is now `ExceptionThrown.exception#LoopDataImpl.exit` | the expectation follows the decision |
+| `TestCanonicalVirtuals` "one hiding the other" | expects the re-owned copy | the expectation follows the decision |
+| `TestMapManual` | the order of two links in a print | cosmetic |
+| `TestCastReceiver` | not read | open |
+
+So the re-owning does two different things, and only one of them is wrong:
+
+- **Downwards, onto a type that inherits the field** (`attributes` of the superclass read through `Add`): the
+  copy splits one field into two. Nothing was found that needs it, and it hides modifications (the 9 lines).
+- **Upwards, onto a type that does not have the field** (`description` read through the interface `Elem`, each
+  implementation declaring its own): the copy is the one field of the interface, standing for all of them.
+  Without it a scope of the interface's type carries as many fields of one name as there are implementations:
+  the name is no longer unique, and the work grows with the number of implementations (`toMap` at the
+  ceiling, and with it the 16 lines). This is the engine's stand-in for a field that an abstract accessor
+  promises, and it is a declaration of its own: one object per supertype, name and type.
+
+A refinement of decision 25 to put to Bart: a real field is its declaration wherever the scope's declared
+type has it (declares or inherits it); read through a type that does not have it, it is the one field of that
+type, which is what the copy is today, keyed per declaration; whether it should be keyed per name and type (so
+that seven implementations give one object and not seven copies under one name) is the open part. Experiment
+`REALFIELDKEEP=inherited` (off): the declaration is kept exactly where the new owner inherits it. Measured
+next, alone and with `EXPANDOWNER=real`.
