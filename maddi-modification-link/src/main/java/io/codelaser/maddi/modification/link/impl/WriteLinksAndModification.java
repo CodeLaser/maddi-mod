@@ -664,6 +664,14 @@ class WriteLinksAndModification {
         // two: a library method whose hints say dependentReturnValue may return its argument itself
         // ('toArray.§mT ≡ 0:t.§mT', Collection.toArray(T[]): the content comes from the receiver, so no other link
         // reaches 'a'), and the face is all the summary has to say so (CodeLaser/maddi#211).
+        // WRITETRACE=<end of the variable's name> (diagnostic): what the write-out of that variable starts from
+        if (WRITE_TRACE != null && variable.toString().endsWith(WRITE_TRACE)) {
+            System.out.println("WRITETRACE " + statement.source().index() + " " + variable + " followed="
+                               + builder2.linkSet() + " builder=" + builder.linkSet() + " faces="
+                               + followGraph.graph().virtualModificationEdgeStream(variable)
+                                       .map(l -> l + (builder.containsPrimaryOf(l.to()) ? "" : "(no primary)"))
+                                       .toList());
+        }
         followGraph.graph().virtualModificationEdgeStream(variable)
                 .filter(link -> builder.containsPrimaryOf(link.to())
                                 || !link.linkNature().pass().isEmpty()
@@ -907,6 +915,7 @@ class WriteLinksAndModification {
     }
 
     private static final String RV_TRACE = Gate.get("RVTRACE");
+    private static final String WRITE_TRACE = Gate.get("WRITETRACE");
 
     private static boolean rvTrace(ReturnVariable rv) {
         return RV_TRACE != null && ("1".equals(RV_TRACE) || rv.methodInfo().fullyQualifiedName().contains(RV_TRACE));
