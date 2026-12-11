@@ -762,7 +762,13 @@ public final class CanonicalVirtuals {
             if (declaration.owner() == newOwner) return declaration;
             // experiment REALFIELDKEEP (off; notes section 38): a real field is its declaration whatever scope
             // it is read through, so that the object does not follow the representative of a group
-            if (REAL_FIELD_KEEP) return declaration;
+            // REALFIELDKEEP=inherited (decision 25, after the triage): only where the new owner has the field, by
+            // inheriting it. Read through a type that does not have it (an interface whose implementations each
+            // declare one) it stays the one field of that type, as before.
+            if (REAL_FIELD_KEEP != null && (!"inherited".equals(REAL_FIELD_KEEP)
+                                            || newOwner.superTypesExcludingJavaLangObject().contains(declaration.owner()))) {
+                return declaration;
+            }
             r = t.get(new ReownedKey(new Id(declaration), new Id(newOwner)), () -> {
                 FieldInfo copy = declaration.withOwner(newOwner);
                 t.declarations.put(new Id(copy), declaration);
@@ -773,7 +779,7 @@ public final class CanonicalVirtuals {
         return r;
     }
 
-    private static final boolean REAL_FIELD_KEEP = System.getenv("REALFIELDKEEP") != null;
+    private static final String REAL_FIELD_KEEP = System.getenv("REALFIELDKEEP");
 
     private static FieldInfo field(Table t, char kind, TypeInfo owner, String name, ParameterizedType type,
                                    Object source, Supplier<FieldInfo> make) {
