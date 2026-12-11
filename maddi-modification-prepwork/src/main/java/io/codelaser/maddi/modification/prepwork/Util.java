@@ -44,6 +44,7 @@ import io.codelaser.maddi.cst.api.statement.Block;
 import io.codelaser.maddi.cst.api.statement.ThrowStatement;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.*;
+import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
@@ -367,6 +368,18 @@ public class Util {
         return false;
     }
 
+    /*
+     The callees a modifying method's modifications come from: every modification its statements make directly has
+     a calling method as its cause. Empty when one has none (an assignment, a write of its own static state) or the
+     method does not modify. AbstractMethodAnalyzerImpl leaves an implementation out of an abstract method's union
+     when all its modification comes from calls into that union (a decorator, 'return base.get()'): its verdict is
+     the union's own, and folded in, the union's first pessimistic value confirmed itself
+     (TestAbstractMethodLoopThroughCopy, from joda-time). Gate NOUNIONCAUSES: not written.
+     */
+    public static final boolean NO_UNION_CAUSES = System.getenv("NOUNIONCAUSES") != null;
+    public static final Property MODIFICATION_CAUSES = new PropertyImpl("modificationCauses",
+            ValueImpl.SetOfMethodInfoImpl.EMPTY);
+
     public static final boolean NO_ELEMENTS_MAY_HOLD = System.getenv("NOELEMENTSMAYHOLD") != null;
 
     private static boolean argumentMayBe(ParameterizedType holder, ParameterizedType element, int depth) {
@@ -639,12 +652,17 @@ public class Util {
      CodeLaser/maddi-mod#62: an overlap ('tags ∩ this.map.§$$s[-2]') says 'may be one of the elements' only when the variable has the element type: the element field is an
      array of it ('Set<String>[]' for 'tags'). A whole array filled from a list's elements overlaps them too
      ('a ∩ 0:in.§$s', TestLoopFilledArray), without being one.
+     The variable's type need not be the element type itself: a cast element ('Sep s = (Sep) pairs.get(0)' from a
+     List<Object>) or an upcast one may be the same object. With an exact match only, 's = s.finish(x)' dropped the
+     modification of pairs once the reassignment left the overlap as the only link (TestCastElementReassigned,
+     from joda-time's PeriodFormatterBuilder.toFormatter).
      */
     public static boolean isElementTypeOf(ParameterizedType variable, ParameterizedType elementField) {
         if (variable == null || elementField == null || elementField.arrays() == 0) return false;
         if (variable.arrays() != elementField.arrays() - 1) return false;
         return variable.typeInfo() == null || elementField.typeInfo() == null
-               || variable.typeInfo().equals(elementField.typeInfo());
+               || variable.typeInfo().equals(elementField.typeInfo())
+               || mayBeSameObject(variable, elementField);
     }
 
     public static boolean isVirtualModification(Variable variable) {
@@ -840,6 +858,26 @@ public class Util {
         return Stream.of(variable);
     }
 
+    /*
+     The variable and those of its scopes a modification of it reaches, outermost first: not a disclaimed
+     (@IgnoreModifications) field, and not the scopes holding one, since the disclaimer covers the object the field
+     holds, which is all a modification below it touches. Writing an element of a disclaimed array cache
+     ('cache[i] = info') or adding to a disclaimed list marked the field's owner, 'this', modified, where assigning
+     the field itself did not (TestIgnoreModificationsArrayField, from joda-time's BasicChronology.iYearInfoCache).
+     Gate NODISCLAIMEDSCOPES=1 drops only the disclaimed variables themselves, as before.
+     */
+    public static final boolean NO_DISCLAIMED_SCOPES = System.getenv("NODISCLAIMEDSCOPES") != null;
+
+    public static Stream<Variable> modifiedVariableAndScopes(Variable variable) {
+        List<Variable> chain = variableAndScopes(variable).toList();
+        if (NO_DISCLAIMED_SCOPES) return chain.stream().filter(x -> !x.isIgnoreModifications());
+        int lastDisclaimed = -1;
+        for (int i = 0; i < chain.size(); i++) {
+            if (chain.get(i).isIgnoreModifications()) lastDisclaimed = i;
+        }
+        return chain.subList(lastDisclaimed + 1, chain.size()).stream();
+    }
+
     public static String simpleName(Variable variable) {
         return simpleName(variable, Set.of());
     }
@@ -957,9 +995,29 @@ public class Util {
      * {@code first(Sequence)} linked to nothing (CodeLaser/maddi#78). {@link #needsVirtual} still uses the shape (see its note).
      */
     public static boolean isFunctionType(ParameterizedType pt) {
-        if (!pt.isFunctionalInterface()) return false;
+        if (!functionalAt("type", pt)) return false;
         MethodInfo sam = pt.typeInfo().singleAbstractMethod();
         return sam == null || !("iterator".equals(sam.name()) && sam.parameters().isEmpty());
+    }
+
+    /*
+     Experiment SAMBYUSE (off; notes section 38, CodeLaser/maddi-mod#225): a type with one abstract method is a
+     function only where it is declared one (FunctionTypes.isLibraryFunctionType: a standard functional interface,
+     one annotated @FunctionalInterface, one extending a standard one). The value is a list of the places where
+     that holds, or 'all'; '1' is the call's return value alone ('leaf', which also accepts an argument that is a
+     lambda or a method reference). Places: leaf, type, virtual, var, passed, consumer, receiver, shallow, print.
+     */
+    private static final Set<String> SAM_BY_USE = System.getenv("SAMBYUSE") == null ? Set.of()
+            : Set.of(System.getenv("SAMBYUSE").replace("1", "leaf").split(","));
+
+    public static boolean samByUse(String place) {
+        return SAM_BY_USE.contains(place) || SAM_BY_USE.contains("all");
+    }
+
+    /** The structural test "one abstract method", or under SAMBYUSE at this place, "declared a function". */
+    public static boolean functionalAt(String place, ParameterizedType pt) {
+        if (!pt.isFunctionalInterface()) return false;
+        return !samByUse(place) || io.codelaser.maddi.modification.common.FunctionTypes.isLibraryFunctionType(pt);
     }
 
     public static boolean needsVirtual(ParameterizedType pt) {
@@ -969,7 +1027,7 @@ public class Util {
         // load-bearing: functional-interface values are handled via the SAM/lambda linking path, not via
         // virtual-field hidden content, and aligning this to compute() breaks TestModificationFunctional
         // (modification propagation through custom functional interfaces such as ThrowingFunction).
-        if (pt.isFunctionalInterface()) return false;
+        if (functionalAt("virtual", pt)) return false;
         TypeInfo best = pt.bestTypeInfo();
         return best != null && (best.isAbstract() || best.compilationUnit().externalLibrary());
     }

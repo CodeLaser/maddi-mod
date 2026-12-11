@@ -343,11 +343,16 @@ public record ExpressionVisitor(Runtime runtime,
     private Result instanceOf(VariableData variableData, Stage stage, InstanceOf instanceOf) {
         if (instanceOf.patternVariable() != null) {
             Result r = visit(instanceOf.expression(), variableData, stage);
-            if (r.getEvaluated() instanceof VariableExpression ve) {
+            // the tested object: a variable, or what an expression evaluates to, as an assignment links it.
+            // 'pairs.get(0) instanceof Sep s' left s linked to nothing, so 's.set(x)' did not reach pairs, where
+            // 'Sep s = (Sep) pairs.get(0)' did (TestPatternVariableModification, from joda-time)
+            Variable tested = r.getEvaluated() instanceof VariableExpression ve ? ve.variable()
+                    : r.links() != null ? r.links().primary() : null;
+            if (tested != null) {
                 if (instanceOf.testType().typeInfo() != null) {
-                    r.addCast(ve.variable(), instanceOf.testType().typeInfo());
+                    r.addCast(tested, instanceOf.testType().typeInfo());
                 }
-                Links.Builder linksBuilder = new LinksImpl.Builder(ve.variable());
+                Links.Builder linksBuilder = new LinksImpl.Builder(tested);
                 // a instanceof B b -> a ≡ b
                 if (instanceOf.patternVariable().localVariable() != null) {
                     LocalVariable lv = instanceOf.patternVariable().localVariable();
@@ -356,7 +361,7 @@ public record ExpressionVisitor(Runtime runtime,
                         ((LinksImpl.Builder) linksBuilder).add(LinkNatureImpl.IS_ASSIGNED_TO, lv, true);
                         // 'o instanceof Set set' where o is itself a bound deconstruction component: the cast
                         // alias is the same object, hence a component of o's containers too
-                        sourceMethodComputer.followGraph.graph().markPatternBindingAlias(ve.variable(), lv);
+                        sourceMethodComputer.followGraph.graph().markPatternBindingAlias(tested, lv);
                         return r.moveLinksToExtra().with(linksBuilder.build()).moveLinksToExtra();
                     }
                 } else if (instanceOf.patternVariable().recordType() != null) {
@@ -671,8 +676,12 @@ public record ExpressionVisitor(Runtime runtime,
         }
         VariableExpression newVE;
         Variable expressionScopePrimary = null;
+        Result scopeResult = EMPTY;
         if (v instanceof FieldReference fr) {
             Result r = visit(fr.scope(), variableData, stage);
+            // what the scope did travels on (its links are handled below): 'return lookup(y).year' lost lookup's
+            // modification of this, and the method read non-modifying (TestModifyingCallFieldAccess)
+            scopeResult = r.withoutLinks();
             extra = extra.merge(r.extra());
             if (fr.scopeVariable() == null && r.links() != null && r.links().primary() != null) {
                 // the scope is an expression ('requireNonNull(tail).next', 'self().next'): keep what it evaluates
@@ -701,13 +710,14 @@ public record ExpressionVisitor(Runtime runtime,
         }
 
         Links.Builder builder = new LinksImpl.Builder(newVE.variable());
-        if (newVE.variable().parameterizedType().isFunctionalInterface()
+        if (Util.functionalAt("var", newVE.variable().parameterizedType())
             && variableData != null && variableData.isKnown(newVE.variable().fullyQualifiedName())) {
             VariableInfo vi = variableData.variableInfo(newVE.variable(), stage);
             Links links = Objects.requireNonNullElse(vi.linkedVariables(), LinksImpl.EMPTY);
             links.forEach(l -> builder.add(l.from(), l.linkNature(), l.to()));
         }
-        return new Result(builder.build(), extra).setEvaluated(newVE).setExpressionScopePrimary(expressionScopePrimary);
+        return new Result(builder.build(), extra).merge(scopeResult).setEvaluated(newVE)
+                .setExpressionScopePrimary(expressionScopePrimary);
     }
 
     private Result assignment(VariableData variableData, Stage stage, Assignment a) {
@@ -736,7 +746,11 @@ public record ExpressionVisitor(Runtime runtime,
         Set<Variable> scopeVariables = a.variableTarget() instanceof FieldReference fr
                                        && LazyCacheField.isMemoSlot(fr.fieldInfo())
                 ? Set.of()
-                : Util.scopeVariables(a.variableTarget());
+                // and an element of one ('cache[i] = info', the array disclaimed): not the field's owner either
+                : Util.NO_DISCLAIMED_SCOPES ? Util.scopeVariables(a.variableTarget())
+                : Util.modifiedVariableAndScopes(a.variableTarget())
+                        .filter(v -> v != a.variableTarget())
+                        .collect(Collectors.toUnmodifiableSet());
         // a field of an expression's result ('requireNonNull(tail).next = node'): no scope VARIABLE, but the
         // expression's result is modified, and through its links whatever it stands for (guava LinkedListMultimap)
         if (rTarget.expressionScopePrimary() != null && scopeVariables.isEmpty()

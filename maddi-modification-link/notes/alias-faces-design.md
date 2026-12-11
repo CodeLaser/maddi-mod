@@ -1646,3 +1646,229 @@ pass; with the new labels the link suite has the same 91 expectations differing 
 ratchets hold (no statement of 15,546 and 15,557 differing between edge orders without the collapse);
 langchain4j with the new labels, 110 s and no method at the ceiling against 190 s and `toMap` at it, 29 verdict
 lines of 10,368, the same as read above.
+
+**langchain4j in the three edge orders, nothing cut off** (new labels, commit `e20d69259`). All four runs end
+(138 to 170 s; the run with the links reversed did not end in 25 minutes before), no method at the ceiling in
+any, and no verdict line of 10,368 differs between any two of them.
+
+| against one run in the usual order | statements with a closure it never has | methods |
+|---|---|---|
+| a second run in the usual order | 22 | 4 |
+| mirrors reversed | 23 | 5 |
+| links reversed | 39 (198 before, 155 with decision 22) | 9 (73, 63) |
+
+The mirrors are at the level of two runs in one order. With the links reversed five methods are over it:
+`DefaultChatRequestParameters.Builder.overrideWith` (12 statements) and its test twin,
+`ExceptionMapper.DefaultExceptionMapper.mapException`, `JsonParsingUtils.extractAndParseJson`, and the guardrail
+executors, which also differ with the mirrors reversed and may be among the four of the second usual run (not
+listed). That two runs in one order differ at all is its own question: 4 methods, no verdict.
+
+**The last clear case with the links reversed, and what two runs differ by.**
+`DefaultChatRequestParameters.Builder.overrideWith` (setters called with `getOrDefault(parameters.x(), x)`):
+the closures are the same in both orders, the number of vertices is not. `this.name ← this.name` added a vertex
+"as a safety measure", under the variable's own name; when the variable was in a group already, the vertex
+stayed beside the group to the end of the method, and in the other order it was there first and went into the
+group. A variable twice in one graph, as a member and as a vertex without edges. Under the name the variable is
+written as, the vertex is left behind in the other order instead (a field of a group that joins a group of its
+own). So `x ← x` adds no vertex (gate `SELFVERTEX` to go back).
+
+langchain4j again (commit `67b06f639`), all four runs complete, no verdict line differing:
+
+| against one run in the usual order | statements with a closure it never has | methods |
+|---|---|---|
+| a second run in the usual order | 31 | 9 |
+| mirrors reversed | 24 | 9 |
+| links reversed | 27 | 11 |
+
+The nine of the second usual run are the guardrail executors and their tests
+(`InputGuardrailExecutor.execute`, `OutputGuardrailExecutor.execute`, `InputGuardrailExecutorTests`) and
+`DefaultRetrievalAugmentor.augment`; the same ones make up the other two rows. Beyond them, with the links
+reversed: `ExceptionMapper.DefaultExceptionMapper.mapException` (2 statements) and
+`JsonParsingUtils.extractAndParseJson` (1). So on this corpus the order of the edges is down to two or three
+methods, under what two runs in one order differ by, and that is the next thing to explain.
+
+The reviewer's witness point (`WITNESSCHECK`): no direct witness without a raw edge where a return is replaced,
+over the link suite with both sets of labels and the analyzer suite.
+
+**What two runs in one order differ by: the threads.** Three runs of one order link the methods in another
+order from the first method on, neighbours exchanged: the analyzer runs a wave of 256 elements or more on up to
+eight threads (`SingleIterationAnalyzerImpl`, `MINPARALLEL`), and a method is visited before or after the summary
+of a callee is there. Within `InputGuardrailExecutor.execute` the set of closures per statement is the same in
+two runs that differ; the number of visits and their sequence are not. No verdict differs.
+
+On one thread (`MINPARALLEL=999999999`, commit `0859e4018`; 232 to 249 s a run where the parallel runs take
+130 to 170):
+
+| against one run in the usual order | statements that differ | methods |
+|---|---|---|
+| a second run in the usual order | 0 of 12,444 | 0 |
+| mirrors reversed | 1 | 1 |
+| links reversed | 4 | 3 |
+
+No verdict line differs in any. The methods: `ExceptionMapper.DefaultExceptionMapper.mapException` (2),
+`JsonParsingUtils.extractAndParseJson` (1), `JsonSchemaElementUtils.jsonObjectOrReferenceSchemaFrom` (1, the
+one of the mirrors too). One method is abandoned in every run (not read which).
+
+So a corpus can be a ratchet for the order of the edges, on one thread: two runs of one order are the same,
+statement for statement.
+
+**The three methods that remain, traced (one thread, both orders).** The method abandoned in every run is
+`JsonSchemaElementJsonUtils.fromMap`: the work ceiling in its second round, the first round stands (so "no
+method at the ceiling" above holds for first rounds only).
+
+`mapException` differs through the summary of its callee alone, `mapHttpStatusCode`, a row of
+`if (..) return new XException(cause);`. The statements' canonical closures are the same in both orders; the
+groups are not, and they are wrong in both. A return variable is exempt from leaving its group when it is
+assigned again (`Graph.mergeEdgeBi`: "a second 'return' statement is a merge over paths"), so at each return
+it forms a group with the created object, and the values the earlier returns carried join it:
+
+    mapHttpStatusCode <- oc:59-24: group $__sv_oc:59-24 [oc:59-24, return mapHttpStatusCode]
+    mapHttpStatusCode <- oc:56-24: group $__sv_oc:59-24 [oc:56-24, oc:59-24, return mapHttpStatusCode]
+    ..
+    mapHttpStatusCode <- oc:68-24: group $__sv_oc:71-24 [oc:56-24, oc:59-24, oc:62-24, oc:65-24, oc:68-24, oc:71-24, return ..]
+
+A group says its members are one object: six created exceptions are one. It links too much, it loses nothing;
+it is a defect of unicity. The summary read from it has `← oc:56-24` for one object, `∩` for the others, and
+in the usual order nothing for the last (`oc:71-24`), which is what the caller's statement shows.
+`extractAndParseJson` and `jsonObjectOrReferenceSchemaFrom` have another partition into groups as well (in the
+first, groups of the return variable); not traced to a cause. A copy of `mapException` in the link suite does
+not show the difference (it takes the JDK's summary of an exception's cause).
+
+Experiment `RVPLAIN` (off): a return variable joins no group, every value is a plain edge. Not to adopt as it is:
+
+| | without | `RVPLAIN` |
+|---|---|---|
+| link suite, new labels: expectations that differ | 90 | 116 (28 more, 2 fewer), none off the fixpoint |
+| langchain4j, one thread: statements that differ, links / mirrors reversed | 4 in 3 / 1 in 1 | 1 in 1 (`StreamingToSynchronousChatExecutor.execute`) / 0 |
+| langchain4j: verdict lines against without | | 24 |
+| langchain4j: at the ceiling | `fromMap`, second round | `polymorphicSchemaFrom`, first round |
+
+It loses links: the group is what gives the return variable the fields of what it returns.
+`TestSummaryObjectCreationFaces`: `fillAfter.keys←oc:15-31, fillAfter.keys.§es~0:keys.§es` are gone, the
+summary is `[-] --> fillAfter←oc:15-20`; on langchain4j `toBuilder()` of five types and `withText` of two go
+from `@Dependent` to `@Independent`. A plain edge `rv ← x` brings no `rv.f ← x.f`. So the return variable out
+of the groups needs its fields linked to those of each value (as an assignment's mirrors do), and that is the
+form to try next.
+
+**`RVPLAIN`, second form (Bart 12-10: "try that form"): not it either.** Added: the return variable's fields
+join no group; for `rv ← x`, the fields of `x` (of the members of its group) that are members of a group of
+their own (`s.keys`) are linked to the return variable's (`rv.keys ← s.keys`, the modification field
+identical); the return variable is the middle of no composition, nor of an implied overlap.
+
+| | without | first form | second form |
+|---|---|---|---|
+| link suite, new labels: expectations that differ | 90 | 116 | 117, none off the fixpoint |
+| langchain4j, one thread: statements that differ, links / mirrors reversed | 4 in 3 / 1 in 1 | 1 in 1 / 0 | 224 in 97 / 0 |
+| langchain4j: verdict lines against without | | 24 | 58 |
+| langchain4j: at the ceiling | `fromMap` (second round) | `polymorphicSchemaFrom` | `fromMap` (second round), `OutputGuardrailResult.response`, three abandoned |
+
+The links of the first form's losses are back in the suite (`fillAfter.keys←oc:15-31`, `setS.s←this*.s`). On
+langchain4j it is worse than both: the order of the links matters in 97 methods, and the verdicts move the
+other way (`AbstractChatExecutor.execute` to `@Dependent`, parameters and fields to modified) with
+`AiMessage.withText` still `@Independent(hc=true)`. Not read further. What the suite shows of it: a field of
+the return value is assigned from the value's field where in a group it was that field (`writeReturn.t←0:box*.t`
+without `→`); derived containment appears (`make≥0:x`); `TestMediatedLinks`' path check fails. A link in one
+direction between fields is not what membership of a group gave, and the mirrors of the return variable's
+fields are made in the order of the edges. The gate stays off; the groups of a row of returns stay as they are.
+
+**The alias lost with the other labels: the write-out, not the join.** Issue CodeLaser/maddi-mod#223 holds the
+row of returns. `find1(Node n) { if (n.data != null) return n; return n.first; }` with `EXITFORK` and the
+production labels: after the join the return variable has `find1←0:n`, `find1←0:n.first` and the derived
+`find1≺0:n`. `suppressRedundantScopeUps` takes `find1≺0:n` for a coarser form of `find1←0:n.first`, and removed
+it with `toRemove::contains`: two links are equal when their ends are (`LinksImpl.LinkImpl.equals`), so
+`find1←0:n` went with it. Now removed by identity (gate `SUPPRESSBYPAIR` to go back), in every mode.
+Without `EXITFORK`: the analyzer suite passes, no verdict line of langchain4j differs, and one link test
+changes, `TestRecursiveCaseOne`: `leaf`, `leaf2` and `leaf1` each gain the link the other form had
+(`leaf.kids.§es∋0:n`, `leaf2∈0:n.kids.§es`), the three are alike now; expectation updated.
+
+A second thing at the join, experiment `JOINRENAME` (off): a member the join keeps in its group because it is
+a pure source (`n`, grouped with the return variable in the alternative that returned) is a vertex of its own
+in the alternative that never grouped it. One variable, two vertices: its name reaches the group's, the other
+stays with its edges. The gate renames it onto the group's vertex in that alternative before the union.
+`JOINTRACE` prints what a join keeps, evicts and links.
+
+`EXITFORK` with the production labels after the fix: still not clean. Link suite 6 tests (the same six with
+and without `JOINRENAME`): `TestRecursiveResult` (with `JOINRENAME` only `fa`, which gains `fa←0:n.first`, and
+`fd`, which has `fd.first←0:n`, not traced; without it five summaries, with an extra `find1.first≺0:n`),
+`TestRecursiveCaseOne`, `TestSharedVariable` (`method.s1∈0:r.list1.§es` and three more gone),
+`TestCastReceiver`, `TestBareBlockStatement`, `TestKotlinLinkFunctions`; analyzer suite `TestIdentity`,
+`TestWholeObjectNull`, with `JOINRENAME` `TestVarious` too; langchain4j 23 verdict lines, as before the fix.
+(The first run of these arms named both test tasks in one command; `--rerun` then holds for the last task
+only and the link suite was skipped as up to date. Rerun alone.)
+
+**The corpus stage of the ratchets** (`RATCHET_CORPUS=1` in `scripts/link-ratchets.sh`): langchain4j on one
+thread in the three orders; fails on a verdict line, or on a statement outside the three known methods. First
+run, at the commit before the fix: holds, 0 verdict lines, 4 statements (links) and 1 (mirrors), none outside.
+
+**The ratchets at the fix (run at commit `b789d354f`, which has the updated expectation; the ungated link suite passes there): the corpus stage breaks, the others hold.** Table, fixpoint and
+the suite's order: as before. langchain4j: no verdict line differs; `mapException` no longer differs;
+`JsonSchemaElementUtils.polymorphicSchemaFrom` now does, 10 statements with the links reversed and 4 with the
+mirrors (with `extractAndParseJson` 1 and `jsonObjectOrReferenceSchemaFrom` 1 as before). Not traced.
+`polymorphicSchemaFrom` calls `jsonObjectOrReferenceSchemaFrom`, one of the two methods whose groups depend on
+the order: a return's summary keeps more links since the fix, so what was already different there may now
+reach the caller; a guess until traced. The known list of the script is not extended.
+
+**`polymorphicSchemaFrom` traced (Bart 12-10: "keep the fix and trace polymorphicSchemaFrom"): not the
+callee's summary; a false identity of its own, issue CodeLaser/maddi-mod#225.** The guess above was wrong: the
+summaries of all its callees are the same in both orders, and so is the first pass over the method. On the
+second pass the links of `withDiscriminator = addDiscriminator(subtypeSchema, baseType, subtype, ..)` include
+`withDiscriminator.additionalProperties ← 0:baseType` and `withDiscriminator.description ← 0:baseType`, a
+schema's field assigned from the `Class` parameter of the method, which no code does and the summary of
+`addDiscriminator` does not say (no `←` for either field, its second parameter not named). They are the
+statement's own links (`TRACEVAR`: `mergeEdgeBi`, no mirror). Each forms a group and the groups merge into one
+that holds `additionalProperties`, `description`, `baseType`, a string constant and created objects; which
+merge, by the order of the edges. Where the two edges are made: not found. Beside it: the summary of
+`jsonObjectOrReferenceSchemaFrom` names `visited.get(type)@282-9.jsonSchemaElement` (#212), and the `modified`
+set of `addDiscriminator`'s summary names another method's parameter (`JsonObjectSchema.Builder
+.addProperties(java.util.Map):0:properties`). Object-creation markers of two files print alike (`oc:25-16`
+four times in one group) and are distinct (#182).
+
+The method is in the known list of the corpus stage (Bart, 12-10: "add it to the list, then proceed").
+
+**Where the two edges are made (diagnostic `LINKORIGIN=<end of from>|<nature>|<end of to>`, the stack where such
+a link is first made): an object of a one-method interface is read as a function.**
+`LinkFunctionalInterface.addResultLinks`, from `LinkMethodCall.translateHandleFunctional` (LEAF A), from
+`objectToReturnValue`. The summary of `addDiscriminator` links its result to `0:subtypeSchema`, of type
+`JsonSchemaElement`: `interface JsonSchemaElement { String description(); }`. One abstract method, so
+`ParameterizedType.isFunctionalInterface()` holds, and LEAF A takes the path of "the method applies the function
+it was passed": the argument is a supplier, and what the argument is linked to is what the result's fields are
+assigned from. The schema overlaps the keys of `visited`, `baseType` is a key, and the overlap becomes `←`. The
+test is structural: `Iterable`, `Comparable`, `Closeable`, and any interface of an application with one abstract
+method pass it.
+
+**Experiment `SAMBYUSE` (off; commit `8657b23fd`, `TestSingleMethodInterfaceIsNoFunction`).** At LEAF A only, a type
+with one abstract method is a function where it is declared one (`FunctionTypes.isLibraryFunctionType`) or the
+argument is a lambda or a method reference (a `FunctionalInterfaceVariable` among the argument's links). The
+other places that use the structural test are not touched (`LinkMethodCall` three more, `ExpressionVisitor` two,
+`ShallowMethodLinkComputer`, `PassedFunction`, `DispatchCone`). Measured at `8657b23fd`, one lab job:
+
+| | base | `SAMBYUSE` |
+|---|---|---|
+| link suite, production labels | passes | passes |
+| analyzer suite, production labels | passes | 1 fails (`TestDelegatingUnion`) |
+| langchain4j verdict lines, production labels (several threads) | | 72 differ from base |
+| ratchets: table, fixpoint, the suite's order | hold | hold |
+| corpus stage, links reversed | `polymorphicSchemaFrom` 10, `extractAndParseJson` 1, `jsonObjectOrReferenceSchemaFrom` 1; 0 verdict lines | `extractAndParseJson` 1, `DefaultRetrievalAugmentor.retrieveFromAll` 2, its `$3.apply` 1; 4 verdict lines |
+| corpus stage, mirrors first | `polymorphicSchemaFrom` 4; 0 verdict lines | 0 statements; 0 verdict lines |
+
+- `polymorphicSchemaFrom` and `jsonObjectOrReferenceSchemaFrom` no longer depend on the order: the cause of #225
+  is this reading.
+- The 72 verdict lines all go one way: 44 `@Independent` → `@Dependent` (11 of them also unmodified or
+  non-modifying → modified), 17 `@Independent` → `@Independent(hc=true)`, 11 unmodified or non-modifying →
+  modified with the independence unchanged. They are
+  fields, constructor parameters and builders of one-method interface types (`EmbeddingModel`, `ContentRetriever`,
+  `QueryRouter`, `WebSearchEngine`, `Filter`, `Comparable`), assigned as `this.delegate = ensureNotNull(delegate,
+  "delegate")`. One class shows both: in `EmbeddingStoreIngestor`, `embeddingStore` (an interface of several
+  methods) is `@Dependent` at base, `embeddingModel` (one abstract method), assigned by the same call, is
+  `@Independent` at base and `@Dependent` with the gate. So base loses the identity through a method that
+  returns its argument, for these types. Not checked line by line.
+- New order dependence: `retrieveFromAll` (`retrievers.stream().map(retriever -> supplyAsync(() ->
+  retriever.retrieve(query), executor))`, `ContentRetriever` of one abstract method) and its inner lambda, with
+  the links reversed; 4 verdict lines (`@Dependent` usual, `@Independent` reversed). Not traced.
+- `TestDelegatingUnion`: `interface Node { Stream<String> names(); }`, `Wrap.names() { return inner.names(); }`
+  becomes `@Dependent` for the interface and every delegating implementation. With a second abstract method on
+  `Node` (a probe, not committed) all are `@Independent` with and without the gate. So with the gate a
+  one-method interface is not yet treated as an interface of two methods: one of the untouched places still reads
+  it as a function, and the two readings together give the third result. Which place: not traced.
+
+The gate at one place is half a change. It stays off.

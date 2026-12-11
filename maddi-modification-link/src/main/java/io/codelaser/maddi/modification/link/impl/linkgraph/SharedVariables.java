@@ -1017,6 +1017,9 @@ public class SharedVariables {
                 }
             }
         });
+        if (JOIN_TRACE) {
+            System.out.println("JOINTRACE kept " + kept + " evicted " + evicted + " edges " + edges);
+        }
         // the joined groups: every rep of any alternative (an emptied rep stays known; its vertices still carry
         // what its members established), the kept members, and the records that mention no evicted member
         Map<String, SharedVariable> byName = new LinkedHashMap<>();
@@ -1066,6 +1069,9 @@ public class SharedVariables {
         return new JoinPlan(edges, new State(byName, new LinkedHashMap<>(kept), vtm, prefixes, data, detached,
                 evictedFrom));
     }
+
+    // JOINTRACE: what a join keeps, evicts and links (diagnostic)
+    private static final boolean JOIN_TRACE = Gate.isSet("JOINTRACE");
 
     private static boolean isRecipient(State state, SharedVariable rep, Variable member) {
         SharedVariable.Data d = state.data().get(rep);

@@ -69,7 +69,7 @@ public final class PassedFunction {
 
     /** A parameter of functional type: a Java functional interface, or a Kotlin function type ({@link FunctionTypes}). */
     public static boolean functional(ParameterInfo parameter) {
-        return parameter.parameterizedType().isFunctionalInterface()
+        return io.codelaser.maddi.modification.prepwork.Util.functionalAt("passed", parameter.parameterizedType())
                || FunctionTypes.isStandardFunctionalInterface(parameter.parameterizedType().typeInfo());
     }
 
