@@ -45,6 +45,10 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * <p>
  * Found in jetty 7.3.0: {@code ConnectHandler.handleAuthentication(request, response, address)} is {@code return true;}
  * and so annotated as not modifying {@code request}; jetty's own tests override it and write into the request.
+ *
+ * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
+ * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
+ * 2b5666086 the analysis computes, with modification reachability on: callJdk's b unmodified, the bug; off: the same.
  */
 public class TestOverrideOfLibraryMethodModifies extends CommonTest {
 
@@ -71,11 +75,20 @@ public class TestOverrideOfLibraryMethodModifies extends CommonTest {
     }
 
     @Test
-    public void test() {
+    public void defaultMode() {
+        run(false);
+    }
+
+    @Test
+    public void modificationReachability() {
+        run(true);
+    }
+
+    private void run(boolean modificationViaReachability) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         MethodInfo myStreamWrite = X.findSubType("MyStream").methods().stream()
                 .filter(m -> "write".equals(m.name()) && m.parameters().getFirst().parameterizedType().arrays() == 1)
                 .findFirst().orElseThrow();
@@ -86,6 +99,7 @@ public class TestOverrideOfLibraryMethodModifies extends CommonTest {
         // what the source does: every write(byte[] b) shown modifies b, so both callers can modify b
         assertEquals("MyStream.write=M callJdk=M Sub.write=M callOwn=M", actual,
                 "per method, its byte[] parameter U unmodified or M modified. Expected: what the source code does. "
-                + "Actual: what the analysis computes");
+                + "Actual: what the analysis computes, modification reachability "
+                + (modificationViaReachability ? "on" : "off"));
     }
 }
