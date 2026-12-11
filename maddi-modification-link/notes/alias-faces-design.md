@@ -2151,3 +2151,29 @@ classes and iterators (Guava), where they are made most.
 *A form that meets the model (`lean/LinkAlgebra/Pass.lean`):* the set of methods whose modifications pass as a
 second component of the label, all methods for a plain identity, joined by union, composed by intersection.
 `pass_order_independent`: with it the theorem of step 2 holds. A model only; no engine code is changed.
+
+**`EXPANDOWNER` measured (section 38's narrower form; Mac, at the commit of the gate, 12-11).** When a
+representative's field is expanded onto a member, the member's declared type gives the owner. `real`: real
+fields only; `all`: virtual fields too.
+
+| | `real` | `all` | `REALFIELDKEEP` (the blunt form) |
+|---|---|---|---|
+| link suite, production labels | passes | `TestCast` (2) | 6 fail |
+| analyzer suite | passes | `TestCast` (2) | 6 fail |
+| langchain4j verdict lines against base | 5 | the same 5 | 30 |
+| corpus stage, links reversed | 13 statements, 0 verdict lines | the same | 2 statements, 0 lines, 3 abandoned |
+| the same with `SAMBYUSE=leaf,shallow` | 2 statements, 0 verdict lines, 0 abandoned | the same | 2 statements, 0 lines, 1 abandoned |
+| mirrors reversed, with `SAMBYUSE=leaf,shallow` | 0 | 0 | 0 |
+
+- With `SAMBYUSE=leaf,shallow` the statements of `retrieveFromAll` (2) and `$3.apply` (1) and the 4 verdict
+  lines that depended on the order are gone. What remains: `extractAndParseJson` (1, as before) and
+  `addDiscriminator` (1, new, as under `REALFIELDKEEP`; not looked at).
+- Without `SAMBYUSE` the 13 statements are `polymorphicSchemaFrom` (10), `jsonObjectOrReferenceSchemaFrom` (1),
+  both of #225, `extractAndParseJson` (1) and `addDiscriminator` (1); `fromMap` is abandoned in both orders.
+- The 5 verdict lines are one family, `@Independent` to `@Dependent`: `EmbeddingModel.embed` and `embedAll`'s
+  parameter, the same two of `ListeningEmbeddingModel`, and its field `delegate`. The delegating class of the
+  same shape as `ListeningContentRetriever`; which of the two verdicts is right was not examined.
+- `all` adds nothing on langchain4j and fails `TestCast`: `real` is the form to consider.
+
+Not a default: the ownership of a real field is Bart's open question, and `addDiscriminator` and the 5 lines
+come first.
