@@ -48,6 +48,9 @@ public class TestCanonicalVirtuals extends CommonTest {
                 static class P { String s; }
                 static class C extends P { String s; }
                 static class D extends C { }
+                interface I { }
+                static class J implements I { String s; }
+                static class K implements I { String s; }
                 static class G<K> { K k; }
                 static class H<P, R> { P p; R r; }
             }
@@ -65,7 +68,7 @@ public class TestCanonicalVirtuals extends CommonTest {
         return x.subTypes().stream().filter(t -> simpleName.equals(t.simpleName())).findFirst().orElseThrow();
     }
 
-    @DisplayName("two real fields of one name and type, one hiding the other, stay two on a third owner")
+    @DisplayName("a real field is its declaration on an owner that inherits it, one hiding the other stay two")
     @Test
     public void realFieldsKeepTheirDeclaration() {
         TypeInfo p = parse();
@@ -75,15 +78,36 @@ public class TestCanonicalVirtuals extends CommonTest {
         FieldInfo cs = c.getFieldByName("s", true);
         CanonicalVirtuals.beginAnalysis();
         try {
-            FieldInfo psOnD = CanonicalVirtuals.reowned(runtime, ps, d);
-            FieldInfo csOnD = CanonicalVirtuals.reowned(runtime, cs, d);
-            assertNotSame(psOnD, csOnD);
-            assertSame(psOnD, CanonicalVirtuals.reowned(runtime, ps, d));
-            assertSame(d, psOnD.owner());
-            // a copy re-owned again is its declaration re-owned
-            FieldInfo psOnC = CanonicalVirtuals.reowned(runtime, ps, c);
-            assertSame(psOnD, CanonicalVirtuals.reowned(runtime, psOnC, d));
-            assertSame(ps, CanonicalVirtuals.reowned(runtime, psOnC, p));
+            // D inherits both: each is its declaration, read through D
+            assertSame(ps, CanonicalVirtuals.reowned(runtime, ps, d));
+            assertSame(cs, CanonicalVirtuals.reowned(runtime, cs, d));
+            assertSame(ps, CanonicalVirtuals.reowned(runtime, ps, c));
+            assertSame(ps, CanonicalVirtuals.reowned(runtime, ps, p));
+        } finally {
+            CanonicalVirtuals.endAnalysis();
+        }
+    }
+
+    @DisplayName("a real field read through a type that does not have it is that type's field of the name")
+    @Test
+    public void realFieldOnATypeWithoutIt() {
+        parse();
+        TypeInfo i = type(x, "I");
+        TypeInfo j = type(x, "J");
+        TypeInfo k = type(x, "K");
+        FieldInfo js = j.getFieldByName("s", true);
+        FieldInfo ks = k.getFieldByName("s", true);
+        CanonicalVirtuals.beginAnalysis();
+        try {
+            FieldInfo jsOnI = CanonicalVirtuals.reowned(runtime, js, i);
+            FieldInfo ksOnI = CanonicalVirtuals.reowned(runtime, ks, i);
+            assertSame(i, jsOnI.owner());
+            assertSame(jsOnI, CanonicalVirtuals.reowned(runtime, js, i));
+            // one object per declaration, and equal: one variable under a scope of the interface's type
+            assertNotSame(jsOnI, ksOnI);
+            assertEquals(jsOnI, ksOnI);
+            // back on the implementation it is the declaration again
+            assertSame(js, CanonicalVirtuals.reowned(runtime, jsOnI, j));
         } finally {
             CanonicalVirtuals.endAnalysis();
         }

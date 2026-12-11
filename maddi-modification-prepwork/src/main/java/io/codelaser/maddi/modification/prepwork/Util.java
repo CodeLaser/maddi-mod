@@ -1011,13 +1011,14 @@ public class Util {
     }
 
     /*
-     Experiment SAMBYUSE (off; notes section 38, CodeLaser/maddi-mod#225): a type with one abstract method is a
-     function only where it is declared one (FunctionTypes.isLibraryFunctionType: a standard functional interface,
-     one annotated @FunctionalInterface, one extending a standard one). The value is a list of the places where
-     that holds, or 'all'; '1' is the call's return value alone ('leaf', which also accepts an argument that is a
-     lambda or a method reference). Places: leaf, type, virtual, var, passed, consumer, receiver, shallow, print.
+     A type with one abstract method is a function only where it is declared one (FunctionTypes.isLibraryFunctionType:
+     a standard functional interface, one annotated @FunctionalInterface, one extending a standard one), at the
+     places listed: by default 'leaf' (a call's return value, which also accepts an argument that is a lambda or a
+     method reference) and 'shallow' (Bart, 2026-12-11; notes sections 38 and 39, CodeLaser/maddi-mod#225).
+     Elsewhere "one abstract method" decides. SAMBYUSE=<list> sets the places, 'all' every place, 'none' no place.
+     Places: leaf, type, virtual, var, passed, consumer, receiver, shallow, print.
      */
-    private static final Set<String> SAM_BY_USE = System.getenv("SAMBYUSE") == null ? Set.of()
+    private static final Set<String> SAM_BY_USE = System.getenv("SAMBYUSE") == null ? Set.of("leaf", "shallow")
             : Set.of(System.getenv("SAMBYUSE").replace("1", "leaf").split(","));
 
     public static boolean samByUse(String place) {

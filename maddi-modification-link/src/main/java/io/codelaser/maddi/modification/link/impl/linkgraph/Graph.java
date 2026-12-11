@@ -1789,18 +1789,19 @@ public class Graph {
     }
 
     /*
-     Experiment EXPANDOWNER (off; notes section 38). A field read through a group's representative was re-owned to
-     the representative's declared type when its scope was translated onto it (VariableTranslationMap), and kept
-     that owner when expanded onto a member: 'this.delegate' was the field of the interface when the representative
-     was a variable declared as the interface, and its declaration when the representative was 'this'. With the
-     gate the member's type gives the owner, as a translation onto the member would: EXPANDOWNER=real for real
-     fields only, any other value for virtual fields too.
+     A real field read through a group's representative was re-owned to the representative's declared type when
+     its scope was translated onto it (VariableTranslationMap), and kept that owner when expanded onto a member:
+     'this.delegate' was the field of the interface when the representative was a variable declared as the
+     interface, and its declaration when the representative was 'this' -- the object followed the order in which
+     the group formed (notes sections 38, 39; the theorem on groups asks that it does not). The member's type
+     gives the owner, as a translation onto the member would. EXPANDOWNER=none: as before; =all: virtual fields
+     too (fails TestCast).
      */
     private static final String EXPAND_OWNER = io.codelaser.maddi.modification.link.impl.Gate.get("EXPANDOWNER");
 
     private io.codelaser.maddi.cst.api.info.FieldInfo expandedField(io.codelaser.maddi.cst.api.info.FieldInfo field, Variable scope) {
-        if (EXPAND_OWNER == null) return field;
-        if ("real".equals(EXPAND_OWNER) && Util.virtual(field)) return field;
+        if ("none".equals(EXPAND_OWNER)) return field;
+        if (!"all".equals(EXPAND_OWNER) && Util.virtual(field)) return field;
         return CanonicalVirtuals.reowned(runtime, field, VariableTranslationMap.owner(runtime, scope.parameterizedType()));
     }
 

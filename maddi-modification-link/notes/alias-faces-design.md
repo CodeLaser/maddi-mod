@@ -2304,3 +2304,15 @@ corrections, none of the 16 lines of `toMap`), and leaves `retrieveFromAll` as i
 upwards; `EXPANDOWNER=real` takes away the dependence on the representative. Together: 1 test whose
 expectation follows the decision, 14 verdict lines read as corrections, and the corpus stage down to the known
 `extractAndParseJson` and the one tentative pair of `addDiscriminator`.
+
+**Decision 26 (Bart, 2026-12-11): the refinement of decision 25 is accepted.** A real field is its declaration
+wherever the scope's declared type has it, by declaring or inheriting it; read through a type that does not
+have it, it is that type's one field of the name. Built as the default: `CanonicalVirtuals.reowned` keeps the
+declaration on an owner that inherits it, and `Graph.expandedField` gives a real field expanded from a
+representative the owner of the member's type. Opt-outs: `REALFIELDKEEP=none` (`all`: the blunt form),
+`EXPANDOWNER=none` (`all`: virtual fields too). `TestCanonicalVirtuals` follows: the two cases are two tests.
+
+**Decision 27 (Bart, 2026-12-11): `SAMBYUSE=leaf,shallow` is the default.** A type with one abstract method is
+a function at a call's return value and in the shallow summaries only where it is declared one.
+`SAMBYUSE=none` restores the structural test everywhere. Not checked before the decision: the 38 verdict
+lines of the Filter family that move the other way.

@@ -760,16 +760,17 @@ public final class CanonicalVirtuals {
             // a copy re-owned again is its declaration re-owned: one object per declaration and owner
             FieldInfo declaration = t.declarations.getOrDefault(new Id(field), field);
             if (declaration.owner() == newOwner) return declaration;
-            // experiment REALFIELDKEEP (off; notes section 38): a real field is its declaration whatever scope
-            // it is read through, so that the object does not follow the representative of a group
-            // REALFIELDKEEP=inherited (decision 25, after the triage): only where the new owner has the field, by
-            // inheriting it. Read through a type that does not have it (an interface whose implementations each
-            // declare one) it stays the one field of that type, as before.
-            if (REAL_FIELD_KEEP != null && (!"inherited".equals(REAL_FIELD_KEEP)
-                                            || newOwner.superTypesExcludingJavaLangObject().contains(declaration.owner()))) {
-                return declaration;
-            }
+            // decision 25 and its refinement (notes section 39): on an owner that has the field, by inheriting it,
+            // a real field is its declaration (a copy there split one field in two: a subclass's constructor did
+            // not see the modification of the superclass's field). On a type that does not have it (an interface
+            // whose implementations each declare one) the copy is that type's one field, standing for them all.
+            // REALFIELDKEEP=none: the copy on every owner, as before; =all: the declaration on every owner.
+            if ("all".equals(REAL_FIELD_KEEP)) return declaration;
             r = t.get(new ReownedKey(new Id(declaration), new Id(newOwner)), () -> {
+                if (!"none".equals(REAL_FIELD_KEEP)
+                    && newOwner.superTypesExcludingJavaLangObject().contains(declaration.owner())) {
+                    return declaration;
+                }
                 FieldInfo copy = declaration.withOwner(newOwner);
                 t.declarations.put(new Id(copy), declaration);
                 return copy;
