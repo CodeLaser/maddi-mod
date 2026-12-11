@@ -268,6 +268,12 @@ public class Result {
         return r.setEvaluated(evaluated);
     }
 
+    /** everything but the links and the extra links: what a sub-expression did, to merge into an enclosing result */
+    public Result withoutLinks() {
+        return new Result(LinksImpl.EMPTY, LinkedVariablesImpl.EMPTY, modified, deepOnlyModified, writeMethodCalls,
+                casts, erase, variablesRepresentingConstants).setEvaluated(evaluated);
+    }
+
     public Result moveLinksToExtra() {
         if (links.primary() != null) {
             LinkedVariables newExtra = this.extra.merge(new LinkedVariablesImpl(Map.of(links.primary(), links)));

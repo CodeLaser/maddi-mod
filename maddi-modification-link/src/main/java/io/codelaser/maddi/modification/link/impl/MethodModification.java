@@ -74,7 +74,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
 
         /** The variable and its scopes, which hold it as (part of) their accessible content: the same kind. */
         void addWithScopes(Variable v, boolean structural) {
-            Util.variableAndScopes(v).filter(x -> !x.isIgnoreModifications()).forEach(x -> add(x, structural));
+            Util.modifiedVariableAndScopes(v).forEach(x -> add(x, structural));
         }
 
         Modified build() {
@@ -212,7 +212,12 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         // here (CodeLaser/maddi-mod#150, the fixpoint's mkV). Gate NOMODIFIEDONLYSUMMARY (presence): skipped, as before.
         boolean calleeHasEffects = NO_MODIFIED_ONLY_SUMMARY ? !methodLinkedVariables.isEmpty()
                 : !methodLinkedVariables.isEmpty() || !methodLinkedVariables.modified().isEmpty();
-        if (!receiverDisclaimed && calleeHasEffects && objectPrimary != null) {
+        // and a disclaimed CALLEE (@IgnoreModifications on the method): its callers do not count a call to it, so
+        // neither what its body does to its receiver's fields ('this.cache' of a lookup filling an array cache). The
+        // receiver itself was spared above; with the summary's 'this.cache' the caller was marked all the same
+        // (TestIgnoreModificationsArrayField, MethodAnnotated.year). Gate NOCALLEEDISCLAIMER: as before.
+        boolean calleeDisclaimed = !NO_CALLEE_DISCLAIMER && methodInfo.isIgnoreModification();
+        if (!receiverDisclaimed && !calleeDisclaimed && calleeHasEffects && objectPrimary != null) {
             Variable methodThis = runtime.newThis(methodInfo.typeInfo().asParameterizedType());
             VariableTranslationMap vtm = new VariableTranslationMap(runtime).put(methodThis, objectPrimary);
             if (!NO_FOREIGN_MODIFIED) {
@@ -257,6 +262,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      */
     private static final boolean NO_FOREIGN_MODIFIED = Gate.isSet("NOFOREIGNMODIFIED");
     private static final boolean NO_MODIFIED_ONLY_SUMMARY = Gate.isSet("NOMODIFIEDONLYSUMMARY");
+    private static final boolean NO_CALLEE_DISCLAIMER = Gate.isSet("NOCALLEEDISCLAIMER");
 
     // the caller's own object, or the outer instance of an enclosing type, seen through any of their supertypes
     private boolean ownThis(This thisVar) {

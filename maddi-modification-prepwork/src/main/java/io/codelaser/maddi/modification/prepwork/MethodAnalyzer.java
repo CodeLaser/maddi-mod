@@ -454,7 +454,9 @@ public class MethodAnalyzer {
                                                InternalVariables iv) {
         Stream<Block> blockStream;
         // variables created in catch clauses and record patterns are represented as LVCs
-        if (parentStatement instanceof TryStatement ts) {
+        if (parentStatement instanceof TryStatement ts && !NO_TRY_BLOCK_VARIABLES) {
+            return doTryBlocks(methodInfo, ts, vdOfParent, iv);
+        } else if (parentStatement instanceof TryStatement ts) {
             blockStream = tryStatementBlockStream(ts);
         } else if (parentStatement instanceof FixedStatement fs) {
             // C#'s fixed (T* p = &a[0]) body (maddi#239): its declaration starts the body, as a try's resources do
@@ -480,6 +482,70 @@ public class MethodAnalyzer {
                             throw new IllegalStateException("two sub-blocks start at the same index");
                         },
                         LinkedHashMap::new));
+    }
+
+    /*
+     A catch or finally block is not an alternative to the try block, as an else is to its if: it runs after part or
+     all of it. It starts from the try statement's variables, and also knows the variables first met in the try block
+     (a catch: the exception may come from any of its statements) and, for the finally block, in the catch blocks,
+     each as the block it was met in left it. Without them, 'try { box.list = p; } finally { box.list.clear(); }'
+     left p unknown at the clear(), and the link engine, which visits a statement's variables, never marked it.
+     A local declared in those blocks is out of scope. Gate NOTRYBLOCKVARIABLES: every block starts from the try
+     statement's variables only.
+     */
+    static final boolean NO_TRY_BLOCK_VARIABLES = System.getenv("NOTRYBLOCKVARIABLES") != null;
+
+    private Map<String, VariableData> doTryBlocks(MethodInfo methodInfo,
+                                                  TryStatement ts,
+                                                  VariableData vdOfParent,
+                                                  InternalVariables iv) {
+        List<Block> blocks = tryStatementBlockStream(ts).toList();
+        int catchCount = ts.catchClauses().size();
+        Map<String, VariableData> result = new LinkedHashMap<>();
+        VariableData endOfMain = null;
+        List<VariableData> endOfCatches = new ArrayList<>();
+        for (int i = 0; i < blocks.size(); i++) {
+            Block block = blocks.get(i);
+            if (block.isEmpty()) continue;
+            VariableData start;
+            if (i == 0) {
+                start = vdOfParent;
+            } else if (i <= catchCount) {
+                start = withVariablesOf(vdOfParent, endOfMain == null ? List.of() : List.of(endOfMain));
+            } else {
+                List<VariableData> ends = new ArrayList<>();
+                if (endOfMain != null) ends.add(endOfMain);
+                ends.addAll(endOfCatches);
+                start = withVariablesOf(vdOfParent, ends);
+            }
+            VariableData end = doBlock(methodInfo, block, start, iv);
+            if (i == 0) endOfMain = end;
+            else if (i <= catchCount) endOfCatches.add(end);
+            String key = block.statements().getFirst().source().index();
+            if (result.put(key, end) != null) throw new IllegalStateException("two sub-blocks start at the same index");
+        }
+        return result;
+    }
+
+    // the start data, with the variables the 'ends' know and it does not, as each end left them (the first end
+    // that knows a variable wins); a local not known at the start, or a variable scoped by one, is left out
+    private static VariableData withVariablesOf(VariableData start, List<VariableData> ends) {
+        if (ends.isEmpty()) return start;
+        VariableDataImpl.Builder b = new VariableDataImpl.Builder();
+        start.variableInfoContainerStream().forEach(vic -> b.put(vic.variable(), vic));
+        for (VariableData end : ends) {
+            end.variableInfoContainerStream().forEach(vic -> {
+                Variable v = vic.variable();
+                if (b.isKnown(v.fullyQualifiedName())) return;
+                if (Util.variableAndScopes(v).anyMatch(sv -> sv instanceof LocalVariable
+                                                              && !start.isKnown(sv.fullyQualifiedName()))) {
+                    return;
+                }
+                b.put(v, VariableInfoContainerImpl.withInitial(v, vic.variableNature(),
+                        (VariableInfoImpl) vic.best(), null, false));
+            });
+        }
+        return b;
     }
 
     private Stream<Block> newStyleSwitchStatementBlockStream(SwitchStatementNewStyle ns) {
