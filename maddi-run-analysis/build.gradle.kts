@@ -208,3 +208,27 @@ tasks.withType<Test>().configureEach {
         listOf("-Dmaddi.test.jettyClasspath=" + jettyCompile.asPath)
     })
 }
+
+// TestCommonsConfiguration: commons-configuration 1.4 compiles against these (its pom's compile dependencies); a
+// configuration of its own, as jettyCompile
+val commonsConfigurationCompile = configurations.create("commonsConfigurationCompile") {
+    isCanBeResolved = true
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies {
+    commonsConfigurationCompile("commons-collections:commons-collections:3.2")
+    commonsConfigurationCompile("commons-lang:commons-lang:2.3")
+    commonsConfigurationCompile("commons-logging:commons-logging-api:1.0.4")
+    commonsConfigurationCompile("commons-digester:commons-digester:1.8")
+    commonsConfigurationCompile("commons-beanutils:commons-beanutils:1.7.0")
+    commonsConfigurationCompile("commons-codec:commons-codec:1.3")
+    commonsConfigurationCompile("commons-jxpath:commons-jxpath:1.2")
+    commonsConfigurationCompile("javax.servlet:servlet-api:2.4")
+}
+tasks.withType<Test>().configureEach {
+    inputs.files(commonsConfigurationCompile).withPropertyName("commonsConfigurationCompile")
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dmaddi.test.commonsConfigurationClasspath=" + commonsConfigurationCompile.asPath)
+    })
+}
