@@ -122,9 +122,9 @@ public class TestBook050IgnoreModifications extends BookTest {
         assertVerdicts(actual,
                 "Catalogue = @Immutable(hc=true) @Container",
                 "Catalogue.lookups = @NotModified",
-                // DEVIATION: the book says @NotModified; a modifying call on an ignored field leaves the field and
-                // the type unmodified, but the method itself is computed @Modified
-                "Catalogue.price() = @Modified",
+                // as the book says: a modifying call on an ignored field leaves the method unmodified too (was a
+                // deviation until the disclaimer stopped at the field, Util.modifiedVariableAndScopes)
+                "Catalogue.price() = @NotModified",
                 // without the annotation
                 "Catalogue0 = @FinalFields",
                 "Catalogue0.lookups = @Modified",
@@ -133,7 +133,7 @@ public class TestBook050IgnoreModifications extends BookTest {
                 "Escape = @FinalFields",
                 "FieldNode = @Immutable(hc=true) @Container",
                 "FieldNode.analysis = @NotModified",
-                // DEVIATION: the book says @NotModified, as for Catalogue.price()
-                "FieldNode.record() = @Modified");
+                // as the book says, as for Catalogue.price()
+                "FieldNode.record() = @NotModified");
     }
 }

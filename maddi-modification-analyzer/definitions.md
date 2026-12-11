@@ -71,7 +71,9 @@ interface breaking the cycle is the recommended workaround.
 static field of your own type is a modification. But when a static modifying method is called on a field (or type) not
 belonging to the primary type, its enclosing types, or its parent types, the modification is classified as a *static
 side effect* (`@StaticSideEffects`), not a modification. `@IgnoreModifications` on a field suppresses modifications
-explicitly. Modifications inside a *static initializer block* are construction, hence ignored; modifications to static
+explicitly. On a method it spares the callers: a call to it is not counted as a modification of the caller, while
+the method's own `@Modified`/`@NotModified` is still computed (the analysis hints use it this way on
+`Logger.info`, `Object.wait` and similar). Modifications inside a *static initializer block* are construction, hence ignored; modifications to static
 fields inside a constructor are **not**.
 
 ## Containers (§040)

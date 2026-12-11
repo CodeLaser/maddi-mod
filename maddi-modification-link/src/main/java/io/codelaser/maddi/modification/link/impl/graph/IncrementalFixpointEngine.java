@@ -71,6 +71,7 @@ public final class IncrementalFixpointEngine<V, L> {
     // complete), whereas LinkGraph's round limit is structural, and a degraded corpus needs to tell them apart.
     private static final long WORK_CEILING = Long.getLong("maddi.workCeiling", 10_000_000L);
     private static final boolean NO_WORK_CEILING = Gate.isSet("NOWORKCEILING");
+    private static final boolean WITNESS_CHECK = Gate.isSet("WITNESSCHECK");
     /*
      LABELWITNESS (maddi-mod#173, on by default since 2026-12-01, opt-out NOLABELWITNESS): a derivation of a pair that
      the closure already holds with a better label is dropped: it neither replaces the pair's witness nor is queued.
@@ -2353,6 +2354,14 @@ public final class IncrementalFixpointEngine<V, L> {
             // OTHER variables is not invalidated; see WriteLinksAndModification, gate NOFLIPOWN).
             if (skipStatementIndex != null && skipStatementIndex.equals(dw.statementIndex())) return Set.of();
             if (!acceptRaw.test(fact)) return Set.of();
+            // WITNESSCHECK (diagnostic, from review 2026-12-10): a direct witness says the pair is a raw edge. The
+            // index is not purged at a removal or a rename, so for a vertex that came back a pair that is now only
+            // derived could still have one, and the replacement below would then MAKE the raw edge.
+            if (WITNESS_CHECK && !graph.edges(fact.source()).containsKey(fact.target())) {
+                System.out.println("WITNESSCHECK direct witness without a raw edge: " + fact.source() + " "
+                                   + fact.label() + " " + fact.target() + " at " + dw.statementIndex()
+                                   + ", reverse raw edge: " + graph.edges(fact.target()).containsKey(fact.source()));
+            }
             if (split != null) {
                 // only the member that is replaced goes, the other members of the raw edge stay
                 L raw = graph.edges(fact.source()).get(fact.target());
