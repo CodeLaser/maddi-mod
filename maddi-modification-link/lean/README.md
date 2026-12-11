@@ -26,4 +26,26 @@ The written table (18 natures): the same order and reverse laws hold; 82 entries
 imply (the number of `TestLinkNatureImplication`); 424 triples are not associative, the bracketings comparable in
 all of them.
 
+## The fixpoint does not depend on the order of the work
+
+- `LinkAlgebra/Fixpoint.lean`: labels are a join-semilattice with a least element, composition and reverse are
+  monotone. A state gives every pair of vertices a label; a step raises one pair, by a raw edge, by the
+  composition of two pairs held, or by the reverse of the opposite pair. `unique`: two runs, with any steps in
+  any order, that both end in a state no step changes, end in the same state. `least`: it is the least state
+  closed under the raw edges, composition and reverse. Composition may depend on the three vertices (the
+  engine's filters) as long as it is monotone in the labels; it need not be associative.
+- `LinkAlgebra/Labels.lean`: the labels of `COMBOLABELS` over a table, sets of natures closed under implication,
+  are such an algebra. `comp_gen`: composing the members no other member implies, as the engine does, gives the
+  composition of the labels; this is where the monotonicity of the table is used.
+- `LinkAlgebra/RaiseFixpoint.lean`: the engine's table under `MONOTABLE=raise` is such a table
+  (`Raise.order_independent`).
+
+No axiom beyond `propext` and `Quot.sound` (two labels with the same members are equal, two states with the
+same labels are equal); no `sorry`, no `native_decide`.
+
+What the theorem does not say: that the engine's work is a sequence of such steps and ends in a state no step
+changes (the witness's cycle test, the history and the work ceiling can stop it earlier); anything about shared
+variables, whose groups replace vertices; anything about the production labels, where a pair holds one nature
+and the better of two is chosen by rank.
+
 See `notes/alias-faces-design.md`, section 39.

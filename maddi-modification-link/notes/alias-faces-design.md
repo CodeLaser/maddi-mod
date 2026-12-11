@@ -2021,3 +2021,42 @@ first phase goes forward over the raw edges only (one bracketing), and the optim
 goes over the closure in both directions. So the two do not share a blind side, and the missing associativity
 is covered by composing closure pairs on both sides; what else stops a composition (the witness's cycle test,
 the history, a weaker label than the stored one) is no part of the algebra and is for step 2 to state.
+
+**Step 2: the fixpoint does not depend on the order of the work, proved (`lean/LinkAlgebra/Fixpoint.lean`,
+`Labels.lean`, `RaiseFixpoint.lean`; 23 seconds).** The model: labels are a join-semilattice with a least
+element; composition and reverse are monotone; composition may depend on the triple of vertices, which covers
+the engine's filters as long as a filter is monotone in the labels. A state gives every pair a label. A step
+raises one pair: by its raw edge, by the composition of two pairs the state holds, or by the reverse of the
+opposite pair. Nothing is assumed about which steps are taken or in which order.
+
+- `below_closed`: whatever the steps, the state stays below every state closed under the raw edges,
+  composition and reverse.
+- `stable_closed`: a state no step changes is closed.
+- `unique`: two runs that both end in a state no step changes end in the same state. `least`: the least closed
+  one.
+- `Label.alg`: the labels of `COMBOLABELS` over a table (sets of natures closed under implication, inclusion,
+  union, composition member by member) are such an algebra.
+- `Label.comp_gen`: composing the members that no other member implies, which is what the engine keeps and
+  composes, gives the composition of the labels. This is the one place where the monotonicity of the table is
+  needed; with the written table (82 entries that give less) a label's composition would depend on which of
+  its members are kept.
+- `Raise.order_independent`: the engine's table under `MONOTABLE=raise` is such a table, so the theorem holds
+  for its labels, any vertices, any raw edges.
+
+Associativity is not used, and neither is distributivity: the fixpoint is that of "raw edges, and every
+composition of two pairs held", and both bracketings of a path are compositions of pairs held.
+
+What the theorem leaves to the engine, each a statement about code and not about the algebra:
+
+1. its work is a sequence of such steps (it never lowers a pair, and what it adds is a raw edge, a composition
+   of two pairs it holds or a reverse);
+2. it ends in a state no step changes. The cycle test of the witnesses, the history and the work ceiling can
+   stop it earlier; `PATHCHECK=strict` is the check of exactly this, per method;
+3. its filters are monotone in the labels (`restrict`, `acceptComposite`, `derivable`): a filter that refuses a
+   label and accepts a weaker one is fine, one that accepts a label and refuses a stronger one is not. Not
+   examined;
+4. the removal of edges (a variable modified) is outside the model: it starts a new computation from other raw
+   edges.
+
+Not covered: shared variables (step 3, the quotient), and the production labels, where a pair holds one nature
+and the better of two is chosen by rank, which is no join for the implication.
