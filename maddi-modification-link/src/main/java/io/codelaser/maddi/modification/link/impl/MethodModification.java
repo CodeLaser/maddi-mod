@@ -59,17 +59,33 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      * of a method that is structurally non-modifying yet modifying, the callee's own deep-only modifications
      * translated into this scope. A variable is deep-only when every reason to mark it is.
      */
-    public record Modified(Set<Variable> all, Set<Variable> deepOnly) {
+    /**
+     * @param notByVerdict the variables marked for another reason than the callee's own verdict (the receiver mark,
+     *                     the summary's modified set): a parameter's verdict, a function handed the elements. Their
+     *                     cause is the calling method, not the callee: an abstract callee's method verdict, which
+     *                     AbstractMethodAnalyzerImpl folds over its implementations, does not decide them
+     *                     (LinkComputerImpl.MODIFICATION_CAUSES).
+     */
+    public record Modified(Set<Variable> all, Set<Variable> deepOnly, Set<Variable> notByVerdict) {
+        public Set<Variable> deepOnlyAmong(Set<Variable> variables) {
+            Set<Variable> result = new HashSet<>(variables);
+            result.retainAll(deepOnly);
+            return result;
+        }
     }
 
     /** Collects the two sets of {@link Modified} as the four recording sites of {@link #go} find them. */
     private static class Collector {
         private final Set<Variable> structural = new HashSet<>();
         private final Set<Variable> deepOnlyCandidates = new HashSet<>();
+        private final Set<Variable> notByVerdict = new HashSet<>();
+        // the recording sites that follow the callee's own verdict switch this on while they record
+        private boolean byVerdict;
 
         void add(Variable v, boolean structural) {
             if (structural) this.structural.add(v);
             else this.deepOnlyCandidates.add(v);
+            if (!byVerdict) notByVerdict.add(v);
         }
 
         /** The variable and its scopes, which hold it as (part of) their accessible content: the same kind. */
@@ -77,12 +93,18 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             Util.modifiedVariableAndScopes(v).forEach(x -> add(x, structural));
         }
 
+        void addWithScopesByVerdict(Variable v, boolean structural) {
+            byVerdict = true;
+            addWithScopes(v, structural);
+            byVerdict = false;
+        }
+
         Modified build() {
             Set<Variable> all = new HashSet<>(structural);
             all.addAll(deepOnlyCandidates);
             Set<Variable> deepOnly = new HashSet<>(deepOnlyCandidates);
             deepOnly.removeAll(structural);
-            return new Modified(all, deepOnly);
+            return new Modified(all, deepOnly, notByVerdict);
         }
     }
 
@@ -126,7 +148,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                 } else {
                     LOGGER.debug("Mark object primary {} as modified by {}", objectPrimary, methodInfo);
                     // structurally non-modifying (a method touching only the elements of its receiver): deep-only
-                    modified.addWithScopes(objectPrimary, !methodInfo.isStructurallyNonModifying());
+                    modified.addWithScopesByVerdict(objectPrimary, !methodInfo.isStructurallyNonModifying());
                 }
             }
         }
@@ -240,7 +262,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                       || variableData != null && variableData.isKnown(translated.fullyQualifiedName())
                     : inCallerScope(translated, translated.equals(mv))) {
                     LOGGER.debug("Propagated modification to {}", translated);
-                    modified.addWithScopes(translated, !methodLinkedVariables.deepOnlyModified().contains(mv));
+                    modified.addWithScopesByVerdict(translated, !methodLinkedVariables.deepOnlyModified().contains(mv));
                 }
             }
         }

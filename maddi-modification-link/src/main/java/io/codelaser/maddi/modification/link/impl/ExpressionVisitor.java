@@ -1274,6 +1274,8 @@ public record ExpressionVisitor(Runtime runtime,
             }
         }
         return r.addModified(modified.all(), modified.deepOnly(), mc.methodInfo())
+                // a mark the callee's own verdict does not decide is the calling method's (Modified.notByVerdict)
+                .addModified(modified.notByVerdict(), modified.deepOnlyAmong(modified.notByVerdict()), currentMethod)
                 .addModified(lazyStageElements, lazyStageElements, mc.methodInfo())
                 .addModified(elementOwners, elementOwners, mc.methodInfo())
                 .addModified(ownerHolders, Set.of(), mc.methodInfo())

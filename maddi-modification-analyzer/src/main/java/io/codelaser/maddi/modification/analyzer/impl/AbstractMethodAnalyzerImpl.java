@@ -562,6 +562,8 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 ValueImpl.SetOfMethodInfoImpl.EMPTY);
         if (causes.isEmpty()) return false;
         for (MethodInfo cause : causes.methodInfoSet()) {
+            // the method itself: a modification its own body makes (MethodModification.Modified.notByVerdict)
+            if (cause == method) return false;
             if (withinUnion(cause, abstractMethod)) continue;
             if (cause.isAbstract() || cause.methodBody() == null || cause.methodBody().isEmpty()) return false;
             if (!modifiesOnlyThroughUnion(cause, abstractMethod, seen)) return false;
