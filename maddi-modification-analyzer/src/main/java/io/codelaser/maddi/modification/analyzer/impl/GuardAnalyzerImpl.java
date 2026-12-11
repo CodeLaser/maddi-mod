@@ -1011,6 +1011,7 @@ public class GuardAnalyzerImpl extends CommonAnalyzerImpl implements GuardAnalyz
      */
     private void guardLibraryContract(MethodInfo methodInfo) {
         if (methodInfo.overrides().isEmpty()) return;
+        guardLibraryParameterContract(methodInfo);
         MethodInfo contracted = null;
         for (MethodInfo parent : methodInfo.overrides()) {
             if (!parent.typeInfo().compilationUnit().externalLibrary()) continue;
@@ -1046,6 +1047,40 @@ public class GuardAnalyzerImpl extends CommonAnalyzerImpl implements GuardAnalyz
                     methodInfo.fullyQualifiedName() + " overrides " + contracted.fullyQualifiedName()
                     + " but is modifying, violating its @NotModified contract",
                     blame == null ? new Message[]{location} : new Message[]{blame, location}));
+        }
+    }
+
+    /*
+     The parameter arm of guardLibraryContract (CodeLaser/maddi-mod#219). A call through the library type takes the
+     library's verdict: 'os.write(b)' leaves b unmodified because the JDK hints say OutputStream.write(byte[]) does not
+     modify its argument, also when 'os' is a source override that does ('b[0] = 1'). The contract is kept, and the
+     override that breaks it is reported (Bart, 2026-12-11: a contradiction, not the override's modification counted
+     through the library type). A warning, as the receiver arm, for the same reason: the annotated APIs' parameter
+     verdicts are partly defaults. Gate NOLIBRARYPARAMCONTRACT.
+     */
+    private static final boolean NO_LIBRARY_PARAM_CONTRACT = System.getenv("NOLIBRARYPARAMCONTRACT") != null;
+
+    private void guardLibraryParameterContract(MethodInfo methodInfo) {
+        if (NO_LIBRARY_PARAM_CONTRACT || methodInfo.isAbstract()) return;
+        for (ParameterInfo pi : methodInfo.parameters()) {
+            Value.Bool computed = pi.analysis().getOrNull(UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
+            if (computed == null || computed.isTrue()) continue;
+            for (MethodInfo parent : methodInfo.overrides()) {
+                if (!parent.typeInfo().compilationUnit().externalLibrary()
+                    || pi.index() >= parent.parameters().size()) continue;
+                ParameterInfo parentPi = parent.parameters().get(pi.index());
+                Value.Bool contract = parentPi.analysis().getOrNull(UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
+                if (contract == null || !contract.isTrue()) continue;
+                Message blame = blameParameterModified(methodInfo, pi);
+                Message location = MessageImpl.cause(parentPi, "@NotModified in the annotated API");
+                analyzerMessages.add(MessageImpl.warn(pi, CONTRACT_VIOLATION,
+                        "parameter '" + pi.simpleName() + "' of " + methodInfo.fullyQualifiedName()
+                        + " is modified, violating the @NotModified contract on parameter '" + parentPi.simpleName()
+                        + "' of " + parent.fullyQualifiedName() + "; a call through the latter is judged not to"
+                        + " modify its argument",
+                        blame == null ? new Message[]{location} : new Message[]{blame, location}));
+                break;
+            }
         }
     }
 

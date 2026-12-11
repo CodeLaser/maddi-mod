@@ -18,17 +18,18 @@
 package io.codelaser.maddi.modification.analyzer.modification;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
+import io.codelaser.maddi.modification.analyzer.impl.GuardAnalyzerImpl;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 
 /**
@@ -39,18 +40,17 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * overrides it with {@code b[0] = 1}. {@code callJdk(OutputStream os, byte[] b)} calls {@code os.write(b)}; when
  * {@code os} is a {@code MyStream}, {@code b} is modified.
  * <p>
- * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
- * modification reachability): the analysis computes {@code MyStream.write}'s parameter as modified,
- * but {@code callJdk}'s {@code b} as unmodified, because a call through the library type uses only the library's
- * annotation. For a base method in the analysed code, the override is taken into account: the control
+ * The library's contract is kept: a call through {@code OutputStream} is judged by its annotation, so {@code callJdk}'s
+ * {@code b} is unmodified, and the override that breaks the contract is reported as a contract violation on its
+ * parameter (Bart, 2026-12-11; GuardAnalyzerImpl.guardLibraryParameterContract, gate NOLIBRARYPARAMCONTRACT). For a
+ * base method in the analysed code, which has no contract, the override is taken into account: the control
  * {@code callOwn(Base, byte[])}, with {@code Base.write} empty and {@code Sub.write} modifying, is computed modified.
  * <p>
  * Found in jetty 7.3.0: {@code ConnectHandler.handleAuthentication(request, response, address)} is {@code return true;}
  * and so annotated as not modifying {@code request}; jetty's own tests override it and write into the request.
- *
- * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
- * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
- * 2b5666086 the analysis computes, with modification reachability on: callJdk's b unmodified, the bug; off: the same.
+ * <p>
+ * Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
+ * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}). Pinned by Tom Tourwé (CodeLaser/maddi-mod#219).
  */
 public class TestOverrideOfLibraryMethodModifies extends CommonTest {
 
@@ -76,13 +76,11 @@ public class TestOverrideOfLibraryMethodModifies extends CommonTest {
         return m.parameters().get(i).isUnmodified() ? "U" : "M";
     }
 
-    @Disabled("KNOWN BUG, both modes: a call through a library type, whose override in the analysed code modifies the argument, leaves the argument unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: a call through a library type, whose override in the analysed code modifies the argument, leaves the argument unmodified")
     @Test
     public void modificationReachability() {
         run(true);
@@ -91,8 +89,10 @@ public class TestOverrideOfLibraryMethodModifies extends CommonTest {
     private void run(boolean modificationViaReachability) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
-        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
+        IteratingAnalyzerImpl iterating = new IteratingAnalyzerImpl(javaInspector,
+                new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
+                        .setModificationViaReachability(modificationViaReachability).build());
+        iterating.analyze(ao);
         MethodInfo myStreamWrite = X.findSubType("MyStream").methods().stream()
                 .filter(m -> "write".equals(m.name()) && m.parameters().getFirst().parameterizedType().arrays() == 1)
                 .findFirst().orElseThrow();
@@ -100,10 +100,16 @@ public class TestOverrideOfLibraryMethodModifies extends CommonTest {
                         + " callJdk=" + um(X.findUniqueMethod("callJdk", 2), 1)
                         + " Sub.write=" + um(X.findSubType("Sub").findUniqueMethod("write", 1), 0)
                         + " callOwn=" + um(X.findUniqueMethod("callOwn", 2), 1);
-        // what the source does: every write(byte[] b) shown modifies b, so both callers can modify b
-        assertEquals("MyStream.write=M callJdk=M Sub.write=M callOwn=M", actual,
-                "per method, its byte[] parameter U unmodified or M modified. Expected: what the source code does. "
-                + "Actual: what the analysis computes, modification reachability "
+        // the library's contract holds for a call through the library type (callJdk); a base method of the analysed
+        // code has none, and its override counts (callOwn)
+        assertEquals("MyStream.write=M callJdk=U Sub.write=M callOwn=M", actual,
+                "per method, its byte[] parameter U unmodified or M modified; modification reachability "
                 + (modificationViaReachability ? "on" : "off"));
+        // the override that breaks the contract is reported, on its parameter
+        assertTrue(iterating.messages().stream().anyMatch(m ->
+                        GuardAnalyzerImpl.CONTRACT_VIOLATION.equals(m.category())
+                        && m.message().contains("MyStream.write(byte[])")
+                        && m.message().contains("java.io.OutputStream.write(byte[])")),
+                () -> "expected a contract violation on MyStream.write's parameter; got " + iterating.messages());
     }
 }

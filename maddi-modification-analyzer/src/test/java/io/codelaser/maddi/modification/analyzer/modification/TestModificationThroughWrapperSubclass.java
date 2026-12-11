@@ -23,7 +23,6 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -37,22 +36,18 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * constructor passes it to {@code super(in)}; reading or writing through the wrapper reads or writes the wrapped
  * object.
  * <p>
- * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
- * modification reachability): the analysis computes the wrapped object as unmodified when it is
- * read through a subclass of {@code LineNumberReader} whose constructor calls {@code super(in)}
- * ({@code subclassRead}), and when it is written through a subclass of {@code FilterWriter} held in a local variable
- * ({@code subclassWriteViaLocal}). The controls are computed as modified: the JDK wrappers themselves
- * ({@code jdkRead}, {@code jdkWriteViaLocal}), and the {@code FilterWriter} subclasses called without a local variable
- * ({@code subclassWrite}, {@code subclassWithFieldWrite}).
+ * CodeLaser/maddi-mod#235. The analysis computed the wrapped object as unmodified when read through a subclass of
+ * {@code LineNumberReader} whose constructor calls {@code super(in)} ({@code subclassRead}): the super constructor's
+ * summary gives only the identity {@code 0:in.§m ≡ this.§m}, nothing else links {@code in} to {@code this}, and the
+ * write-out dropped such a face, so the subclass constructor's summary was empty. A {@code FilterWriter} subclass
+ * kept it because {@code out.§$ → this.§$} links the two as well. Gate NOPARAMFACE restores the bug (default mode).
  * <p>
  * Found in commons-configuration 1.4: {@code PropertiesConfigurationLayout.load(Reader)} and {@code save(Writer)} wrap
  * their argument in {@code PropertiesReader extends LineNumberReader} and
  * {@code PropertiesWriter extends FilterWriter}; both came out leaving the argument unmodified.
  *
  * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
- * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
- * 2b5666086 the analysis computes, with modification reachability on: subclassRead and subclassWriteViaLocal
- * unmodified, the bug; off: only subclassRead unmodified, the bug.
+ * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode.
  */
 public class TestModificationThroughWrapperSubclass extends CommonTest {
 
@@ -76,7 +71,6 @@ public class TestModificationThroughWrapperSubclass extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG (#235), without modification reachability: reading or writing through a subclass of LineNumberReader or FilterWriter that wraps the argument leaves the argument unmodified")
     @Test
     public void defaultMode() {
         run(false);

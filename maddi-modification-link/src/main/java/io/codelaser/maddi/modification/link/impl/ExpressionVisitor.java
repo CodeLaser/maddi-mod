@@ -929,7 +929,7 @@ public record ExpressionVisitor(Runtime runtime,
         MethodModification.Modified modified = new MethodModification(runtime, variableData, stage, asCall,
                 currentMethod, sourceMethodComputer::recordModifiedThroughPassedFunction,
                 implementation -> linkComputer.recordSummaryConsumption(currentMethod, implementation))
-                .go(null, params, mlv, pi -> mlv.modified().stream().anyMatch(v -> Util.primary(v) == pi));
+                .go(null, params, mlv, MethodModification.bodyModifies(mlv));
         if (modified.all().isEmpty()) return created;
         if (Util.NO_VARIABLE_CAUSES) {
             return created.addModified(modified.all(), modified.deepOnly(), cc.constructor());
@@ -1056,11 +1056,16 @@ public record ExpressionVisitor(Runtime runtime,
     // TolerantWrite (PropertyValueMapImpl's own methods synchronize on the map)
     static void writeArgumentLinks(PropertyValueMap analysis,
                                            LinkComputer.ListOfLinks list) {
+        writeArgumentLinks(analysis, LinkComputerImpl.LINKED_VARIABLES_ARGUMENTS, list);
+    }
+
+    static void writeArgumentLinks(PropertyValueMap analysis, io.codelaser.maddi.cst.api.analysis.Property property,
+                                   LinkComputer.ListOfLinks list) {
         synchronized (analysis) {
-            if (analysis.haveAnalyzedValueFor(LinkComputerImpl.LINKED_VARIABLES_ARGUMENTS)) {
-                analysis.overwrite(LinkComputerImpl.LINKED_VARIABLES_ARGUMENTS, list);
+            if (analysis.haveAnalyzedValueFor(property)) {
+                analysis.overwrite(property, list);
             } else {
-                analysis.set(LinkComputerImpl.LINKED_VARIABLES_ARGUMENTS, list);
+                analysis.set(property, list);
             }
         }
     }
