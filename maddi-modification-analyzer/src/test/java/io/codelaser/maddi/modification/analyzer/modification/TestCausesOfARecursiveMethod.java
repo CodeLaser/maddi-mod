@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
@@ -88,10 +89,11 @@ public class TestCausesOfARecursiveMethod extends CommonTest {
         analyzer.analyze(ao);
         assertTrue(analyzer.certifiedWithoutFrozenValues(), "the analysis settles");
         MethodInfo getLastDirectData = X.findUniqueMethod("getLastDirectData", 1);
-        assertEquals("""
-                        VariableCauses{a.b.X.getLastDirectData(a.b.X.Statement):0:stat=[a.b.X.Cancel.checkCanceled(), \
-                        a.b.X.Statement.getExprents()]}\
-                        """,
-                getLastDirectData.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY).toString());
+        // the causes of each variable, sorted: a set, printed in hash order
+        assertEquals("stat=[a.b.X.Cancel.checkCanceled(), a.b.X.Statement.getExprents()]",
+                getLastDirectData.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY).map().entrySet()
+                        .stream().map(e -> e.getKey().simpleName() + "=" + e.getValue().stream()
+                                .map(MethodInfo::fullyQualifiedName).sorted().toList())
+                        .sorted().collect(Collectors.joining(", ")));
     }
 }
