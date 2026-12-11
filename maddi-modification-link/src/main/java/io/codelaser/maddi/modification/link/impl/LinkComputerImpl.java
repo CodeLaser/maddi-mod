@@ -1406,7 +1406,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             for (Variable v : modified) {
                 Set<MethodInfo> c = causesByVariable.get(v);
                 Set<MethodInfo> causes = c == null || c.isEmpty() ? Set.of(methodInfo) : Set.copyOf(c);
-                perVariable.put(v, causes);
+                // the method alone is what a caller assumes without an entry (MethodModification): left out
+                if (!causes.equals(Set.of(methodInfo))) perVariable.put(v, causes);
                 if (v instanceof This thisVar && methodInfo.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo())
                     || v instanceof FieldReference fr && fr.scopeIsRecursivelyThis()
                     || inClosure.contains(v)) {

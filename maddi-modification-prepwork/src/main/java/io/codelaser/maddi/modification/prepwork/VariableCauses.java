@@ -54,9 +54,35 @@ public final class VariableCauses implements Value {
         return causes.isEmpty();
     }
 
+    /*
+     Written to the results files: a seeded run reads it for the methods outside the cone, and without it a caller
+     takes the callee itself as the cause (the oracle of TestIncrementalFernflower saw ConstExprent.toString's
+     modificationCauses differ). A list of [variable, method...] entries, as methodLinks writes its variables.
+     */
     @Override
     public Codec.EncodedValue encode(Codec codec, Codec.Context context) {
-        return null;
+        if (causes.isEmpty()) return null;
+        List<Codec.EncodedValue> list = new ArrayList<>();
+        causes.keySet().stream().sorted().forEach(v -> {
+            List<Codec.EncodedValue> entry = new ArrayList<>();
+            entry.add(codec.encodeVariable(context, v));
+            causes.get(v).stream().sorted(Comparator.comparing(MethodInfo::fullyQualifiedName))
+                    .forEach(mi -> entry.add(codec.encodeMethodInfo(context, mi)));
+            list.add(codec.encodeList(context, entry));
+        });
+        return codec.encodeList(context, list);
+    }
+
+    public static Value decode(Codec codec, Codec.Context context, Codec.EncodedValue ev) {
+        Map<Variable, Set<MethodInfo>> map = new HashMap<>();
+        for (Codec.EncodedValue e : codec.decodeList(context, ev)) {
+            List<Codec.EncodedValue> entry = codec.decodeList(context, e);
+            Variable v = codec.decodeVariable(context, entry.getFirst());
+            Set<MethodInfo> set = new HashSet<>();
+            entry.stream().skip(1).forEach(m -> set.add(codec.decodeMethodInfo(context, m)));
+            map.put(v, Set.copyOf(set));
+        }
+        return new VariableCauses(Map.copyOf(map));
     }
 
     @Override
