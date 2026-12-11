@@ -255,11 +255,15 @@ public class TestSimpleSharedVariable extends CommonTest {
                 Assertions.assertEquals("""
                         $__sv_copy ≥ this.field   *[$__sv_copy ≻ $__sv_copy.§es, $__sv_copy.§es ∋ this.field]
                         $__sv_copy ≻ $__sv_copy.§es   1($__sv_copy ≻ $__sv_copy.§es)
+                        $__sv_return method ≥ this.second   *[$__sv_return method ≻ $__sv_return method.§es, $__sv_return method.§es ∋ this.second]
+                        $__sv_return method ≻ $__sv_return method.§es   4($__sv_return method ≻ $__sv_return method.§es)
                         this.field ≤ $__sv_copy   *[this.field ∈ $__sv_copy.§es, $__sv_copy.§es ≺ $__sv_copy]
                         this.field ∈ $__sv_copy.§es   1(this.field ∈ $__sv_copy.§es)
+                        this.second ≤ $__sv_return method   *[this.second ∈ $__sv_return method.§es, $__sv_return method.§es ≺ $__sv_return method]
                         this.second ∈ $__sv_return method.§es   4(this.second ∈ $__sv_return method.§es)
                         $__sv_copy.§es ≺ $__sv_copy   1($__sv_copy.§es ≺ $__sv_copy)
                         $__sv_copy.§es ∋ this.field   1($__sv_copy.§es ∋ this.field)
+                        $__sv_return method.§es ≺ $__sv_return method   4($__sv_return method.§es ≺ $__sv_return method)
                         $__sv_return method.§es ∋ this.second   4($__sv_return method.§es ∋ this.second)
                         """, graph.printClosure());
             }

@@ -69,9 +69,9 @@ public class TestRecursiveMethodSummary extends CommonTest {
                 loop=[0:t*∈this.component*.§es,0:t*∈this.indices*.§<$$>s[-1],0:t.children*.§es≤this.component*.§es,\
                 0:t.children*.§es≤this.indices*.§<$$>s,0:t.children*.§es≤this.indices*.§<$$>s[-1],\
                 0:t.children*.§es≤this.component*] --> -
-                label=[-] --> label.§es∋0:t,label.§es~0:t.children.§es
+                label=[-] --> label≥0:t.children.§es,label.§es∋0:t,label.§es~0:t.children.§es
                 labelFlat=[-] --> labelFlat.§es∋0:t
-                labelLoop=[-] --> labelLoop.§es∋0:t,labelLoop.§es~0:t.children.§es""", summary);
+                labelLoop=[-] --> labelLoop≥0:t.children.§es,labelLoop.§es∋0:t,labelLoop.§es~0:t.children.§es""", summary);
     }
 
     private static String mlv(TypeInfo X, String name) {

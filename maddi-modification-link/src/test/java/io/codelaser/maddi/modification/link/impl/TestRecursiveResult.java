@@ -82,7 +82,7 @@ public class TestRecursiveResult extends CommonTest {
                 deep=[-] --> deep←0:n.first,deep←0:n
                 collect=[0:n∈1:out*.§es,0:n.kids.§es≤1:out*.§es,0:n.kids.§es≤1:out*, 1:out*.§es∋0:n,1:out*.§es≥0:n.kids.§es,1:out*≥0:n.kids.§es] --> -
                 collect1=[0:n∈1:out*.§es,0:n.kids.§es≤1:out*.§es,0:n.kids.§es≤1:out*, 1:out*.§es∋0:n,1:out*.§es≥0:n.kids.§es,1:out*≥0:n.kids.§es] --> -
-                all=[-] --> all.§es∋0:n,all.§es~0:n.kids.§es
+                all=[-] --> all≥0:n.kids.§es,all.§es∋0:n,all.§es~0:n.kids.§es
                 """, sb.toString());
     }
 }
