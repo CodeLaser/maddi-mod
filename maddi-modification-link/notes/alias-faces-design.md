@@ -2558,3 +2558,20 @@ more. `ofThenConstruct` gains `element∈1:other`; `switchReturns` gains `elemen
 cases), so there the gate closes a gap of the default rather than adding something false. `array∋element` is of
 the same kind as the expected `array[0]→element` (the two alternatives' fields related through the shared
 parameters); not judged. If the gate becomes the default these two expectations change.
+
+==== The Guava baseline without diagnostics; a member's edges at re-keying (12-11)
+
+The baseline run again without `PASSJOINTRACE`, both orders at the same sources (the links arm one commit
+later, notes and a disabled test only), both on the Mac: no type ends undecided, 1,066 statements differ in 344
+methods (122 not tests), 59 verdict lines, 3 and 2 methods abandoned. So the "off" row of the table above stands
+(61 lines there). Against this usual arm the usual arms of the experiments differ in 6 (`GROUPTYPEMIN`), 21
+(`MERGEOLDEST`) and 26 (both) verdict lines. Why the earlier usual arm had 4,369 undecided types is not found
+(it carried the diagnostic and was at the sources before the merge of that afternoon).
+
+Found through CodeLaser/maddi-mod#228, and a candidate cause of order dependence not measured yet:
+`Graph.transformToSharedVariable` (the path without `COMBOLABELS`) read a joining variable's edges through the
+engine's view after removing its vertices. An edge between two of the removed vertices was gone by then, the
+owner and its own face first of all (`$__c0 ≻ $__c0.§es`): the representative kept the face without its spine.
+Whether the spine was there afterwards depended on whether a later edge added it again (`addField`), so on what
+came after the group formed. The edges are now copied before the removal (gate `NOREKEYCOPY`). To do: Guava in
+both orders with the copy, against the baseline above.
