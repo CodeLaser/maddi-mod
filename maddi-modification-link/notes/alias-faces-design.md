@@ -2550,3 +2550,11 @@ and `TestTolerance` #68 and #93 fail without any gate since the merge of the #21
 and fail at `30e3d5fe0` (constructor arguments modified at `new` and `super(..)`), which holds none of this
 note's changes. `NOCONSTRUCTORARGUMENTS=1` restores the first; the two `TestTolerance` tests stay red with it and
 with `NOSUPERARGUMENTS=1`. Reported to the planning thread.
+
+`TestReassignedLocalFaces` under `GROUPTYPEMIN`, looked at: no expected link is missing, and the summaries carry
+more. `ofThenConstruct` gains `element∈1:other`; `switchReturns` gains `element→0:elements[0]`, `element∈0:elements`,
+`element∈1:other` and `array∋element`. The first three follow from links both arms have (`element←1:other[0]` with
+`other[0]∈other`; the test's own comment names `switchReturns.element → 0:elements[0]` as the composition of the
+cases), so there the gate closes a gap of the default rather than adding something false. `array∋element` is of
+the same kind as the expected `array[0]→element` (the two alternatives' fields related through the shared
+parameters); not judged. If the gate becomes the default these two expectations change.
