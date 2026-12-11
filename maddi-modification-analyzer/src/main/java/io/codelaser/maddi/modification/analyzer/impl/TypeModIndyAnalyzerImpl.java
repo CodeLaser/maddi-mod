@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -70,6 +71,7 @@ import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
+import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
 import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
 import java.util.Objects;
@@ -711,7 +713,7 @@ normal methods: does a modification to the return value imply any modification i
             UNDECIDED.debug("MI: Independent of method undecided: {}", methodInfo);
         }
         for (ParameterInfo pi : methodInfo.parameters()) {
-            Independent independent = doIndependentParameter(pi, mlv, cycleBreakingActive);
+            Independent independent = withReturned(pi, mlv, doIndependentParameter(pi, mlv, cycleBreakingActive));
             if (independent != null) {
                 if (TolerantWrite.setAllowControlledOverwrite(pi.analysis(), PropertyImpl.INDEPENDENT_PARAMETER, dispatchUnion(pi, independent), pi)) {
                     DECIDE.debug("MI: Decide independent of parameter {} = {}", pi, independent);
@@ -837,6 +839,40 @@ normal methods: does a modification to the return value imply any modification i
 
     private boolean immutable(ParameterizedType type) {
         return type != null && analysisHelper.typeImmutable(type).isImmutable();
+    }
+
+    private static final boolean NO_SOURCE_RETURNED_PARAMETER = Gate.isSet("NOSOURCERETURNEDPARAMETER");
+
+    /*
+     #237: a method that may return its parameter ('list = defaultValue; .. return list') says so in its links
+     ('getList ← 1:defaultValue'), and a caller in the same run reads them; the hint composed from this analysis did
+     not, because the independence of the parameter is computed against the fields only. The parameter's value now
+     carries the entry the hint's '@Independent(dependentReturnValue = true)' stands for (-1 → 0). Its level is kept:
+     what the parameter shares with the object does not change. Gate NOSOURCERETURNEDPARAMETER.
+     */
+    private static Independent withReturned(ParameterInfo pi, MethodLinkedVariables mlv, Independent independent) {
+        if (independent == null || NO_SOURCE_RETURNED_PARAMETER || mlv.ofReturnValue() == null
+            || !pi.methodInfo().hasReturnValue() || independent.linkToParametersReturnValue().containsKey(-1)) {
+            return independent;
+        }
+        boolean returned = false;
+        for (Link link : mlv.ofReturnValue()) {
+            LinkNature nature = link.linkNature();
+            if (pi.equals(link.to()) && link.from().equals(mlv.ofReturnValue().primary())
+                && (nature == LinkNatureImpl.IS_ASSIGNED_FROM || nature == LinkNatureImpl.MAY_BE_SAME
+                    || nature.isIdenticalTo())) {
+                returned = true;
+                break;
+            }
+        }
+        if (!returned) return independent;
+        Map<Integer, Integer> map = new HashMap<>(independent.linkToParametersReturnValue());
+        map.put(-1, 0);
+        return new ValueImpl.IndependentImpl(levelOf(independent), Map.copyOf(map), independent.dependentMethods());
+    }
+
+    private static int levelOf(Independent independent) {
+        return independent.isIndependent() ? 2 : independent.isDependent() ? 0 : 1;
     }
 
     private Independent doIndependentParameter(ParameterInfo pi, MethodLinkedVariables mlv,
