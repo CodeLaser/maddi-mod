@@ -35,7 +35,8 @@ public class TestEveryLinkPropertyDecodes {
 
     private static final List<Class<?>> DECLARING = List.of(MethodLinkedVariablesImpl.class, LinksImpl.class,
             ComputePartOfConstructionFinalField.class, LazyCacheField.class, PrepAnalyzer.class, MethodAnalyzer.class,
-            VariableInfoImpl.class, InheritedModification.class);
+            VariableInfoImpl.class, InheritedModification.class,
+            io.codelaser.maddi.modification.prepwork.Util.class);
 
     // never in a file: WriteAnalysisResults.NEVER_SERIALISED, a value that does not stream (encode returns null), and
     // the per-variable properties, which live on variable infos rather than on an element's analysis

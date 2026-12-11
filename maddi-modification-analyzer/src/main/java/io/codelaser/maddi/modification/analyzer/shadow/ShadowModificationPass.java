@@ -859,10 +859,16 @@ public class ShadowModificationPass {
         return !fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo()) && !neverCalled(fr.fieldInfo().owner(), mi);
     }
 
+    // engine mirror of Util.modifiedVariableAndScopes: below a disclaimed field, nothing above it is implicated
+    private static boolean belowDisclaimer(Variable v) {
+        return !Util.NO_DISCLAIMED_SCOPES && Util.variableAndScopes(v).anyMatch(Variable::isIgnoreModifications);
+    }
+
     private void seedFieldReference(MethodInfo mi, FieldReference fr, boolean structural) {
         // mirror MethodModification's Util.variableAndScopes(...).filter(!isIgnoreModifications):
         // modification through a disclaimed face never implicates the field node itself
         if (fieldNode(mi, fr)) seed(fr.fieldInfo(), structural);
+        if (belowDisclaimer(fr)) return;
         if (fr.scopeIsRecursivelyThis()) seed(mi, structural);
         // E5: modification of a component this.m.i implicates the containing field this.m (its accessible content:
         // the same kind, #25)
@@ -1069,6 +1075,7 @@ public class ShadowModificationPass {
             case FieldReference fr -> {
                 // a lazily cached value or view: its slot write is a memo (LazyCacheField, maddi-mod#136)
                 if (fr.isIgnoreModifications() || LazyCacheField.isMemoSlot(fr.fieldInfo())) return;
+                if (belowDisclaimer(fr)) return;
                 if (fr.scopeIsRecursivelyThis()) {
                     seedWithOrigin(mi, mi, "assignment to " + fr.fullyQualifiedName());
                 } else if (fr.scopeVariable() != null) {
@@ -1566,6 +1573,7 @@ public class ShadowModificationPass {
                     // engine mirror: a disclaimed (@IgnoreModifications) face never implicates its
                     // field node; the scope chain still projects (Util.variableAndScopes filter)
                     if (fieldNode(mi, fr)) out.add(fr.fieldInfo());
+                    if (belowDisclaimer(fr)) continue;
                     if (fr.scopeIsRecursivelyThis()) out.add(mi);
                     if (fr.scopeVariable() != null) {
                         pushT(todo, v, parents, fr.scopeVariable());

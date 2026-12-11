@@ -281,11 +281,15 @@
 # 2026-12-08, maddi be3456c0a (slowTest gate 48024534550): 1393 -> 1394 compiling files, 394 -> 391 errors; not
 # bisected, likely among the general printer fixes since 023f802b7 (public signature types, PrintWriter, GetValueOrDefault's
 # using, EnumSet as JavaEnumSets).
+# 2026-12-10, maddi d0c80893a, measured with maddi-mod f57819327 on laser3: 1394 -> 1407 compiling files, 391 -> 333
+# errors, 91 -> 81 unmapped JDK uses; nullable warnings unchanged (151). Not bisected: maddi has 97 commits since
+# be3456c0a, about fifteen of them C# printer fixes (64e8265e6 and before); maddi-mod's own changes in between are
+# modification fixes, which move nullable warnings when they move anything here.
 types	1583
 printerCrashes	0
 syntaxErrors	0
 syntaxCleanFiles	1565
-compilingFiles	1394
-unmappedJdkUses	91
+compilingFiles	1407
+unmappedJdkUses	81
 nullableWarnings	151
-errors	391
+errors	333

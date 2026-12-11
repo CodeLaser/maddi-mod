@@ -85,8 +85,25 @@ public class TestRecursionThroughAbstract extends CommonTest {
         // channel is the MODREACH cutover (testModReach below); a fixpoint-side fix would need the
         // downgrade direction the monotone discipline forbids.
         // Since #127 a call back into the recursion marks nothing while its verdict is undecided, which repairs
-        // the plain self-recursion (direct); name() recurses through the abstract I.name, and stays pinned.
-        assertEquals("direct=true C.name=false I.name=false",
+        // the plain self-recursion (direct). Since the union causes (LinkComputerImpl.MODIFICATION_CAUSES), the
+        // abstract fold leaves out C.name, whose only modification is its call into I.name: I.name is
+        // non-modifying after this one iteration, and C.name follows in the next (testIterated).
+        assertEquals("direct=true C.name=false I.name=true",
+                "direct=" + nonModifying(C, "direct")
+                + " C.name=" + nonModifying(C, "name")
+                + " I.name=" + nonModifying(I, "name"));
+    }
+
+    @DisplayName("iterated, the default mode reaches the pure verdicts: the abstract fold leaves out C.name")
+    @Test
+    public void testIterated() {
+        TypeInfo X = javaInspector.parse("X", INPUT);
+        var ao = prepWork(X);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(10).build()).analyze(ao);
+        TypeInfo I = X.findSubType("I");
+        TypeInfo C = X.findSubType("C");
+        assertEquals("direct=true C.name=true I.name=true",
                 "direct=" + nonModifying(C, "direct")
                 + " C.name=" + nonModifying(C, "name")
                 + " I.name=" + nonModifying(I, "name"));
