@@ -671,6 +671,15 @@ class WriteLinksAndModification {
                                + followGraph.graph().virtualModificationEdgeStream(variable)
                                        .map(l -> l + (builder.containsPrimaryOf(l.to()) ? "" : "(no primary)"))
                                        .toList());
+            // an owner that prints as one of the builder's and is not equal to it: what the two are
+            followGraph.graph().virtualModificationEdgeStream(variable)
+                    .filter(l -> !builder.containsPrimaryOf(l.to())).forEach(l -> {
+                        Variable p = Util.primary(l.to());
+                        builder.linkSet().stream().map(x -> Util.primary(x.to()))
+                                .filter(q -> q.toString().equals(p.toString())).distinct()
+                                .forEach(q -> System.out.println("WRITETRACE same name, not equal: face "
+                                                                 + describe(p) + " builder " + describe(q)));
+                    });
         }
         followGraph.graph().virtualModificationEdgeStream(variable)
                 .filter(link -> builder.containsPrimaryOf(link.to())
@@ -916,6 +925,15 @@ class WriteLinksAndModification {
 
     private static final String RV_TRACE = Gate.get("RVTRACE");
     private static final String WRITE_TRACE = Gate.get("WRITETRACE");
+
+    private static String describe(Variable v) {
+        if (v instanceof FieldReference fr) {
+            return v + " {" + v.getClass().getSimpleName() + " field " + fr.fieldInfo().fullyQualifiedName() + "@"
+                   + System.identityHashCode(fr.fieldInfo()) + " type " + fr.parameterizedType() + " scope "
+                   + (fr.scopeVariable() == null ? "-" : describe(fr.scopeVariable())) + "}";
+        }
+        return v + " {" + v.getClass().getSimpleName() + " type " + v.parameterizedType() + "}";
+    }
 
     private static boolean rvTrace(ReturnVariable rv) {
         return RV_TRACE != null && ("1".equals(RV_TRACE) || rv.methodInfo().fullyQualifiedName().contains(RV_TRACE));
