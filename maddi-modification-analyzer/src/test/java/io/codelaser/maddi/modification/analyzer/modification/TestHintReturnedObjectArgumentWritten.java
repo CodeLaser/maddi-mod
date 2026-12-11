@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.element.SourceSet;
@@ -99,13 +98,11 @@ public class TestHintReturnedObjectArgumentWritten extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG (#229), both modes: a hint saying toDate and toCalendar may return their argument does not make it modified when the caller writes the result")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG (#229), both modes: a hint saying toDate and toCalendar may return their argument does not make it modified when the caller writes the result")
     @Test
     public void modificationReachability() {
         run(true);
