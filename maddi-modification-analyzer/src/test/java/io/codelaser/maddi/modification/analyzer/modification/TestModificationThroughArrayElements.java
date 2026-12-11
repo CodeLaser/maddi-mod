@@ -45,6 +45,11 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code setConnectors} calls {@code setServer} on each element; {@code IterativeDescriptorProcessor.visit} calls the
  * visitor with {@code m.invoke(this, new Object[]{context, descriptor, node})}, and the visitors write the context.
  * Both came out leaving their argument unmodified.
+ *
+ * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
+ * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
+ * 2b5666086 the analysis computes, with modification reachability on: viaNewArray, viaHelper and viaInvoke unmodified,
+ * the bug; off: the same.
  */
 public class TestModificationThroughArrayElements extends CommonTest {
 
@@ -69,11 +74,20 @@ public class TestModificationThroughArrayElements extends CommonTest {
             """;
 
     @Test
-    public void test() {
+    public void defaultMode() {
+        run(false);
+    }
+
+    @Test
+    public void modificationReachability() {
+        run(true);
+    }
+
+    private void run(boolean modificationViaReachability) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
         for (String name : List.of("setAll", "viaNewArray", "viaHelper", "viaInvoke", "viaInvokeVarargs")) {
             MethodInfo m = X.methods().stream().filter(mi -> mi.name().equals(name)).findFirst().orElseThrow();
@@ -82,6 +96,7 @@ public class TestModificationThroughArrayElements extends CommonTest {
         // what the source does: in every method, the last parameter can be modified
         assertEquals("setAll=M viaNewArray=M viaHelper=M viaInvoke=M viaInvokeVarargs=M ", sb.toString(),
                 "per method, its last parameter U unmodified or M modified. Expected: what the source code does. "
-                + "Actual: what the analysis computes");
+                + "Actual: what the analysis computes, modification reachability "
+                + (modificationViaReachability ? "on" : "off"));
     }
 }
