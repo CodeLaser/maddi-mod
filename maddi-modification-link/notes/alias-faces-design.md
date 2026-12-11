@@ -1942,3 +1942,347 @@ Two things, then: (1) a real field has one object per owner it was read through,
 group's representative (section 31; the decision on re-owning real fields is Bart's); (2) an abstract method
 and an implementation that calls it through a field do not settle when the implementation's summary is not
 stable. (2) is not looked at; with (1) repaired the summary is expected to be stable, not measured.
+
+**Experiment `REALFIELDKEEP` (off; commit `d34a918c8`): a real field read through another scope stays its
+declaration (`CanonicalVirtuals.reowned` returns the declaration; virtual fields as before).** One lab job:
+
+| | base | `REALFIELDKEEP` |
+|---|---|---|
+| link suite, production labels | passes | 6 fail (`TestAdapterChainGrowth`, `TestCanonicalVirtuals`, `TestCastReceiver`, `TestMapManual`, `TestSchemaMapRoundTripBench`, `TestStaticValuesRecord`) |
+| analyzer suite, production labels | passes | 6 fail (`TestModificationFunctional` 3, `TestLinkConstructorInMethodCall`, `TestModificationLoopTransform`, `TestNullGraph`) |
+| langchain4j verdict lines, production labels | | 30 differ, all unmodified or non-modifying → modified (`ToolSpecification`, `JsonSchemaElementJsonUtils.toMap` and its callees) |
+| corpus stage, links reversed, gate alone | (3 known methods; 0 verdict lines) | `extractAndParseJson` 1, `addDiscriminator` 1 (new); 0 verdict lines; 3 methods abandoned (base: 0) |
+| corpus stage, links reversed, with `SAMBYUSE=leaf,shallow` | `retrieveFromAll` 2, `$3.apply` 1, `extractAndParseJson` 1; 4 verdict lines | `extractAndParseJson` 1, `addDiscriminator` 1; 0 verdict lines; 1 method abandoned (`toMap`) |
+| corpus stage, mirrors first | 0 | 0 in both |
+
+It confirms the cause: `retrieveFromAll`, its lambda and the 4 verdict lines no longer depend on the order. As
+a repair it is too blunt: 12 tests change, 30 verdicts go to modified, `JsonSchemaElementJsonUtils.toMap` now
+reaches the work ceiling, and `addDiscriminator` differs in one statement. None of these is looked at. The
+re-owned copy is evidently relied on (a field lifted onto a supertype, `TestNullGraph`; a cast receiver,
+`TestCastReceiver`). A narrower form to try: keep the re-owning, and make the owner not follow the group's
+representative (the member a field is expanded onto gives the owner, not the representative it was read
+through).
+
+## 39. The laws of the table, checked in Lean (Bart, 2026-12-11)
+
+Asked: "could we use Lean to prove monotonicity in the algebra, and then try to expand to other parts of the
+linker?" Plan agreed: (1) export the table and check its laws; (2) prove that the fixpoint does not depend on
+the order, from those laws; (3) the groups of shared variables as a quotient: under which conditions collapsing
+a class commutes with the closure. This section is step 1. `maddi-modification-link/lean` (README there):
+`TestLinkNatureLean` writes the engine's table as a Lean file and fails when the committed file is not the
+engine's; `lean/check.sh` builds the proofs (Lean 4.36, core only, 15 seconds).
+
+A table is the implication between natures, the composition and the reverse, over "no link" and the natures.
+Each law is the list of its counterexamples; a theorem says the list is empty, proved by evaluation over all
+natures. Under `COMBOLABELS` a label is a set of natures composed member by member, so the laws of the table
+are what the labels inherit.
+
+| | written table (18 natures) | `MONOTABLE=raise` (19, with `≡?`) |
+|---|---|---|
+| the implication is a partial order, "no link" at the bottom | holds | proved |
+| composition monotone in both arguments | 82 entries give less than an entry they imply | proved |
+| reverse an involution, monotone | holds | proved |
+| `reverse (a . b) = reverse b . reverse a` | holds | proved |
+| a unit of the composition | | `≡`, the only one; proved |
+| composition associative | no: 424 of 5,832 triples | no: 174 of 6,859; proved |
+| the two bracketings of a triple comparable | in all | in all; proved |
+
+**What is new: the composition is not associative, also under `raise`.** In all 174 triples one bracketing
+implies the other; in 108 the weaker one is "no link" (the stronger is the left one in 87, the right one in 87).
+60 triples involve no assignment, `≡?` or decoration, e.g.
+
+- `(∋ . ∈) . ∈ = ∩`, `∋ . (∈ . ∈) = ~`;
+- `(∈ . ⊆) . ∈ = ∈`, `∈ . (⊆ . ∈) = ≤`;
+- `(≻ . ≺) . ≺ = ∩`, `≻ . (≺ . ≺) = ≈`;
+- `(~ . ∋) . ∈ = ∩`, `~ . (∋ . ∈) = ~`.
+
+The rest come from the pairs that compose to nothing: `→ . ←` (two values assigned into one variable, kept
+apart on purpose), `→ . ≡?`, `≡? . ←`, `≡? . ≡?`, and the decorations: `(∩ . →) . ← = ∩`, `∩ . (→ . ←)` nothing.
+
+What it means for the fixpoint. The least fixpoint of "the raw edges, and every composition of two pairs held"
+exists and is one, from monotonicity alone; associativity is not needed for that. But a path of three edges
+then has two values, and the fixpoint holds the stronger only if both bracketings are composed. An iteration
+that extends a pair by a raw edge on one side only computes one bracketing of each path and can stop below the
+fixpoint, at a value that depends on which side it extends. The engine propagates over the closure, forward
+and backward (its header, features 5 and 6), and `PATHCHECK` finds no pair off the fixpoint of the raw edges
+in the suite; whether its work order covers both bracketings of every path is the first thing step 2 has to
+state. Not looked at in the code yet.
+
+Beside it: the engine's header says the reverse and the composition "do not play well together:
+rev(∋ + ∈) = rev(~) != rev(∋) + rev(∈) = X". With the factors turned around they do, in both tables:
+`reverse (a . b) = reverse b . reverse a` has no counterexample.
+
+**Which bracketings are composed (read in `IncrementalFixpointEngine`, 12-11).** The reference of `PATHCHECK`
+(`pathFixpointSets`) takes every pair it holds, raw or derived, and composes it with every pair of its target
+and with every pair ending in its source: both operands are pairs of the closure, so for a path of three edges
+both bracketings are made. The engine does the same under `COMBOLABELS`: `propagateForward` goes over
+`closure.successors` and `propagateBackward` over the closure's predecessors. With the production labels the
+first phase goes forward over the raw edges only (one bracketing), and the optimisation phase that follows
+goes over the closure in both directions. So the two do not share a blind side, and the missing associativity
+is covered by composing closure pairs on both sides; what else stops a composition (the witness's cycle test,
+the history, a weaker label than the stored one) is no part of the algebra and is for step 2 to state.
+
+**Step 2: the fixpoint does not depend on the order of the work, proved (`lean/LinkAlgebra/Fixpoint.lean`,
+`Labels.lean`, `RaiseFixpoint.lean`; 23 seconds).** The model: labels are a join-semilattice with a least
+element; composition and reverse are monotone; composition may depend on the triple of vertices, which covers
+the engine's filters as long as a filter is monotone in the labels. A state gives every pair a label. A step
+raises one pair: by its raw edge, by the composition of two pairs the state holds, or by the reverse of the
+opposite pair. Nothing is assumed about which steps are taken or in which order.
+
+- `below_closed`: whatever the steps, the state stays below every state closed under the raw edges,
+  composition and reverse.
+- `stable_closed`: a state no step changes is closed.
+- `unique`: two runs that both end in a state no step changes end in the same state. `least`: the least closed
+  one.
+- `Label.alg`: the labels of `COMBOLABELS` over a table (sets of natures closed under implication, inclusion,
+  union, composition member by member) are such an algebra.
+- `Label.comp_gen`: composing the members that no other member implies, which is what the engine keeps and
+  composes, gives the composition of the labels. This is the one place where the monotonicity of the table is
+  needed; with the written table (82 entries that give less) a label's composition would depend on which of
+  its members are kept.
+- `Raise.order_independent`: the engine's table under `MONOTABLE=raise` is such a table, so the theorem holds
+  for its labels, any vertices, any raw edges.
+
+Associativity is not used, and neither is distributivity: the fixpoint is that of "raw edges, and every
+composition of two pairs held", and both bracketings of a path are compositions of pairs held.
+
+What the theorem leaves to the engine, each a statement about code and not about the algebra:
+
+1. its work is a sequence of such steps (it never lowers a pair, and what it adds is a raw edge, a composition
+   of two pairs it holds or a reverse);
+2. it ends in a state no step changes. The cycle test of the witnesses, the history and the work ceiling can
+   stop it earlier; `PATHCHECK=strict` is the check of exactly this, per method;
+3. its filters are monotone in the labels (`restrict`, `acceptComposite`, `derivable`): a filter that refuses a
+   label and accepts a weaker one is fine, one that accepts a label and refuses a stronger one is not. Not
+   examined;
+4. the removal of edges (a variable modified) is outside the model: it starts a new computation from other raw
+   edges.
+
+Not covered: shared variables (step 3, the quotient), and the production labels, where a pair holds one nature
+and the better of two is chosen by rank, which is no join for the implication.
+
+**Point 3, the filters (Bart, 12-11: "do point 3"): monotone under `COMBOLABELS`, by how `restrict` is built;
+not with the production labels.** Read in `IncrementalFixpointEngine` and `LinkComputerImpl` (the engine's
+construction), then stated in Lean.
+
+Under `COMBOLABELS` a composition goes through `restrict(label, a, c, middle)`: over every nature the label
+says (`implied`: its members and all they imply) it keeps those that pass `derivable` and `acceptComposite`,
+and joins them. Each test is a function of one nature and the three vertices, and of nothing the engine
+computes:
+
+| filter | depends on |
+|---|---|
+| no composite targets a return variable or an opaque value (`acceptForComposite`) | the target |
+| a constant marker is never the middle | the middle |
+| a null constant is an end only of `←` / `→` (`nullOnlyAssigned`) | the ends, the nature |
+| `~` through a middle of fewer array dimensions (`sharesAtElementDepth`) | the three types, the nature |
+| no `≡ ← → ≡?` between a variable and its own field path | the ends, the nature |
+| `valid`: without object-graph links, no `∩ ≤ ≥` | the nature |
+| the implicit label `∩` is not derived | the nature |
+
+`Label.filtered` (Lean): a composition followed by such a filter is monotone whatever the filter accepts, so it
+is a composition of the theorem. It matters that `restrict` runs over all the label says and not over its
+members: a filter over the members would depend on which members represent the label.
+
+Two filters leave natures out of the closure altogether, and for those more is needed: that nothing else is
+lost through them. Proved for the table: `∩` alone (`Raise.overlaps_ideal`; the engine's implicit label,
+computed apart once per statement), and `∩ ≤ ≥` together (`Raise.graph_natures_ideal`; the production options),
+are closed under implication and under composition with anything. A path through one of them gives one of them
+or nothing.
+
+Outside what is proved:
+
+- **The production labels.** There `acceptComposite` judges the one nature of the composite: `← . →` between a
+  variable and its own field path is refused as `≡` and nothing is kept, where a weaker composite of two weaker
+  labels is accepted. With the choice of the better label by rank this is one more reason the theorem does not
+  reach that mode.
+- **An identity with exceptions** (`☷{remove}`): no member of a set, joined by rank also under `COMBOLABELS`
+  (`join` falls back to `best`). Not in the model.
+- **`REACHIMPLICIT`** (off): a filter that reads the reach relation the engine computes.
+- That the implicit `∩` computed per statement (`refreshImplicit`) is the `∩` the closure would hold: the law
+  says it can be computed apart, not that the code computes it right.
+- Points 1, 2 and 4 of the list above.
+
+**The identity with exceptions (Bart, 12-11: "proceed to the identity-with-exceptions labels").** `☷{remove}`
+between two modification fields says: the modifications made by `remove` pass, no others
+(`@Independent(hc = true, except = "remove")` on `Iterable.iterator()`; an inner class's methods that modify
+the outer object). The plain `≡` has an empty set and lets all pass, so the empty set is the strongest and
+every other set is weaker: `≡` says more than `☷{add,remove}`, which says more than `☷{remove}`. The reader is
+`WriteLinksAndModification` (a modification passes when the set is empty or holds its cause).
+
+What the operations do with it, from `TestLinkNaturePass` (a report; the same with the production labels and
+under `MONOTABLE=raise COMBOLABELS`, where the label is no member of a set and falls back to the rank):
+
+| operation | result | should be |
+|---|---|---|
+| join `≡`, `☷{add}` | the first of the two | `≡` |
+| join `☷{add}`, `☷{remove}` | the first of the two | `☷{add,remove}` |
+| join `☷{add}`, `☷{add,remove}` | the first of the two | `☷{add,remove}` |
+| join `☷{add}`, `∈` or `{∈ *}` | `☷{add}`, in both orders: the rest is dropped | both |
+| `☷{add} . ☷{remove}` | `≡`: all pass | nothing passes |
+| `☷{add} . ☷{add,remove}` | `☷{add}` | the same |
+| `← . ☷{add}`, `☷{add} . →` | `←`, `→`: the exception is dropped | open |
+| `☷{add} . x`, `x . ☷{add}` for the others | `x` | the same |
+| implies `≡ ⇒ ☷{add}`, `☷{add,remove} ⇒ ☷{add}` | false | true |
+| reverse | itself | the same |
+
+Three defects against the model of step 2, all in the code and none in the table:
+
+1. **The join depends on the order** whenever two identities of different sets meet on one pair: the label
+   stored first stays, since the engine's test "nothing new" (`best(stored, new).equals(stored)`) holds for
+   any two labels of the identity's rank. A `≡` that arrives after a `☷{remove}` is lost.
+2. **The join drops** every other nature on the pair: the identity has the highest rank but for the
+   assignments.
+3. **A composition of two identities with nothing in common gives the plain `≡`**: the empty intersection is
+   read as "no exceptions". Two labels that each let one method's modifications pass compose to one that lets
+   all pass. This is on the side of more modification, and it is not monotone against "nothing".
+
+How often two such labels meet on one pair: diagnostic `PASSJOINTRACE` (every distinct pair of unequal labels
+joined with such an identity among them), measured below.
+
+*Measured (`PASSJOINTRACE`, laser1, at the commit of the diagnostic, production labels and
+`MONOTABLE=raise COMBOLABELS`):* in the link suite the only such joins are those `TestLinkNaturePass` makes
+itself (36 and 42 distinct pairs, all on its own `a.b.X`); the analyzer suite and langchain4j have none, in
+either mode. So no pair in these runs carries an identity with exceptions together with another label, and
+defects 1 and 2 are not what moves a verdict there. Not measured: whether such identities occur in these runs
+at all (the diagnostic sees joins, not labels), the compositions (defect 3), and a corpus with many inner
+classes and iterators (Guava), where they are made most.
+
+*A form that meets the model (`lean/LinkAlgebra/Pass.lean`):* the set of methods whose modifications pass as a
+second component of the label, all methods for a plain identity, joined by union, composed by intersection.
+`pass_order_independent`: with it the theorem of step 2 holds. A model only; no engine code is changed.
+
+**`EXPANDOWNER` measured (section 38's narrower form; Mac, at the commit of the gate, 12-11).** When a
+representative's field is expanded onto a member, the member's declared type gives the owner. `real`: real
+fields only; `all`: virtual fields too.
+
+| | `real` | `all` | `REALFIELDKEEP` (the blunt form) |
+|---|---|---|---|
+| link suite, production labels | passes | `TestCast` (2) | 6 fail |
+| analyzer suite | passes | `TestCast` (2) | 6 fail |
+| langchain4j verdict lines against base | 5 | the same 5 | 30 |
+| corpus stage, links reversed | 13 statements, 0 verdict lines | the same | 2 statements, 0 lines, 3 abandoned |
+| the same with `SAMBYUSE=leaf,shallow` | 2 statements, 0 verdict lines, 0 abandoned | the same | 2 statements, 0 lines, 1 abandoned |
+| mirrors reversed, with `SAMBYUSE=leaf,shallow` | 0 | 0 | 0 |
+
+- With `SAMBYUSE=leaf,shallow` the statements of `retrieveFromAll` (2) and `$3.apply` (1) and the 4 verdict
+  lines that depended on the order are gone. What remains: `extractAndParseJson` (1, as before) and
+  `addDiscriminator` (1, new, as under `REALFIELDKEEP`; not looked at).
+- Without `SAMBYUSE` the 13 statements are `polymorphicSchemaFrom` (10), `jsonObjectOrReferenceSchemaFrom` (1),
+  both of #225, `extractAndParseJson` (1) and `addDiscriminator` (1); `fromMap` is abandoned in both orders.
+- The 5 verdict lines are one family, `@Independent` to `@Dependent`: `EmbeddingModel.embed` and `embedAll`'s
+  parameter, the same two of `ListeningEmbeddingModel`, and its field `delegate`. The delegating class of the
+  same shape as `ListeningContentRetriever`; which of the two verdicts is right was not examined.
+- `all` adds nothing on langchain4j and fails `TestCast`: `real` is the form to consider.
+
+Not a default: the ownership of a real field is Bart's open question, and `addDiscriminator` and the 5 lines
+come first.
+
+**Decision 25 (Bart, 2026-12-11): a real field is one object, that of its declaration; that is the target.**
+Asked for the pros and cons, Bart leaned to "unique declaration" and agreed to the order proposed: first the
+triage of what the blunt form (`REALFIELDKEEP`) breaks, the 12 tests and the 30 verdict lines, to tell a real
+cost from an artefact of a gate that only stops the re-owning and adapts no reader of the owner; then the
+proper form. `EXPANDOWNER=real` stays off as a possible interim. Virtual fields stay per owner.
+
+For: the unicity holds by construction and not by a rule at every place that makes a field reference; it is
+Java's notion of a field (two declarations of one name, one hiding the other, stay two); "a field only a
+subclass has is hidden" (11-19) becomes a comparison of the declaring type with the scope's declared type; the
+vertices no longer depend on a group's representative (Lean step 3); no copies. Against, or not known:
+something relies on the copies being apart (12 tests, 30 lines towards modified, methods at the work ceiling);
+two rules, one for real and one for virtual fields; the larger change.
+
+**Triage of the blunt form (`REALFIELDKEEP`), 12-11: the cost is real in one case and it names the case.**
+
+The 30 verdict lines on langchain4j, three families:
+
+| family | lines | reading |
+|---|---|---|
+| the constructors of the subclasses of `EmbeddingStoreRequestContext` (`Add`, `AddAll`, `Search`, `Remove...`), parameter `attributes` | 9 | corrections. At base the superclass's constructor has `attributes` modified and the field modified, and every subclass constructor that hands the same map to `super(...)` has it unmodified: the field inherited, read through the subclass, was another object |
+| `EmbeddingModel`, `ListeningEmbeddingModel` | 5 | the 5 of `EXPANDOWNER`; corrections by the source (the field holds a constructor argument; the segment goes to listeners and to an abstract method) |
+| `toMap` and what hangs on it (`JsonSchemaElementJsonUtils`, `ToolSpecification`, two schema fields, a test method) | 16 | `toMap` is abandoned at the work ceiling in these runs; see below for why |
+
+The 12 tests (assertion messages read from the reports):
+
+| test | what fails | kind |
+|---|---|---|
+| `TestSchemaMapRoundTripBench` | name check: `arr.items.description` is seven objects, the `description` of `AnyOf`, `Arr`, `Bool`, `En`, `Int`, `Num`, ..., all under one scope of declared type `Elem` | **the real cost** |
+| `TestAdapterChainGrowth` | name check: `$__sv_return wrapList.delegate` is two objects | the same |
+| `TestStaticValuesRecord` "interface in between" | `method←Λ$_fi1*` is lost | a reader of the owner, not adapted |
+| `TestModificationFunctional` (3), `TestModificationLoopTransform` | a verdict expected true is false (the `LoopData` interface over `LoopDataImpl`) | the same, presumably; not traced |
+| `TestNullGraph` "a field lifted onto a supertype" | the nullability graph follows the lifted field | a reader of the owner |
+| `TestLinkConstructorInMethodCall` | `Exit.exception#LoopData.exit` is now `ExceptionThrown.exception#LoopDataImpl.exit` | the expectation follows the decision |
+| `TestCanonicalVirtuals` "one hiding the other" | expects the re-owned copy | the expectation follows the decision |
+| `TestMapManual` | the order of two links in a print | cosmetic |
+| `TestCastReceiver` | not read | open |
+
+So the re-owning does two different things, and only one of them is wrong:
+
+- **Downwards, onto a type that inherits the field** (`attributes` of the superclass read through `Add`): the
+  copy splits one field into two. Nothing was found that needs it, and it hides modifications (the 9 lines).
+- **Upwards, onto a type that does not have the field** (`description` read through the interface `Elem`, each
+  implementation declaring its own): the copy is the one field of the interface, standing for all of them.
+  Without it a scope of the interface's type carries as many fields of one name as there are implementations:
+  the name is no longer unique, and the work grows with the number of implementations (`toMap` at the
+  ceiling, and with it the 16 lines). This is the engine's stand-in for a field that an abstract accessor
+  promises, and it is a declaration of its own: one object per supertype, name and type.
+
+A refinement of decision 25 to put to Bart: a real field is its declaration wherever the scope's declared
+type has it (declares or inherits it); read through a type that does not have it, it is the one field of that
+type, which is what the copy is today: the table keeps a copy per declaration, and two copies on one owner are
+equal by their qualified name (`FieldInfoImpl.equals`, where no identity is set), so seven implementations give
+seven objects that are one vertex. That they are equal objects and not one object is the open part. Experiment
+`REALFIELDKEEP=inherited` (off): the declaration is kept exactly where the new owner inherits it. Measured
+next, alone and with `EXPANDOWNER=real`.
+
+**`addDiscriminator`, the statement left under `EXPANDOWNER` (dump with `CLOSUREDIGEST=addDiscriminator`
+`SVTRACE`, one thread, `EXPANDOWNER=real SAMBYUSE=leaf,shallow`, 12-11).** Statement 10, the `return` of the
+builder chain: 85 vertices and 1,669 printed pairs in both orders, and one pair differs:
+
+    usual:  existing ∈ §$$s[-2]   existing ∈? §kvs[-2]     $__rv4 ∈ §$$s[-2]   $__rv4 ∈? §kvs[-2]
+    links:  existing ∈ §$$s[-2]   existing ∈? §$$s[-2]     $__rv4 ∈ §$$s[-2]   $__rv4 ∈? §kvs[-2]
+
+`existing ← $__rv4` (the pattern variable of `obj.properties().get(...) instanceof JsonEnumSchema existing`).
+With the links reversed `existing` has `∈` and `∈?` to a target of one printed name: two objects print
+`§$$s[-2]`, and the tentative membership that `$__rv4` has in the map's `§kvs` reaches `existing` on another
+object than the one it has on `$__rv4`. The groups form in another sequence in the two orders (the builder
+chain's representative is `$__rv19` in one and `$__rv27` in the other, the descriptions merge under
+`$__sv_$__rv21` or `$__sv_description1`), with the same members at the end. So this is the same kind as
+`retrieveFromAll`, for a virtual field: which object stands for the entries of the map follows the order, and
+two of them share a name (the family of section 31 and the `VFNAMECHECK` census). No verdict depends on it
+here. Not traced further: which two fields they are, and where the second is made.
+
+**Step 3: shared variables, proved (`lean/LinkAlgebra/Groups.lean`).** `q` sends a variable to its group, `r`
+picks a member of each group, any member. On the members the raw edges hold an identity between any two
+variables of one group; on the groups the raw edge between two groups is the join of the edges between their
+members (which gives a group of two or more its self edge, what `SELFEDGES` adds).
+
+- `exact`: the least closed state on the members, read at two variables, is the least closed state on the
+  groups read at their groups. Computing on representatives and substituting loses nothing and adds nothing.
+- `representative_free`: a closed state on the members has the same label at any members of the same two
+  groups. Which member stands for the group cannot show.
+- `least_of_stable`: what step 2 gives (a state the work can reach and no step changes) is such a least state.
+
+Two hypotheses, beyond those of step 2:
+
+1. **The identity passes what it is composed with, on either side** (`unitL`, `unitR`). True of `≡` in the
+   engine's table (`Raise.idLabel_unitL`, `idLabel_unitR`). Not true of the assignment: `→ . x` gives less
+   than `x` for `≺` (`≤`), the decorations, `←` and `≡?` (nothing), and `x . ←` the mirror of it. The graph
+   holds a member under its representative by `member ← representative`; so the theorem speaks for reading a
+   member off by substitution (`expandRepToMembers`), which is what the engine does, and not for composing
+   along that edge, which would lose those natures.
+2. **A filter does not tell two members of one group apart** (`compat`). The filters read the kind of a
+   variable (a return variable, a constant marker), its type (the array dimensions of `sharesAtElementDepth`)
+   and its path (`notOwnFieldPath`). They are asked about the representative; so the hypothesis comes to: what
+   a filter and the expansion read of a representative is a function of the group's members, not of which
+   member came first.
+
+Hypothesis 2 is where the code does not meet the theorem today, and it names the two cases this section
+found by measurement: the representative's declared type gave the owner of a field expanded from it
+(`retrieveFromAll`; `EXPANDOWNER`), and in `addDiscriminator` the object that stands for a map's entries
+follows the order in which the groups formed. Not examined: the representative's kind and type as the filters
+read them (`$__sv_...` is a variable of its own; where its type comes from when the members' declared types
+differ), which is the next thing to read.
+
+The Lean project now covers, for `MONOTABLE=raise COMBOLABELS`: the table's laws, the order independence of
+the fixpoint, the filters, the leaving out of `∩ ≤ ≥`, a form of the identity with exceptions that fits, and
+the groups. Left to the code in each case: that it is the model.
