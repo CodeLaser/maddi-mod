@@ -59,6 +59,7 @@ import io.codelaser.maddi.modification.link.impl.localvar.MarkerVariable;
 import io.codelaser.maddi.modification.link.impl.translate.TranslateConstants;
 import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.prepwork.Util;
+import io.codelaser.maddi.modification.prepwork.VariableCauses;
 import io.codelaser.maddi.modification.prepwork.variable.*;
 import io.codelaser.maddi.modification.prepwork.variable.impl.LinkEndInterner;
 import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
@@ -1051,6 +1052,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         // MODIFICATION_CAUSES: the callees causing this method's direct modifications, and whether one had none
         final Set<MethodInfo> modificationCauses = new HashSet<>();
         boolean modifiedWithoutCause;
+        // #224 (Util.VARIABLE_CAUSES): per variable the statements modify, the causes the writer found
+        final Map<Variable, Set<MethodInfo>> causesByVariable = new HashMap<>();
         final Stack<Links.Builder> yieldStack = new Stack<>();
         final LinkGraph linkGraph;
         final WriteLinksAndModification writeLinksAndModification;
@@ -1392,6 +1395,34 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
         }
 
+        /*
+         #224: per variable of the summary the method modifies, its causes (a variable no statement recorded causes
+         for: the method's own); the method's causes are those of the variables that make it modifying, and the
+         method itself where its own static state or the dispatch union does.
+         */
+        private void writeVariableCauses(Set<Variable> modified, Set<Variable> inClosure, boolean methodModified) {
+            Map<Variable, Set<MethodInfo>> perVariable = new HashMap<>();
+            Set<MethodInfo> methodCauses = new HashSet<>();
+            for (Variable v : modified) {
+                Set<MethodInfo> c = causesByVariable.get(v);
+                Set<MethodInfo> causes = c == null || c.isEmpty() ? Set.of(methodInfo) : Set.copyOf(c);
+                perVariable.put(v, causes);
+                if (v instanceof This thisVar && methodInfo.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo())
+                    || v instanceof FieldReference fr && fr.scopeIsRecursivelyThis()
+                    || inClosure.contains(v)) {
+                    methodCauses.addAll(causes);
+                }
+            }
+            if (modifiesOwnStaticState(methodInfo) || Util.dispatchUnion(methodInfo)) methodCauses.add(methodInfo);
+            Value.SetOfMethodInfo causes = new ValueImpl.SetOfMethodInfoImpl();
+            if (methodModified) {
+                if (methodCauses.isEmpty()) methodCauses.add(methodInfo);
+                methodCauses.forEach(causes::add);
+            }
+            methodInfo.analysis().overwrite(MODIFICATION_CAUSES, causes);
+            methodInfo.analysis().overwrite(Util.VARIABLE_CAUSES, new VariableCauses(Map.copyOf(perVariable)));
+        }
+
         /** @param deepOnly the subset of {@code modified} modified only in its hidden content (#25) */
         private void copyModificationsIntoMethod(Set<Variable> modified, Set<Variable> deepOnly, Set<Variable> inClosure,
                                                  MethodLinkedVariables mlv) {
@@ -1447,13 +1478,15 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             // handed to one of our own functional parameters, whole or an element of it: recorded, not marked; its
             // callers resolve the entry with the function they pass (PassedFunction, CodeLaser/maddi-mod#67, #69)
-            if (!NO_UNION_CAUSES) {
+            if (!NO_UNION_CAUSES && Util.NO_VARIABLE_CAUSES) {
                 Value.SetOfMethodInfo causes = new ValueImpl.SetOfMethodInfoImpl();
                 if (methodModified && !modifiedWithoutCause && !modifiesOwnStaticState(methodInfo)
                     && !Util.dispatchUnion(methodInfo)) {
                     modificationCauses.forEach(causes::add);
                 }
                 methodInfo.analysis().overwrite(MODIFICATION_CAUSES, causes);
+            } else if (!NO_UNION_CAUSES) {
+                writeVariableCauses(modified, inClosure, methodModified);
             }
             Value.Bool nonModifying = ValueImpl.BoolImpl.from(!methodModified);
             if (TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), PropertyImpl.NON_MODIFYING_METHOD, nonModifying, methodInfo)) {
@@ -2178,7 +2211,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             Set<Variable> previouslyModified = computePreviouslyModified(vd, previousVd, stageOfPrevious, false);
             Set<Variable> previouslyStructurallyModified = computePreviouslyModified(vd, previousVd, stageOfPrevious, true);
             linkGraph.graph().refreshImplicit();
-            if (!NO_UNION_CAUSES && r != null && !r.modified().isEmpty()) {
+            if (!NO_UNION_CAUSES && Util.NO_VARIABLE_CAUSES && r != null && !r.modified().isEmpty()) {
                 for (Set<MethodInfo> causes : r.modified().values()) {
                     if (causes.isEmpty()) modifiedWithoutCause = true;
                     else modificationCauses.addAll(causes);
@@ -2189,8 +2222,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             WriteLinksAndModification.WriteResult wr = writeLinksAndModification.go(statement, lastStatement, vd,
                     previouslyModified, previouslyStructurallyModified,
-                    r == null ? Map.of() : r.modified(), r == null ? Set.of() : r.deepOnlyModified());
+                    r == null ? Map.of() : r.modified(), r == null ? Set.of() : r.deepOnlyModified(),
+                    r == null ? Set.of() : r.slotOnly());
             copyEvalIntoVariableData(wr.newLinks(), vd);
+            wr.causes().forEach((v, c) -> causesByVariable.computeIfAbsent(v, _ -> new HashSet<>()).addAll(c));
             modificationsOutsideVariableData.addAll(wr.modifiedOutsideVariableData());
             wr.modifiedOutsideVariableData().stream().filter(v -> !wr.modifiedOutsideDeepOnly().contains(v))
                     .forEach(modificationsOutsideStructural::add);

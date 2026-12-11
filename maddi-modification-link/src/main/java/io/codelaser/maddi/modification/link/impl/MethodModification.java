@@ -1,6 +1,8 @@
 package io.codelaser.maddi.modification.link.impl;
 
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -33,6 +35,7 @@ import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
 import io.codelaser.maddi.modification.prepwork.Util;
+import io.codelaser.maddi.modification.prepwork.VariableCauses;
 import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
 import io.codelaser.maddi.modification.prepwork.variable.Stage;
 import io.codelaser.maddi.modification.prepwork.variable.VariableData;
@@ -66,7 +69,16 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      *                     AbstractMethodAnalyzerImpl folds over its implementations, does not decide them
      *                     (LinkComputerImpl.MODIFICATION_CAUSES).
      */
-    public record Modified(Set<Variable> all, Set<Variable> deepOnly, Set<Variable> notByVerdict) {
+    /**
+     * @param verdictCauses #224: for a variable marked by the callee's verdict, the methods that verdict rests on
+     *                      (the callee's Util.VARIABLE_CAUSES, else the callee); empty under NOVARIABLECAUSES
+     */
+    /**
+     * @param slotOnly #224: the receiver, when the call modifies only its own fields and its summary names every
+     *                 other object it modifies (slotOnlyReceiver); empty under NOSLOTONLYSHARES
+     */
+    public record Modified(Set<Variable> all, Set<Variable> deepOnly, Set<Variable> notByVerdict,
+                           Map<Variable, Set<MethodInfo>> verdictCauses, Set<Variable> slotOnly) {
         public Set<Variable> deepOnlyAmong(Set<Variable> variables) {
             Set<Variable> result = new HashSet<>(variables);
             result.retainAll(deepOnly);
@@ -79,13 +91,16 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         private final Set<Variable> structural = new HashSet<>();
         private final Set<Variable> deepOnlyCandidates = new HashSet<>();
         private final Set<Variable> notByVerdict = new HashSet<>();
-        // the recording sites that follow the callee's own verdict switch this on while they record
-        private boolean byVerdict;
+        private final Map<Variable, Set<MethodInfo>> verdictCauses = new HashMap<>();
+        private final Set<Variable> slotOnly = new HashSet<>();
+        // the recording sites that follow the callee's own verdict set this while they record
+        private Set<MethodInfo> byVerdict;
 
         void add(Variable v, boolean structural) {
             if (structural) this.structural.add(v);
             else this.deepOnlyCandidates.add(v);
-            if (!byVerdict) notByVerdict.add(v);
+            if (byVerdict == null) notByVerdict.add(v);
+            else if (!Util.NO_VARIABLE_CAUSES) verdictCauses.computeIfAbsent(v, _ -> new HashSet<>()).addAll(byVerdict);
         }
 
         /** The variable and its scopes, which hold it as (part of) their accessible content: the same kind. */
@@ -93,10 +108,10 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             Util.modifiedVariableAndScopes(v).forEach(x -> add(x, structural));
         }
 
-        void addWithScopesByVerdict(Variable v, boolean structural) {
-            byVerdict = true;
+        void addWithScopesByVerdict(Variable v, boolean structural, Set<MethodInfo> causes) {
+            byVerdict = causes;
             addWithScopes(v, structural);
-            byVerdict = false;
+            byVerdict = null;
         }
 
         Modified build() {
@@ -104,7 +119,10 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             all.addAll(deepOnlyCandidates);
             Set<Variable> deepOnly = new HashSet<>(deepOnlyCandidates);
             deepOnly.removeAll(structural);
-            return new Modified(all, deepOnly, notByVerdict);
+            Set<Variable> slot = new HashSet<>(slotOnly);
+            slot.removeAll(notByVerdict);
+            slot.removeAll(deepOnly);
+            return new Modified(all, deepOnly, notByVerdict, verdictCauses, slot);
         }
     }
 
@@ -148,7 +166,11 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                 } else {
                     LOGGER.debug("Mark object primary {} as modified by {}", objectPrimary, methodInfo);
                     // structurally non-modifying (a method touching only the elements of its receiver): deep-only
-                    modified.addWithScopesByVerdict(objectPrimary, !methodInfo.isStructurallyNonModifying());
+                    modified.addWithScopesByVerdict(objectPrimary, !methodInfo.isStructurallyNonModifying(),
+                            methodInfo.isModifying() ? receiverCauses(methodInfo) : Set.of(methodInfo));
+                    if (!hintedBelow && slotOnlyReceiver(objectPrimary, methodInfo, methodLinkedVariables)) {
+                        modified.slotOnly.add(objectPrimary);
+                    }
                 }
             }
         }
@@ -249,6 +271,12 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                 }
             }
             TranslationMap tm = vtm;
+            // keyed in the callee's terms ('this.chrono'); the summary here may be translated onto the receiver already
+            Map<Variable, Set<MethodInfo>> calleeCauses = new HashMap<>();
+            methodInfo.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY).map().forEach((k, c) -> {
+                calleeCauses.put(k, c);
+                calleeCauses.putIfAbsent(tm.translateVariableRecursively(k), c);
+            });
             for (Variable mv : methodLinkedVariables.modified()) {
                 Variable translated = tm.translateVariableRecursively(mv);
                 // the SAM's own summary says its argument is modified: for a recorded parameter, that is the same
@@ -262,7 +290,10 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                       || variableData != null && variableData.isKnown(translated.fullyQualifiedName())
                     : inCallerScope(translated, translated.equals(mv))) {
                     LOGGER.debug("Propagated modification to {}", translated);
-                    modified.addWithScopesByVerdict(translated, !methodLinkedVariables.deepOnlyModified().contains(mv));
+                    Set<MethodInfo> causes = calleeCauses.get(mv);
+                    if (causes == null) causes = calleeCauses.get(translated);
+                    modified.addWithScopesByVerdict(translated, !methodLinkedVariables.deepOnlyModified().contains(mv),
+                            causes == null || causes.isEmpty() ? Set.of(methodInfo) : causes);
                 }
             }
         }
@@ -283,6 +314,45 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      Gate NOFOREIGNMODIFIED: a 'this' as well.
      */
     private static final boolean NO_FOREIGN_MODIFIED = Gate.isSet("NOFOREIGNMODIFIED");
+
+    /*
+     #224: the call modifies its receiver in its own fields, and names what else it modifies: a source method with a
+     body, whose summary has its own 'this' modified structurally (not deep-only), on a receiver of a concrete type of
+     the source. What it does to the objects its fields hold is in the summary as 'this.f', translated onto the
+     receiver's fields and marked there; the receiver's own mark then concerns its fields only, and a variable that
+     shares objects with it ('x ≈ m', m a copy of x) is not modified through it
+     (WriteLinksAndModification.slotOnlyShares). Gate NOSLOTONLYSHARES: never.
+     */
+    public static final boolean NO_SLOT_ONLY_SHARES = Gate.isSet("NOSLOTONLYSHARES");
+
+    private boolean slotOnlyReceiver(Variable objectPrimary, MethodInfo callee, MethodLinkedVariables mlv) {
+        if (NO_SLOT_ONLY_SHARES || mlv == null || !callee.isModifying() || callee.isAbstract()
+            || callee.methodBody() == null || callee.methodBody().isEmpty()
+            || callee.typeInfo().compilationUnit().externalLibrary()
+            || callee.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class) == null) {
+            return false;
+        }
+        // the summary as the call site has it is translated onto the receiver already; the callee's own form otherwise
+        Variable calleeThis = runtime.newThis(callee.typeInfo().asParameterizedType());
+        Variable self = mlv.modified().contains(objectPrimary) ? objectPrimary
+                : mlv.modified().contains(calleeThis) ? calleeThis : null;
+        if (self == null || mlv.deepOnlyModified().contains(self)) return false;
+        ParameterizedType pt = objectPrimary.parameterizedType();
+        TypeInfo best = pt == null ? null : pt.bestTypeInfo();
+        return best != null && pt.typeParameter() == null && pt.arrays() == 0 && !best.isAbstract()
+               && !best.compilationUnit().externalLibrary();
+    }
+
+    // #224: what the callee's modification of its receiver rests on, its own MODIFICATION_CAUSES; the callee when
+    // it has none (abstract, a library method, not computed yet)
+    private static Set<MethodInfo> receiverCauses(MethodInfo callee) {
+        Value.SetOfMethodInfo causes = callee.analysis().getOrDefault(Util.MODIFICATION_CAUSES,
+                ValueImpl.SetOfMethodInfoImpl.EMPTY);
+        if (Util.NO_VARIABLE_CAUSES || causes.isEmpty()) return Set.of(callee);
+        Set<MethodInfo> set = new HashSet<>();
+        causes.methodInfoSet().forEach(set::add);
+        return set;
+    }
     private static final boolean NO_MODIFIED_ONLY_SUMMARY = Gate.isSet("NOMODIFIEDONLYSUMMARY");
     private static final boolean NO_CALLEE_DISCLAIMER = Gate.isSet("NOCALLEEDISCLAIMER");
 

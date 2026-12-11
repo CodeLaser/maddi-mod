@@ -51,6 +51,11 @@ public record LinkMethodCall(JavaInspector javaInspector,
                              Stage stage) {
 
     private static final boolean NO_CONCRETE_COLLECT = Gate.isSet("NOCONCRETECOLLECT");
+
+    // #224: a mark without a calling cause is the current method's own (Util.VARIABLE_CAUSES); before, it had none
+    private MethodInfo own() {
+        return Util.NO_VARIABLE_CAUSES ? null : currentMethod;
+    }
     private static final boolean NO_VARARGS_ARRAY_FACE = Gate.isSet("NOVARARGSARRAYFACE");
 
     public Result constructorCall(ConstructorCall cc,
@@ -78,7 +83,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
                     .add(LinkNatureImpl.IS_ASSIGNED_FROM, oc).build();
             extra.merge(objectPrimary, toObjectCreation, Links::merge);
         }
-        return new Result(newObjectLinks, new LinkedVariablesImpl(extra)).addModified(extraModified, extraDeepOnly, null);
+        return new Result(newObjectLinks, new LinkedVariablesImpl(extra)).addModified(extraModified, extraDeepOnly, own());
     }
 
     private static void copyParamsIntoExtra(List<ParameterInfo> formalParameters,
@@ -202,7 +207,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
             receiverConsumers(methodInfo, params, mlv, extra);
         }
         return new Result(concreteReturnValue, new LinkedVariablesImpl(extra))
-                .addModified(extraModified, extraDeepOnly, null);
+                .addModified(extraModified, extraDeepOnly, own());
     }
 
     private void appliedFunctionalInterfaces(MethodInfo methodInfo,

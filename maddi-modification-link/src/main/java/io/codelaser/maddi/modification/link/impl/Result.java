@@ -32,6 +32,13 @@ public class Result {
     private final Set<Variable> erase;
     private final Set<LocalVariable> variablesRepresentingConstants;
 
+    /*
+     #224, gate NOSLOTONLYSHARES (WriteLinksAndModification.slotOnlyShares): per modified variable, whether every
+     mark it has is a modification of its own fields only, by a call whose summary names what else it modifies
+     (MethodModification.Modified.slotOnly). Absent: not known, read as false. Not carried by the constructors.
+     */
+    private final Map<Variable, Boolean> slotOnly = new HashMap<>();
+
     private Expression evaluated;
     // the primary of a field reference's scope when that scope is an EXPRESSION ('requireNonNull(t).next'): an
     // assignment to the field modifies it (see ExpressionVisitor.assignment). Not carried by merge.
@@ -151,6 +158,7 @@ public class Result {
             boolean wasStructural = this.modified.containsKey(variable) && !this.deepOnlyModified.contains(variable);
             Set<MethodInfo> methodInfos = this.modified.computeIfAbsent(variable, _ -> new HashSet<>());
             if (methodThatCausesModification != null) methodInfos.add(methodThatCausesModification);
+            slotOnly.put(variable, false);
             if (deepOnly.contains(variable)) {
                 if (!wasStructural) this.deepOnlyModified.add(variable);
             } else {
@@ -220,6 +228,23 @@ public class Result {
         return writeMethodCalls;
     }
 
+    /** Marks modified variables whose only marks so far are this one call's modification of their own fields. */
+    public Result markSlotOnly(Set<Variable> variables) {
+        for (Variable v : variables) {
+            if (modified.containsKey(v)) slotOnly.put(v, true);
+        }
+        return this;
+    }
+
+    /** The modified variables all of whose marks modify only their own fields (#224). */
+    public Set<Variable> slotOnly() {
+        Set<Variable> set = new HashSet<>();
+        slotOnly.forEach((v, b) -> {
+            if (b) set.add(v);
+        });
+        return set;
+    }
+
     public Map<Variable, Set<MethodInfo>> modified() {
         return modified;
     }
@@ -252,7 +277,10 @@ public class Result {
                 new HashSet<>(this.erase),
                 new HashSet<>(this.variablesRepresentingConstants));
         r.writeMethodCalls.addAll(other.writeMethodCalls);
+        r.slotOnly.putAll(this.slotOnly);
         other.modified.forEach((v, set) -> {
+            boolean otherSlot = Boolean.TRUE.equals(other.slotOnly.get(v));
+            r.slotOnly.put(v, r.modified.containsKey(v) ? otherSlot && Boolean.TRUE.equals(r.slotOnly.get(v)) : otherSlot);
             boolean wasStructural = r.modified.containsKey(v) && !r.deepOnlyModified.contains(v);
             r.modified.computeIfAbsent(v, _ -> new HashSet<>()).addAll(set);
             if (other.deepOnlyModified.contains(v)) {

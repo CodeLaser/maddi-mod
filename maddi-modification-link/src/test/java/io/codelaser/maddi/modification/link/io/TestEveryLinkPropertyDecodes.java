@@ -42,7 +42,7 @@ public class TestEveryLinkPropertyDecodes {
     // the per-variable properties, which live on variable infos rather than on an element's analysis
     private static final Set<String> NOT_WRITTEN = Set.of("typePrepped", "localVariablesOfEnclosingMethod",
             "getSetAssumptions", "unmodifiedVariable", "structurallyUnmodifiedVariable", "downcastVariable",
-            "inheritedModifyingBelow");
+            "inheritedModifyingBelow", "variableCauses");
 
     @Test
     public void everyPropertyResolves() throws IllegalAccessException {
