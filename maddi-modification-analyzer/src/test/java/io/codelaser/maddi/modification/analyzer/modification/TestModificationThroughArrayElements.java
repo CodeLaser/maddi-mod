@@ -75,13 +75,13 @@ public class TestModificationThroughArrayElements extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: an object put into a new array whose elements are then modified is unmodified")
+    @Disabled("KNOWN BUG (#234), both modes: an object put into a new array whose elements are then modified is unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: an object put into a new array whose elements are then modified is unmodified")
+    @Disabled("KNOWN BUG (#234), both modes: an object put into a new array whose elements are then modified is unmodified")
     @Test
     public void modificationReachability() {
         run(true);

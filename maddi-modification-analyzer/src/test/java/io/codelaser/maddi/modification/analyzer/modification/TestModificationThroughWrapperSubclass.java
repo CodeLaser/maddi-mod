@@ -76,13 +76,12 @@ public class TestModificationThroughWrapperSubclass extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: reading or writing through a subclass of LineNumberReader or FilterWriter that wraps the argument leaves the argument unmodified")
+    @Disabled("KNOWN BUG (#235), without modification reachability: reading or writing through a subclass of LineNumberReader or FilterWriter that wraps the argument leaves the argument unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: reading or writing through a subclass of LineNumberReader or FilterWriter that wraps the argument leaves the argument unmodified")
     @Test
     public void modificationReachability() {
         run(true);

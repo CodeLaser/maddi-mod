@@ -99,13 +99,13 @@ public class TestHintReturnedObjectArgumentWritten extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: a hint saying toDate and toCalendar may return their argument does not make it modified when the caller writes the result")
+    @Disabled("KNOWN BUG (#229), both modes: a hint saying toDate and toCalendar may return their argument does not make it modified when the caller writes the result")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: a hint saying toDate and toCalendar may return their argument does not make it modified when the caller writes the result")
+    @Disabled("KNOWN BUG (#229), both modes: a hint saying toDate and toCalendar may return their argument does not make it modified when the caller writes the result")
     @Test
     public void modificationReachability() {
         run(true);

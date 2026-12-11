@@ -94,13 +94,13 @@ public class TestReturnedArgumentModified extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: the hint printed from source analysis drops that getList may return its defaultValue argument")
+    @Disabled("KNOWN BUG (#237), both modes: the hint printed from source analysis drops that getList may return its defaultValue argument")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: the hint printed from source analysis drops that getList may return its defaultValue argument")
+    @Disabled("KNOWN BUG (#237), both modes: the hint printed from source analysis drops that getList may return its defaultValue argument")
     @Test
     public void modificationReachability() {
         run(true);

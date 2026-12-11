@@ -75,7 +75,7 @@ public class TestCopiedListElementsShared extends CommonTest {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, modification reachability: a copy of a list argument put into a map field (byKey.put(k, new ArrayList<>(es))) leaves the parameter independent of the receiver")
+    @Disabled("KNOWN BUG (#228), modification reachability: a copy of a list argument put into a map field (byKey.put(k, new ArrayList<>(es))) leaves the parameter independent of the receiver")
     @Test
     public void modificationReachability() {
         run(true);

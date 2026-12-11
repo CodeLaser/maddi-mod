@@ -66,13 +66,13 @@ public class TestModificationOfArgumentFoundByIdentity extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: an element found identical (==) to the parameter and then written leaves the parameter unmodified")
+    @Disabled("KNOWN BUG (#232), both modes: an element found identical (==) to the parameter and then written leaves the parameter unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: an element found identical (==) to the parameter and then written leaves the parameter unmodified")
+    @Disabled("KNOWN BUG (#232), both modes: an element found identical (==) to the parameter and then written leaves the parameter unmodified")
     @Test
     public void modificationReachability() {
         run(true);

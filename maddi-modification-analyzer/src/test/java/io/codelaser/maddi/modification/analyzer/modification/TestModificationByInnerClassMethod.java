@@ -79,13 +79,13 @@ public class TestModificationByInnerClassMethod extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: a write to the enclosing object by a method of an inner class leaves the enclosing object unmodified")
+    @Disabled("KNOWN BUG (#231), both modes: a write to the enclosing object by a method of an inner class leaves the enclosing object unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: a write to the enclosing object by a method of an inner class leaves the enclosing object unmodified")
+    @Disabled("KNOWN BUG (#231), both modes: a write to the enclosing object by a method of an inner class leaves the enclosing object unmodified")
     @Test
     public void modificationReachability() {
         run(true);

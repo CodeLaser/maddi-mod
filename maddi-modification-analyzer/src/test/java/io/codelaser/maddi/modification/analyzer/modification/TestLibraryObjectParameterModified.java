@@ -70,13 +70,13 @@ public class TestLibraryObjectParameterModified extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: an argument written by a library method without hints (commons-beanutils' setProperty) is unmodified")
+    @Disabled("KNOWN BUG (#230), both modes: an argument written by a library method without hints (commons-beanutils' setProperty) is unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: an argument written by a library method without hints (commons-beanutils' setProperty) is unmodified")
+    @Disabled("KNOWN BUG (#230), both modes: an argument written by a library method without hints (commons-beanutils' setProperty) is unmodified")
     @Test
     public void modificationReachability() {
         run(true);
