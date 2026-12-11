@@ -83,14 +83,17 @@ fi
 #    thread (MINPARALLEL: on several, two runs of one order visit the methods in another order and differ in
 #    intermediate closures), in the three orders. No verdict line may differ, and no statement's closure outside
 #    the methods known to depend on the order (CodeLaser/maddi-mod#223, #225 and two group partitions).
+#    RATCHET_CORPUS=<test class of maddi-run-analysis' slowTest> (TestFernflower, TestGuava, ...) takes another
+#    corpus; the known methods are langchain4j's. RATCHET_CORPUS_XMX sets its heap (8G).
 if [ -n "${RATCHET_CORPUS:-}" ]; then
-  echo "== 4. the order of a statement's edges, langchain4j"
+  CORPUS_TEST=TestLangchain4jCollections; [ "$RATCHET_CORPUS" = 1 ] || CORPUS_TEST=$RATCHET_CORPUS
+  echo "== 4. the order of a statement's edges, $CORPUS_TEST"
   ABS=$(cd "$OUT" && pwd)
   for name in usual links mirrors; do
     order=A=1; [ $name = usual ] || order=EDGEORDER=$name
     env $GATES $order MINPARALLEL=999999999 SVCANONDIGEST=1 CLOSUREDIGEST=1 FPDUMP="$ABS/lc-$name.fp" FPDUMP_PARAMS=1 \
-      TESTXMX=8G ./gradlew :maddi-run-analysis:slowTest --tests '*TestLangchain4jCollections' --rerun --no-daemon -i \
-      > "$OUT/lc-$name.log" 2>&1 || { echo "FAIL: langchain4j, $name, did not pass"; fail=1; }
+      TESTXMX=${RATCHET_CORPUS_XMX:-8G} ./gradlew :maddi-run-analysis:slowTest --tests "*$CORPUS_TEST" --rerun --no-daemon -i \
+      > "$OUT/lc-$name.log" 2>&1 || { echo "FAIL: $CORPUS_TEST, $name, did not pass"; fail=1; }
     grep -a "CLOSUREDIGEST" "$OUT/lc-$name.log" | sed 's/.*CLOSUREDIGEST/CLOSUREDIGEST/' | LC_ALL=C sort > "$OUT/lc-$name.digest"
     rm -f "$OUT/lc-$name.log"
   done
