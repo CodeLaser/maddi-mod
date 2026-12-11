@@ -536,7 +536,7 @@ public class LinksImpl implements Links {
             } else {
                 ln = linkNature.toString();
             }
-            String lambda = to.parameterizedType().isFunctionalInterface() ? LAMBDA : "";
+            String lambda = io.codelaser.maddi.modification.prepwork.Util.functionalAt("print", to.parameterizedType()) ? LAMBDA : "";
             return Util.simpleName(from, modified) + ln + lambda + Util.simpleName(to, modified);
         }
 

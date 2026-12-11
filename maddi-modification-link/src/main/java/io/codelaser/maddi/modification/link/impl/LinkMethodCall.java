@@ -600,7 +600,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
      fields are assigned from ('withDiscriminator.additionalProperties ← 0:baseType', a key of a map the schema
      overlaps).
      */
-    private static final boolean SAM_BY_USE = Gate.isSet("SAMBYUSE");
+    private static final boolean SAM_BY_USE = Util.samByUse("leaf");
 
     private static boolean usedAsFunction(ParameterizedType type, List<Links> argumentLinks) {
         if (FunctionTypes.isLibraryFunctionType(type)) return true;
@@ -670,7 +670,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
     // method reference (those are captured as a FunctionalInterfaceVariable) and carrying no captured links. E.g. a
     // plain 'Consumer<X> c' parameter, but NOT a Predicate/Function (whose SAM returns a value: read-only).
     private static boolean isOpaqueConsumerArg(ParameterInfo pi, Result r) {
-        if (!pi.parameterizedType().isFunctionalInterface()) return false;
+        if (!Util.functionalAt("consumer", pi.parameterizedType())) return false;
         MethodInfo sam = pi.parameterizedType().typeInfo().singleAbstractMethod();
         if (sam == null || !sam.noReturnValue()) return false;
         Variable primary = r.links().primary();
@@ -697,7 +697,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
             if (!receiver.equals(links.primary())) continue;
             ParameterizedType parameterizedType = methodInfo.parameters().get(i).parameterizedType();
             Result r = params.get(i);
-            if (r == null || !parameterizedType.isFunctionalInterface() || r.extra().isEmpty()) continue;
+            if (r == null || !Util.functionalAt("receiver", parameterizedType) || r.extra().isEmpty()) continue;
             List<Links> linksList = r.extra().map().entrySet().stream()
                     .filter(e -> e.getKey() instanceof ParameterInfo)
                     .map(Map.Entry::getValue)

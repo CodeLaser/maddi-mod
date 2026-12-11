@@ -411,7 +411,7 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
                 if (typeParametersFrom.equals(typeParametersOfSubTo) || force) {
                     boolean toIsTp = subTo.parameterizedType().isTypeParameter();
                     boolean fromIsTp = subFrom.parameterizedType().isTypeParameter();
-                    if (subTo.parameterizedType().isFunctionalInterface()) {
+                    if (Util.functionalAt("shallow", subTo.parameterizedType())) {
                         // T into Stream<T> for Stream.generate(Supplier<T>)
                         builder.add(subFrom, subShareSuper, subTo);
                     } else if (toIsTp && fromIsTp || !toIsTp && !fromIsTp && arraysAligned(subFrom.parameterizedType(),

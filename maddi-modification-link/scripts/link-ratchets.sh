@@ -19,6 +19,8 @@ GATES="MONOTABLE=raise COMBOLABELS=1 ${RATCHET_GATES:-}"
 echo "gates: $GATES"
 fail=0
 
+# RATCHET_CORPUS_ONLY=1 (with RATCHET_CORPUS=1): stage 4 alone, to measure an experiment on the corpus
+if [ -z "${RATCHET_CORPUS_ONLY:-}" ]; then
 echo "== 1. monotone table"
 env $GATES ./gradlew :maddi-modification-link:test --tests '*TestLinkNatureImplication' --rerun --no-daemon -q \
   > "$OUT/table.log" 2>&1 || { echo "FAIL: the table is not monotone"; tail -20 "$OUT/table.log"; fail=1; }
@@ -74,6 +76,8 @@ for name in ('links', 'mirrors'):
     bad += len(differ)
 sys.exit(1 if bad else 0)
 PY
+
+fi
 
 # 4. (RATCHET_CORPUS=1; three runs of four minutes, 7 GB) a corpus, with shared variables: langchain4j on one
 #    thread (MINPARALLEL: on several, two runs of one order visit the methods in another order and differ in
