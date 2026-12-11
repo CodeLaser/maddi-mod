@@ -110,6 +110,7 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 }
                 methodUnmodifiableView(concreteImplementations, methodInfo);
                 methodIndependent(concreteImplementations, methodInfo);
+                methodFluent(concreteImplementations, methodInfo);
                 methodEventual(concreteImplementations, methodInfo);
                 methodEventuallyNonModifying(concreteImplementations, methodInfo);
             }
@@ -427,6 +428,41 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
             EventualWrite.setOnce(methodInfo.analysis(), EVENTUALLY_NON_MODIFYING_METHOD,
                     new ValueImpl.SetOfStringsImpl(Set.copyOf(agreed)), methodInfo);
             DECIDE.debug("AM: Decide eventually-non-modifying of abstract method {} after {}", methodInfo, agreed);
+            propertyChanges.incrementAndGet();
+        }
+    }
+
+    /*
+     FLUENT_METHOD of a bodiless declaration: TRUE when each implementation returns this, FALSE when one does not,
+     nothing while one is undecided. Its summary then links the result to the receiver (ShallowMethodLinkComputer), as
+     an implementation's does. Without it the result of 'si.getSession()' was unrelated to 'si' when the only
+     implementation is 'return this': the independence fold counts that implementation independent (it hands out the
+     object, not its state), and a modification of the result did not reach the receiver (jetty
+     AbstractSessionManager.access(HttpSession, boolean); TestModifiedThroughSelfReturningGetter). The concrete twin is
+     TypeModIndyAnalyzerImpl.dispatchUnion. Gate NOABSTRACTFLUENT.
+     */
+    public static final boolean NO_ABSTRACT_FLUENT = System.getenv("NOABSTRACTFLUENT") != null;
+
+    private void methodFluent(Iterable<MethodInfo> concreteImplementations, MethodInfo methodInfo) {
+        if (NO_ABSTRACT_FLUENT || !methodInfo.hasReturnValue() || methodInfo.returnType().isPrimitiveExcludingVoid()) {
+            return;
+        }
+        if (contractResolution.resolve(methodInfo, FLUENT_METHOD).decided()) return;
+        Value.Bool fromImplementations = TRUE;
+        boolean any = false;
+        for (MethodInfo implementation : concreteImplementations) {
+            any = true;
+            Value.Bool one = implementation.analysis().getOrNull(FLUENT_METHOD, ValueImpl.BoolImpl.class);
+            if (one == null) return; // not decided yet
+            if (one.isFalse()) {
+                fromImplementations = FALSE;
+                break;
+            }
+        }
+        if (!any) return;
+        if (TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), FLUENT_METHOD, fromImplementations,
+                methodInfo)) {
+            DECIDE.debug("AM: Decide fluent of method {} = {}", methodInfo, fromImplementations);
             propertyChanges.incrementAndGet();
         }
     }
