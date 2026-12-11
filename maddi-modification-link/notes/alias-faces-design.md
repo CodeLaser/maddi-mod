@@ -2250,3 +2250,39 @@ chain's representative is `$__rv19` in one and `$__rv27` in the other, the descr
 `retrieveFromAll`, for a virtual field: which object stands for the entries of the map follows the order, and
 two of them share a name (the family of section 31 and the `VFNAMECHECK` census). No verdict depends on it
 here. Not traced further: which two fields they are, and where the second is made.
+
+**Step 3: shared variables, proved (`lean/LinkAlgebra/Groups.lean`).** `q` sends a variable to its group, `r`
+picks a member of each group, any member. On the members the raw edges hold an identity between any two
+variables of one group; on the groups the raw edge between two groups is the join of the edges between their
+members (which gives a group of two or more its self edge, what `SELFEDGES` adds).
+
+- `exact`: the least closed state on the members, read at two variables, is the least closed state on the
+  groups read at their groups. Computing on representatives and substituting loses nothing and adds nothing.
+- `representative_free`: a closed state on the members has the same label at any members of the same two
+  groups. Which member stands for the group cannot show.
+- `least_of_stable`: what step 2 gives (a state the work can reach and no step changes) is such a least state.
+
+Two hypotheses, beyond those of step 2:
+
+1. **The identity passes what it is composed with, on either side** (`unitL`, `unitR`). True of `≡` in the
+   engine's table (`Raise.idLabel_unitL`, `idLabel_unitR`). Not true of the assignment: `→ . x` gives less
+   than `x` for `≺` (`≤`), the decorations, `←` and `≡?` (nothing), and `x . ←` the mirror of it. The graph
+   holds a member under its representative by `member ← representative`; so the theorem speaks for reading a
+   member off by substitution (`expandRepToMembers`), which is what the engine does, and not for composing
+   along that edge, which would lose those natures.
+2. **A filter does not tell two members of one group apart** (`compat`). The filters read the kind of a
+   variable (a return variable, a constant marker), its type (the array dimensions of `sharesAtElementDepth`)
+   and its path (`notOwnFieldPath`). They are asked about the representative; so the hypothesis comes to: what
+   a filter and the expansion read of a representative is a function of the group's members, not of which
+   member came first.
+
+Hypothesis 2 is where the code does not meet the theorem today, and it names the two cases this section
+found by measurement: the representative's declared type gave the owner of a field expanded from it
+(`retrieveFromAll`; `EXPANDOWNER`), and in `addDiscriminator` the object that stands for a map's entries
+follows the order in which the groups formed. Not examined: the representative's kind and type as the filters
+read them (`$__sv_...` is a variable of its own; where its type comes from when the members' declared types
+differ), which is the next thing to read.
+
+The Lean project now covers, for `MONOTABLE=raise COMBOLABELS`: the table's laws, the order independence of
+the fixpoint, the filters, the leaving out of `∩ ≤ ≥`, a form of the identity with exceptions that fits, and
+the groups. Left to the code in each case: that it is the model.

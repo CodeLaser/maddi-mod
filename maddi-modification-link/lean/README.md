@@ -48,6 +48,11 @@ all of them.
 - `LinkAlgebra/Pass.lean`: the identity with exceptions as a second component of the label, the set of methods
   whose modifications pass (union, intersection). `pass_order_independent`: with it the theorem holds. The code
   keeps the set inside the nature and does not meet the theorem there (`TestLinkNaturePass`).
+- `LinkAlgebra/Groups.lean`: shared variables. `exact`: the least closed state on the members, with an
+  identity between the members of a group, is the least closed state on the groups read at the members' groups.
+  `representative_free`: the same label at any members of the same two groups. Asked: the identity passes what
+  it is composed with inside a group, and a filter does not tell two members of a group apart.
+  `Raise.idLabel_unitL`, `idLabel_unitR`: the first holds for the labels over the engine's table.
 
 No axiom beyond `propext` and `Quot.sound` (two labels with the same members are equal, two states with the
 same labels are equal); no `sorry`, no `native_decide`.
