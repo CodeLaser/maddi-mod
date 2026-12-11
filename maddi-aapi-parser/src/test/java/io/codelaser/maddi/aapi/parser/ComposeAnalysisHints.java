@@ -198,9 +198,64 @@ public class ComposeAnalysisHints {
                     : pattern.equals(fqn);
         }
 
-        /** {@code type#method} or {@code type#*}: a member row; its expected cell is {@code @Modified} or {@code @NotModified}. */
+        /**
+         * {@code type#method} or {@code type#*}: a member row; its expected cell is {@code @Modified} or
+         * {@code @NotModified}, for the method itself (a static method only when the row names it), and/or
+         * {@code @StaticSideEffects} or {@code no @StaticSideEffects}; the first row stating each decides it. The type
+         * part may end in {@code *}, a prefix, as a type row's pattern may.
+         */
         boolean isMemberRow() {
-            return pattern.contains("#");
+            return pattern.contains("#") && !isParameterRow();
+        }
+
+        /**
+         * {@code type#method(ParamType)}: a parameter row, for every parameter whose declared type is
+         * {@code ParamType} (fully qualified, {@code []} for an array) in the matching methods; its expected cell is
+         * {@code @Modified} or {@code @NotModified}. The type part may end in {@code *}, the method part may be
+         * {@code *}.
+         */
+        boolean isParameterRow() {
+            return pattern.contains("#") && pattern.endsWith(")");
+        }
+
+        private String typePart() {
+            return pattern.substring(0, pattern.indexOf('#'));
+        }
+
+        String methodPart() {
+            String rest = pattern.substring(pattern.indexOf('#') + 1);
+            int open = rest.indexOf('(');
+            return open < 0 ? rest : rest.substring(0, open);
+        }
+
+        String parameterType() {
+            return pattern.substring(pattern.indexOf('(') + 1, pattern.length() - 1);
+        }
+
+        boolean matchesMember(String typeFqn, String methodName) {
+            String t = typePart();
+            boolean typeMatches = t.endsWith("*") ? typeFqn.startsWith(t.substring(0, t.length() - 1)) : t.equals(typeFqn);
+            String m = methodPart();
+            return typeMatches && (m.equals("*") || m.equals(methodName));
+        }
+
+        boolean expectsNotModified() {
+            return expected.trim().startsWith("@NotModified");
+        }
+
+        /** The expected cell starts with {@code @NotModified} or {@code @Modified}. */
+        boolean statesModification() {
+            String e = expected.trim();
+            return e.startsWith("@NotModified") || e.startsWith("@Modified");
+        }
+
+        /** The expected cell says {@code @StaticSideEffects} or {@code no @StaticSideEffects}. */
+        boolean statesStaticSideEffects() {
+            return expected.contains("@StaticSideEffects");
+        }
+
+        boolean removesStaticSideEffects() {
+            return expected.contains("no @StaticSideEffects");
         }
     }
 
@@ -280,21 +335,55 @@ public class ComposeAnalysisHints {
                 applyExpectedType(typeInfo, expected);
                 applied.add(fqn);
             }
-            for (MethodInfo methodInfo : typeInfo.methods()) {
-                if (methodInfo.isStatic()) continue;
-                String key = fqn + "#" + methodInfo.name();
-                rows.stream().filter(r -> r.isMemberRow()
-                                          && (r.pattern().equals(key) || r.pattern().equals(fqn + "#*")))
+            // constructors too: a #* row on @StaticSideEffects reaches them, and so do parameter rows
+            for (MethodInfo methodInfo : typeInfo.constructorAndMethodStream().toList()) {
+                // the first member row stating the modification decides it; a #* row (any method) leaves static
+                // methods alone, as member rows always did, a row naming the method reaches a static one too;
+                // a constructor is never decided here
+                rows.stream().filter(r -> !methodInfo.isConstructor() && r.isMemberRow() && r.statesModification()
+                                          && r.matchesMember(fqn, methodInfo.name())
+                                          && (!methodInfo.isStatic() || !r.methodPart().equals("*")))
                         .findFirst()
                         .ifPresent(r -> {
                             methodInfo.analysis().overwrite(PropertyImpl.NON_MODIFYING_METHOD,
-                                    r.expected().trim().startsWith("@NotModified") ? ValueImpl.BoolImpl.TRUE
-                                            : ValueImpl.BoolImpl.FALSE);
+                                    r.expectsNotModified() ? ValueImpl.BoolImpl.TRUE : ValueImpl.BoolImpl.FALSE);
                             methodInfo.analysis().removeIf(EVENTUAL_MEMBER_PROPERTIES::contains);
                         });
+                // independently, the first member row stating @StaticSideEffects (or "no @StaticSideEffects")
+                rows.stream().filter(r -> r.isMemberRow() && r.statesStaticSideEffects()
+                                          && r.matchesMember(fqn, methodInfo.name()))
+                        .findFirst()
+                        .ifPresent(r -> {
+                            if (r.removesStaticSideEffects()) {
+                                methodInfo.analysis().removeIf(p -> p == PropertyImpl.STATIC_SIDE_EFFECTS_METHOD
+                                                                    || p == PropertyImpl.STATIC_STATE_MODIFIED_METHOD);
+                            } else {
+                                methodInfo.analysis().overwrite(PropertyImpl.STATIC_SIDE_EFFECTS_METHOD,
+                                        ValueImpl.BoolImpl.TRUE);
+                            }
+                        });
+                for (ParameterInfo pi : methodInfo.parameters()) {
+                    String parameterType = declaredType(pi);
+                    rows.stream().filter(r -> r.isParameterRow() && r.parameterType().equals(parameterType)
+                                              && r.matchesMember(fqn, methodInfo.name()))
+                            .findFirst()
+                            .ifPresent(r -> {
+                                pi.analysis().overwrite(PropertyImpl.UNMODIFIED_PARAMETER,
+                                        r.expectsNotModified() ? ValueImpl.BoolImpl.TRUE : ValueImpl.BoolImpl.FALSE);
+                                pi.analysis().removeIf(EVENTUAL_MEMBER_PROPERTIES::contains);
+                            });
+                }
             }
         }
         return applied;
+    }
+
+    /** A parameter's declared type as a parameter row names it: fully qualified, or primitive, with {@code []}s. */
+    static String declaredType(ParameterInfo pi) {
+        var pt = pi.parameterizedType();
+        String base = pt.isPrimitiveExcludingVoid() ? pt.typeInfo().simpleName()
+                : pt.typeInfo() != null ? pt.typeInfo().fullyQualifiedName() : "?";
+        return base + "[]".repeat(pt.arrays());
     }
 
     private static final Set<Property> EVENTUAL_MEMBER_PROPERTIES =

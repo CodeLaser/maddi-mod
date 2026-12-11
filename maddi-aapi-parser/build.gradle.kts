@@ -89,6 +89,9 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.11.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.11.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.7.1-0.6.x-compat")
+    // and for the joda-time hints (libs/jodatime, in libs.jar); joda-convert, which its class files reference
+    testImplementation("joda-time:joda-time:2.15.0")
+    testImplementation("org.joda:joda-convert:1.9.2")
 
     testRuntimeOnly("info.picocli:picocli:4.7.7")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter:5.9.2")
