@@ -2475,3 +2475,30 @@ statement compared. Three kinds of difference, by example:
   names. Not traced.
 
 Not yet connected to the verdict lines: whether the false modification of `range` comes from the second kind.
+
+`GROUPTYPEMIN` on Guava (`85055dcc0`, usual on the Mac, links on laser3):
+
+[cols="3,1,1"]
+|===
+| | off | `GROUPTYPEMIN`
+| statements that differ, links against usual | 1,066 | 707
+| methods with such a statement (not tests) | 344 (122) | 227 (78)
+| verdict lines that differ | 61 | 26
+| methods abandoned, usual / links | 3 / 2 | 4 / 2
+|===
+
+The whole `ContiguousSet` / `RegularContiguousSet` / `ImmutableSortedSet` cluster is gone: the false modification
+of `range` came from the representative's type, not from the discriminator on `§c` as guessed. Of the 26 lines
+left, 18 are the `LinkedListMultimap` family behind the abandoned `addNode`; the others are
+`FreshValueGenerator` (2), `ServiceManagerState.transitionService`, `TimeoutsToUse`, `NullPointerTester.Visibility`,
+`MathTesting`. The usual order abandons one more method with the gate (`ImmutableRangeSetTest.testSubRangeSet`).
+
+The third kind reduced (`TestLoopLocalEdgeOrder`, `7c2d12f4e`). In the `else` branch of the loop body the groups
+of `mean` and `value` merge. `planJoin` keeps a member whose representative is the same object at the end of
+every alternative. In the usual order the merge left `$__sv_value`, which the other branch has too, so `value`
+and `values[index]` were kept and `mean`, `values[0]` evicted; in the links order the survivor was a
+representative made in that branch (`$__sv_mean1`) and all four were evicted. Experiment `MERGEOLDEST` (off): of
+two groups of one type the one made first stays. The three orders then give the same closure dump (103 lines;
+143, 205, 143 without). Whether that closure has every link it should is not checked. The join by members
+instead of by representative (the meet of the alternatives' partitions) would not depend on a survivor at all;
+not built.
