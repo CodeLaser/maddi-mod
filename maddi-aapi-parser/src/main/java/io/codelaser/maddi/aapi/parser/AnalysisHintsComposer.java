@@ -154,7 +154,8 @@ public class AnalysisHintsComposer {
         List<MethodInfo> constructorsSorted = typeInfo.constructors().stream()
                 .sorted(Comparator.comparing(MethodInfo::fullyQualifiedName)).toList();
         for (MethodInfo constructor : constructorsSorted) {
-            if (constructor.isPublic() && !constructor.isSynthetic() && predicate.test(constructor)) {
+            if (constructor.isPublic() && !constructor.isSynthetic() && predicate.test(constructor)
+                && signatureIsPubliclyAccessible(constructor)) {
                 MethodInfo newConstructor = createMethod(constructor, newType, newTypeTm.tm);
                 translateFromDollarToReal.put(newConstructor, constructor);
                 newConstructor.parameters().forEach(newPi ->
@@ -174,6 +175,9 @@ public class AnalysisHintsComposer {
                 && predicate.test(methodInfo)
                 && validJavaName(methodInfo.name()) != null
                 && methodInfo.parameters().stream().allMatch(p -> validJavaName(p.name()) != null)
+                // jetty: HashSessionManager.restoreSession is public, its parameter and return type HashedSession is a
+                // protected nested class; a hint file, in another package, cannot name it
+                && signatureIsPubliclyAccessible(methodInfo)
             ) {
                 MethodInfo newMethod = createMethod(methodInfo, newType, newTypeTm.tm);
                 translateFromDollarToReal.put(newMethod, methodInfo);
@@ -205,6 +209,17 @@ public class AnalysisHintsComposer {
                 .collect(Collectors.joining(", "));
         String shortString = access + type + typeInfo.simpleName() + extendString + implementString;
         return runtime.newSingleLineComment(null, shortString);
+    }
+
+    private static boolean signatureIsPubliclyAccessible(MethodInfo methodInfo) {
+        return (methodInfo.isConstructor() || isPubliclyAccessible(methodInfo.returnType()))
+               && methodInfo.parameters().stream().allMatch(pi -> isPubliclyAccessible(pi.parameterizedType()));
+    }
+
+    private static boolean isPubliclyAccessible(ParameterizedType pt) {
+        TypeInfo ti = pt.typeInfo();
+        return (ti == null || ti.isPubliclyAccessible())
+               && pt.parameters().stream().allMatch(AnalysisHintsComposer::isPubliclyAccessible);
     }
 
     private boolean acceptTypeOrAnySubType(TypeInfo typeInfo) {
