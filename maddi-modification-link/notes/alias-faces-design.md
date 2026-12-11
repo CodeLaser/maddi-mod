@@ -2502,3 +2502,20 @@ two groups of one type the one made first stays. The three orders then give the 
 143, 205, 143 without). Whether that closure has every link it should is not checked. The join by members
 instead of by representative (the meet of the alternatives' partitions) would not depend on a survivor at all;
 not built.
+
+==== Decision 26 and the nullability pass (12-11)
+
+Reported by the nullability thread: `TestJavaToKotlinGuavaNullability` fails under the defaults (491 class files
+against 494, 7 Kotlin type errors against 1) and passes with `REALFIELDKEEP=none`; the other two rules make no
+difference. 31 translated files differ, all of one shape: a getter over a lazily initialised nullable field
+(`ImmutableMap.keySet()`, the multisets' `entrySet()`, the tables' `rowKeySet()`), and callers or overrides
+that return its result, now nullable.
+
+Reduced in `TestLazyGetterThroughSubtype` (disabled, `fc7e89edc`). The nullability graph takes a real field reference
+of a link as the node of its `FieldInfo`, and a call result's link `rv ← receiver.keys` as a source. With
+`NULLWHY`: under the defaults `viaSub()` and `read()` are reached by `<- a.b.M.keys <- default value`; with
+`REALFIELDKEEP=none` they are not, while the getter they return is reached in both arms. So the old result held
+because the copy owned by the subtype was another node than the declaration, as with the #224 test. Proposed
+to the nullability thread, not built: a call result of a method whose every return is known non-null takes no
+source from its links to fields, as an argument already does (#88). Bart (12-11): no hurry to get the ratchet
+green; the default stays.
