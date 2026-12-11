@@ -2228,7 +2228,8 @@ So the re-owning does two different things, and only one of them is wrong:
 
 A refinement of decision 25 to put to Bart: a real field is its declaration wherever the scope's declared
 type has it (declares or inherits it); read through a type that does not have it, it is the one field of that
-type, which is what the copy is today, keyed per declaration; whether it should be keyed per name and type (so
-that seven implementations give one object and not seven copies under one name) is the open part. Experiment
+type, which is what the copy is today: the table keeps a copy per declaration, and two copies on one owner are
+equal by their qualified name (`FieldInfoImpl.equals`, where no identity is set), so seven implementations give
+seven objects that are one vertex. That they are equal objects and not one object is the open part. Experiment
 `REALFIELDKEEP=inherited` (off): the declaration is kept exactly where the new owner inherits it. Measured
 next, alone and with `EXPANDOWNER=real`.
