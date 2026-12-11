@@ -79,6 +79,8 @@ Secondary synchronization takes place in PropertyValueMapImpl.getOrCreate().
  */
 
 public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
+    private static final boolean NO_ARRAY_LOOP_ELEMENT = Gate.isSet("NOARRAYLOOPELEMENT");
+
     private static final Logger LOGGER = LoggerFactory.getLogger(LinkComputerImpl.class);
     private static final TimedLogger TIMED = new TimedLogger(LOGGER, 1000L);
     private static final String GRAPH_DUMP = Gate.get("GRAPHDUMP");
@@ -2119,8 +2121,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // the iterator().next() path produces no link, so link the loop variable to an array element
                 // instead. For an array of a type that carries hidden content (e.g. a varargs Collection<X>...),
                 // the iterable path already links correctly (via §iss), so keep using it.
+                // #234: an array of a plain type ('Conn[]') was sent down the iterable path too, which links
+                // the loop variable to nothing: 'for (Conn x : a) x.set()' did not reach 'a'. Every array but one
+                // whose elements carry hidden content now links its loop variable to an element. Gate NOARRAYLOOPELEMENT.
                 boolean arrayOfTypeParameter = e.parameterizedType().arrays() > 0
-                        && forEachLv.parameterizedType().typeParameter() != null;
+                        && (forEachLv.parameterizedType().typeParameter() != null
+                            || !NO_ARRAY_LOOP_ELEMENT && forEachLv.parameterizedType().parameters().isEmpty());
                 Result u = arrayOfTypeParameter
                         ? forEach.linkIntoArray(e, previousVd, stageOfPrevious)
                         : forEach.linkIntoIterable(forEachLv.parameterizedType(), e, previousVd, stageOfPrevious);
