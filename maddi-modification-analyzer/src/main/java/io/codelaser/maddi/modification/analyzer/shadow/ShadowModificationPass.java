@@ -1274,7 +1274,9 @@ public class ShadowModificationPass {
             if (!NO_CONTAINED_ELEMENT_MOD && links.primary() != null
                 && links.primary().parameterizedType().arrays() > 0
                 && (callee.methodBody() != null && !callee.methodBody().isEmpty() || pi.isVarArgs())) {
-                for (Variable element : arrayElements(vd, links)) targets.addAll(project(mi, vd, element));
+                for (Variable element : arrayElements(vd, links)) {
+                    if (!immutableVariable(element)) targets.addAll(project(mi, vd, element));
+                }
             }
             // #234, the same for a container with hidden content: the callee modifies the parameter's content, and
             // that is what the caller put into the argument, or the content of the caller's own parameter
@@ -1284,6 +1286,7 @@ public class ShadowModificationPass {
                 List<Variable> elements = new ArrayList<>();
                 coElementsOfOwner(vd, links.primary(), "", elements);
                 for (Variable element : elements) {
+                    if (immutableVariable(element)) continue;
                     for (Object node : project(mi, vd, element)) addEdge(content, node);
                 }
                 for (Object node : targets) {

@@ -440,7 +440,9 @@ class WriteLinksAndModification {
                 for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(holder)) {
                     if (e.getValue() != CONTAINS_AS_MEMBER || Util.virtual(e.getKey())) continue;
                     followGraph.graph().expandRepToMembers(e.getKey()).forEach(element -> {
-                        if (!Util.virtual(element) && !vertices.contains(element)) result.putIfAbsent(element, cause);
+                        if (!Util.virtual(element) && !vertices.contains(element) && canBeModified(element)) {
+                            result.putIfAbsent(element, cause);
+                        }
                     });
                 }
             }
