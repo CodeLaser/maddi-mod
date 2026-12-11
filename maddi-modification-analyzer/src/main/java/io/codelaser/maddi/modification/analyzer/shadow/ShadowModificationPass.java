@@ -24,6 +24,7 @@ import io.codelaser.maddi.cst.api.expression.EnclosedExpression;
 import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.expression.Lambda;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
+import io.codelaser.maddi.cst.api.statement.ExplicitConstructorInvocation;
 import io.codelaser.maddi.cst.api.expression.MethodReference;
 import io.codelaser.maddi.cst.api.expression.TypeExpression;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
@@ -902,6 +903,8 @@ public class ShadowModificationPass {
         if (fr.scopeVariable() instanceof FieldReference outer) seedFieldReference(mi, outer, structural);
     }
 
+    private static final boolean NO_SUPER_ARGUMENTS = System.getenv("NOSUPERARGUMENTS") != null;
+
     private void handleBlock(MethodInfo mi, Block block) {
         for (Statement statement : block.statements()) {
             Set<Block> subBlocks = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -911,6 +914,19 @@ public class ShadowModificationPass {
             });
             VariableData vd = VariableDataImpl.of(statement);
             if (vd == null) continue; // synthetic, e.g. implicit super()
+            if (!NO_SUPER_ARGUMENTS && statement instanceof ExplicitConstructorInvocation eci && !eci.isSynthetic()
+                && eci.methodInfo() != null) {
+                // 'super(r)' and 'this(r)' call the invoked constructor on this object, as a 'new' calls it on a fresh
+                // one: what it does to its parameters reaches the arguments. Without it, a constructor that only
+                // passed its argument on read unmodified (jetty HashSessionManager.HashedSession(request), whose
+                // superclass constructor sets an attribute on the request; TestSuperConstructorArgumentModified).
+                // The argument links are the engine's, written onto the statement (LinkComputerImpl, asCallOnThis).
+                // Gate NOSUPERARGUMENTS.
+                currentSite = eci;
+                currentSiteMethod = mi;
+                seedBoundaryCalleeParameters(mi, eci.methodInfo());
+                handleCallSite(mi, vd, eci.methodInfo(), eci.analysis(), eci.parameterExpressions(), null, null);
+            }
             statement.visit(e -> {
                 if (e instanceof Lambda lambda) {
                     // P3: lambda bodies are part of the walkable surface (this/captured state inside a

@@ -2102,8 +2102,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     r = r == null ? u : r.merge(u);
                 }
                 if (ECI_LINKS && statement instanceof ExplicitConstructorInvocation eci && !eci.isSynthetic()) {
-                    Result u = expressionVisitor.visit(asCallOnThis(eci), previousVd, stageOfPrevious);
+                    MethodCall onThis = asCallOnThis(eci);
+                    Result u = expressionVisitor.visit(onThis, previousVd, stageOfPrevious);
                     r = r == null ? u : r.merge(u);
+                    // the call is made here, for the visit: its argument links go to the statement, where the
+                    // reachability pass reads them (ShadowModificationPass.handleBlock), as a 'new' keeps its own
+                    LinkComputer.ListOfLinks arguments = onThis.analysis().getOrNull(LINKED_VARIABLES_ARGUMENTS,
+                            ListOfLinksImpl.class);
+                    if (arguments != null) ExpressionVisitor.writeArgumentLinks(eci.analysis(), arguments);
                 }
             }
             if (forEachLv != null) {
