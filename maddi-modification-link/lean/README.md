@@ -40,6 +40,12 @@ all of them.
 - `LinkAlgebra/RaiseFixpoint.lean`: the engine's table under `MONOTABLE=raise` is such a table
   (`Raise.order_independent`).
 
+- `Label.filtered`: a composition followed by a filter per nature that depends on the three vertices only is
+  monotone, whatever the filter accepts or refuses. The engine's `restrict` under `COMBOLABELS` is that.
+- `Raise.overlaps_ideal`, `Raise.graph_natures_ideal`: `∩`, and `∩ ≤ ≥` together, can be left out of the closure
+  without changing the other natures: what they imply is among them, and a composition with one of them is
+  one of them or nothing.
+
 No axiom beyond `propext` and `Quot.sound` (two labels with the same members are equal, two states with the
 same labels are equal); no `sorry`, no `native_decide`.
 

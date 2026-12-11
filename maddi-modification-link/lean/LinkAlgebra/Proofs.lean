@@ -34,4 +34,10 @@ theorem comp_not_associative : t.notAssociative.length = 174 := by decide +kerne
 /-- but the two bracketings of a triple are always comparable: one implies the other -/
 theorem bracketings_comparable : t.bracketingsIncomparable = [] := by decide +kernel
 
+/-- '∩' (1) can be left out of the closure and computed apart (the engine's implicit label): whatever is
+composed with it is '∩' or nothing -/
+theorem overlaps_ideal : t.notIdeal [1] = [] := by decide +kernel
+/-- so can '∩', '≤', '≥' together (the production options leave the three out) -/
+theorem graph_natures_ideal : t.notIdeal [1, 2, 3] = [] := by decide +kernel
+
 end Raise

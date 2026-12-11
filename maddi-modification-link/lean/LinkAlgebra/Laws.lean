@@ -59,6 +59,13 @@ def revNotAntiHom : List (Nat × Nat) :=
 /-- e is a unit of the composition -/
 def notUnit (e : Nat) : List Nat := t.all1.filter fun a => t.comp e a != a || t.comp a e != a
 
+/-- A set of natures that can be left out of the closure without changing the rest: what its members imply
+is in it, and a composition with one of them is in it or no link. -/
+def notIdeal (i : List Nat) : List (Nat × Nat) :=
+  t.all2.filter fun (a, b) =>
+    (i.contains a && t.imp a b && b != 0 && !i.contains b) ||
+    ((i.contains a || i.contains b) && t.comp a b != 0 && !i.contains (t.comp a b))
+
 def show3 (l : List (Nat × Nat × Nat)) : List String :=
   l.map fun (a, b, c) =>
     s!"({t.name a} . {t.name b}) . {t.name c} = {t.name (t.comp (t.comp a b) c)}, " ++

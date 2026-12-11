@@ -2060,3 +2060,45 @@ What the theorem leaves to the engine, each a statement about code and not about
 
 Not covered: shared variables (step 3, the quotient), and the production labels, where a pair holds one nature
 and the better of two is chosen by rank, which is no join for the implication.
+
+**Point 3, the filters (Bart, 12-11: "do point 3"): monotone under `COMBOLABELS`, by how `restrict` is built;
+not with the production labels.** Read in `IncrementalFixpointEngine` and `LinkComputerImpl` (the engine's
+construction), then stated in Lean.
+
+Under `COMBOLABELS` a composition goes through `restrict(label, a, c, middle)`: over every nature the label
+says (`implied`: its members and all they imply) it keeps those that pass `derivable` and `acceptComposite`,
+and joins them. Each test is a function of one nature and the three vertices, and of nothing the engine
+computes:
+
+| filter | depends on |
+|---|---|
+| no composite targets a return variable or an opaque value (`acceptForComposite`) | the target |
+| a constant marker is never the middle | the middle |
+| a null constant is an end only of `←` / `→` (`nullOnlyAssigned`) | the ends, the nature |
+| `~` through a middle of fewer array dimensions (`sharesAtElementDepth`) | the three types, the nature |
+| no `≡ ← → ≡?` between a variable and its own field path | the ends, the nature |
+| `valid`: without object-graph links, no `∩ ≤ ≥` | the nature |
+| the implicit label `∩` is not derived | the nature |
+
+`Label.filtered` (Lean): a composition followed by such a filter is monotone whatever the filter accepts, so it
+is a composition of the theorem. It matters that `restrict` runs over all the label says and not over its
+members: a filter over the members would depend on which members represent the label.
+
+Two filters leave natures out of the closure altogether, and for those more is needed: that nothing else is
+lost through them. Proved for the table: `∩` alone (`Raise.overlaps_ideal`; the engine's implicit label,
+computed apart once per statement), and `∩ ≤ ≥` together (`Raise.graph_natures_ideal`; the production options),
+are closed under implication and under composition with anything. A path through one of them gives one of them
+or nothing.
+
+Outside what is proved:
+
+- **The production labels.** There `acceptComposite` judges the one nature of the composite: `← . →` between a
+  variable and its own field path is refused as `≡` and nothing is kept, where a weaker composite of two weaker
+  labels is accepted. With the choice of the better label by rank this is one more reason the theorem does not
+  reach that mode.
+- **An identity with exceptions** (`☷{remove}`): no member of a set, joined by rank also under `COMBOLABELS`
+  (`join` falls back to `best`). Not in the model.
+- **`REACHIMPLICIT`** (off): a filter that reads the reach relation the engine computes.
+- That the implicit `∩` computed per statement (`refreshImplicit`) is the `∩` the closure would hold: the law
+  says it can be computed apart, not that the code computes it right.
+- Points 1, 2 and 4 of the list above.

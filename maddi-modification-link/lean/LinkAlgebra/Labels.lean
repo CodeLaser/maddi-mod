@@ -66,6 +66,20 @@ def plain (V : Type) (B : Base N) : Comp (Label B) V (alg B) where
   c _ _ _ := comp
   mono := fun _ _ _ _ _ _ _ h1 h2 => comp_mono h1 h2
 
+/-- What the engine's `restrict` does to a composition at the triple `a m c`: of all the natures the label
+says, those the predicate accepts, and what they imply. -/
+def restrict (P : N → Prop) (D : Label B) : Label B :=
+  ⟨fun x => ∃ y, D.mem y ∧ P y ∧ B.le x y, fun h ⟨y, hy, hp, hx⟩ => ⟨y, hy, hp, B.le_trans h hx⟩⟩
+
+theorem restrict_mono (P : N → Prop) {D D' : Label B} (h : le D D') : le (restrict P D) (restrict P D') :=
+  fun _ ⟨y, hy, hp, hx⟩ => ⟨y, h y hy, hp, hx⟩
+
+/-- Composition with a filter per nature that depends on the three vertices only, whatever the filter accepts
+or refuses: an algebra's composition in the sense of the fixpoint theorem. -/
+def filtered (V : Type) (B : Base N) (P : V → V → V → N → Prop) : Comp (Label B) V (alg B) where
+  c a m v D1 D2 := restrict (P a m v) (comp D1 D2)
+  mono := fun a m v _ _ _ _ h1 h2 => restrict_mono (P a m v) (comp_mono h1 h2)
+
 /-- G generates D: its members are in D, and every member of D is implied by one of them -/
 def Gen (G : N → Prop) (D : Label B) : Prop := (∀ g, G g → D.mem g) ∧ ∀ a, D.mem a → ∃ g, G g ∧ B.le a g
 
