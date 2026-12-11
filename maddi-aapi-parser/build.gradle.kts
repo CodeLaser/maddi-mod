@@ -89,6 +89,24 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.11.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.11.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.7.1-0.6.x-compat")
+    // and for the joda-time hints (libs/jodatime, in libs.jar); joda-convert, which its class files reference
+    testImplementation("joda-time:joda-time:2.15.0")
+    testImplementation("org.joda:joda-convert:1.9.2")
+    // and for the jetty hints (libs/jetty, in libs.jar): jetty-webapp brings jetty-server, -servlet, -security,
+    // -xml, -http, -io, -util and -continuation. Not its servlet 2.5 API: the hints compile against javax.servlet-api
+    // 4.0.1 (above), whose DispatcherType and AsyncContext clash with jetty 7's own; composing against 4.0.1 shows
+    // the clash, so the composer qualifies those names
+    testImplementation("org.eclipse.jetty:jetty-webapp:7.3.0.v20110203") {
+        exclude(group = "javax.servlet", module = "servlet-api")
+    }
+    // jetty-jmx, an optional dependency of jetty-server and -webapp: their *.jmx MBeans extend its ObjectMBean
+    testImplementation("org.eclipse.jetty:jetty-jmx:7.3.0.v20110203")
+    // and for the commons-configuration hints (libs/commonsconfiguration, in libs.jar), with the commons jars it
+    // declares (collections, lang, logging, digester, beanutils, codec, jxpath). Not its servlet 2.4 API: the hints
+    // compile against javax.servlet-api 4.0.1 (above)
+    testImplementation("commons-configuration:commons-configuration:1.4") {
+        exclude(group = "javax.servlet", module = "servlet-api")
+    }
 
     testRuntimeOnly("info.picocli:picocli:4.7.7")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter:5.9.2")
