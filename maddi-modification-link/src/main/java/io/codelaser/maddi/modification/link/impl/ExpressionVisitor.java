@@ -880,7 +880,10 @@ public record ExpressionVisitor(Runtime runtime,
     /*
      What the constructor does to its parameters reaches the arguments of 'new', as a method's does at a call
      (MethodModification.go, its parameter part: no receiver, so neither the receiver's verdict nor the callee's
-     propagated modifications, which are the new object's own). Without it 'new Base(r)' left r unmodified when
+     propagated modifications, which are the new object's own). Only for a parameter its body modifies (in the
+     summary's modified set): the verdict also counts what later methods do through a field the parameter is stored
+     in, 'Box(List l) { this.l = l; }' with 'add' modifying l, and the links of the new object carry that already;
+     with the verdict 'box.copy() { return new Box(l); }' modified 'this.l' (TestCopyModification). Without it 'new Base(r)' left r unmodified when
      Base(Request r) { r.set("id"); }, outside the reachability pass, which links a creation's arguments itself
      (TestSuperConstructorArgumentModified, jetty HashSessionManager.newSession(request)). Gate NOCONSTRUCTORARGUMENTS.
      */
@@ -900,7 +903,7 @@ public record ExpressionVisitor(Runtime runtime,
         MethodModification.Modified modified = new MethodModification(runtime, variableData, stage, asCall,
                 currentMethod, sourceMethodComputer::recordModifiedThroughPassedFunction,
                 implementation -> linkComputer.recordSummaryConsumption(currentMethod, implementation))
-                .go(null, params, mlv);
+                .go(null, params, mlv, pi -> mlv.modified().stream().anyMatch(v -> Util.primary(v) == pi));
         if (modified.all().isEmpty()) return created;
         if (Util.NO_VARIABLE_CAUSES) {
             return created.addModified(modified.all(), modified.deepOnly(), cc.constructor());
