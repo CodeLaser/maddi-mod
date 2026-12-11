@@ -402,7 +402,10 @@ class WriteLinksAndModification {
     private static final boolean NO_CONTAINED_ELEMENT_MOD = Gate.isSet("NOCONTAINEDELEMENTMOD");
 
     private boolean analysedCallee(MethodInfo cause) {
-        return cause != methodInfo && cause.methodBody() != null && !cause.methodBody().isEmpty();
+        if (cause == methodInfo) return false;
+        if (cause.methodBody() != null && !cause.methodBody().isEmpty()) return true;
+        // a variable-arity parameter given as an array: 'm.invoke(null, new Object[]{c})' is 'm.invoke(null, c)'
+        return !cause.parameters().isEmpty() && cause.parameters().getLast().isVarArgs();
     }
 
     private Map<Variable, Set<MethodInfo>> containedElements(Map<Variable, Set<MethodInfo>> modified,

@@ -62,11 +62,20 @@ public class TestContainerArgumentElements extends CommonTest {
             """;
 
     @Test
-    public void test() {
+    public void defaultMode() {
+        run(false);
+    }
+
+    @Test
+    public void modificationReachability() {
+        run(true);
+    }
+
+    private void run(boolean modificationViaReachability) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
         for (String name : new String[]{"setAll", "viaNewArray", "viaLocal", "viaSlot", "setAllList", "viaList",
                 "readAll", "viaLocalRead", "clearAll", "viaListCleared", "slotOnly", "viaFill"}) {
@@ -77,6 +86,7 @@ public class TestContainerArgumentElements extends CommonTest {
         // slotOnly: writing a slot modifies no element. viaFill: not exact, fillNull writes a slot only; an array has
         // no hidden content to tell the two apart, so a call of a method with a body that modifies it counts
         assertEquals("setAll=M viaNewArray=M viaLocal=M viaSlot=M setAllList=M viaList=M "
-                     + "readAll=U viaLocalRead=U clearAll=M viaListCleared=U slotOnly=U viaFill=M ", sb.toString());
+                     + "readAll=U viaLocalRead=U clearAll=M viaListCleared=U slotOnly=U viaFill=M ", sb.toString(),
+                "modification reachability " + (modificationViaReachability ? "on" : "off"));
     }
 }
