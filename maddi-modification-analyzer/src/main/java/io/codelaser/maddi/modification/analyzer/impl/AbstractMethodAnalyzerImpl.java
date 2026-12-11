@@ -31,6 +31,7 @@ import java.util.stream.Stream;
 
 import io.codelaser.maddi.cst.api.analysis.Message;
 import io.codelaser.maddi.cst.api.analysis.Value;
+import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.expression.InlineConditional;
 import io.codelaser.maddi.cst.api.expression.Lambda;
@@ -242,6 +243,9 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
         for (MethodInfo implementation : concreteImplementations) {
             Value.Bool nonModImpl = implementation.analysis().getOrDefault(NON_MODIFYING_METHOD, FALSE);
             if (nonModImpl.isFalse()) {
+                // a decorator: all of its modification comes from calls into this union, its verdict is the
+                // union's own (LinkComputerImpl.MODIFICATION_CAUSES)
+                if (modifiesOnlyThroughUnion(implementation, methodInfo, new HashSet<>())) continue;
                 fromImplementations = FALSE;
                 break;
             }
@@ -546,6 +550,25 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
      overrides it. Not a method it overrides: a call to a supertype's method ('input.readFully(b)' on a DataInput in
      an implementation of Guava's ByteArrayDataInput.readFully) dispatches to implementations outside the union.
      */
+    /*
+     Every modification of 'method' is caused by a call into the union of 'abstractMethod', directly or through
+     a modifying method of which the same holds. A method seen again on the way is a cycle of such methods: nothing
+     else in it modifies. No causes recorded (a modification without one, or none) is not.
+     */
+    static boolean modifiesOnlyThroughUnion(MethodInfo method, MethodInfo abstractMethod, Set<MethodInfo> seen) {
+        if (LinkComputerImpl.NO_UNION_CAUSES) return false;
+        if (!seen.add(method)) return true;
+        Value.SetOfMethodInfo causes = method.analysis().getOrDefault(LinkComputerImpl.MODIFICATION_CAUSES,
+                ValueImpl.SetOfMethodInfoImpl.EMPTY);
+        if (causes.isEmpty()) return false;
+        for (MethodInfo cause : causes.methodInfoSet()) {
+            if (withinUnion(cause, abstractMethod)) continue;
+            if (cause.isAbstract() || cause.methodBody() == null || cause.methodBody().isEmpty()) return false;
+            if (!modifiesOnlyThroughUnion(cause, abstractMethod, seen)) return false;
+        }
+        return true;
+    }
+
     private static boolean withinUnion(MethodInfo callee, MethodInfo abstractMethod) {
         return callee == abstractMethod || callee.overrides().contains(abstractMethod);
     }
