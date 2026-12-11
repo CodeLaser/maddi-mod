@@ -70,13 +70,12 @@ public class TestResultOfReturnedArgumentWritten extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG (#236), both modes: writing into a returned array argument, or into part of an argument returned in a list, leaves the argument unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG (#236), both modes: writing into a returned array argument, or into part of an argument returned in a list, leaves the argument unmodified")
+    @Disabled("KNOWN BUG (#236), modification reachability: writing into part of an argument returned in a list ('query(root).get(0).n++') leaves it unmodified")
     @Test
     public void modificationReachability() {
         run(true);

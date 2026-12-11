@@ -1149,6 +1149,14 @@ public class ShadowModificationPass {
                 }
             }
             case DependentVariable dv -> {
+                if (dv.arrayVariable() == null && dv.arrayExpression() != null) {
+                    // #236: an element of an expression's result ('getArray(null, a)[0] = 1'), as a field of one
+                    // above (engine mirror: ExpressionVisitor's expressionScopePrimary for an array element)
+                    for (Object node : projectReceiverChain(mi, vd, dv.arrayExpression(), null)) {
+                        seedWithOrigin(node, mi, "array-element assignment " + dv.fullyQualifiedName());
+                    }
+                    return;
+                }
                 for (Object node : project(mi, vd, dv.arrayVariable(), true)) {
                     if (unwrap(node) instanceof FieldInfo fi && constructionPhaseWrite(mi, fi)) continue;
                     seedWithOrigin(node, mi, "array-element assignment " + dv.fullyQualifiedName());

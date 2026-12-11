@@ -696,10 +696,20 @@ public record ExpressionVisitor(Runtime runtime,
             // getter is inlined. Built on the unevaluated element, 'first = tokens.tokens()[0]' linked 'first' to a
             // variable that reaches no parameter: neither 'return first.ids' nor 'first.ids.add(x)' did
             // (TestPrimaryOfElementOfCallResult). Gate NOEVALELEMENT.
+            // #236: the array is an expression ('getArray(null, a)[0] = 1', 'same(a)[0] = 1'): keep what it evaluates
+            // to, and its links, so that a store into the element modifies it, and through its links what it stands
+            // for, as for a field of an expression ('requireNonNull(tail).next = node'). Gate NOEXPRESSIONSCOPEARRAY.
+            Variable arrayScopePrimary = null;
+            if (!NO_EXPRESSION_SCOPE_ARRAY && !(rArray.getEvaluated() instanceof VariableExpression)
+                && rArray.links() != null && rArray.links().primary() != null) {
+                arrayScopePrimary = rArray.links().primary();
+                extra = extra.merge(new LinkedVariablesImpl(Map.of(arrayScopePrimary, rArray.links())));
+            }
             Links.Builder builder = new LinksImpl.Builder(NO_EVALUATED_ELEMENT ? ve.variable() : newDv);
             Result res = new Result(builder.build(), extra).merge(rArray).merge(rIndex);
             VariableExpression newVe = dv == newDv ? ve : runtime.newVariableExpression(newDv);
-            return res.setEvaluated(newVe);
+            res = res.setEvaluated(newVe);
+            return arrayScopePrimary == null ? res : res.setExpressionScopePrimary(arrayScopePrimary);
         }
         VariableExpression newVE;
         Variable expressionScopePrimary = null;
@@ -806,6 +816,7 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private static final boolean NO_SLOT_ONLY_ASSIGN = Gate.isSet("NOSLOTONLYASSIGN");
+    private static final boolean NO_EXPRESSION_SCOPE_ARRAY = Gate.isSet("NOEXPRESSIONSCOPEARRAY");
 
     private Result constructorCall(VariableData variableData, Stage stage, ConstructorCall cc) {
         if (cc.object() != null && !cc.object().isEmpty()) {
