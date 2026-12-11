@@ -48,6 +48,11 @@ import io.codelaser.maddi.modification.prepwork.io.DecoratorImpl;
  * <p>
  * Found in commons-configuration 1.4: {@code AbstractConfiguration.getList(String, List)}, copied unchanged below
  * (only the exception type changed); about 45 public methods of the library return an argument this way.
+ *
+ * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
+ * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
+ * 2b5666086 the analysis computes, with modification reachability on: viaGetList correct, the printed hint without
+ * dependentReturnValue, the bug; off: the same.
  */
 public class TestReturnedArgumentModified extends CommonTest {
 
@@ -88,11 +93,20 @@ public class TestReturnedArgumentModified extends CommonTest {
             """;
 
     @Test
-    public void test() {
+    public void defaultMode() {
+        run(false);
+    }
+
+    @Test
+    public void modificationReachability() {
+        run(true);
+    }
+
+    private void run(boolean modificationViaReachability) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
 
         // in source, the analysis is right: getList's link summary says the result can be defaultValue, so the
         // caller's l comes out modified
@@ -112,6 +126,7 @@ public class TestReturnedArgumentModified extends CommonTest {
                 "Expected: what the source does. viaGetList: its parameters x and l, U unmodified or M modified (l is "
                 + "returned by getList when the key is missing, then add() writes it). hint: whether the printed hint "
                 + "for getList says defaultValue may be returned. Actual: what the analysis computes, and the hint "
-                + "line it prints: " + getListLine.strip());
+                + "line it prints, modification reachability " + (modificationViaReachability ? "on" : "off") + ": "
+                + getListLine.strip());
     }
 }

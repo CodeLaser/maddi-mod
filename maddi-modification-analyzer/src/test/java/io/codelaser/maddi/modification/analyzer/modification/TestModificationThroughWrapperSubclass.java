@@ -46,6 +46,11 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * Found in commons-configuration 1.4: {@code PropertiesConfigurationLayout.load(Reader)} and {@code save(Writer)} wrap
  * their argument in {@code PropertiesReader extends LineNumberReader} and
  * {@code PropertiesWriter extends FilterWriter}; both came out leaving the argument unmodified.
+ *
+ * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
+ * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
+ * 2b5666086 the analysis computes, with modification reachability on: subclassRead and subclassWriteViaLocal
+ * unmodified, the bug; off: only subclassRead unmodified, the bug.
  */
 public class TestModificationThroughWrapperSubclass extends CommonTest {
 
@@ -70,11 +75,20 @@ public class TestModificationThroughWrapperSubclass extends CommonTest {
             """;
 
     @Test
-    public void test() {
+    public void defaultMode() {
+        run(false);
+    }
+
+    @Test
+    public void modificationReachability() {
+        run(true);
+    }
+
+    private void run(boolean modificationViaReachability) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
         for (String name : List.of("subclassRead", "jdkRead", "subclassWrite", "subclassWithFieldWrite",
                 "subclassWriteViaLocal", "jdkWriteViaLocal")) {
@@ -86,6 +100,7 @@ public class TestModificationThroughWrapperSubclass extends CommonTest {
         assertEquals("subclassRead=M jdkRead=M subclassWrite=M subclassWithFieldWrite=M subclassWriteViaLocal=M "
                 + "jdkWriteViaLocal=M ", sb.toString(),
                 "per method, each parameter U unmodified or M modified. Expected: what the source code does. "
-                + "Actual: what the analysis computes");
+                + "Actual: what the analysis computes, modification reachability "
+                + (modificationViaReachability ? "on" : "off"));
     }
 }

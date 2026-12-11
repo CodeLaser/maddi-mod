@@ -44,6 +44,11 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * Found in commons-configuration 1.4: {@code XMLPropertiesConfiguration.load(Reader)} and
  * {@code XMLPropertyListConfiguration.load(Reader)} parse with an inner-class handler that calls {@code setProperty}
  * on the configuration; both came out leaving the configuration unmodified.
+ *
+ * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
+ * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
+ * 2b5666086 the analysis computes, with modification reachability on: viaParser's c unmodified and direct's c
+ * unmodified, the bug; off: viaParser's c unmodified, the bug; direct's c modified, correct.
  */
 public class TestModificationByInnerClassMethod extends CommonTest {
 
@@ -73,11 +78,20 @@ public class TestModificationByInnerClassMethod extends CommonTest {
             """;
 
     @Test
-    public void test() {
+    public void defaultMode() {
+        run(false);
+    }
+
+    @Test
+    public void modificationReachability() {
+        run(true);
+    }
+
+    private void run(boolean modificationViaReachability) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
         for (String name : List.of("viaParser", "direct")) {
             MethodInfo m = X.methods().stream().filter(mi -> mi.name().equals(name)).findFirst().orElseThrow();
@@ -87,6 +101,7 @@ public class TestModificationByInnerClassMethod extends CommonTest {
         // what the source does
         assertEquals("viaParser=MM direct=M ", sb.toString(),
                 "per method, each parameter U unmodified or M modified. Expected: what the source code does. "
-                + "Actual: what the analysis computes");
+                + "Actual: what the analysis computes, modification reachability "
+                + (modificationViaReachability ? "on" : "off"));
     }
 }

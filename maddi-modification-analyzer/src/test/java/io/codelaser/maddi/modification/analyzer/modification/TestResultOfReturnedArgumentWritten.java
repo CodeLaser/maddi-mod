@@ -39,6 +39,11 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code defaultValue} when the key is missing; {@code DefaultExpressionEngine.query(root, key)} returns a list of
  * nodes of the tree under {@code root}. With the hints for those methods stating that (dependentReturnValue = true,
  * hcReturnValue = true), a caller that writes the result also comes out unmodified.
+ *
+ * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
+ * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
+ * 2b5666086 the analysis computes, with modification reachability on: array and part unmodified, the bug; off: only
+ * array unmodified, the bug.
  */
 public class TestResultOfReturnedArgumentWritten extends CommonTest {
 
@@ -64,11 +69,20 @@ public class TestResultOfReturnedArgumentWritten extends CommonTest {
             """;
 
     @Test
-    public void test() {
+    public void defaultMode() {
+        run(false);
+    }
+
+    @Test
+    public void modificationReachability() {
+        run(true);
+    }
+
+    private void run(boolean modificationViaReachability) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
         for (String name : List.of("array", "part", "list", "date")) {
             var m = X.findUniqueMethod(name, 1);
@@ -77,6 +91,6 @@ public class TestResultOfReturnedArgumentWritten extends CommonTest {
         assertEquals("array=M part=M list=M date=M ", sb.toString(),
                 "per method, its parameter U unmodified or M modified. Expected: what the source code does (each "
                 + "method writes into what it got back, which is its argument or a part of it). Actual: what the "
-                + "analysis computes");
+                + "analysis computes, modification reachability " + (modificationViaReachability ? "on" : "off"));
     }
 }

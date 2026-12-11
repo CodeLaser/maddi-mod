@@ -41,6 +41,11 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * <p>
  * Found in jetty-webapp 7.3.0: {@code MetaData.addDiscoveredAnnotations(Resource, List)} does
  * {@code _webFragmentAnnotations.put(resource, new ArrayList<DiscoveredAnnotation>(annotations))}.
+ *
+ * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
+ * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
+ * 2b5666086 the analysis computes, with modification reachability on: putCopy independent, the bug; setCopy and addAll
+ * share; off: all three share, correct.
  */
 public class TestCopiedListElementsShared extends CommonTest {
 
@@ -64,11 +69,20 @@ public class TestCopiedListElementsShared extends CommonTest {
             """;
 
     @Test
-    public void test() {
+    public void defaultMode() {
+        run(false);
+    }
+
+    @Test
+    public void modificationReachability() {
+        run(true);
+    }
+
+    private void run(boolean modificationViaReachability) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).setModificationViaReachability(true).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
         for (String name : List.of("putCopy", "setCopy", "addAll")) {
             var m = X.methods().stream().filter(mi -> mi.name().equals(name)).findFirst().orElseThrow();
@@ -79,6 +93,8 @@ public class TestCopiedListElementsShared extends CommonTest {
         assertEquals("putCopy=shares setCopy=shares addAll=shares ", sb.toString(),
                 "per method, whether its list parameter is independent of the receiver (independent) or shares "
                 + "objects with it (shares: dependent, or dependent through its elements only). Expected: what the "
-                + "source does (the receiver keeps the argument's elements). Actual: what the analysis computes");
+                + "source does (the receiver keeps the argument's elements). Actual: what the analysis computes, "
+                + "modification reachability "
+                + (modificationViaReachability ? "on" : "off"));
     }
 }
