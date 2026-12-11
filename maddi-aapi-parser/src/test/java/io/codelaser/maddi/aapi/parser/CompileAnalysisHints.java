@@ -82,7 +82,8 @@ public class CompileAnalysisHints {
     // pre-rename file name is the giveaway.
     static final List<String> LIBRARIES = List.of("jdk", "libs/test", "libs/log", "libs/kotlin", "libs/assertj",
             "libs/guava", "libs/hamcrest", "libs/junitparams", "libs/mockito",
-            "libs/commonsio", "libs/jackson", "libs/kotlinx", "libs/jodatime", "libs/jetty");
+            "libs/commonsio", "libs/jackson", "libs/kotlinx", "libs/jodatime", "libs/jetty",
+            "libs/commonsconfiguration");
     /**
      * Compiled like {@link #LIBRARIES}, but NOT packed into {@code libs.jar} and NOT in
      * {@code LoadAnalysisResults.ANALYZED_RESULTS}: campaign hints for third-party libraries (the analysis-hints
@@ -109,6 +110,7 @@ public class CompileAnalysisHints {
     static final String KOTLINX_LIBRARY = "libs/kotlinx";
     static final String JODATIME_LIBRARY = "libs/jodatime";
     static final String JETTY_LIBRARY = "libs/jetty";
+    static final String COMMONS_CONFIGURATION_LIBRARY = "libs/commonsconfiguration";
     static final String JDK_LIBRARY = "jdk";
     /**
      * The JDK feature release the committed {@code jdk/} results (and so {@code openjdk.jar}) were generated on.
@@ -265,6 +267,16 @@ public class CompileAnalysisHints {
                         org.eclipse.jetty.http.HttpFields.class, org.eclipse.jetty.continuation.Continuation.class,
                         org.eclipse.jetty.security.SecurityHandler.class, org.eclipse.jetty.servlet.ServletHandler.class,
                         org.eclipse.jetty.xml.XmlParser.class, org.eclipse.jetty.jmx.ObjectMBean.class,
+                        javax.servlet.Servlet.class), null, jdkPreload),
+                        library, resultsBase);
+            } else if (COMMONS_CONFIGURATION_LIBRARY.equals(library)) {
+                // as for AssertJ: commons-configuration 1.4, with the commons jars its signatures name (digester,
+                // lang's StrLookup, jxpath) and the servlet API of its web configurations (COMMONSCONFIGURATION.md)
+                compile(new AnalysisHintsCompiler(libraryJavaInspectorFactory("org.apache.commons.configuration.",
+                        org.apache.commons.configuration.Configuration.class,
+                        org.apache.commons.digester.Digester.class, org.apache.commons.lang.text.StrLookup.class,
+                        org.apache.commons.jxpath.JXPathContext.class, org.apache.commons.collections.Predicate.class,
+                        org.apache.commons.beanutils.DynaBean.class, org.apache.commons.logging.Log.class,
                         javax.servlet.Servlet.class), null, jdkPreload),
                         library, resultsBase);
             } else if (JUNIT_PARAMS_LIBRARY.equals(library)) {

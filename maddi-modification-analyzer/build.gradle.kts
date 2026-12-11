@@ -65,6 +65,10 @@ dependencies {
     testImplementation("org.eclipse.jetty:jetty-webapp:7.3.0.v20110203") {
         exclude(group = "javax.servlet", module = "servlet-api")
     }
+    // TestCommonsConfigurationHints: the libs/commonsconfiguration hints (1.4); servlet 2.4 left out, as for jetty
+    testImplementation("commons-configuration:commons-configuration:1.4") {
+        exclude(group = "javax.servlet", module = "servlet-api")
+    }
     testImplementation("io.codelaser:maddi-java-bytecode:$maddiVersion")
     testImplementation("io.codelaser:maddi-java-parser:$maddiVersion")
 

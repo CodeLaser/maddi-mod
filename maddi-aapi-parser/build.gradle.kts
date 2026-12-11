@@ -101,6 +101,12 @@ dependencies {
     }
     // jetty-jmx, an optional dependency of jetty-server and -webapp: their *.jmx MBeans extend its ObjectMBean
     testImplementation("org.eclipse.jetty:jetty-jmx:7.3.0.v20110203")
+    // and for the commons-configuration hints (libs/commonsconfiguration, in libs.jar), with the commons jars it
+    // declares (collections, lang, logging, digester, beanutils, codec, jxpath). Not its servlet 2.4 API: the hints
+    // compile against javax.servlet-api 4.0.1 (above)
+    testImplementation("commons-configuration:commons-configuration:1.4") {
+        exclude(group = "javax.servlet", module = "servlet-api")
+    }
 
     testRuntimeOnly("info.picocli:picocli:4.7.7")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter:5.9.2")
