@@ -30,6 +30,7 @@ import io.codelaser.maddi.cst.api.expression.TypeExpression;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.*;
 import io.codelaser.maddi.cst.api.statement.Block;
+import io.codelaser.maddi.cst.api.statement.IfElseStatement;
 import io.codelaser.maddi.cst.api.statement.LocalTypeDeclaration;
 import io.codelaser.maddi.cst.api.statement.Statement;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
@@ -46,6 +47,7 @@ import io.codelaser.maddi.modification.common.util.Culprits;
 import io.codelaser.maddi.modification.common.util.OwnStaticState;
 import io.codelaser.maddi.modification.link.LinkComputer;
 import io.codelaser.maddi.modification.link.impl.Gate;
+import io.codelaser.maddi.modification.link.impl.IdentityGuards;
 import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.LinkVariable;
@@ -905,12 +907,23 @@ public class ShadowModificationPass {
 
     private static final boolean NO_SUPER_ARGUMENTS = System.getenv("NOSUPERARGUMENTS") != null;
 
+    // #232, engine mirror (IdentityGuards): the identity guards of the if-statements whose sub-block is being walked
+    private final List<IdentityGuards.Guard> activeIdentityGuards = new ArrayList<>();
+
     private void handleBlock(MethodInfo mi, Block block) {
         for (Statement statement : block.statements()) {
             Set<Block> subBlocks = Collections.newSetFromMap(new IdentityHashMap<>());
             statement.subBlockStream().forEach(sb -> {
                 subBlocks.add(sb);
-                handleBlock(mi, sb);
+                List<IdentityGuards.Guard> guards = statement instanceof IfElseStatement ie
+                        ? IdentityGuards.of(ie, sb) : List.of();
+                activeIdentityGuards.addAll(guards);
+                try {
+                    handleBlock(mi, sb);
+                } finally {
+                    activeIdentityGuards.subList(activeIdentityGuards.size() - guards.size(),
+                            activeIdentityGuards.size()).clear();
+                }
             });
             VariableData vd = VariableDataImpl.of(statement);
             if (vd == null) continue; // synthetic, e.g. implicit super()
@@ -1508,6 +1521,13 @@ public class ShadowModificationPass {
         List<Variable> containers = new ArrayList<>();
         Written written = start == null ? null : new Written(start.parameterizedType(), exact);
         project(mi, vd, start, false, done, out, containers, written);
+        // #232: inside 'if (x == l)', what modifies x modifies l
+        if (start != null) {
+            for (IdentityGuards.Guard guard : activeIdentityGuards) {
+                Variable partner = guard.partnerOf(start);
+                if (partner != null) project(mi, vd, partner, false, done, out, containers, written);
+            }
+        }
         // an element's container can be an element in turn: the list grows while we walk it
         for (int i = 0; i < containers.size(); i++) {
             project(mi, vd, containers.get(i), true, done, out, containers, written);

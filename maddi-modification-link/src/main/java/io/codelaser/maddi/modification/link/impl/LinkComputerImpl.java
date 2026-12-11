@@ -1898,6 +1898,60 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         VariableData doBlock(Block block, VariableData previousVd, boolean topBlock) {
+            List<IdentityGuards.Guard> guards = identityGuardsOf.get(block);
+            if (guards == null) return doBlockStatements(block, previousVd, topBlock);
+            activeIdentityGuards.addAll(guards);
+            try {
+                return doBlockStatements(block, previousVd, topBlock);
+            } finally {
+                activeIdentityGuards.subList(activeIdentityGuards.size() - guards.size(),
+                        activeIdentityGuards.size()).clear();
+            }
+        }
+
+        // #232, see IdentityGuards: the guards of the sub-blocks of the if-statements being linked
+        private final Map<Block, List<IdentityGuards.Guard>> identityGuardsOf = new IdentityHashMap<>();
+        private final List<IdentityGuards.Guard> activeIdentityGuards = new ArrayList<>();
+
+        private void registerIdentityGuards(IfElseStatement ie) {
+            for (Block block : List.of(ie.block(), ie.elseBlock())) {
+                List<IdentityGuards.Guard> guards = IdentityGuards.of(ie, block);
+                if (!guards.isEmpty() && !block.isEmpty()) identityGuardsOf.put(block, guards);
+            }
+        }
+
+        private Map<Variable, Set<MethodInfo>> withIdentityPartners(Map<Variable, Set<MethodInfo>> modified) {
+            if (activeIdentityGuards.isEmpty() || modified.isEmpty()) return modified;
+            Map<Variable, Set<MethodInfo>> result = null;
+            for (Map.Entry<Variable, Set<MethodInfo>> entry : modified.entrySet()) {
+                for (IdentityGuards.Guard guard : activeIdentityGuards) {
+                    Variable partner = guard.partnerOf(entry.getKey());
+                    if (partner == null || modified.containsKey(partner)) continue;
+                    if (result == null) result = new HashMap<>(modified);
+                    result.merge(partner, entry.getValue(), (a, b) -> {
+                        Set<MethodInfo> union = new HashSet<>(a);
+                        union.addAll(b);
+                        return Set.copyOf(union);
+                    });
+                }
+            }
+            return result == null ? modified : result;
+        }
+
+        // a partner is deep-only when the side itself was: a field of it modified is a structural modification
+        private Set<Variable> deepOnlyWithIdentityPartners(Set<Variable> deepOnly) {
+            if (activeIdentityGuards.isEmpty() || deepOnly.isEmpty()) return deepOnly;
+            Set<Variable> result = new HashSet<>(deepOnly);
+            for (Variable v : deepOnly) {
+                for (IdentityGuards.Guard guard : activeIdentityGuards) {
+                    if (guard.a().equals(v)) result.add(guard.b());
+                    else if (guard.b().equals(v)) result.add(guard.a());
+                }
+            }
+            return result;
+        }
+
+        VariableData doBlockStatements(Block block, VariableData previousVd, boolean topBlock) {
             VariableData vd = previousVd;
             boolean firstStatementOfBlock = true;
             Statement previous = null;
@@ -2272,7 +2326,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             WriteLinksAndModification.WriteResult wr = writeLinksAndModification.go(statement, lastStatement, vd,
                     previouslyModified, previouslyStructurallyModified,
-                    r == null ? Map.of() : r.modified(), r == null ? Set.of() : r.deepOnlyModified(),
+                    r == null ? Map.of() : IdentityGuards.DISABLED ? r.modified() : withIdentityPartners(r.modified()),
+                    r == null ? Set.of() : IdentityGuards.DISABLED ? r.deepOnlyModified()
+                            : deepOnlyWithIdentityPartners(r.deepOnlyModified()),
                     r == null ? Set.of() : r.slotOnly());
             copyEvalIntoVariableData(wr.newLinks(), vd);
             wr.causes().forEach((v, c) -> causesByVariable.computeIfAbsent(v, _ -> new HashSet<>()).addAll(c));
@@ -2514,6 +2570,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         private void handleSubBlocks(Statement statement, VariableData vd) {
+            if (!IdentityGuards.DISABLED && statement instanceof IfElseStatement ie) registerIdentityGuards(ie);
             List<Block> blocks = subBlocksForLinking(statement).filter(block -> !block.isEmpty()).toList();
             List<VariableData> vds = new ArrayList<>();
             Set<LocalVariable> varied = !NO_LOOP_VARIED && statement instanceof LoopStatement ? variedIn(blocks) : Set.of();
