@@ -2011,3 +2011,13 @@ state. Not looked at in the code yet.
 Beside it: the engine's header says the reverse and the composition "do not play well together:
 rev(∋ + ∈) = rev(~) != rev(∋) + rev(∈) = X". With the factors turned around they do, in both tables:
 `reverse (a . b) = reverse b . reverse a` has no counterexample.
+
+**Which bracketings are composed (read in `IncrementalFixpointEngine`, 12-11).** The reference of `PATHCHECK`
+(`pathFixpointSets`) takes every pair it holds, raw or derived, and composes it with every pair of its target
+and with every pair ending in its source: both operands are pairs of the closure, so for a path of three edges
+both bracketings are made. The engine does the same under `COMBOLABELS`: `propagateForward` goes over
+`closure.successors` and `propagateBackward` over the closure's predecessors. With the production labels the
+first phase goes forward over the raw edges only (one bracketing), and the optimisation phase that follows
+goes over the closure in both directions. So the two do not share a blind side, and the missing associativity
+is covered by composing closure pairs on both sides; what else stops a composition (the witness's cycle test,
+the history, a weaker label than the stored one) is no part of the algebra and is for step 2 to state.

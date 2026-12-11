@@ -1755,6 +1755,22 @@ public class Graph {
         return cachedRepExpansion(variable).stream();
     }
 
+    /*
+     Experiment EXPANDOWNER (off; notes section 38). A field read through a group's representative was re-owned to
+     the representative's declared type when its scope was translated onto it (VariableTranslationMap), and kept
+     that owner when expanded onto a member: 'this.delegate' was the field of the interface when the representative
+     was a variable declared as the interface, and its declaration when the representative was 'this'. With the
+     gate the member's type gives the owner, as a translation onto the member would: EXPANDOWNER=real for real
+     fields only, any other value for virtual fields too.
+     */
+    private static final String EXPAND_OWNER = io.codelaser.maddi.modification.link.impl.Gate.get("EXPANDOWNER");
+
+    private io.codelaser.maddi.cst.api.info.FieldInfo expandedField(io.codelaser.maddi.cst.api.info.FieldInfo field, Variable scope) {
+        if (EXPAND_OWNER == null) return field;
+        if ("real".equals(EXPAND_OWNER) && Util.virtual(field)) return field;
+        return CanonicalVirtuals.reowned(runtime, field, VariableTranslationMap.owner(runtime, scope.parameterizedType()));
+    }
+
     private Stream<Variable> computeRepExpansion(Variable variable) {
         if (variable instanceof SharedVariable sv) {
             return SharedVariables.expandFaces(sv, this::expandRepToMembers);
@@ -1763,7 +1779,7 @@ public class Graph {
             return expandRepToMembers(fr.scopeVariable())
                     .map(scope -> scope.equals(fr.scopeVariable())
                             ? fr
-                            : runtime.newFieldReference(fr.fieldInfo(),
+                            : runtime.newFieldReference(expandedField(fr.fieldInfo(), scope),
                             runtime.newVariableExpression(scope), fr.parameterizedType()));
         }
         if (variable instanceof DependentVariable dv && dv.arrayVariable() != null) {
