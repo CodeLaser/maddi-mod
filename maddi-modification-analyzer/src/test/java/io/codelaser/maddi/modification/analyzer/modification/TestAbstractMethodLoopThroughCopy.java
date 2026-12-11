@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -36,9 +35,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code MutInstant} but not the {@code Chrono} it held. {@code Limit.withZone} modifies only a fresh copy
  * ({@code m}), never {@code this}.
  * <p>
- * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
- * modification reachability): the analysis computes every {@code withZone} except {@code Plain}'s modifying, and with them
- * their caller {@code User.use}. The methods form a loop: the abstract {@code Chrono.withZone} is decided from its
+ * The bug, fixed (#224): the analysis computed every {@code withZone} except {@code Plain}'s modifying, in both modes,
+ * and with them their caller {@code User.use}. The methods form a loop: the abstract {@code Chrono.withZone} is decided from its
  * implementations, {@code Limit.withZone} calls {@code MutInstant.setZone} on a copy that holds the same
  * {@code Chrono} object as {@code this.lower}, and {@code setZone} calls the abstract {@code Chrono.withZone} again.
  * A method not yet decided counts as modifying, and around this loop that first guess confirms itself. Without
@@ -52,8 +50,9 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * variable through calls and links (Util.VARIABLE_CAUSES, gate NOVARIABLECAUSES), so that {@code Limit.withZone}
  * modifies its receiver only through the union and the abstract fold leaves it out. And the copy's own assignment no
  * longer reaches {@code lower} through {@code this.lower ≈ m} (WriteLinksAndModification.slotOnlyShares, gate
- * NOSLOTONLYSHARES; TestCopyModification). Either gate brings the bug back. The reachability pass does not have the
- * second change.
+ * NOSLOTONLYSHARES; TestCopyModification). Either gate brings the bug back. The reachability pass reads the same causes:
+ * a field a method marks only for other analyzed methods is reached through them rather than seeded
+ * (ShadowModificationPass.modifiedOnlyThroughAnalyzed, gate NOVARIABLECAUSES).
  * <p>
  * Found in joda-time 2.15.0: {@code LimitChronology.withZone} copies its limits with {@code toMutableDateTime()} and
  * calls {@code setZoneRetainFields}, which calls {@code Chronology.withZone}. Through the loop
@@ -119,7 +118,6 @@ public class TestAbstractMethodLoopThroughCopy extends CommonTest {
         run(false);
     }
 
-    @Disabled("KNOWN GAP (#224): the reachability pass does not have the narrowing of x ≈ y for a copy modified in its own fields (WriteLinksAndModification.slotOnlyShares); the default mode does")
     @Test
     public void modificationReachability() {
         run(true);
@@ -137,7 +135,7 @@ public class TestAbstractMethodLoopThroughCopy extends CommonTest {
             sb.append(tm[0]).append('.').append(tm[1]).append('=').append(nm ? "NM" : "M").append(' ');
         }
         // what the source says: only MutInstant.setZone modifies (its receiver); the other four are non-modifying.
-        // Today the analysis computes Chrono.withZone=M Limit.withZone=M User.use=M: the bug.
+        // before #224 the analysis computed Chrono.withZone=M Limit.withZone=M User.use=M
         assertEquals("Chrono.withZone=NM Plain.withZone=NM Limit.withZone=NM MutInstant.setZone=M User.use=NM ",
                 sb.toString(), "per method, NonModifying or Modifying. Expected: what the source code does. Actual: what the analysis computes, modReach=" + modificationViaReachability);
     }

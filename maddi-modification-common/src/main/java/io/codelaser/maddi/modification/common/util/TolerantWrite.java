@@ -145,6 +145,18 @@ public final class TolerantWrite {
         return true;
     }
 
+    /*
+     A value written with a plain overwrite that dependents read: counted, and the context is a changed target, so
+     that the worklist re-analyses the readers (maddi-mod #224: the modification causes, whose set value has no
+     equality of its own; LinkComputerImpl compares the contents).
+     */
+    public static void markChanged(Property property, Object context) {
+        CHANGES.computeIfAbsent(property.key(), _ -> new LongAdder()).increment();
+        if (context != null && !(context instanceof String) && !INTERNAL_PROPERTIES.contains(property.key())) {
+            CHANGED_TARGETS.add(context);
+        }
+    }
+
     // element-INTERNAL (statement-level) properties: their changes are invisible to dependents and must not
     // propagate through the worklist (a ParameterInfo context can reach here via UNMODIFIED_VARIABLE)
     private static final Set<String> INTERNAL_PROPERTIES =

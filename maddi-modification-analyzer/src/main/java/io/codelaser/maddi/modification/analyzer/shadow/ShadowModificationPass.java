@@ -548,9 +548,36 @@ public class ShadowModificationPass {
             // #25: deep-only when the statement-level structural verdict is TRUE (absent: it falls back to the deep one)
             boolean structural = !twinTrue(vi.analysis(), VariableInfoImpl.STRUCTURALLY_UNMODIFIED_VARIABLE);
             if (isFieldNode(fieldInfo)) {
+                if (modifiedOnlyThroughAnalyzed(mi, fr, fieldInfo, structural)) continue;
                 seedWithOrigin(fieldInfo, mi, "statement-level unmodified FALSE on " + fr, structural);
             }
         }
+    }
+
+    /*
+     #224, gate NOVARIABLECAUSES (prepwork Util.VARIABLE_CAUSES). The link computer records, per modified variable,
+     the methods whose verdicts made it so. When all of them are other methods of the analysis order, the field is
+     modified only if one of them is: edges from their receivers and parameters (the causes do not say which of the
+     two) instead of a seed. 'MutInstant m = lower.toMutable(); m.setZone(z)' in Limit.withZone marks this.lower
+     for Chrono.withZone alone, and the loop Chrono.withZone -> Limit.lower -> Limit.withZone -> Chrono.withZone
+     has no seed of its own (TestAbstractMethodLoopThroughCopy). The method itself among the causes, a callee
+     outside the order, or no causes recorded: a seed, as before.
+     */
+    private boolean modifiedOnlyThroughAnalyzed(MethodInfo mi, FieldReference fr, FieldInfo fieldInfo,
+                                                boolean structural) {
+        if (Util.NO_VARIABLE_CAUSES) return false;
+        Set<MethodInfo> causes = mi.analysis().getOrDefault(Util.VARIABLE_CAUSES,
+                io.codelaser.maddi.modification.prepwork.VariableCauses.EMPTY).get(fr);
+        if (causes == null || causes.isEmpty()) return false;
+        for (MethodInfo c : causes) {
+            if (c == mi || !orderMethods.contains(c)) return false;
+        }
+        Object to = structural ? fieldInfo : new DeepOnly(fieldInfo);
+        for (MethodInfo c : causes) {
+            addEdge(c, to);
+            for (ParameterInfo pi : c.parameters()) addEdge(pi, to);
+        }
+        return true;
     }
 
     /** #25: is the structural twin of a modification property decided TRUE? Absent, it falls back to the deep one. */
