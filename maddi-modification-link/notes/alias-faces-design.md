@@ -2402,3 +2402,10 @@ defaults), laser3, one thread: about 31 minutes an order, 95 minutes in all, 8.9
 
 langchain4j has 2 statements in 12,518 and no verdict line; Guava is the corpus where the order of a statement's
 edges still shows. Not triaged.
+
+Guava's 64 verdict lines, by place: `ContiguousSet`, `RegularContiguousSet`, `ImmutableSortedSet` 33;
+`LinkedListMultimap` and its `Node` 13 (`addNode` is abandoned); modification and independence as well as
+eventual labels.
+
+The fold rule (`NOPARAMFAMILYDEEP`) checked at `6e46ac7a9` (Mac): analyzer and run-analysis suites pass;
+langchain4j verdicts with the rule against without, 0 lines.
