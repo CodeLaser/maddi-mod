@@ -2519,3 +2519,34 @@ because the copy owned by the subtype was another node than the declaration, as 
 to the nullability thread, not built: a call result of a method whose every return is known non-null takes no
 source from its links to fields, as an argument already does (#88). Bart (12-11): no hurry to get the ratchet
 green; the default stays.
+
+==== MERGEOLDEST and both experiments on Guava; the suites and ratchets with both (12-11)
+
+Guava, links against usual (statements that differ / methods, of which not tests / verdict lines / methods
+abandoned in usual, links). The arms of a pair ran on different machines, and the "off" row comes from runs that
+carried `PASSJOINTRACE`, in which 4,369 types end undecided (not so in any experiment run); a baseline without
+that gate is running, so the "off" row and the count of 0 joins on Guava are not to be relied on yet.
+
+|===
+| gates | statements | methods | verdict lines | abandoned
+| off (with `PASSJOINTRACE`) | 1,066 | 344 (122) | 61 | 3, 2
+| `GROUPTYPEMIN` | 707 | 227 (78) | 26 | 4, 2
+| `MERGEOLDEST` | 747 | 257 (90) | 37 | 2, 2
+| both | 424 | 142 (46) | 5 | 2, 2
+|===
+
+With both, the remaining verdict lines are two in `FreshValueGenerator`, one each in `TimeoutsToUse` and
+`NullPointerTester.Visibility`, and one in `collect`; `LinkedListMultimap.addNode` is no longer abandoned.
+
+With both gates on, at `e4a682926`: langchain4j verdicts against the gates off, 0 lines. Ratchet 2, 0 pairs off
+the fixpoint in the four runs; ratchet 3, 0 statements differ (10 and 9 methods abandoned, as without); ratchet 4,
+0 verdict lines in both orders, and in links one statement differs, `addDiscriminator` (without the gates also
+`extractAndParseJson`). The run-analysis suite passes. The link suite has two failures, both in
+`TestReassignedLocalFaces` and both from `GROUPTYPEMIN` alone (the class passes with `MERGEOLDEST` alone): not
+looked at yet, and the reason `GROUPTYPEMIN` cannot be a default as it is.
+
+The analyzer suite has three failures that are not the experiments': `TestAbstractMethodLoopThroughCopy.defaultMode`
+and `TestTolerance` #68 and #93 fail without any gate since the merge of the #218 commits. They pass at `a4f20365e`
+and fail at `30e3d5fe0` (constructor arguments modified at `new` and `super(..)`), which holds none of this
+note's changes. `NOCONSTRUCTORARGUMENTS=1` restores the first; the two `TestTolerance` tests stay red with it and
+with `NOSUPERARGUMENTS=1`. Reported to the planning thread.
