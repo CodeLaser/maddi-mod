@@ -447,6 +447,27 @@ public record LinkMethodCall(JavaInspector javaInspector,
         return new LinksImpl.Builder(newPrimary).add(retHc, LinkNatureImpl.IS_SUBSET_OF, objHc).build();
     }
 
+    /*
+     CALLSITEOC (experiment, off): an object the callee made is another object at every call. The callee's marker
+     ('oc:9-49', the position of its 'new') is replaced by one of this call: the position stays, the call's return
+     variable and the calling method are added. A marker that went through a call already keeps its position and
+     takes this call in place of the earlier one, so that a recursive method's summary does not grow.
+     Without it two calls of one factory are assigned from one marker, and their results are one group.
+     */
+    private static final boolean CALL_SITE_OC = Gate.isSet("CALLSITEOC");
+
+    private void callSiteMarker(VariableTranslationMap tm, Variable primary, Variable newPrimary) {
+        if (!(primary instanceof ObjectCreationVariableImpl oc) || currentMethod == null) return;
+        String index = oc.index;
+        int bar = index.indexOf('|');
+        String position = bar < 0 ? index : index.substring(bar + 1);
+        String origin = oc.origin == null ? "" : oc.origin;
+        int lt = origin.indexOf('<');
+        String site = lt < 0 ? origin : origin.substring(0, lt);
+        tm.put(oc, new ObjectCreationVariableImpl(oc.methodInfo(), newPrimary.simpleName() + "|" + position,
+                oc.parameterizedType(), site + "<" + currentMethod.fullyQualifiedName()));
+    }
+
     private LM objectToReturnValue(MethodInfo methodInfo,
                                    ParameterizedType concreteReturnType,
                                    List<Result> params,
@@ -477,6 +498,12 @@ public record LinkMethodCall(JavaInspector javaInspector,
             ++index;
         }
         tm.put(ofReturnValue.primary(), newPrimary);
+        if (CALL_SITE_OC) {
+            for (Link link : ofReturnValue.linkSet()) {
+                callSiteMarker(tm, Util.primary(link.from()), newPrimary);
+                callSiteMarker(tm, Util.primary(link.to()), newPrimary);
+            }
+        }
         Function<Variable, List<Links>> samLinks = v ->
                 v instanceof ParameterInfo pi && params.size() > pi.index() ? List.of(params.get(pi.index()).links())
                         : List.of();
