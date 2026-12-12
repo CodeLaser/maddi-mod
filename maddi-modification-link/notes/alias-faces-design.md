@@ -2774,3 +2774,28 @@ one, so that a recursive method's summary does not grow; the price is that two o
 a method through one call are one marker again. Return values only; the markers that a callee stores in its
 receiver or its arguments are not done. On the reduction the two calls are two groups, the closures with and
 without `canon` are the same, and `b ← a` is gone.
+
+`CALLSITEOC` measured (maddi-mod ececef889; suites, then langchain4j, all on one machine):
+
+* link suite: 2 tests fail, `TestObjectCreationOrigin.off` and `TestSummaryObjectCreationFaces`, which print
+  markers. The analyzer suite passes.
+* against the default: 3,576 of 12,518 statements change, in 767 methods, and 34 verdict lines, all 17 pairs from
+  modified to unmodified (16 parameters, 9+ methods, fields; `ToolSpecification.Builder.build`,
+  `JsonSchemaElementJsonUtils.toMap` and its family). None checked for being right.
+* by order, without `canon`: 47 statements differ in 15 methods, and 19 verdict lines; the default has none of
+  either. All in the mutually recursive `JsonSchemaElementJsonUtils.toMap` / `objectSchemaToMap` /
+  `arraySchemaToMap` / `anyOfSchemaToMap` and their callers: in one order they come out unmodified, in the other
+  modified. Not explained; the treatment of a marker that went through a call before is the first suspect.
+* with `canon` on top: no statement and no verdict line differs by order, and the verdicts are those of
+  `CALLSITEOC` alone in the usual order. Against `CALLSITEOC` alone 1,359 statements change in 259 methods.
+* the census again, `canon` against no `canon`, both with `CALLSITEOC`: 219 definite lines only with the mode, in
+  17 methods (378 in 26 without the gate). The two `EmbeddingStoreWithFilteringIT` methods are gone from the
+  list. What stays: `JsonSchemaElementJsonUtils.fromMap` 58, `ToolSpecificationJsonUtils.fromJson` 32, the two
+  `...ChatModelListenerIT.should_listen_request_and_response` 29 and 25 (`$__rv23.stopSequences.§es ←
+  $__rv9.stopSequences.§es`), `OutputGuardrailExecutor.execute` 26. Not looked at one by one.
+
+Where this leaves the three ways. Leaving faces out and bounding the depth solve nothing. One spelling per slot
+removes the order from langchain4j and four fifths of it from Guava, abandons no method, and costs no time that
+shows; it loses the links that become loops, and it makes definite facts out of every wrong group. The wrong
+groups found so far come from one marker standing for several objects. So the order of work is: the groups
+(per-call markers, done properly: stored markers too, and the recursion), then the slots, then the loops.
