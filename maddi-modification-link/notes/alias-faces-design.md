@@ -2779,8 +2779,8 @@ without `canon` are the same, and `b ← a` is gone.
 
 * link suite: 2 tests fail, `TestObjectCreationOrigin.off` and `TestSummaryObjectCreationFaces`, which print
   markers. The analyzer suite passes.
-* against the default: 3,576 of 12,518 statements change, in 767 methods, and 34 verdict lines, all 17 pairs from
-  modified to unmodified (16 parameters, 9+ methods, fields; `ToolSpecification.Builder.build`,
+* against the default: 3,576 of 12,518 statements change, in 767 methods, and 34 verdict lines, all from
+  modified to unmodified (19 parameters, 12 methods, 3 fields; `ToolSpecification.Builder.build`,
   `JsonSchemaElementJsonUtils.toMap` and its family). None checked for being right.
 * by order, without `canon`: 47 statements differ in 15 methods, and 19 verdict lines; the default has none of
   either. All in the mutually recursive `JsonSchemaElementJsonUtils.toMap` / `objectSchemaToMap` /
