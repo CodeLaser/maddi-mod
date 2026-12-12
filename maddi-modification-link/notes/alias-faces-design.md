@@ -2652,3 +2652,64 @@ To measure: langchain4j with the gate against without, and Guava in both orders.
 
 Still open from the dumps of this round: `TreeMultiset.AvlNode.rebalance` and `deleteMe` (the groups of `left`
 and `right` differ already at the first statement), `ImmutableSortedMap.fromEntries`, `ImmutableBiMap.copyOf`.
+
+==== One slot, one group: the partition is not closed, and three ways to close it (12-12)
+
+The second root of Guava's order dependence (`TreeMultiset.AvlNode.rebalance`, reduced to one class of 40 lines
+with `rotateLeft`, `rotateRight` and `rebalance`; 72 pairs against 48 at the method's end). A rotation's summary
+has `rv.left ← this` and `rv ← this.right`, and `this.right.left` is in a group already. When the second comes
+first, `rv.left` is found as a spelling of `this.right.left` (`groupOfWithSiblingSpelling`) and `this` joins that
+group. When the first comes first, `rv.left` and `this` make a group of their own, and the later `rv ≡ this.right`
+leaves two spellings of one slot in two groups. The rule "one runtime slot is one group" is applied when a face
+without a group is looked up, not when its scope joins a group afterwards: the partition is not closed under
+`a ≡ b gives a.f ≡ b.f`, and the order decides which part of the closure a statement gets.
+
+Tried, all behind the gate `SLOTCONGRUENCE`, off by default (Bart, 12-12: restrict the variables that take part
+first; if that does not solve nearly everything, one spelling per slot):
+
+[cols="3,1"]
+|===
+|on the reduction, lines that differ between the usual and the links order |
+
+|no gate |8
+|`members`: after a join, merge the groups of two spellings of a face of the group's members |5 statements, the last closure equal
+|the same with the representative as one more spelling |worse
+|`members`, faces of primitive and immutable types left out, at most one self-typed field on a path |8
+|`canon`, value faces left out |2
+|`canon` with `SLOTVALUES=1` |0
+|===
+
+Leaving the value faces out does not help: they are grouped all the same, so outside the rule they keep following
+the order. The depth bound has no clean definition: a face spelled through a representative (`$__sv_right.right`)
+looks shallow and denotes a deep slot. What defeated `members` is that members themselves are spelled through
+representatives, and a representative changes with every merge.
+
+`canon`, one spelling per slot. The key of a member is its group's representative; the key of a face is the face
+with its scope replaced by the scope's key, or the representative of the group that has a member of that
+spelling. Three places use it: the lookup of a face (in place of the sibling lookup), the merge of two groups
+that have a member of one key (no record: nothing was assigned), and `translateForward`, so that a vertex is
+made under its key. The members keep their own spellings, which the records and the reconstruction read. The
+index is rebuilt at every change of membership: no timing means anything yet.
+
+Measured with `canon` and `SLOTVALUES=1` (maddi-mod 8a66ab43b):
+
+* link suite: 5 tests fail (`TestExportCollapse.on`, `TestSummaryObjectCreationFaces`, `TestRecursiveCaseOne`,
+  `TestStaticValuesRecord` twice), each by one to a few links. Two spellings of one slot are one vertex now, and
+  what was an edge between them (`r.variables~b.variables`) is a loop that the extraction does not print; the
+  `←` between them, from the record, stays. `TestRecursiveCaseOne` loses `leaf2.kids≡0:n.kids` and gains
+  `leaf2.kids≤0:n`: not explained. The analyzer suite passes.
+* langchain4j, both orders on one machine: 1,443 of 12,518 statements change against the default, in 279
+  methods; no verdict line changes. The default has no statement that differs by order; `canon` has 13, in two
+  methods (`OutputGuardrailExecutor.execute` from statement 6, one vertex less in one order;
+  `BatchResponseTest.results_should...`). So the mode is not yet order-independent itself. Not explained.
+  The time is the same (7 minutes).
+* the reduction: the tree folds into one group, as it must. `rotateLeft` gains links that hold and were missing
+  (`rv.left.right ← this.right`). `rebalance` gains `←` between the count fields of different nodes: could-be
+  facts written as assignments, from an identity (`rv ≡ this.right`) that held before the call and not after.
+  This is the stale identity that a full closure spreads; how many consumers read `←` as definite is not
+  established.
+
+The third corpus (Bart, 12-12: fernflower, then vavr). Fernflower, default engine, both orders on one machine: 95
+of 19,581 statements differ, in 12 methods, no verdict line (`EcjStringRecognizer.recognize` 23,
+`SwitchOnReferenceCandidate.remapWithPatterns` 19, `IdeaNotNullHelper.removeReturnCheck` 15,
+`ConstExprent.toJava` 14, `TryHelper.collapseTry` 8). None looked at. `TestVavr` is new.
