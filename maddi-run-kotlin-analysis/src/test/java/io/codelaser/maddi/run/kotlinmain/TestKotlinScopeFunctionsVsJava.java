@@ -63,6 +63,9 @@ import io.codelaser.maddi.modification.prepwork.io.LoadAnalysisResults;
  * x.clear())}, {@code Stream.of(s).forEach(..)}, {@code list.forEach(..)} -- still leave {@code s} unmodified: that
  * is the engine's design for a library call that applies a lambda it may never call. They are no longer the right
  * twins for a scope function, which is not a call at all once compiled; they stay as the record of that design.
+ * Since CodeLaser/maddi-mod#234 the {@code Stream.of(s).forEach(..)} row is MODIFIED, as the source is: the stream is
+ * modified in its content by the call, and that modifies what was put into it (gate {@code NOCONTAINEDELEMENTMOD}
+ * gives the old row). The {@code Optional} row is unchanged.
  * Until CodeLaser/maddi#88 the Kotlin rows read unmodified too.
  *
  * <p>Guarded as TestKotlinPredicatesVsJava is: a zero-placeholder census, and a control that does modify.
@@ -176,7 +179,7 @@ public class TestKotlinScopeFunctionsVsJava {
         assertEquals("""
                 b.J true
                 b.JOptionalModify true
-                b.JStreamModify true
+                b.JStreamModify false
                 b.JConsumerModify false
                 b.JListForEachModify false
                 b.JTryWithResourcesRead true
