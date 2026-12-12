@@ -1055,6 +1055,22 @@ public class Graph {
                 if (LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(rehomed)
                     && LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(m)) {
                     out.add(new Mirror(new LinksImpl.LinkImpl(rehomed, link.linkNature(), m, link.mediated()), true, 4));
+                    // SLOTCONGRUENCE=canon: the recipient's field is that same slot, so it has no vertices of its
+                    // own: the parts of the member's representative ('$__sv_kids.§es') are the parts of both, and
+                    // without this the link between the fields has no link between their faces beside it
+                    if (SharedVariables.slotCanon() && !Gate.isSet("NOSLOTMIRROR")
+                        && sharedVariables.translateForward(m) instanceof SharedVariable repM) {
+                        for (Variable v : verticesPartOf(repM)) {
+                            if (v.equals(repM)) continue;
+                            Variable fromSub = rehome(v, repM, rehomed);
+                            Variable toSub = rehome(v, repM, m);
+                            if (LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(fromSub)
+                                && LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(toSub)) {
+                                out.add(new Mirror(new LinksImpl.LinkImpl(fromSub, link.linkNature(), toSub,
+                                        link.mediated()), true, 4));
+                            }
+                        }
+                    }
                     // ... and what that member-field was itself assigned from in its own group: 'h.first ← $__rv1'
                     // with '$__rv1.id ← 0:x.relocationId' collapsed into {$__rv1.id, 0:x.relocationId, ..} gives
                     // 'h.first.id ← 0:x.relocationId'. The mirror alone stops at the intermediate, which the summary
