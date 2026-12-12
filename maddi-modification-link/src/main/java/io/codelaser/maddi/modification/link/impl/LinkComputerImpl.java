@@ -2388,7 +2388,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 System.out.println("CLOSUREDIGEST\t" + methodInfo.fullyQualifiedName() + "\t" + statementIndex + "\t"
                                    + linkGraph.graph().size() + "\t" + linkGraph.graph().sizeOfClosure() + "\t"
                                    + (SV_CANON_DIGEST
-                        ? linkGraph.graph().engine().closureDigest(linkGraph.graph().canonicalGroupNames())
+                        ? linkGraph.graph().engine().closureDigest(LinkGraph::canonicalVertexPrinter,
+                        linkGraph.graph().canonicalGroupNames())
                         : linkGraph.graph().engine().closureDigest())
                                    // 'C': a method was abandoned (work ceiling, ...) since this link computer began;
                                    // such a statement is reported, not compared (section 30, decision 12)
@@ -2405,7 +2406,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     StringBuilder sb = new StringBuilder();
                     sb.append("CLOSUREMETHOD\t").append(statementIndex).append("\t").append(fqn).append('\n');
                     for (String line : SV_CANON_DIGEST
-                            ? linkGraph.graph().engine().closureLines(linkGraph.graph().canonicalGroupNames())
+                            ? linkGraph.graph().engine().closureLines(LinkGraph::canonicalVertexPrinter,
+                            linkGraph.graph().canonicalGroupNames())
                             : linkGraph.graph().engine().closureLines()) {
                         sb.append("CLOSURELINE\t").append(statementIndex).append("\t").append(line).append('\n');
                     }

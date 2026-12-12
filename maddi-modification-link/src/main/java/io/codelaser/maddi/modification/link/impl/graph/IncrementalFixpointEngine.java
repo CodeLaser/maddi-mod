@@ -1277,6 +1277,11 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public List<String> closureLines(UnaryOperator<String> names) {
+        return closureLines(vertexPrinter, names);
+    }
+
+    // with a printer of the caller's: the digest's, which writes a slice by its vertex and not by its first name
+    public List<String> closureLines(Function<V, String> vertexPrinter, UnaryOperator<String> names) {
         clean();
         return closure.factStream()
                 .map(f -> names.apply(vertexPrinter.apply(f.source())) + " " + f.label() + " "
@@ -1290,7 +1295,11 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public String closureDigest(UnaryOperator<String> names) {
-        List<String> lines = closureLines(names);
+        return closureDigest(vertexPrinter, names);
+    }
+
+    public String closureDigest(Function<V, String> vertexPrinter, UnaryOperator<String> names) {
+        List<String> lines = closureLines(vertexPrinter, names);
         try {
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
             for (String line : lines) {

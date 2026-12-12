@@ -153,7 +153,7 @@ public class SharedVariables {
         Map<String, String> canonical = new LinkedHashMap<>();
         for (String name : names) {
             SharedVariable sv = sharedVariablesByName.get(name);
-            String first = sv.variables().stream().map(Variable::simpleName).min(java.util.Comparator.<String>naturalOrder()).orElse("");
+            String first = sv.variables().stream().map(LinkGraph::canonicalVertexPrinter).min(java.util.Comparator.<String>naturalOrder()).orElse("");
             canonical.put(sv.simpleName(), "$__SV{" + first + "}");
         }
         List<Map.Entry<java.util.regex.Pattern, String>> patterns = new ArrayList<>();

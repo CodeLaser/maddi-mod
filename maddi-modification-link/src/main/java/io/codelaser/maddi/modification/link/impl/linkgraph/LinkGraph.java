@@ -403,4 +403,22 @@ public class LinkGraph {
         return variable.simpleName();
     }
 
+    /*
+     For the digests (SVCANONDIGEST): as vertexPrinter, and an element or a slice by its array as the vertex has
+     it. A dependent variable's simple name is made from its array's simple name when it is created, and two
+     fields that are one vertex (the names of a virtual field, 'x.§<$$>s' written '§$vs' or '§e$s') have two; the
+     vertex is the one that arrived first, so that name followed the order of the edges (Guava, 17 statements).
+     */
+    public static String canonicalVertexPrinter(Variable variable) {
+        if (variable instanceof DependentVariable dv && dv.arrayVariable() != null) {
+            String index = dv.indexVariable() != null ? canonicalVertexPrinter(dv.indexVariable())
+                    : String.valueOf(dv.indexExpression());
+            return canonicalVertexPrinter(dv.arrayVariable()) + "[" + index + "]";
+        }
+        if (variable instanceof FieldReference fr && fr.scopeVariable() != null) {
+            return canonicalVertexPrinter(fr.scopeVariable()) + "." + fr.fieldInfo().variableName();
+        }
+        return vertexPrinter(variable);
+    }
+
 }
