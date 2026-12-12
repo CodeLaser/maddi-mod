@@ -1519,6 +1519,43 @@ public class Graph {
     }
 
     boolean mergeEdgeBi(Variable from, LinkNature linkNature, Variable to, String statementIndex) {
+        boolean change = mergeEdgeBi0(from, linkNature, to, statementIndex);
+        if (SharedVariables.SLOT_CONGRUENCE && !NOSV && linkNature.isAssignedFrom()) {
+            SharedVariable group = sharedVariables.groupOf(from);
+            if (group == null) group = sharedVariables.groupOf(to);
+            if (group != null) change |= mergeSplitSlots(group, statementIndex);
+        }
+        return change;
+    }
+
+    // SLOTCONGRUENCE, see SharedVariables.mergeSplitSlot: until no slot of the group, or of a group that a merge
+    // made, is spelled in two groups. Ends: every round takes one group away.
+    private boolean mergeSplitSlots(SharedVariable start, String statementIndex) {
+        java.util.ArrayDeque<SharedVariable> todo = new java.util.ArrayDeque<>();
+        todo.add(start);
+        boolean change = false;
+        while (!todo.isEmpty()) {
+            SharedVariable group = todo.peek();
+            SharedVariable stays = sharedVariables.mergeSplitSlot(group);
+            if (stays == null) {
+                todo.poll();
+                continue;
+            }
+            SharedVariable goes = sharedVariables.consumeLastMergedAway();
+            change = true;
+            clearRepExpansionCache();
+            touchVariable(stays);
+            touchAll(stays.variables());
+            touchVariable(goes);
+            Set<Variable> inGraph = isKnownInGraph(goes);
+            if (!inGraph.isEmpty()) transformToSharedVariable(goes, inGraph, stays, statementIndex);
+            todo.remove(goes);
+            if (!todo.contains(stays)) todo.add(stays);
+        }
+        return change;
+    }
+
+    private boolean mergeEdgeBi0(Variable from, LinkNature linkNature, Variable to, String statementIndex) {
         if (CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to))) return false;
         if (Gate.isSet("TRACEVAR")
             && (from.toString().contains(Gate.get("TRACEVAR")) || to.toString().contains(Gate.get("TRACEVAR")))) {

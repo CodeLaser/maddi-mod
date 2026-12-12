@@ -1249,6 +1249,66 @@ public class SharedVariables {
     // 'x = y; ...; x = z' style bridging of two existing groups: fold sv2 into sv1. Members, assignments and
     // member->group/translation entries move; the bridging assignment is recorded on the survivor. sv2's rep is
     // remembered in lastMergedAway so the caller can re-key its graph vertices onto sv1.
+    /*
+     One runtime slot is one group, also when the scope joins AFTER the face (gate SLOTCONGRUENCE). The lookup by
+     sibling spelling (groupOfWithSiblingSpelling) only helps a face that has no group yet. Of a callee's
+     'rv.left ← this' and 'rv ← this.right', with 'this.right.left' in a group already: when the second comes
+     first, 'rv.left' is found as a spelling of 'this.right.left' and 'this' joins that group; when the first
+     comes first, 'rv.left' and 'this' make a group of their own, and the later 'rv ≡ this.right' leaves the two
+     spellings of one slot in two groups. Which partition a statement got followed the order of its edges
+     (Guava, TreeMultiset.AvlNode.rebalance; notes section 39). Closing under 'a ≡ b gives a.f ≡ b.f', restricted
+     to the faces that are members, has one answer whatever the order.
+
+     Returns the group that stays after merging one such pair found among the faces of this group's members, or
+     null when there is none. The group that goes is in lastMergedAway. No assignment is recorded: nothing was
+     assigned, as for a face that joins by its spelling.
+     */
+    static final boolean SLOT_CONGRUENCE = Gate.isSet("SLOTCONGRUENCE");
+    private static final boolean SLOT_CONGRUENCE_MEMBERS_ONLY = "members".equals(Gate.get("SLOTCONGRUENCE"));
+
+    SharedVariable mergeSplitSlot(SharedVariable group) {
+        // the representative is one more spelling of the group: a face '$__sv_x.f' is the slot 'm.f' of a member
+        List<Variable> spellings = new ArrayList<>(group.variables());
+        if (!SLOT_CONGRUENCE_MEMBERS_ONLY) spellings.add(group);
+        for (Variable m : spellings) {
+            for (Variable face : List.copyOf(membersRootedAt(m))) {
+                if (face.equals(m)) continue;
+                SharedVariable h1 = memberToGroup.get(face);
+                if (h1 == null) continue;
+                for (Variable sibling : spellings) {
+                    if (sibling.equals(m)) continue;
+                    Variable spelled = new VariableTranslationMap(runtime).put(m, sibling)
+                            .translateVariableRecursively(face);
+                    SharedVariable h2 = memberToGroup.get(spelled);
+                    if (h2 == null || h2 == h1) continue;
+                    int byType = Graph.GROUPS_DEPTH ? typeOrder(h2.parameterizedType(), h1.parameterizedType()) : 0;
+                    boolean h2Stays = byType < 0 || byType == 0 && MERGE_OLDEST && olderThan(h2, h1);
+                    SharedVariable stays = h2Stays ? h2 : h1;
+                    SharedVariable goes = h2Stays ? h1 : h2;
+                    mergeMembers(stays, goes);
+                    return stays;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void mergeMembers(SharedVariable sv1, SharedVariable sv2) {
+        bumpMembershipVersion();
+        for (Variable v : sv2.variables()) {
+            sv1.add(v);
+            memberToGroup.put(v, sv1);
+            variableTranslationMap.put(v, sv1);
+        }
+        if (ELEMSIB) {
+            dropOwnFaces(sv1, sv2);
+            for (Variable v : List.copyOf(sv2.variables())) addElementFaces(sv1, v);
+        }
+        sv1.addAssignments(sv2.assignments());
+        sharedVariablesByName.remove(sv2.fullyQualifiedName());
+        lastMergedAway = sv2;
+    }
+
     private void merge(SharedVariable sv1, SharedVariable sv2, Variable from, Variable to, String statementIndex) {
         bumpMembershipVersion();
         for (Variable v : sv2.variables()) {
