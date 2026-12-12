@@ -550,6 +550,11 @@ final class MethodWalker {
             return;
         }
         Expression value = assignedValue(statement, recipientVar);
+        if (calleeDecidesField(value, sourceVar)) {
+            graph.addEdge(((MethodCall) NonNullFacts.unwrap(value)).methodInfo(), to);
+            count[0]++;
+            return;
+        }
         Guard guard;
         if (value == null && statement instanceof ForStatement fs) {
             // 'for (ClassNode c = child; c != null; c = c.parent)': the loop assigns its variable in its init clause
@@ -572,6 +577,28 @@ final class MethodWalker {
         // table.get(i)', guava LocalCache.Segment.getFirst): assigned here by a value not seen through
         else if (value != null && NonNullFacts.unwrap(value) instanceof MethodCall) count[2]++;
     }
+
+    /*
+     Kotlin: a field the value reaches only through an analysed callee's summary ('return keys();', 'Object o =
+     r.keys();', with 'keys() { Object result = keys; return result == null ? keys = createKeys() : result; }'): the
+     summary's 'rv ← this.keys' ignores the callee's guard, so the lazy cache's default null reached every caller.
+     The callee's return node, computed with its guards, is the source instead. It showed once a field read through a
+     subtype became the declaration itself (decision 26, REALFIELDKEEP): before, a copy owned by the subtype was
+     another node, and nothing reached the caller (guava ImmutableMap.createKeySet, the multisets' entrySet;
+     TestLazyGetterThroughSubtype). Not a type-variable result, as calleeResultDecides. Gate NOCALLEEFIELDS.
+     */
+    private boolean calleeDecidesField(Expression value, Variable sourceVar) {
+        if (CALLEE_FIELDS_OFF.get() || !policy.callResults() || value == null
+            || !(sourceVar instanceof FieldReference fr) || io.codelaser.maddi.modification.prepwork.Util.virtual(fr)
+            || !(NonNullFacts.unwrap(value) instanceof MethodCall mc) || mc.methodInfo() == null) {
+            return false;
+        }
+        MethodInfo callee = mc.methodInfo();
+        return index.analysed.contains(callee) && !callee.isConstructor() && !callee.returnType().isVoid()
+               && !isTypeVariable(callee.returnType()) && !Types.mentions(value, sourceVar);
+    }
+
+    private static final Switches.Gate CALLEE_FIELDS_OFF = Switches.gate("NOCALLEEFIELDS");
 
     /*
      A recipient the statement does not assign itself: the source reaches it through a call it is passed to
@@ -1671,6 +1698,10 @@ final class MethodWalker {
                     nullMarker(mi, link.to(), pi,
                             "null argument (via " + primary.simpleName() + ") in " + mi.fullyQualifiedName(), value);
                 }
+            } else if (calleeDecidesField(value, link.to())) {
+                // as linkEdge: 'new ImmutableSortedMap<>(keySet.descendingSet(), ..)' reaches the lazy cache
+                // 'descendingSet' only through the callee's summary; its return node applies the callee's guard
+                valueOrContent(((MethodCall) NonNullFacts.unwrap(value)).methodInfo(), pi, nonNullValue);
             } else {
                 Object node = nodes.node(mi, scope, link.to());
                 if (node != null) valueOrContent(node, pi, nonNullValue);

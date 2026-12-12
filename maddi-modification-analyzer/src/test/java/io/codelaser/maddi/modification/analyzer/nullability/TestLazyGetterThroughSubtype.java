@@ -38,10 +38,62 @@ public class TestLazyGetterThroughSubtype extends NullabilityFixtures {
             }
             """;
 
-    @Disabled("the Guava Kotlin nullability ratchet under decision 26: the field's null reaches the getter's callers")
+    /*
+     Guava's two shapes, under the Kotlin policy the translation runs with: the caches are annotated nullable.
+     MapViewOfValuesAsSingletonSets.createKeySet() returns 'ImmutableMap.this.keySet()' (View.createKeys), and
+     ImmutableSortedMap's constructor is handed 'keySet.descendingSet()', another lazy cache (SortedMap.descending).
+     */
+    @Language("java")
+    private static final String GUAVA_SHAPES = """
+            package a.b;
+            import io.codelaser.maddi.annotation.Nullable;
+            abstract class G {
+                private @Nullable Object keys;
+                Object keys() { Object result = keys; return result == null ? keys = createKeys() : result; }
+                abstract Object createKeys();
+                static final class Regular extends G {
+                    Object createKeys() { return new Object(); }
+                }
+                final class View extends G {
+                    Object createKeys() { return G.this.keys(); }
+                }
+                abstract static class SortedSet {
+                    private @Nullable SortedSet descending;
+                    SortedSet descendingSet() {
+                        SortedSet result = descending;
+                        if (result == null) { result = descending = createDescending(); result.descending = this; }
+                        return result;
+                    }
+                    abstract SortedSet createDescending();
+                }
+                static final class RegularSortedSet extends SortedSet {
+                    SortedSet createDescending() { return new RegularSortedSet(); }
+                }
+                static final class SortedMap {
+                    private final RegularSortedSet keySet;
+                    SortedMap(RegularSortedSet keySet) { this.keySet = keySet; }
+                    RegularSortedSet keySet() { return keySet; }
+                    SortedMap descending() { return new SortedMap((RegularSortedSet) keySet.descendingSet()); }
+                }
+            }
+            """;
+
+    @Test
+    public void guavaShapes() {
+        Report report = run("a.b.G", GUAVA_SHAPES, Policy.KOTLIN);
+        Map<String, String> byLabel = report.verdicts().entrySet().stream()
+                .collect(Collectors.toMap(e -> label(e.getKey()), e -> k(e.getValue()), (a, b) -> a + "/" + b));
+        System.out.println("GUAVASHAPES " + new TreeMap<>(byLabel));
+        assertEquals("Object?", byLabel.get("keys"));
+        assertEquals("Object", byLabel.get("keys()"));
+        assertEquals("Object/Object/Object", byLabel.get("createKeys()"));
+        assertEquals("SortedSet", byLabel.get("descendingSet()"));
+        assertEquals("RegularSortedSet", byLabel.get("keySet()"));
+    }
+
     @Test
     public void test() {
-        Report report = run("a.b.M", INPUT);
+        Report report = run("a.b.M", INPUT, Policy.KOTLIN);
         System.out.println(explain(report));
         Map<String, String> byLabel = report.verdicts().entrySet().stream()
                 .collect(Collectors.toMap(e -> label(e.getKey()), e -> k(e.getValue()), (a, b) -> a + "/" + b));
