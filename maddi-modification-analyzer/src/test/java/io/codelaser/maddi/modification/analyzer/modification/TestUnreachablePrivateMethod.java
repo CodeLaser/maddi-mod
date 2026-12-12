@@ -37,6 +37,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * setters are never called: its fields are effectively final, and the type is immutable (with hidden content: it is
  * not final). {@code Holder}'s {@code add} is never called: its list is unmodified. The controls call the same
  * methods from a public one. A static initializer is run by the JVM: {@code HolderStatic}'s list is modified.
+ * {@code PersonCtor}'s setter is called only from its constructor: part of construction, so it does not make the type
+ * mutable either (maddi-mod#240, the setter exit of TypeImmutableAnalyzerImpl).
  */
 public class TestUnreachablePrivateMethod extends CommonTest {
 
@@ -54,6 +56,12 @@ public class TestUnreachablePrivateMethod extends CommonTest {
                     private void setName(String name) { this.name = name; }
                     public int getAge() { return age; }
                     private void setAge(int age) { this.age = age; }
+                }
+                static class PersonCtor {
+                    private String name;
+                    PersonCtor(String name) { setName(name); }
+                    public String getName() { return name; }
+                    private void setName(String name) { this.name = name; }
                 }
                 static class PersonControl {
                     private String name;
@@ -87,6 +95,7 @@ public class TestUnreachablePrivateMethod extends CommonTest {
             HolderStatic: list unmodified=false
             Person: age final=true, name final=true; @Immutable(hc=true) @Container @Independent
             PersonControl: name final=false; @Container @Independent
+            PersonCtor: name final=true; @Immutable(hc=true) @Container @Independent
             """;
 
     @Test

@@ -31,6 +31,7 @@ import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
+import io.codelaser.maddi.cst.api.info.PropertyInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.statement.Statement;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
@@ -282,7 +283,7 @@ public class ComputePartOfConstructionFinalField {
         while (changes) {
             changes = false;
             for (MethodInfo methodInfo : constructorsAndMethodsOfPrimaryType) {
-                if (methodInfo.isConstructor() || isDeserializationHook(methodInfo)) {
+                if (methodInfo.isConstructor() || isDeserializationHook(methodInfo) || isInitAccessor(methodInfo)) {
                     changes |= calledFromConstruction.add(methodInfo);
                 } else if (calledByFramework(methodInfo)) {
                     changes |= calledByFramework.add(methodInfo);
@@ -366,10 +367,22 @@ public class ComputePartOfConstructionFinalField {
         return t != null && fqn.equals(t.fullyQualifiedName());
     }
 
+    /*
+     An init accessor (PropertyInfo.Role.INIT): a property accessor that only the construction of an object may call,
+     on the object being built, from a constructor of the type or of a subtype, or from an object initializer that a
+     front end lowers to a constructor. It is construction, as a constructor is, whatever its access: its write leaves
+     the field effectively final (#240).
+     */
+    private static boolean isInitAccessor(MethodInfo mi) {
+        if (mi.isConstructor() || mi.isStatic()) return false;
+        PropertyInfo property = mi.typeInfo().propertyOf(mi);
+        return property != null && property.roleOf(mi) == PropertyInfo.Role.INIT;
+    }
+
     private boolean canBePartOfConstruction(MethodInfo mi) {
         // a null access (only from a method left partially built by a dropped compilation unit) is treated as
         // non-private, i.e. not part of construction
-        return mi.isConstructor()
+        return mi.isConstructor() || isInitAccessor(mi)
                || mi.access() != null && mi.access().isPrivate() && mi.typeInfo().enclosingMethod() == null
                || mi.typeInfo().enclosingMethod() != null && canBePartOfConstruction(mi.typeInfo().enclosingMethod());
     }
