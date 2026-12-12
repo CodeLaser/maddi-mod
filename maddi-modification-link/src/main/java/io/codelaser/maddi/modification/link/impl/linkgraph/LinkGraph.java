@@ -413,6 +413,7 @@ public class LinkGraph {
      it. A dependent variable's simple name is made from its array's simple name when it is created, and two
      fields that are one vertex (the names of a virtual field, 'x.§<$$>s' written '§$vs' or '§e$s') have two; the
      vertex is the one that arrived first, so that name followed the order of the edges (Guava, 17 statements).
+     Likewise 'this' by its type.
      */
     public static String canonicalVertexPrinter(Variable variable) {
         if (variable instanceof DependentVariable dv && dv.arrayVariable() != null) {
@@ -422,6 +423,11 @@ public class LinkGraph {
         }
         if (variable instanceof FieldReference fr && fr.scopeVariable() != null) {
             return canonicalVertexPrinter(fr.scopeVariable()) + "." + fr.fieldInfo().variableName();
+        }
+        if (variable instanceof io.codelaser.maddi.cst.api.variable.This thisVar) {
+            // 'super' and 'this' of one type are one vertex (its name is the type's and '.this'): Guava's
+            // MapRetrievalCache.get had 'super.cacheEntry' in one order and 'this.cacheEntry' in the other
+            return thisVar.typeInfo().simpleName() + ".this";
         }
         return vertexPrinter(variable);
     }
