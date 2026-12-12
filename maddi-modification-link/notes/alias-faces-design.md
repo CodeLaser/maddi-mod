@@ -2809,3 +2809,24 @@ groups found so far come from one marker standing for several objects. So the or
 `CALLSITEOC`, second step (maddi-mod 90b6b16a8): one tag for a call (`$__c<n>`, from the method's counter), used
 for its return value and for the markers it stores in its receiver. The links between two arguments are not
 done.
+
+The links `canon` loses in the suite, looked at one by one (12-12, evening). `TestRecursiveCaseOne`, `leaf2`:
+in the default the slot `n.kids` has three vertices (`$__sv_kids`, and the field `kids` of the two
+representatives of the return variable's groups), with `←`, `≡` and `≤` between them; in `canon` it has one.
+
+* `leaf2.kids.§es ← 0:n.kids.§es` was lost because the mirrors of `leaf2 ← 0:n` walk the vertices under the
+  return's representative, and there are none any more: the field is a member of another group, and its faces
+  hang under that group's representative. Repaired inside the gate (`Graph.mirrorsOf`, the commit after
+  90b6b16a8): the parts of a member field's representative are mirrored as the field is.
+* `leaf2.kids ≡ 0:n.kids`, `≤`, and the same on `.§es`, stay lost: labels between two spellings of one vertex,
+  beside a `←` that says more. The same for `r.variables ~ b.variables` in `TestStaticValuesRecord`. These are
+  expectations to change, not links to bring back.
+* gained, and wrong: `leaf2.kids.§es ≥ 0:n.kids`, from `$__sv_kids.§es ≥ $__sv_kids` in the closure: a list in
+  its own elements. The return variable's group holds `n` (from `return n`) and `k` (from `return leaf2(k)`,
+  whose summary is `leaf2 ← 0:n`), so `n` and `k` are one group, a node and its child, and with one slot one
+  group `n.kids` and `k.kids` are one slot. This is the second kind of wrong group, the row of returns of
+  section 38 (`RVPLAIN` did not solve it), and `canon` makes it definite as it does the first kind.
+
+So two kinds of group say "one object" of several: one marker for the objects of several calls (`CALLSITEOC`),
+and the return variable's group over the values of several returns. Both must go before one slot one group
+can be adopted.
