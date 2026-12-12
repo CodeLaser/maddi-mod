@@ -103,9 +103,9 @@ public class TestBook080Elements extends CommonTest {
         assertEquals("false/false", p(x, "addChild"), "(5)");
         // #159, the holder's view: Leaf wrote 'List<Leaf>', so to Leaf its children are accessible content
         assertEquals("false/false", p(x, "clearLeaves"), "the children are Leaf's own declared content");
-        // the step back to the elements: done when the element is modified locally (CodeLaser/maddi-mod#113),
-        // not yet through a callee
-        assertEquals("true/true", p(x, "useClearList"));
+        // the step back to the elements: when the element is modified locally (CodeLaser/maddi-mod#113), and
+        // through a callee that modifies the list in its elements only (#234); structural as useLocal is
+        assertEquals("false/false", p(x, "useClearList"));
         // #130: c.clear() writes c's own field, and c may be input: structural too
         assertEquals("false/false", p(x, "useLocal"));
     }

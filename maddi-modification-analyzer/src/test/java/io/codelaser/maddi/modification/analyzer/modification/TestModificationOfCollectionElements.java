@@ -82,13 +82,12 @@ public class TestModificationOfCollectionElements extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: an element taken from a collection by iterator() or get() and then written leaves the collection unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: an element taken from a collection by iterator() or get() and then written leaves the collection unmodified")
+    @Disabled("KNOWN BUG (#233), modification reachability: an element taken from a collection by iterator() or get() and then written leaves the collection unmodified")
     @Test
     public void modificationReachability() {
         run(true);

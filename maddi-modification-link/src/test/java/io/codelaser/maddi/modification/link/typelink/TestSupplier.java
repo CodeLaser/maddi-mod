@@ -331,14 +331,14 @@ public class TestSupplier extends CommonTest {
                     """, lvEntry.toString());
 
             assertEquals("""
-                    [-, -, -] --> method2←0:optional.§t<$$>,method2.§<$$>.§$←1:altX,method2.§<$$>.§$~2←2:altY\
+                    [-, -, -] --> method2←0:optional.§t<$$>,method2.§<$$>≺0:optional,method2.§<$$>≺0:optional.§t<$$>,method2.§<$$>.§$≺0:optional,method2.§<$$>.§$←1:altX,method2.§<$$>.§$≺0:optional.§t<$$>,method2.§<$$>.§$~2≺0:optional,method2.§<$$>.§$~2←2:altY,method2.§<$$>.§$~2≺0:optional.§t<$$>\
                     """, mlv2.toString());
         }
         {
             MethodInfo method = C.findUniqueMethod("method", 3);
             MethodLinkedVariables mlv = method.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method));
             assertEquals("""
-                    [-, -, -] --> method←0:optional.§t<$$>,method.§<$$>.§$←1:altX,method.§<$$>.§$~2←2:altY\
+                    [-, -, -] --> method←0:optional.§t<$$>,method.§<$$>≺0:optional,method.§<$$>≺0:optional.§t<$$>,method.§<$$>.§$≺0:optional,method.§<$$>.§$←1:altX,method.§<$$>.§$≺0:optional.§t<$$>,method.§<$$>.§$~2≺0:optional,method.§<$$>.§$~2←2:altY,method.§<$$>.§$~2≺0:optional.§t<$$>\
                     """, mlv.toString());
         }
     }

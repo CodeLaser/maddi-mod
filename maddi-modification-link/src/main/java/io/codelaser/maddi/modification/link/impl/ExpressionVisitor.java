@@ -248,6 +248,8 @@ public record ExpressionVisitor(Runtime runtime,
                 .setEvaluated(evaluated);
     }
 
+    private static final boolean NO_INITIALIZER_ELEMENT = Gate.isSet("NOINITIALIZERELEMENT");
+
     Result arrayInitializer(VariableData variableData, Stage stage, ArrayInitializer ai) {
         List<Result> rs = ai.expressions().stream()
                 .map(e -> visit(e, variableData, stage)).toList();
@@ -259,6 +261,7 @@ public record ExpressionVisitor(Runtime runtime,
         VariableExpression cVe = runtime.newVariableExpression(c);
         LinksImpl.Builder builder = new LinksImpl.Builder(c);
         Result combined = null;
+        Map<Variable, Links> slots = new HashMap<>();
         for (Result r : rs) {
             if (combined == null) {
                 combined = r;
@@ -268,12 +271,18 @@ public record ExpressionVisitor(Runtime runtime,
             if (r.links().primary() != null) {
                 DependentVariable dv = runtime.newDependentVariable(cVe, runtime.newInt(i));
                 builder.add(dv, LinkNatureImpl.IS_ASSIGNED_FROM, r.links().primary());
+                // #234: the slot is an element of the array, as 'a[0] = c' says of 'a[0]' (variableExpression). Not
+                // for a constant: nothing can be modified through it, and a table of constants has many
+                if (!NO_INITIALIZER_ELEMENT && !(r.links().primary() instanceof MarkerVariable)) {
+                    slots.put(dv, new LinksImpl.Builder(dv).add(LinkNatureImpl.IS_ELEMENT_OF, c).build());
+                }
             }
             ++i;
         }
         Links links = builder.build();
         if (rs.isEmpty()) return new Result(links, LinkedVariablesImpl.EMPTY);
-        return combined.with(links);
+        Result result = combined.with(links);
+        return slots.isEmpty() ? result : result.merge(new Result(LinksImpl.EMPTY, new LinkedVariablesImpl(slots))).with(links);
     }
 
     /*
@@ -696,10 +705,20 @@ public record ExpressionVisitor(Runtime runtime,
             // getter is inlined. Built on the unevaluated element, 'first = tokens.tokens()[0]' linked 'first' to a
             // variable that reaches no parameter: neither 'return first.ids' nor 'first.ids.add(x)' did
             // (TestPrimaryOfElementOfCallResult). Gate NOEVALELEMENT.
+            // #236: the array is an expression ('getArray(null, a)[0] = 1', 'same(a)[0] = 1'): keep what it evaluates
+            // to, and its links, so that a store into the element modifies it, and through its links what it stands
+            // for, as for a field of an expression ('requireNonNull(tail).next = node'). Gate NOEXPRESSIONSCOPEARRAY.
+            Variable arrayScopePrimary = null;
+            if (!NO_EXPRESSION_SCOPE_ARRAY && !(rArray.getEvaluated() instanceof VariableExpression)
+                && rArray.links() != null && rArray.links().primary() != null) {
+                arrayScopePrimary = rArray.links().primary();
+                extra = extra.merge(new LinkedVariablesImpl(Map.of(arrayScopePrimary, rArray.links())));
+            }
             Links.Builder builder = new LinksImpl.Builder(NO_EVALUATED_ELEMENT ? ve.variable() : newDv);
             Result res = new Result(builder.build(), extra).merge(rArray).merge(rIndex);
             VariableExpression newVe = dv == newDv ? ve : runtime.newVariableExpression(newDv);
-            return res.setEvaluated(newVe);
+            res = res.setEvaluated(newVe);
+            return arrayScopePrimary == null ? res : res.setExpressionScopePrimary(arrayScopePrimary);
         }
         VariableExpression newVE;
         Variable expressionScopePrimary = null;
@@ -766,6 +785,20 @@ public record ExpressionVisitor(Runtime runtime,
                 ? io.codelaser.maddi.modification.prepwork.ByReference.RefLocals.of(currentMethod.methodBody()).locations(a)
                 : Set.of();
         if (refLocations.isEmpty()) result.addErase(a.variableTarget());
+        // maddi#248, form 2: 'ref T x = ref y; x = v' with y a plain local writes y: y may now hold v. A may-alias
+        // (RefLocals is flow-insensitive), so y keeps what it held as well: added, not erased. A field or an element
+        // aliased is modified through its scope, below. Gate NOREFLOCALALIAS.
+        if (!NO_REF_LOCAL_ALIAS && !refLocations.isEmpty() && rValue.links() != null
+            && rValue.links().primary() != null) {
+            Map<Variable, Links> aliased = new HashMap<>();
+            for (Variable location : refLocations) {
+                if (location instanceof LocalVariable plain && plain.passing() != ParameterInfo.Passing.REF) {
+                    aliased.put(plain, new LinksImpl.Builder(plain)
+                            .add(LinkNatureImpl.IS_ASSIGNED_FROM, rValue.links().primary()).build());
+                }
+            }
+            if (!aliased.isEmpty()) result = result.addExtra(aliased);
+        }
         // assigning an @IgnoreModifications field does not modify its owner: the disclaimed stratum
         // (road §050) covers the slot as well as the content -- symmetric with the isIgnoreModifications
         // filter MethodModification.go applies to call-through modification. No-op without the annotation.
@@ -806,6 +839,8 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private static final boolean NO_SLOT_ONLY_ASSIGN = Gate.isSet("NOSLOTONLYASSIGN");
+    private static final boolean NO_REF_LOCAL_ALIAS = Gate.isSet("NOREFLOCALALIAS");
+    private static final boolean NO_EXPRESSION_SCOPE_ARRAY = Gate.isSet("NOEXPRESSIONSCOPEARRAY");
 
     private Result constructorCall(VariableData variableData, Stage stage, ConstructorCall cc) {
         if (cc.object() != null && !cc.object().isEmpty()) {

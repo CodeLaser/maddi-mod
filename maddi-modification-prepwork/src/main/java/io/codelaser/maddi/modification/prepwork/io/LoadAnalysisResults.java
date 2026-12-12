@@ -84,7 +84,7 @@ public class LoadAnalysisResults {
             ANALYZED_RESULTS_LIBS + "/guava", ANALYZED_RESULTS_LIBS + "/hamcrest", ANALYZED_RESULTS_LIBS + "/junitparams",
             ANALYZED_RESULTS_LIBS + "/mockito", ANALYZED_RESULTS_LIBS + "/commonsio", ANALYZED_RESULTS_LIBS + "/jackson",
             ANALYZED_RESULTS_LIBS + "/jodatime", ANALYZED_RESULTS_LIBS + "/jetty",
-            ANALYZED_RESULTS_LIBS + "/commonsconfiguration");
+            ANALYZED_RESULTS_LIBS + "/commonsconfiguration", ANALYZED_RESULTS_LIBS + "/commonsbeanutils");
     private static final Logger LOGGER = LoggerFactory.getLogger(LoadAnalysisResults.class);
     private final SourceSet sourceSetOfRequest; // for loading types
     private final Runtime runtime;

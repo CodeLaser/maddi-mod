@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -75,13 +74,11 @@ public class TestModificationThroughArrayElements extends CommonTest {
             }
             """;
 
-    @Disabled("KNOWN BUG, both modes: an object put into a new array whose elements are then modified is unmodified")
     @Test
     public void defaultMode() {
         run(false);
     }
 
-    @Disabled("KNOWN BUG, both modes: an object put into a new array whose elements are then modified is unmodified")
     @Test
     public void modificationReachability() {
         run(true);

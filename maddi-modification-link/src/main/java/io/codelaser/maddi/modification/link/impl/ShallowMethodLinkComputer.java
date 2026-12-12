@@ -56,6 +56,7 @@ Their natural application is a stream, where e.g. the filter input is part of th
 the filter output again part of the input, etc. Many streams reduce the amount of hidden content from a source.
  */
 public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer virtualFieldComputer) {
+    private static final boolean NO_WIDE_RETURNED_ARGUMENT = Gate.isSet("NOWIDERETURNEDARGUMENT");
     private static final boolean NO_SHALLOW_DEEP_ONLY = Gate.isSet("NOSHALLOWDEEPONLY");
     private static final Logger LOGGER = LoggerFactory.getLogger(ShallowMethodLinkComputer.class);
 
@@ -335,13 +336,19 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
             || pi.parameterizedType().typeParameter() != null && pi.parameterizedType().arrays() == 0) return;
         VirtualFields vfReturn = virtualFieldComputer.compute(returnType, false).virtualFields();
         VirtualFields vfParameter = virtualFieldComputer.compute(pi.parameterizedType(), false).virtualFields();
-        if (vfReturn == null || vfReturn.mutable() == null || vfParameter == null || vfParameter.mutable() == null) {
-            return;
+        if (vfReturn == null || vfReturn.mutable() == null) return;
+        FieldInfo parameterMutable = vfParameter == null ? null : vfParameter.mutable();
+        if (parameterMutable == null && !NO_WIDE_RETURNED_ARGUMENT && pi.parameterizedType().isJavaLangObject()) {
+            // #229: 'static Date toDate(@Independent(dependentReturnValue = true) Object value, ..)': the argument is
+            // declared Object, which has no modification component; when it is the result, it IS a Date. Its face is
+            // the return type's. Gate NOWIDERETURNEDARGUMENT.
+            parameterMutable = vfReturn.mutable();
         }
+        if (parameterMutable == null) return;
         FieldReference returnM = runtime.newFieldReference(vfReturn.mutable(),
                 runtime.newVariableExpression(builder.primary()), vfReturn.mutable().type());
-        FieldReference parameterM = runtime.newFieldReference(vfParameter.mutable(),
-                runtime.newVariableExpression(pi), vfParameter.mutable().type());
+        FieldReference parameterM = runtime.newFieldReference(parameterMutable,
+                runtime.newVariableExpression(pi), parameterMutable.type());
         builder.add(returnM, LinkNatureImpl.makeIdenticalTo(null), parameterM);
     }
 

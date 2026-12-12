@@ -157,8 +157,9 @@ public class TestAlternativeSources extends CommonTest {
     @DisplayName("an element of an array without a variable is no recipient of alternatives, and no crash")
     @Test
     public void setElement() {
-        // 'requireElements()[i]' has no primary variable (guava's CompactHashSet.setElement threw)
-        assertEquals("[-, 1:value→requireElements()[0:i]] --> -  MOD[]", mlv("setElement"));
+        // 'requireElements()[i]' has no primary variable (guava's CompactHashSet.setElement threw). Since #236 the
+        // store modifies what the call returns, this.elements, and so this: it was 'MOD[]'
+        assertEquals("[-, 1:value→requireElements()[0:i]] --> -  MOD[this]", mlv("setElement"));
     }
 
     @DisplayName("two recipients sharing their alternatives keep the group, as before: cost over precision")

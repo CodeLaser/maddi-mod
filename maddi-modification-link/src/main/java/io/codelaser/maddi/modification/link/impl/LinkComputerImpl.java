@@ -79,6 +79,8 @@ Secondary synchronization takes place in PropertyValueMapImpl.getOrCreate().
  */
 
 public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
+    private static final boolean NO_ARRAY_LOOP_ELEMENT = Gate.isSet("NOARRAYLOOPELEMENT");
+
     private static final Logger LOGGER = LoggerFactory.getLogger(LinkComputerImpl.class);
     private static final TimedLogger TIMED = new TimedLogger(LOGGER, 1000L);
     private static final String GRAPH_DUMP = Gate.get("GRAPHDUMP");
@@ -1907,6 +1909,60 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         VariableData doBlock(Block block, VariableData previousVd, boolean topBlock) {
+            List<IdentityGuards.Guard> guards = identityGuardsOf.get(block);
+            if (guards == null) return doBlockStatements(block, previousVd, topBlock);
+            activeIdentityGuards.addAll(guards);
+            try {
+                return doBlockStatements(block, previousVd, topBlock);
+            } finally {
+                activeIdentityGuards.subList(activeIdentityGuards.size() - guards.size(),
+                        activeIdentityGuards.size()).clear();
+            }
+        }
+
+        // #232, see IdentityGuards: the guards of the sub-blocks of the if-statements being linked
+        private final Map<Block, List<IdentityGuards.Guard>> identityGuardsOf = new IdentityHashMap<>();
+        private final List<IdentityGuards.Guard> activeIdentityGuards = new ArrayList<>();
+
+        private void registerIdentityGuards(IfElseStatement ie) {
+            for (Block block : List.of(ie.block(), ie.elseBlock())) {
+                List<IdentityGuards.Guard> guards = IdentityGuards.of(ie, block);
+                if (!guards.isEmpty() && !block.isEmpty()) identityGuardsOf.put(block, guards);
+            }
+        }
+
+        private Map<Variable, Set<MethodInfo>> withIdentityPartners(Map<Variable, Set<MethodInfo>> modified) {
+            if (activeIdentityGuards.isEmpty() || modified.isEmpty()) return modified;
+            Map<Variable, Set<MethodInfo>> result = null;
+            for (Map.Entry<Variable, Set<MethodInfo>> entry : modified.entrySet()) {
+                for (IdentityGuards.Guard guard : activeIdentityGuards) {
+                    Variable partner = guard.partnerOf(entry.getKey());
+                    if (partner == null || modified.containsKey(partner)) continue;
+                    if (result == null) result = new HashMap<>(modified);
+                    result.merge(partner, entry.getValue(), (a, b) -> {
+                        Set<MethodInfo> union = new HashSet<>(a);
+                        union.addAll(b);
+                        return Set.copyOf(union);
+                    });
+                }
+            }
+            return result == null ? modified : result;
+        }
+
+        // a partner is deep-only when the side itself was: a field of it modified is a structural modification
+        private Set<Variable> deepOnlyWithIdentityPartners(Set<Variable> deepOnly) {
+            if (activeIdentityGuards.isEmpty() || deepOnly.isEmpty()) return deepOnly;
+            Set<Variable> result = new HashSet<>(deepOnly);
+            for (Variable v : deepOnly) {
+                for (IdentityGuards.Guard guard : activeIdentityGuards) {
+                    if (guard.a().equals(v)) result.add(guard.b());
+                    else if (guard.b().equals(v)) result.add(guard.a());
+                }
+            }
+            return result;
+        }
+
+        VariableData doBlockStatements(Block block, VariableData previousVd, boolean topBlock) {
             VariableData vd = previousVd;
             boolean firstStatementOfBlock = true;
             Statement previous = null;
@@ -2138,6 +2194,15 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 Result u = arrayOfTypeParameter
                         ? forEach.linkIntoArray(e, previousVd, stageOfPrevious)
                         : forEach.linkIntoIterable(forEachLv.parameterizedType(), e, previousVd, stageOfPrevious);
+                // #234: over a LOCAL array of a plain type ('Conn[] a = {c}', 'a[0] = c') the iterable path links the
+                // loop variable to the array's hidden-content face, which the slots written in this method are not
+                // connected to: 'for (Conn x : a) x.set()' reached neither the array nor what was put in it. Then the
+                // loop variable is an element, as for a type-parameter array. An array in a field or a parameter keeps
+                // the iterable path, whose faces its stores use ('this.elements.§$s'). Gate NOARRAYLOOPELEMENT.
+                if (!NO_ARRAY_LOOP_ELEMENT && !arrayOfTypeParameter && e.parameterizedType().arrays() > 0
+                    && e instanceof VariableExpression ave && ave.variable() instanceof LocalVariable) {
+                    u = forEach.linkIntoArray(e, previousVd, stageOfPrevious);
+                }
                 if (u.links().primary() != null) {
                     Links newLinks = new LinksImpl.Builder(forEachLv)
                             .add(LinkNatureImpl.IS_ASSIGNED_FROM, u.links().primary())
@@ -2280,7 +2345,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             WriteLinksAndModification.WriteResult wr = writeLinksAndModification.go(statement, lastStatement, vd,
                     previouslyModified, previouslyStructurallyModified,
-                    r == null ? Map.of() : r.modified(), r == null ? Set.of() : r.deepOnlyModified(),
+                    r == null ? Map.of() : IdentityGuards.DISABLED ? r.modified() : withIdentityPartners(r.modified()),
+                    r == null ? Set.of() : IdentityGuards.DISABLED ? r.deepOnlyModified()
+                            : deepOnlyWithIdentityPartners(r.deepOnlyModified()),
                     r == null ? Set.of() : r.slotOnly());
             copyEvalIntoVariableData(wr.newLinks(), vd);
             wr.causes().forEach((v, c) -> causesByVariable.computeIfAbsent(v, _ -> new HashSet<>()).addAll(c));
@@ -2315,10 +2382,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                    // 'C': a method was abandoned (work ceiling, ...) since this link computer began;
                                    // such a statement is reported, not compared (section 30, decision 12)
                                    + "\t" + (DegradedAnalysisException.THROWN.get() > degradedAtStart ? "C" : "-"));
-                // CLOSUREDIGEST=<part of a method's name>: the pairs themselves too, and the raw edges
-                String part = Gate.get("CLOSUREDIGEST");
-                if (part.length() > 1 && methodInfo.fullyQualifiedName().contains(part)) {
+                // CLOSUREDIGEST=<part of a method's name>[;<part>...]: the pairs themselves too, and the raw edges,
+                // after a line that names the method
+                String parts = Gate.get("CLOSUREDIGEST");
+                String fqn = methodInfo.fullyQualifiedName();
+                if (parts.length() > 1 && java.util.Arrays.stream(parts.split(";")).anyMatch(fqn::contains)) {
                     StringBuilder sb = new StringBuilder();
+                    sb.append("CLOSUREMETHOD\t").append(statementIndex).append("\t").append(fqn).append('\n');
                     for (String line : SV_CANON_DIGEST
                             ? linkGraph.graph().engine().closureLines(linkGraph.graph().canonicalGroupNames())
                             : linkGraph.graph().engine().closureLines()) {
@@ -2522,6 +2592,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         private void handleSubBlocks(Statement statement, VariableData vd) {
+            if (!IdentityGuards.DISABLED && statement instanceof IfElseStatement ie) registerIdentityGuards(ie);
             List<Block> blocks = subBlocksForLinking(statement).filter(block -> !block.isEmpty()).toList();
             List<VariableData> vds = new ArrayList<>();
             Set<LocalVariable> varied = !NO_LOOP_VARIED && statement instanceof LoopStatement ? variedIn(blocks) : Set.of();

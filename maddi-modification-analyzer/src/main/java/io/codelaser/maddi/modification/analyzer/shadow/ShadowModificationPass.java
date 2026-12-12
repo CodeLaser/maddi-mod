@@ -30,6 +30,7 @@ import io.codelaser.maddi.cst.api.expression.TypeExpression;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.*;
 import io.codelaser.maddi.cst.api.statement.Block;
+import io.codelaser.maddi.cst.api.statement.IfElseStatement;
 import io.codelaser.maddi.cst.api.statement.LocalTypeDeclaration;
 import io.codelaser.maddi.cst.api.statement.Statement;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
@@ -46,6 +47,7 @@ import io.codelaser.maddi.modification.common.util.Culprits;
 import io.codelaser.maddi.modification.common.util.OwnStaticState;
 import io.codelaser.maddi.modification.link.LinkComputer;
 import io.codelaser.maddi.modification.link.impl.Gate;
+import io.codelaser.maddi.modification.link.impl.IdentityGuards;
 import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.LinkVariable;
@@ -590,6 +592,7 @@ public class ShadowModificationPass {
     private void seed(Object node, boolean structural) {
         seeds.add(node);
         if (structural) structuralSeeds.add(node);
+        else contentSeed(node);
     }
 
     /** A seed without a statement: from a summary, or the method as a whole. */
@@ -615,6 +618,7 @@ public class ShadowModificationPass {
         }
         if (seeds.add(node)) seedOrigin.put(node, mi.fullyQualifiedName() + " " + why);
         if (structural) structuralSeeds.add(node);
+        else contentSeed(node);
         if (recordSites) {
             seedSites.putIfAbsent(node, currentSite != null ? new Site(currentSiteMethod, currentSite, why)
                     : new Site(mi, null, why));
@@ -905,12 +909,23 @@ public class ShadowModificationPass {
 
     private static final boolean NO_SUPER_ARGUMENTS = System.getenv("NOSUPERARGUMENTS") != null;
 
+    // #232, engine mirror (IdentityGuards): the identity guards of the if-statements whose sub-block is being walked
+    private final List<IdentityGuards.Guard> activeIdentityGuards = new ArrayList<>();
+
     private void handleBlock(MethodInfo mi, Block block) {
         for (Statement statement : block.statements()) {
             Set<Block> subBlocks = Collections.newSetFromMap(new IdentityHashMap<>());
             statement.subBlockStream().forEach(sb -> {
                 subBlocks.add(sb);
-                handleBlock(mi, sb);
+                List<IdentityGuards.Guard> guards = statement instanceof IfElseStatement ie
+                        ? IdentityGuards.of(ie, sb) : List.of();
+                activeIdentityGuards.addAll(guards);
+                try {
+                    handleBlock(mi, sb);
+                } finally {
+                    activeIdentityGuards.subList(activeIdentityGuards.size() - guards.size(),
+                            activeIdentityGuards.size()).clear();
+                }
             });
             VariableData vd = VariableDataImpl.of(statement);
             if (vd == null) continue; // synthetic, e.g. implicit super()
@@ -1138,6 +1153,14 @@ public class ShadowModificationPass {
                 }
             }
             case DependentVariable dv -> {
+                if (dv.arrayVariable() == null && dv.arrayExpression() != null) {
+                    // #236: an element of an expression's result ('getArray(null, a)[0] = 1'), as a field of one
+                    // above (engine mirror: ExpressionVisitor's expressionScopePrimary for an array element)
+                    for (Object node : projectReceiverChain(mi, vd, dv.arrayExpression(), null)) {
+                        seedWithOrigin(node, mi, "array-element assignment " + dv.fullyQualifiedName());
+                    }
+                    return;
+                }
                 for (Object node : project(mi, vd, dv.arrayVariable(), true)) {
                     if (unwrap(node) instanceof FieldInfo fi && constructionPhaseWrite(mi, fi)) continue;
                     seedWithOrigin(node, mi, "array-element assignment " + dv.fullyQualifiedName());
@@ -1152,6 +1175,39 @@ public class ShadowModificationPass {
     // construction, or a method nothing calls (#83)
     private boolean constructionPhaseWrite(MethodInfo mi, FieldInfo fi) {
         return writesAreNoModification(fi.owner(), mi);
+    }
+
+    private static final boolean NO_CONTAINED_ELEMENT_MOD = Gate.isSet("NOCONTAINEDELEMENTMOD");
+    private static final boolean NO_ARRAY_SLOT_ELEMENT = Gate.isSet("NOARRAYSLOTELEMENT");
+
+    // the real variables put into an array variable, by the statement's links of it
+    private static List<Variable> arrayElementsOf(VariableData vd, Variable array) {
+        VariableInfoContainer vic = vd.variableInfoContainerOrNull(array.fullyQualifiedName());
+        Links links = vic == null ? null : vic.best().linkedVariables();
+        return links == null || links.primary() == null ? List.of() : arrayElements(vd, links);
+    }
+
+    // the real variables put into the array an argument's links are of: 'a[0] ← c' and 'a ∋ c', in the argument's own
+    // links ('new Conn[]{c}') and in the statement's links of the array ('Conn[] a = {c}', 'a[0] = c')
+    private static List<Variable> arrayElements(VariableData vd, Links argument) {
+        Variable array = argument.primary();
+        List<Variable> out = new ArrayList<>();
+        List<Links> all = new ArrayList<>();
+        all.add(argument);
+        VariableInfoContainer vic = vd.variableInfoContainerOrNull(array.fullyQualifiedName());
+        if (vic != null && vic.best().linkedVariables() != null) all.add(vic.best().linkedVariables());
+        for (Links links : all) {
+            for (Link l : links) {
+                boolean slot = l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM
+                               && l.from() instanceof DependentVariable dv && array.equals(dv.arrayVariable());
+                boolean member = l.linkNature() == LinkNatureImpl.CONTAINS_AS_MEMBER && array.equals(l.from());
+                if ((slot || member) && !Util.virtual(l.to()) && !(l.to() instanceof DependentVariable)
+                    && !out.contains(l.to())) {
+                    out.add(l.to());
+                }
+            }
+        }
+        return out;
     }
 
     private void handleCallSite(MethodInfo mi, VariableData vd, MethodInfo callee, PropertyValueMap analysis,
@@ -1250,6 +1306,33 @@ public class ShadowModificationPass {
                             (elements ? "element" : "argument") + " handed to a modifying function by " + callee);
                 }
                 continue;
+            }
+            // engine mirror (WriteLinksAndModification.containedElements, #234): an array's elements are its
+            // accessible content, so what was put into the argument is modified when a callee with a body modifies it,
+            // or any callee whose parameter is variable-arity: 'm.invoke(null, new Object[]{c})' is 'm.invoke(null, c)'
+            if (!NO_CONTAINED_ELEMENT_MOD && links.primary() != null
+                && links.primary().parameterizedType().arrays() > 0
+                && (callee.methodBody() != null && !callee.methodBody().isEmpty() || pi.isVarArgs())) {
+                for (Variable element : arrayElements(vd, links)) {
+                    if (!immutableVariable(element)) targets.addAll(project(mi, vd, element));
+                }
+            }
+            // #234, the same for a container with hidden content: the callee modifies the parameter's content, and
+            // that is what the caller put into the argument, or the content of the caller's own parameter
+            if (!NO_CONTAINED_ELEMENT_MOD && links.primary() != null
+                && links.primary().parameterizedType().arrays() == 0) {
+                Content content = new Content(pi);
+                List<Variable> elements = new ArrayList<>();
+                coElementsOfOwner(vd, links.primary(), "", elements);
+                for (Variable element : elements) {
+                    if (immutableVariable(element)) continue;
+                    for (Object node : project(mi, vd, element)) addEdge(content, node);
+                }
+                for (Object node : targets) {
+                    if (unwrap(node) instanceof ParameterInfo own && own != pi) {
+                        successors.computeIfAbsent(content, k -> new HashSet<>()).add(new Content(own));
+                    }
+                }
             }
             // engine mirror (MethodModification.parameterExcusedByCone): the cone's implementations' parameters
             List<MethodInfo> cone = ReceiverLevel.coneImplementationsForParameter(pi, receiverType);
@@ -1518,6 +1601,13 @@ public class ShadowModificationPass {
         List<Variable> containers = new ArrayList<>();
         Written written = start == null ? null : new Written(start.parameterizedType(), exact);
         project(mi, vd, start, false, done, out, containers, written);
+        // #232: inside 'if (x == l)', what modifies x modifies l
+        if (start != null) {
+            for (IdentityGuards.Guard guard : activeIdentityGuards) {
+                Variable partner = guard.partnerOf(start);
+                if (partner != null) project(mi, vd, partner, false, done, out, containers, written);
+            }
+        }
         // an element's container can be an element in turn: the list grows while we walk it
         for (int i = 0; i < containers.size(); i++) {
             project(mi, vd, containers.get(i), true, done, out, containers, written);
@@ -1646,7 +1736,13 @@ public class ShadowModificationPass {
                 case ParameterInfo pi -> {
                     if (!pi.isIgnoreModifications() && ownParameter(mi, pi)) out.add(pi);
                 }
-                case DependentVariable dv -> pushT(todo, v, parents, dv.arrayVariable());
+                case DependentVariable dv -> {
+                    pushT(todo, v, parents, dv.arrayVariable());
+                    // #238: the slot's object is one that was put into the array ('Conn[] a = {c}; a[0].set()')
+                    if (!NO_ARRAY_SLOT_ELEMENT && dv.arrayVariable() != null) {
+                        for (Variable element : arrayElementsOf(vd, dv.arrayVariable())) pushT(todo, v, parents, element);
+                    }
+                }
                 default -> {
                     if (!NO_VIEW_LOCAL && v instanceof LocalVariable lv) out.addAll(projectViewLocal(mi, vd, lv));
                     hiddenContentHolders(vd, v, containers);
@@ -1685,6 +1781,14 @@ public class ShadowModificationPass {
                                         .forEach(l -> {
                                             Variable container = Util.firstRealVariable(l.to());
                                             if (container != null) containers.add(container);
+                                            // #238: an element of an array ('for (Conn x : a) x.set()') may be
+                                            // any object put into it, in the element's own mode
+                                            if (!NO_ARRAY_SLOT_ELEMENT && !Util.virtual(l.to())
+                                                && l.to().parameterizedType().arrays() > 0) {
+                                                for (Variable element : arrayElementsOf(vd, l.to())) {
+                                                    if (!element.equals(v)) pushT(todo, v, parents, element);
+                                                }
+                                            }
                                             if (!NO_CO_ELEMENT) {
                                                 if (NO_STRUCTURAL_CO_ELEMENT) coElements(vd, l.to(), containers);
                                                 else {
@@ -2168,6 +2272,24 @@ public class ShadowModificationPass {
     private record DeepOnly(Object node) {
     }
 
+    /*
+     #234: the hidden content of a parameter, as a node of its own. Whatever modifies the parameter deep-only (an edge
+     or a seed to DeepOnly(pi)) modifies its content; at a call site the content's modification reaches what the caller
+     put into the argument ('a.add(c); setAllList(a)'), and the content of the caller's own parameter when that is the
+     argument. A structural modification of the parameter ('cs.clear()') does not reach this node. Never written:
+     the verdicts are read off the parameters, fields and methods.
+     */
+    private record Content(ParameterInfo parameter) {
+    }
+
+    private void contentSeed(Object node) {
+        if (!NO_CONTAINED_ELEMENT_MOD && node instanceof ParameterInfo pi) {
+            Content content = new Content(pi);
+            seeds.add(content);
+            structuralSeeds.add(content); // the element's own state may be what was modified
+        }
+    }
+
     private static Object deepOnly(Object node) {
         return node instanceof DeepOnly ? node : new DeepOnly(node);
     }
@@ -2325,6 +2447,11 @@ public class ShadowModificationPass {
         if (recordSites && currentSite != null) {
             edgeSites.computeIfAbsent(from, k -> new HashMap<>())
                     .putIfAbsent(node, new Site(currentSiteMethod, currentSite, null));
+        }
+        // #234: what modifies a parameter in its hidden content modifies that content
+        if (to instanceof DeepOnly && !NO_CONTAINED_ELEMENT_MOD && node instanceof ParameterInfo pi
+            && !(from instanceof Content)) {
+            successors.computeIfAbsent(from, k -> new HashSet<>()).add(new Content(pi));
         }
         if (successors.computeIfAbsent(from, k -> new HashSet<>()).add(node)) {
             edgeCount++;

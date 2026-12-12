@@ -2443,3 +2443,172 @@ Also seen: with decision 27, the one-method `SessionIf` of `TestModifiedThroughS
 bug F) passes. With `none` or `shallow` it fails: `viaInterface` is U in both modes. With `leaf` or `all` it
 passes. The test's `SessionIf` has a second method, as jetty's (it extends `HttpSession`); with decision 27 in, the
 one-method form of #218 passes as well.
+
+Guava again at `8c4aa37c9`, usual (laser1) and links (laser3) with the digests kept. The same counts: 99,977
+statements compared, 1,066 differ, in 344 methods; 122 of those are not test methods (206 statements). 61 verdict
+lines (the usual order against the first run's: 3 lines, so a run is not exactly repeatable across machines or
+commits; not looked into). `PASSJOINTRACE`: 0 lines in either order, so no join of two identities with
+exceptions on Guava either.
+
+Reading of the verdict lines: about 45 follow from one root, `RegularContiguousSet.range` and the parameter
+`range` of `ContiguousSet.create` modified in the links order and not in the usual one. `Range` is immutable
+and nothing writes it there, so the usual order is right. `ContiguousSet.create` has 5 statements that differ
+(5, 5.1.0 to 5.1.2, 6). The `Multimap.put` lines are behind `LinkedListMultimap.addNode`, abandoned in every
+order. `CLOSUREDIGEST` now takes several method parts separated by `;` and names the method of each dump
+(`CLOSUREMETHOD`).
+
+Six Guava methods dumped in both orders (`d3f70d466`; usual on the Mac, links on laser3), the last closure of each
+statement compared. Three kinds of difference, by example:
+
+. The representative's type. `TypeToken.isSubtypeOfParameterizedType`, statement 0
+  (`Class<?> matchedClass = of(supertype).getRawType()`): one group `{matchedClass, $__rv0}` in both orders; its
+  virtual field is `§$` in the usual order and `§t` in the links order. The two members have different types
+  (`Class<?>` and the call's `Class<? super T>`), and the representative has one or the other. The same in
+  `SortedIterables.comparator` (`§$` against `§t`). Equal numbers of pairs on both sides in every such statement.
+  This is hypothesis 2 of the groups theorem failing, as read in the code before; `GROUPTYPEMIN` is its experiment.
+. A discriminator on a virtual field. `ContiguousSet.create`, from statement 5 on:
+  `$__SV{INSTANCE}.§c‹com.google.common.collect.Cut›` in the usual order, `$__SV{INSTANCE}.§c` in the links order;
+  again equal numbers. Two fields `§c` on one owner are told apart in one order and not in the other. Not traced.
+. A representative without members. `Stats.meanOf`, statement 2: the links order has a third representative
+  (`$__sv_mean1`, canonical name `$__SV{}`: no member) with its own pairs (`≡? $__SV{NaN}`, `≡? mean`,
+  `∈ 0:values`); the usual order has two groups and 20 pairs, the links order 26. A difference in content, not in
+  names. Not traced.
+
+Not yet connected to the verdict lines: whether the false modification of `range` comes from the second kind.
+
+`GROUPTYPEMIN` on Guava (`85055dcc0`, usual on the Mac, links on laser3):
+
+[cols="3,1,1"]
+|===
+| | off | `GROUPTYPEMIN`
+| statements that differ, links against usual | 1,066 | 707
+| methods with such a statement (not tests) | 344 (122) | 227 (78)
+| verdict lines that differ | 61 | 26
+| methods abandoned, usual / links | 3 / 2 | 4 / 2
+|===
+
+The whole `ContiguousSet` / `RegularContiguousSet` / `ImmutableSortedSet` cluster is gone: the false modification
+of `range` came from the representative's type, not from the discriminator on `§c` as guessed. Of the 26 lines
+left, 18 are the `LinkedListMultimap` family behind the abandoned `addNode`; the others are
+`FreshValueGenerator` (2), `ServiceManagerState.transitionService`, `TimeoutsToUse`, `NullPointerTester.Visibility`,
+`MathTesting`. The usual order abandons one more method with the gate (`ImmutableRangeSetTest.testSubRangeSet`).
+
+The third kind reduced (`TestLoopLocalEdgeOrder`, `7c2d12f4e`). In the `else` branch of the loop body the groups
+of `mean` and `value` merge. `planJoin` keeps a member whose representative is the same object at the end of
+every alternative. In the usual order the merge left `$__sv_value`, which the other branch has too, so `value`
+and `values[index]` were kept and `mean`, `values[0]` evicted; in the links order the survivor was a
+representative made in that branch (`$__sv_mean1`) and all four were evicted. Experiment `MERGEOLDEST` (off): of
+two groups of one type the one made first stays. The three orders then give the same closure dump (103 lines;
+143, 205, 143 without). Whether that closure has every link it should is not checked. The join by members
+instead of by representative (the meet of the alternatives' partitions) would not depend on a survivor at all;
+not built.
+
+==== Decision 26 and the nullability pass (12-11)
+
+Reported by the nullability thread: `TestJavaToKotlinGuavaNullability` fails under the defaults (491 class files
+against 494, 7 Kotlin type errors against 1) and passes with `REALFIELDKEEP=none`; the other two rules make no
+difference. 31 translated files differ, all of one shape: a getter over a lazily initialised nullable field
+(`ImmutableMap.keySet()`, the multisets' `entrySet()`, the tables' `rowKeySet()`), and callers or overrides
+that return its result, now nullable.
+
+Reduced in `TestLazyGetterThroughSubtype` (disabled, `fc7e89edc`). The nullability graph takes a real field reference
+of a link as the node of its `FieldInfo`, and a call result's link `rv ← receiver.keys` as a source. With
+`NULLWHY`: under the defaults `viaSub()` and `read()` are reached by `<- a.b.M.keys <- default value`; with
+`REALFIELDKEEP=none` they are not, while the getter they return is reached in both arms. So the old result held
+because the copy owned by the subtype was another node than the declaration, as with the #224 test. Proposed
+to the nullability thread, not built: a call result of a method whose every return is known non-null takes no
+source from its links to fields, as an argument already does (#88). Bart (12-11): no hurry to get the ratchet
+green; the default stays.
+
+==== MERGEOLDEST and both experiments on Guava; the suites and ratchets with both (12-11)
+
+Guava, links against usual (statements that differ / methods, of which not tests / verdict lines / methods
+abandoned in usual, links). The arms of a pair ran on different machines, and the "off" row comes from runs that
+carried `PASSJOINTRACE`, in which 4,369 types end undecided (not so in any experiment run); a baseline without
+that gate is running, so the "off" row and the count of 0 joins on Guava are not to be relied on yet.
+
+|===
+| gates | statements | methods | verdict lines | abandoned
+| off (with `PASSJOINTRACE`) | 1,066 | 344 (122) | 61 | 3, 2
+| `GROUPTYPEMIN` | 707 | 227 (78) | 26 | 4, 2
+| `MERGEOLDEST` | 747 | 257 (90) | 37 | 2, 2
+| both | 424 | 142 (46) | 5 | 2, 2
+|===
+
+With both, the remaining verdict lines are two in `FreshValueGenerator`, one each in `TimeoutsToUse` and
+`NullPointerTester.Visibility`, and one in `collect`; `LinkedListMultimap.addNode` is no longer abandoned.
+
+With both gates on, at `e4a682926`: langchain4j verdicts against the gates off, 0 lines. Ratchet 2, 0 pairs off
+the fixpoint in the four runs; ratchet 3, 0 statements differ (10 and 9 methods abandoned, as without); ratchet 4,
+0 verdict lines in both orders, and in links one statement differs, `addDiscriminator` (without the gates also
+`extractAndParseJson`). The run-analysis suite passes. The link suite has two failures, both in
+`TestReassignedLocalFaces` and both from `GROUPTYPEMIN` alone (the class passes with `MERGEOLDEST` alone): not
+looked at yet, and the reason `GROUPTYPEMIN` cannot be a default as it is.
+
+The analyzer suite has three failures that are not the experiments': `TestAbstractMethodLoopThroughCopy.defaultMode`
+and `TestTolerance` #68 and #93 fail without any gate since the merge of the #218 commits. They pass at `a4f20365e`
+and fail at `30e3d5fe0` (constructor arguments modified at `new` and `super(..)`), which holds none of this
+note's changes. `NOCONSTRUCTORARGUMENTS=1` restores the first; the two `TestTolerance` tests stay red with it and
+with `NOSUPERARGUMENTS=1`. Reported to the planning thread.
+
+`TestReassignedLocalFaces` under `GROUPTYPEMIN`, looked at: no expected link is missing, and the summaries carry
+more. `ofThenConstruct` gains `element∈1:other`; `switchReturns` gains `element→0:elements[0]`, `element∈0:elements`,
+`element∈1:other` and `array∋element`. The first three follow from links both arms have (`element←1:other[0]` with
+`other[0]∈other`; the test's own comment names `switchReturns.element → 0:elements[0]` as the composition of the
+cases), so there the gate closes a gap of the default rather than adding something false. `array∋element` is of
+the same kind as the expected `array[0]→element` (the two alternatives' fields related through the shared
+parameters); not judged. If the gate becomes the default these two expectations change.
+
+==== The Guava baseline without diagnostics; a member's edges at re-keying (12-11)
+
+The baseline run again without `PASSJOINTRACE`, both orders at the same sources (the links arm one commit
+later, notes and a disabled test only), both on the Mac: no type ends undecided, 1,066 statements differ in 344
+methods (122 not tests), 59 verdict lines, 3 and 2 methods abandoned. So the "off" row of the table above stands
+(61 lines there). Against this usual arm the usual arms of the experiments differ in 6 (`GROUPTYPEMIN`), 21
+(`MERGEOLDEST`) and 26 (both) verdict lines. Why the earlier usual arm had 4,369 undecided types is not found
+(it carried the diagnostic and was at the sources before the merge of that afternoon).
+
+Found through CodeLaser/maddi-mod#228, and a candidate cause of order dependence not measured yet:
+`Graph.transformToSharedVariable` (the path without `COMBOLABELS`) read a joining variable's edges through the
+engine's view after removing its vertices. An edge between two of the removed vertices was gone by then, the
+owner and its own face first of all (`$__c0 ≻ $__c0.§es`): the representative kept the face without its spine.
+Whether the spine was there afterwards depended on whether a later edge added it again (`addField`), so on what
+came after the group formed. The edges are now copied before the removal (gate `NOREKEYCOPY`). To do: Guava in
+both orders with the copy, against the baseline above.
+
+==== The re-keying copy does not touch the gated runs; #234 and #238 (12-12)
+
+The Guava run in both orders with the copy (maddi-mod `95dc3e70a`, both on the Mac, no undecided type): 1,066
+statements differ in 344 methods, 59 verdict lines, 3 and 2 methods abandoned: the baseline's numbers, and the
+same statements (1,071 keys with the abandoned methods' included, all 1,071 common to both pairs of runs). The
+reason is in the code, and the "candidate cause" of the previous subsection is withdrawn: with `COMBOLABELS` a
+join renames the vertices (`engine.renameVertices`) and returns before the removal, so the copy is only on the
+default path. The ratchets and the Guava runs all carry `COMBOLABELS`. (The usual arm differs from the
+baseline's usual arm in 1,839 statements; the sources between them differ by the merge of devel and by #234,
+not only by the copy, so that number says nothing about the copy.)
+
+On the default path the copy changes results. Six test expectations had pinned the loss and gain links that
+follow from the restored edge: summaries that now carry their statement's links (`TestSupplier`,
+`TestRecursiveMethodSummary`, `TestRecursiveResult`), the closure of `TestSimpleSharedVariable` at statement 4,
+which now has `$__sv_return method ≻ $__sv_return method.§es` as statement 3 has `copy ≻ copy.§es`, and
+`s.r.function≺s.r` in `TestModificationFunctional` (true, and says nothing: a field of its owner). On
+langchain4j-core, copy on against off: 3 verdict lines, the `listeners` parameter of three `addListeners`
+default methods, `@Independent(hc=true)` to `@Independent`. The source agrees (no branch stores the parameter
+in `this`). In a reduction the parameter goes from `@Dependent` to `@Independent`, and two variants that store
+it in the receiver through a pattern variable stay `@Dependent` in both arms. Seen, not explained: with the
+copy the groups of the fields form (`$__sv_listeners`, `$__sv_delegate`), without it they do not, and the
+summary then has `0:listeners.§es∩Λthis` where it had `0:listeners.§es⊇this.listeners.§es`.
+
+CodeLaser/maddi-mod#234, the rule: a container that a call modifies in its content modifies what was put into
+it. An array has no hidden content (its elements are accessible), so "deep only" never holds for it; there the
+rule asks for a call of a method with a body, or of a variable-arity method, and a slot write in the current
+method does not count. An element of an immutable type is cut. An array initializer links each slot whose
+value is not a constant as an element (`dv ∈ c`). Both writers carry the rule: `containedElements` in
+`WriteLinksAndModification`, and in the reachability pass a `Content` node per parameter, reached from a
+deep-only edge and leading to the co-elements of the argument (`handleCallSite`). #238 is the walk's side of
+the same thing: `project` goes from a slot or an element of an array to what was put into the array. Gates
+`NOCONTAINEDELEMENTMOD`, `NOINITIALIZERELEMENT`, `NOARRAYSLOTELEMENT`. Known imprecision: a library method
+taking an array is covered only when it is variable-arity; `viaFill` in `TestContainerArgumentElements` is
+marked modified though the filled value replaces the elements.
+
+Suites at `0e8b36cd9`: link 639 tests, analyzer 984, failing only the six tests devel fails itself.

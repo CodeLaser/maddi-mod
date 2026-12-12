@@ -129,7 +129,9 @@ public class TestParseAnalyzeWrite extends CommonTest {
         // + JavaUtilLogging, OrgHamcrest, OrgJunitJupiterParamsProvider and OrgMockito (2026-10-12): the last three name
         // their types in full, as OrgAssertjCoreApi does
         // + OrgMockitoStubbing, OrgApacheCommonsIo and the three Jackson units (2026-10-13), the same
-        assertEquals(47 + kotlinUnits, types.size() - sideLoadedUnits); // 28 + JavaMath + JavaTimeFormat + OrgE2immuSupport + JavaLangRef + JavaUtilJar + OrgAssertjCoreApi + JavaUtilLogging + OrgHamcrest + OrgJunitJupiterParamsProvider + OrgMockito + OrgMockitoStubbing + OrgApacheCommonsIo + 3 x ComFasterxmlJacksonDatabind* + JavaNio + JavaSql + JavaText + OrgApacheCommonsCollections4 (#56; side-loaded, but it names its types in full and imports none)
+        // + OrgApacheCommonsBeanutils (libs/commonsbeanutils, #230, 2026-12-11): it names no beanutils type, so it
+        // survives the shared factory, as OrgApacheCommonsIo does
+        assertEquals(48 + kotlinUnits, types.size() - sideLoadedUnits); // 28 + JavaMath + JavaTimeFormat + OrgE2immuSupport + JavaLangRef + JavaUtilJar + OrgAssertjCoreApi + JavaUtilLogging + OrgHamcrest + OrgJunitJupiterParamsProvider + OrgMockito + OrgMockitoStubbing + OrgApacheCommonsIo + OrgApacheCommonsBeanutils + 3 x ComFasterxmlJacksonDatabind* + JavaNio + JavaSql + JavaText + OrgApacheCommonsCollections4 (#56; side-loaded, but it names its types in full and imports none)
         for (TypeInfo typeInfo : types) {
             if ("JavaLang".equals(typeInfo.fullyQualifiedName())) {
                 TypeInfo charSeq = typeInfo.findSubType("CharSequence$");
