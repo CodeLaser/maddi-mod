@@ -77,9 +77,12 @@ public class TestDelegatingConstructorLink extends CommonTest {
                 .setMaxIterations(10)
                 .setModificationViaReachability(reachability)
                 .build()).analyze(ao);
-        // the delegating constructors carry the storing constructor's link; the argument is @Modified with it
-        assertEquals("[-, 1:p*→this*.p] --> -", links(X.findSubType("W").findConstructor(2)));
-        assertEquals("[-, 1:p*→this*.p] --> -", links(X.findSubType("Sub").findConstructor(2)));
+        // the delegating constructors carry the storing constructor's link, as the storing constructors themselves
+        // do: 1:p→this*.p, without '*' on p. A constructor call applies only what the callee's body does to a
+        // parameter (#218, ec944c95a); storing p in a field that is modified later is carried by the link and by
+        // the parameter's own verdict, not by the summary's modified set
+        assertEquals("[-, 1:p→this*.p] --> -", links(X.findSubType("W").findConstructor(2)));
+        assertEquals("[-, 1:p→this*.p] --> -", links(X.findSubType("Sub").findConstructor(2)));
         TypeInfo user = X.findSubType("User");
         String actual = "mkV=" + user.findUniqueMethod("mkV", 0).isNonModifying()
                         + " mkW=" + user.findUniqueMethod("mkW", 0).isNonModifying()
