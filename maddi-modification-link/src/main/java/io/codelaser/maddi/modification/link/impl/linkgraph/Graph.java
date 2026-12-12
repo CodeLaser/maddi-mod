@@ -205,6 +205,11 @@ public class Graph {
         sharedVariables.restore(plan.joined());
         clearRepExpansionCache();
         dirtyEverything = true;
+        // SLOTCONGRUENCE=canon: the join took members away and united the alternatives' vertices; the slots of
+        // what is left are closed again
+        if (SharedVariables.slotCanon() && sharedVariables.anyGroup() != null) {
+            mergeSplitSlots(sharedVariables.anyGroup(), statementIndex);
+        }
     }
 
     /*

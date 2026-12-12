@@ -1325,8 +1325,14 @@ public class SharedVariables {
     private final Map<SharedVariable, SharedVariable> mergedInto = new HashMap<>();
 
     private SharedVariable liveRep(SharedVariable rep) {
+        // a representative that is alive here stands for itself: the map also holds what another alternative
+        // of a branch merged, and that says nothing about this one
         SharedVariable r = rep;
-        for (SharedVariable n = mergedInto.get(r); n != null; n = mergedInto.get(r)) r = n;
+        while (sharedVariablesByName.get(r.fullyQualifiedName()) != r) {
+            SharedVariable n = mergedInto.get(r);
+            if (n == null) break;
+            r = n;
+        }
         return r;
     }
 
@@ -1397,6 +1403,10 @@ public class SharedVariables {
             cachedSlotIndexVersion = version;
         }
         return cachedSlotIndex;
+    }
+
+    SharedVariable anyGroup() {
+        return sharedVariablesByName.isEmpty() ? null : sharedVariablesByName.values().iterator().next();
     }
 
     static boolean slotCanon() {
