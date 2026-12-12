@@ -2785,7 +2785,13 @@ without `canon` are the same, and `b ← a` is gone.
 * by order, without `canon`: 47 statements differ in 15 methods, and 19 verdict lines; the default has none of
   either. All in the mutually recursive `JsonSchemaElementJsonUtils.toMap` / `objectSchemaToMap` /
   `arraySchemaToMap` / `anyOfSchemaToMap` and their callers: in one order they come out unmodified, in the other
-  modified. Not explained; the treatment of a marker that went through a call before is the first suspect.
+  modified. Explained afterwards: `toMap` is abandoned at the work ceiling in the links order and not in the
+  usual one. Its last statement has 20,947 facts in the default and 32,946 with the gate (28,158 with `canon`
+  on top, where it passes in both orders): more markers, more vertices. Every other difference follows from its
+  summary. So it is the ceiling, as in section 38, and no defect of the markers' names. A reduction of the
+  family (five returns, three of them calls of one factory, two recursive) is the same in both orders.
+  `toMap` only reads its argument: unmodified is the right verdict, and the default's modified was the price of
+  the one marker.
 * with `canon` on top: no statement and no verdict line differs by order, and the verdicts are those of
   `CALLSITEOC` alone in the usual order. Against `CALLSITEOC` alone 1,359 statements change in 259 methods.
 * the census again, `canon` against no `canon`, both with `CALLSITEOC`: 219 definite lines only with the mode, in
@@ -2799,3 +2805,7 @@ removes the order from langchain4j and four fifths of it from Guava, abandons no
 shows; it loses the links that become loops, and it makes definite facts out of every wrong group. The wrong
 groups found so far come from one marker standing for several objects. So the order of work is: the groups
 (per-call markers, done properly: stored markers too, and the recursion), then the slots, then the loops.
+
+`CALLSITEOC`, second step (maddi-mod 90b6b16a8): one tag for a call (`$__c<n>`, from the method's counter), used
+for its return value and for the markers it stores in its receiver. The links between two arguments are not
+done.
