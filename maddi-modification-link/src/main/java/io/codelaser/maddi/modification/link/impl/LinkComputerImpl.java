@@ -90,6 +90,17 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
 
     // CLOSUREDIGEST: a method abandoned (work ceiling, ..., or any exception): none of its statements is compared,
     // 'A' line
+    private static final boolean RAW_DIGEST = Gate.isSet("RAWDIGEST");
+
+    private static String rawDigest(String printedEdges) {
+        long h = 1125899906842597L;
+        for (String line : java.util.Arrays.stream(printedEdges.split(" / |\n")).map(String::strip).sorted().toList()) {
+            for (int i = 0; i < line.length(); i++) h = 31 * h + line.charAt(i);
+            h = 31 * h + '\n';
+        }
+        return Long.toHexString(h);
+    }
+
     private static void abandoned(MethodInfo methodInfo) {
         if (CLOSURE_DIGEST) {
             System.out.println("CLOSUREDIGEST\t" + methodInfo.fullyQualifiedName() + "\t*\t0\t0\t-\tA");
@@ -2381,7 +2392,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         : linkGraph.graph().engine().closureDigest())
                                    // 'C': a method was abandoned (work ceiling, ...) since this link computer began;
                                    // such a statement is reported, not compared (section 30, decision 12)
-                                   + "\t" + (DegradedAnalysisException.THROWN.get() > degradedAtStart ? "C" : "-"));
+                                   + "\t" + (DegradedAnalysisException.THROWN.get() > degradedAtStart ? "C" : "-")
+                                   // RAWDIGEST: one more column, a hash of the raw edges (sorted). Two runs that
+                                   // agree on it and not on the closure differ inside the engine; the names of
+                                   // the groups are as they are, not canonical, so a difference here says less
+                                   + (RAW_DIGEST ? "\t" + rawDigest(linkGraph.graph().engine().printEdges()) : ""));
                 // CLOSUREDIGEST=<part of a method's name>[;<part>...]: the pairs themselves too, and the raw edges,
                 // after a line that names the method
                 String parts = Gate.get("CLOSUREDIGEST");
