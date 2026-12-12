@@ -1112,23 +1112,23 @@ public class SharedVariables {
     }
 
     /*
-     Experiment GROUPTYPEMIN (off; notes section 39, the second hypothesis of the theorem on groups). A group has
-     the type of a member and its virtual fields follow that type. At the making of a group and at the merge of
+     GROUPTYPEMIN (the default since 2026-12-12, Bart; gate NOGROUPTYPEMIN; notes section 39, the second
+     hypothesis of the theorem on groups). A group has the type of a member and its virtual fields follow that type. At the making of a group and at the merge of
      two, the type that comes first in the fixed order stays (GROUPSFIRST=depth); a variable that joined an
      existing group left the group's type as it was, so the type followed the order of arrival: {a, b} joined by
      c had the type of a or b, {c, a} joined by b that of c when c's comes first. With the gate a joining
      variable whose type comes first gets a representative of its own type, and the group merges into it.
      */
-    private static final boolean GROUP_TYPE_MIN = Gate.isSet("GROUPTYPEMIN");
+    private static final boolean GROUP_TYPE_MIN = !Gate.isSet("NOGROUPTYPEMIN");
 
     /*
-     Experiment MERGEOLDEST (off; notes section 39). Of two groups of one type that merge, the one on the assigned
+     MERGEOLDEST (the default since 2026-12-12, Bart; gate NOMERGEOLDEST; notes section 39). Of two groups of one type that merge, the one on the assigned
      side stayed, so the representative that survives followed the order of the statement's edges. The join of
      alternatives (planJoin) keeps a member whose representative is the same object in every alternative, so it
      kept and evicted other members in another order (TestLoopLocalEdgeOrder, Guava's Stats.meanOf). With the gate
      the group that was made first stays.
      */
-    private static final boolean MERGE_OLDEST = Gate.isSet("MERGEOLDEST");
+    private static final boolean MERGE_OLDEST = !Gate.isSet("NOMERGEOLDEST");
 
     private boolean olderThan(SharedVariable a, SharedVariable b) {
         for (SharedVariable sv : sharedVariablesByName.values()) {

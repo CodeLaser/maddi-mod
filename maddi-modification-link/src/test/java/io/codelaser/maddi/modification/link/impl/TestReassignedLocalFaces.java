@@ -154,7 +154,7 @@ public class TestReassignedLocalFaces extends CommonTest {
         } else {
             assertEquals("[-, -] --> ofThenConstruct.array←1:other,ofThenConstruct.array∋1:other[0],"
                          + "ofThenConstruct.array[0]∈1:other,ofThenConstruct.array[0]←1:other[0],"
-                         + "ofThenConstruct.element←1:other[0],"
+                         + "ofThenConstruct.element∈1:other,ofThenConstruct.element←1:other[0],"
                          + "ofThenConstruct.array.§m≡1:other.§m  MOD[]", mlv("ofThenConstruct"));
         }
     }
@@ -170,15 +170,20 @@ public class TestReassignedLocalFaces extends CommonTest {
                          + "switchReturns.element∈1:other,switchReturns.element←1:other[0],"
                          + "switchReturns.array.§m≡1:other.§m  MOD[]", mlv("switchReturns"));
         } else {
-            // the cases composed: '0:elements ~ 1:other', 'switchReturns.element → 0:elements[0]'
+            // the cases composed: '0:elements ~ 1:other', 'switchReturns.element → 0:elements[0]'; since
+            // GROUPTYPEMIN is the default the element also carries what follows from 'element ← other[0] ∈ other'
+            // and 'array[0] → element' (with NOGROUPTYPEMIN=1 those four links are absent)
             assertEquals("[0:elements~1:other,0:elements∋1:other[0],0:elements[0]∈1:other,0:elements[0]←1:other[0],"
                          + " 1:other~0:elements,1:other∋0:elements[0],1:other[0]∈0:elements,1:other[0]→0:elements[0]]"
-                         + " --> switchReturns.array~0:elements,switchReturns.array∋0:elements[0],"
+                         + " --> switchReturns.array∋switchReturns.element,"
+                         + "switchReturns.array~0:elements,switchReturns.array∋0:elements[0],"
                          + "switchReturns.array←1:other,switchReturns.array∋1:other[0],"
                          + "switchReturns.array[0]∈switchReturns.array,switchReturns.array[0]→switchReturns.element,"
                          + "switchReturns.array[0]∈0:elements,switchReturns.array[0]→0:elements[0],"
                          + "switchReturns.array[0]∈1:other,switchReturns.array[0]←1:other[0],"
-                         + "switchReturns.element→switchReturns.array[0],switchReturns.element←1:other[0],"
+                         + "switchReturns.element→switchReturns.array[0],"
+                         + "switchReturns.element∈0:elements,switchReturns.element→0:elements[0],"
+                         + "switchReturns.element∈1:other,switchReturns.element←1:other[0],"
                          + "switchReturns.array.§m≡1:other.§m  MOD[]", mlv("switchReturns"));
         }
     }
