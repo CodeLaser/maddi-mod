@@ -421,13 +421,10 @@ public class SharedVariables {
             for (Variable m : emitters) {
                 // emitM is 'm' keyed onto the primary: 'm' itself when part of the primary, or the sibling-rehomed
                 // form ('p.f' -> 'create2.f') when 'm' is a proper field/element of a sibling face.
-                Variable emitM = faceKeyed(m, primary, primaryFaces);
-                boolean derivedFace = false;
-                if (emitM == null) {
-                    emitM = derivedFaceKeyed(m, primary);
-                    derivedFace = emitM != null;
-                }
-                if (emitM == null) continue;
+                Variable faceM = faceKeyed(m, primary, primaryFaces);
+                boolean derivedFace = faceM == null;
+                // every derived spelling of 'm', not the first: see derivedFacesKeyed
+                for (Variable emitM : faceM != null ? List.of(faceM) : derivedFacesKeyed(m, primary)) {
                 // Chain through method-internal locals only when reconstructing the return value (the whole
                 // return, or one of its faces — 'justJ.j'): there a chain of assignments
                 // (return ← ttt ← tt ← 0:t; justJ.j ← b.j ← 0:jp) must collapse to the summary form
@@ -562,6 +559,7 @@ public class SharedVariables {
                         }
                     }
                 }
+                }
             }
         }
         return builder.build();
@@ -621,8 +619,24 @@ public class SharedVariables {
     // slot links (ldIn.variables[1] ← matrix) survive the collapse. Only the SOURCE direction transfers
     // (pf ← s; assignmentSources), mirroring the memberFieldsOf projection: source knowledge flows to the
     // recipient, never the reverse.
-    private Variable derivedFaceKeyed(Variable m, Variable primary) {
-        if (Gate.isSet("NODF")) return null;
+    /*
+     Every spelling, not the first (gate FIRSTDERIVEDFACE to go back). The first followed the order in which the
+     members joined, so the order of a statement's edges: of 'rv.yIntercept ← this.x' and 'rv.inverse ← this',
+     'this.x' was keyed 'rv.yIntercept' (on itself: no link) when that group came first and 'rv.inverse.x' when
+     the other did, and only then the summary had 'rv.inverse.x → rv.yIntercept' (Guava,
+     LinearTransformation's createInverse, notes section 39). All of them is also the monotone answer: one more
+     member gives one more spelling and takes none away.
+     */
+    private static final boolean FIRST_DERIVED_FACE = Gate.isSet("FIRSTDERIVEDFACE");
+
+    private List<Variable> derivedFacesKeyed(Variable m, Variable primary) {
+        if (Gate.isSet("NODF")) return List.of();
+        Set<Variable> result = new LinkedHashSet<>();
+        derivedFaceKeyed(m, primary, result);
+        return List.copyOf(result);
+    }
+
+    private void derivedFaceKeyed(Variable m, Variable primary, Set<Variable> result) {
         /*
          The candidates are the members that are PARTS of the primary, and membersByPrefix answers that
          directly. Scanning the whole key set with isPartOf here was 40% of the analysis of a transformed
@@ -661,12 +675,12 @@ public class SharedVariables {
                     if (Util.isPartOf(sFace, m)) {
                         VariableTranslationMap vtm = new VariableTranslationMap(runtime);
                         vtm.put(sFace, pf);
-                        return vtm.translateVariableRecursively(m);
+                        result.add(vtm.translateVariableRecursively(m));
+                        if (FIRST_DERIVED_FACE) return;
                     }
                 }
             }
         }
-        return null;
     }
 
     // The inverse of derivedFaceKeyed, for modification expansion: 'key' (ldIn.variables[1], modified through a
