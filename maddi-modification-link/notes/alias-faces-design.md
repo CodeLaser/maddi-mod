@@ -2713,3 +2713,64 @@ The third corpus (Bart, 12-12: fernflower, then vavr). Fernflower, default engin
 of 19,581 statements differ, in 12 methods, no verdict line (`EcjStringRecognizer.recognize` 23,
 `SwitchOnReferenceCandidate.remapWithPatterns` 19, `IdeaNotNullHelper.removeReturnCheck` 15,
 `ConstExprent.toJava` 14, `TryHelper.collapseTry` 8). None looked at. `TestVavr` is new.
+
+=== One spelling per slot, measured on the corpora; and one marker for two objects (12-12, later)
+
+The 13 statements of langchain4j that differed by order under `canon` were the experiment's own: the map from a
+merged representative to its successor was not part of what a branch's alternatives save and restore, and the
+slots were not closed again after the join. With both repaired (maddi-mod 421757107): langchain4j, both orders
+on one machine, 0 of 12,518 statements differ and no verdict line. The five link tests fail as before, all by
+the loop that an edge between two spellings of one slot becomes (`TestRecursiveCaseOne` too).
+
+Guava, `canon` with `SLOTVALUES=1`, both orders on one machine (421757107), against the default at a329fb790:
+
+[cols="3,1,1"]
+|===
+| |default |`canon`
+
+|statements that differ by order |391 |77
+|methods |132 |39
+|verdict lines that differ by order |5 |4
+|methods abandoned |2 |0
+|minutes for one order (other jobs ran: no timing) |56 |51
+|===
+
+Against the default, 7,819 of 100,119 statements change, in 1,814 methods, and 8 verdict lines: four are the
+ones that follow the order in the mode itself (`FreshValueGenerator.generate` and `generateFresh`,
+`NullPointerTester.Visibility.getStaticMethods`, `GeneratedMonitorTest.TimeoutsToUse.<init>`), the others are
+`CacheBuilder.CACHE_STATS_COUNTER` (unmodified to modified), `CacheBuilder.from` twice (dependent to
+independent), `ImmutableListMultimap.invert` and `ImmutableSetMultimap.invert` (to dependent),
+`SubtypeTester.getSubtype` and `getSupertype`, `TypeTokenTest.$265.run`. None looked at. What still follows the
+order: `StandardMutableNetwork.addEdge` 6, `StandardMutableValueGraph.putEdgeValue` 4, `RegularContiguousSet`,
+`ImmutableBiMap.copyOf` 2, `CartesianList.create`, and the tests of `TypeToken.getSubtype`.
+
+Vavr, default engine, both orders on one machine (8a66ab43b): 270 of 32,620 statements differ, in 149 methods, 81
+of them not tests (most by one statement: `Array.ofAll`, `Array.range...`, `LinkedHashMap.ofEntries`); no verdict
+line, nothing undecided. Two test methods are abandoned in both orders (`VectorPropertyTest.shouldBehaveLikeArray`,
+`shouldCreateAndGet`) and account for 54 of the 270. 49 minutes an order, 7.2 GB.
+
+The census of definite links. langchain4j, usual order, every statement's closure at its last visit, the lines
+with `←` or `≡` in the label, the names of groups unwrapped: the default has 55,246, `canon` 52,506 (fewer
+vertices), and 378 of `canon`'s are not in the default, in 26 methods (5 not tests:
+`JsonSchemaElementJsonUtils.fromMap`, `ToolSpecificationJsonUtils.fromJson`, `OutputGuardrailExecutor.execute`,
+`InputGuardrailRequest.rewriteUserMessage`, `DefaultContentInjector.inject`). Some hold and were missing
+(`rewriteUserMessage.attributes.§m ← this.userMessage.attributes.§m`). The largest block, 130 lines in
+`EmbeddingStoreWithFilteringIT.should_filter_by_metadata` and its twin, is false:
+
+    for (Metadata a : as) { TextSegment sa = TextSegment.from("matching", a); segments.add(sa); }
+    for (Metadata b : bs) { TextSegment sb = TextSegment.from("not matching", b); segments.add(sb); }
+
+gives `b ← a`. The mode only draws the conclusion. The premise is the default engine's: `from` returns
+`new TextSegment(..)`, its summary is `from ← oc:9-49`, and both calls are assigned from that one marker, so `sa`
+and `sb` are one group, one vertex for two objects (in the default the group has `text ← "matching"` and
+`text ← "not matching"` both). With one slot one group, `sa.metadata` and `sb.metadata` are one slot, and `a`
+and `b` are merged. So a wrong group, which costs the default a few could-be links, costs the mode a definite
+one; the groups have to be right before the slots are closed.
+
+`CALLSITEOC` (opt-in; the commit after 421757107): at a call, a creation marker of the callee's summary is replaced
+by a marker of the call: the position of the `new` stays, the call's return variable and the calling method are
+added. A marker that went through a call before keeps its position and takes the new call in place of the old
+one, so that a recursive method's summary does not grow; the price is that two objects of one `new` that reach
+a method through one call are one marker again. Return values only; the markers that a callee stores in its
+receiver or its arguments are not done. On the reduction the two calls are two groups, the closures with and
+without `canon` are the same, and `b ← a` is gone.
