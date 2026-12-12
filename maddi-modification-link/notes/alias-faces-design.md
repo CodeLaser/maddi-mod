@@ -2612,3 +2612,12 @@ taking an array is covered only when it is variable-arity; `viaFill` in `TestCon
 marked modified though the filled value replaces the elements.
 
 Suites at `0e8b36cd9`: link 639 tests, analyzer 984, failing only the six tests devel fails itself.
+
+==== Decision 28: `GROUPTYPEMIN` and `MERGEOLDEST` are the default (Bart, 2026-12-12)
+
+"make them the default". Gates to go back: `NOGROUPTYPEMIN`, `NOMERGEOLDEST`. On what it was decided: Guava,
+order of a statement's edges, 1,066 statements and 59 verdict lines without them against 424 and 5 with both
+(the copy at re-keying does not act under `COMBOLABELS`, so those runs stand); 26 verdict lines change in the
+usual order; the ratchets hold and langchain4j's verdicts are unchanged with both on. In the suites two
+expectations of `TestReassignedLocalFaces` gain four links, all following from links that were there
+(`array∋element` from `array[0]→element` and `array[0]∈array`, which the earlier subsection left unjudged).
