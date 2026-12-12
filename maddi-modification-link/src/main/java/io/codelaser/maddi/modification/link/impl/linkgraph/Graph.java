@@ -1552,6 +1552,28 @@ public class Graph {
             todo.remove(goes);
             if (!todo.contains(stays)) todo.add(stays);
         }
+        if (SharedVariables.slotCanon()) {
+            // a vertex spelled through a representative ('$__sv_x.f') whose slot is a member of a group: onto
+            // that group's representative, as a member's vertex is
+            for (int round = 0; round < 10_000; round++) {
+                Map<Variable, SharedVariable> index = sharedVariables.slotIndex();
+                Variable stale = null;
+                SharedVariable group = null;
+                for (Variable v : engine.vertices().stream()
+                        .sorted(Comparator.comparing(Variable::fullyQualifiedName)).toList()) {
+                    group = sharedVariables.groupOfVertexSlot(v, index);
+                    if (group != null) {
+                        stale = v;
+                        break;
+                    }
+                }
+                if (stale == null) break;
+                clearRepExpansionCache();
+                touchVariable(group);
+                transformToSharedVariable(stale, isKnownInGraph(stale), group, statementIndex);
+                change = true;
+            }
+        }
         return change;
     }
 
