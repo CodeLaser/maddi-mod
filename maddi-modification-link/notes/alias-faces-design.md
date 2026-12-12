@@ -2621,3 +2621,34 @@ order of a statement's edges, 1,066 statements and 59 verdict lines without them
 usual order; the ratchets hold and langchain4j's verdicts are unchanged with both on. In the suites two
 expectations of `TestReassignedLocalFaces` gain four links, all following from links that were there
 (`array∋element` from `array[0]→element` and `array[0]∈array`, which the earlier subsection left unjudged).
+
+==== Guava after decision 28: two artefacts of the digest, one root in the summary (12-12)
+
+With both defaults (usual order on the Mac, links order on laser3, so not one machine): 424 statements differ
+in 142 methods, 4 verdict lines, no undecided type, 2 methods abandoned in each order.
+
+`RAWDIGEST=1` adds a hash of a statement's raw edges to its digest line. It separates less than hoped: it
+differs on 7,951 statements whose closures agree, because the groups' names in it are not canonical. What it
+gave: 17 statements in 6 methods with equal raw edges and unequal closures. None of them is a difference of the
+engine. The digest wrote a dependent variable by its simple name, which is made from its array's simple name
+when the variable is created; two names of one virtual field (`§$vs`, `§e$s` for `x.§<$$>s`) are one vertex,
+the stored object is the one that arrived first, and so the line followed the order. The digest now prints
+through `LinkGraph.canonicalVertexPrinter` (a slice by its array as the vertex has it, the first member of a
+group likewise). The same for `this`: `super.cacheEntry` and `this.cacheEntry` are one vertex (the name is the
+type's and `.this`), printed two ways (`MapRetrievalCache.get`). After the first correction 400 statements in
+137 methods differ; the second is not measured alone. Not checked: the stored vertex still carries the type of
+the field that arrived first; equal closures on these statements say that it did not matter there.
+
+A root, in the reconstruction of a summary from a group's records (`SharedVariables.assignmentEdgeStream`).
+A member that is no part of the primary is keyed onto a field of the primary that was assigned from a face it
+belongs to (`derivedFaceKeyed`), and the first match was taken, in the order in which the members joined.
+Guava's `LinearTransformation`: `new RegularLinearTransformation(0.0, x, this)` gives `rv.yIntercept ← this.x`
+and `rv.inverse ← this`. When the first came first, `this.x` was keyed `rv.yIntercept`, itself, and gave no
+link; when the second came first it was keyed `rv.inverse.x` and gave `rv.inverse.x → rv.yIntercept`. The
+caller, the lazy getter `inverse()`, then had 38 pairs against 36. Every spelling is emitted now (gate
+`FIRSTDERIVEDFACE` to go back): one more member gives one more spelling and takes none away.
+`TestDerivedFaceSpellings` is the reduction; it needs the analyzer, a link test of one class did not show it.
+To measure: langchain4j with the gate against without, and Guava in both orders.
+
+Still open from the dumps of this round: `TreeMultiset.AvlNode.rebalance` and `deleteMe` (the groups of `left`
+and `right` differ already at the first statement), `ImmutableSortedMap.fromEntries`, `ImmutableBiMap.copyOf`.
