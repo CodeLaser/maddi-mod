@@ -49,6 +49,11 @@ public class LinkGraph {
         if (factory != null) graph.tap = factory.created(this);
     }
 
+    // for a tap that mirrors the graph and has to ask what this graph asks of the types
+    public Runtime runtime() {
+        return runtime;
+    }
+
     public Graph graph() {
         return graph;
     }
