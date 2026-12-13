@@ -899,7 +899,7 @@ public class ShadowModificationPass {
     private void seedFieldReference(MethodInfo mi, FieldReference fr, boolean structural) {
         // mirror MethodModification's Util.variableAndScopes(...).filter(!isIgnoreModifications):
         // modification through a disclaimed face never implicates the field node itself
-        if (fieldNode(mi, fr)) seed(fr.fieldInfo(), structural);
+        if (fieldNode(mi, fr) && !objectFieldSeedCut(fr)) seed(fr.fieldInfo(), structural);
         if (belowDisclaimer(fr)) return;
         if (fr.scopeIsRecursivelyThis()) seed(mi, structural);
         // E5: modification of a component this.m.i implicates the containing field this.m (its accessible content:
@@ -1291,6 +1291,10 @@ public class ShadowModificationPass {
             // the callee modifies an Object parameter only through its downcasts (@Modified(downcastTo)): an argument
             // that cannot be one of those types is not modified by it
             if (downcastExcludes(pi, argumentExpressions)) continue;
+            // ruling (a) at the call: what the callee does to an Object parameter it did after a downcast, and the
+            // argument declared Object (a field, a local) is not marked by it ('bump(this.other)'); the project walk
+            // below starts at the argument, where pushT's cut has no source to compare with
+            if (links.primary() != null && downcastCut(pi, links.primary())) continue;
             // engine mirror: the callee modifies this parameter only through a function, and ours leaves it alone
             PassedFunction.Effect effect = PassedFunction.effectAtCallSite(pi, argumentExpressions);
             if (effect == PassedFunction.Effect.UNMODIFIED) continue;
@@ -2037,7 +2041,30 @@ public class ShadowModificationPass {
         ParameterizedType toType = to.parameterizedType();
         ParameterizedType fromType = from.parameterizedType();
         return toType != null && fromType != null && toType.isJavaLangObject() && toType.arrays() == 0
-               && !fromType.isJavaLangObject();
+               && (!fromType.isJavaLangObject() || !NO_OBJECT_SOURCE_CUT);
+    }
+
+    /*
+     The source declared Object too (guava's AbstractFuture.getDoneValue(Object obj) -> valueField, test-manager
+     2026-12-13): an Object has no modification surface, so an Object parameter or local that carries a modification
+     got it through a downcast one step earlier, which the parameter exemption above let through. Ruling (a) holds
+     for the next step: the Object field or local it flows into is not marked. Gate NOOBJECTSOURCECUT.
+     */
+    private static final boolean NO_OBJECT_SOURCE_CUT = Gate.isSet("NOOBJECTSOURCECUT");
+
+    /*
+     The summary's side of ruling (a): a method's modified set keeps 'this.valueField' when a callee modified the object
+     after a downcast (done(valueField), maddi-bug's TestObjectFieldModifiedThroughDowncast); the engine drops it from
+     the statement-level verdict only (WriteLinksAndModification.objectField), and the summary entry seeded the field
+     node here. A field declared Object has no modification surface: no field node seed from it. The owner (the
+     receiver, the scopes) keeps its seed. Gate NOOBJECTFIELDSEED.
+     */
+    private static final boolean NO_OBJECT_FIELD_SEED = Gate.isSet("NOOBJECTFIELDSEED");
+
+    private static boolean objectFieldSeedCut(FieldReference fr) {
+        if (NO_OBJECT_FIELD_SEED || NO_DOWNCAST_CUT) return false;
+        ParameterizedType pt = fr.fieldInfo().type();
+        return pt != null && pt.arrays() == 0 && pt.isJavaLangObject();
     }
 
     /*

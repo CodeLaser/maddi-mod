@@ -74,11 +74,24 @@ public class TestObjectFieldModifiedThroughDowncast extends CommonTest {
      */
     @Test
     public void test() {
+        run(false, System.getenv("NOOBJECTFIELDCUT") == null);
+    }
+
+    /*
+     The reachability pass's half: ShadowModificationPass.downcastCut, the Object-to-Object step included (gates
+     NODOWNCASTCUT, NOOBJECTSOURCECUT) and the field seed (NOOBJECTFIELDSEED).
+     */
+    @Test
+    public void reachability() {
+        run(true, System.getenv("NODOWNCASTCUT") == null && System.getenv("NOOBJECTSOURCECUT") == null
+                  && System.getenv("NOOBJECTFIELDSEED") == null);
+    }
+
+    private void run(boolean reachability, boolean cut) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).setModificationViaReachability(false).build()).analyze(ao);
-        boolean cut = System.getenv("NOOBJECTFIELDCUT") == null;
+                .setMaxIterations(10).setModificationViaReachability(reachability).build()).analyze(ao);
         TypeInfo fut = X.findSubType("Fut");
         // the callees do modify their parameter, through the downcast
         assertFalse(fut.findUniqueMethod("done", 1).parameters().getFirst().isUnmodified());
