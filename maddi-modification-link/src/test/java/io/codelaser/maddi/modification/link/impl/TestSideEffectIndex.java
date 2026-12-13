@@ -77,7 +77,8 @@ public class TestSideEffectIndex extends CommonTest {
 
         MethodInfo six = P.findUniqueMethod("six", 1);
         String summary = six.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(six)).toString();
-        assertEquals("[0:document.children*≥0:document*.count] --> -", summary);
+        // #174: the int 'count' is no part of what the array holds (was '0:document.children*≥0:document*.count')
+        assertEquals("[-] --> -", summary);
         // the statement-level links of the last statement: no element spelled with an index expression
         VariableDataImpl.of(six.methodBody().lastStatement()).variableInfoStream().forEach(vi ->
                 assertFalse(vi.linkedVariables().toString().contains("count++"), vi.variable() + ": "

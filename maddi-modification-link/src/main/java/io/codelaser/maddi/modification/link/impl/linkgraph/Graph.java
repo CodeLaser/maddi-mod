@@ -2210,8 +2210,25 @@ public class Graph {
         return v;
     }
 
+    /*
+     CodeLaser/maddi-mod#174, the second shape. A real field of a primitive type gets no edge to the object it is a
+     field of. The edge said the object holds what the field holds, and composed with the field's own links: two ints
+     copied into two fields of one new object ('new Offset(line.position, start)') made 'line' and 'builder' share
+     fields with it and, through it, with each other, and a modification of the builder reached 'this.lines'. An int
+     is a value, copied: its links say where the value went, the objects that hold the copies share nothing through
+     it. The field's own links stay ('line.position → offsets[0].position').
+     Gate NOPRIMITIVESPINE (presence): the edge, as before.
+     */
+    private static final boolean NO_PRIMITIVE_SPINE = Gate.isSet("NOPRIMITIVESPINE");
+
+    private static boolean primitiveField(Variable v) {
+        return !NO_PRIMITIVE_SPINE && v instanceof FieldReference fr && !Util.virtual(fr.fieldInfo())
+               && fr.parameterizedType() != null && fr.parameterizedType().isPrimitiveExcludingVoid();
+    }
+
     boolean addField(Variable from, Variable primary, String statementIndex) {
         if (primary == null) return false; // defensive: 'f()[i]' is its own primary since #197
+        if (primitiveField(from)) return false;
         if (!from.equals(primary) && !(primary instanceof This)
             && from instanceof FieldReference fr && primary.equals(fieldScopeRoot(from))) {
             // intermediate spine (gate NOSPINEI): a DEEP face 'entry.§xy.§x' also materializes the mid-level

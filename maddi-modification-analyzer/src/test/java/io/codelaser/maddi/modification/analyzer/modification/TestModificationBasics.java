@@ -163,7 +163,9 @@ public class TestModificationBasics extends CommonTest {
                 VariableInfo vi2m = vd2.variableInfo("m");
                 // 'm.i←1:k' stays: redundancy is per nature group, and a path through ≤/∩ says nothing about the
                 // assignment (RedundantLinks dropped it through the union of all groups)
-                assertEquals("m.i←1:k,m.i≤0:list.§es,m.i∩copy.§es,m∈0:list.§es", vi2m.linkedVariables().toString());
+                // #174: the int 'm.i' is no part of what the lists hold (was 'm.i≤0:list.§es,m.i∩copy.§es'); 'm∩copy.§es'
+                // is as in the statement before
+                assertEquals("m.i←1:k,m∈0:list.§es,m∩copy.§es", vi2m.linkedVariables().toString());
                 VariableInfo vi1list = vd2.variableInfo(pi0);
                 assertTrue(vi1list.isModified());
             }

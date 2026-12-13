@@ -140,7 +140,7 @@ public class TestCallResultFieldOfReceiver extends CommonTest {
     @DisplayName("as through the field itself, or through a getter returning it")
     @Test
     public void reference() {
-        assertEquals("[0:parent.wrapper*.x←$_ce0,0:parent.wrapper*.x≺0:parent.wrapper*] --> -"
+        assertEquals("[0:parent.wrapper*.x←$_ce0] --> -"
                      + "  MOD[a.b.C.viaField(a.b.C.Node):0:parent, parent.wrapper]", mlv("viaField"));
         assertEquals(mlv("viaField").replace("viaField", "viaDirect"), mlv("viaDirect"));
     }
@@ -148,6 +148,7 @@ public class TestCallResultFieldOfReceiver extends CommonTest {
     @DisplayName("reading the result modifies nothing")
     @Test
     public void readOnly() {
-        assertEquals("[-] --> readOnly≺0:parent.parent,readOnly≺0:parent  MOD[]", mlv("readOnly"));
+        // #174: an int read from a field is a copy, no part of the object (was 'readOnly≺0:parent.parent,readOnly≺0:parent')
+        assertEquals("[-] --> -  MOD[]", mlv("readOnly"));
     }
 }
