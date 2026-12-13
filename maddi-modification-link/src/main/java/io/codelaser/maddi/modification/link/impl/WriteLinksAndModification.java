@@ -1938,6 +1938,36 @@ class WriteLinksAndModification {
      ('c.§$ ≻ d.§$', 'c ≻ d.§$'), whose object is not modified itself (contentObjectModified), and at least one does;
      a link to a real field of other, a deeper face or a §m says something else is shared. A link to other itself (the derived 'c ≈ d') says nothing about what, and is skipped.
      */
+    /*
+     x ≈ y, x of an immutable type (with hidden content, as an abstract one is: Charset, Path), and nothing links x to
+     y but that '≈': all x has is its hidden content stored somewhere ('charset.§$ → oc.§$', next to 'out.§$ → oc.§$':
+     'new OutputStreamWriter(out, charset)' keeps both). The '≈' says a third object holds the two; y is not in x's
+     hidden content, which '∋', '≥' or an assignment into 'x.§$' would say, and x has no state of its own to change.
+     So what modifies y does not reach x. ⛔ the constructor's modification of 'out' (#218), and before it any use of
+     the writer ('w.write(..)', 'out.§m ≡ w.§m'), made the Charset parameter modified (TestShadowCloneBench:
+     isEqual's two Charsets, TextFileWriter.write). Gate NOIMMUTABLESTOREDCUT (presence): as before.
+     */
+    private static final boolean IMMUTABLE_STORED_CUT = !Gate.isSet("NOIMMUTABLESTOREDCUT");
+
+    private boolean immutableStoredNextTo(Links.Builder builder, Variable other) {
+        if (!IMMUTABLE_STORED_CUT) return false;
+        Variable primary = builder.primary();
+        ParameterizedType pt = primary.parameterizedType();
+        if (pt == null || pt.typeParameter() != null || pt.arrays() > 0
+            || !new AnalysisHelper().typeImmutable(pt).isAtLeastImmutableHC()) return false;
+        boolean any = false;
+        for (Link l : builder) {
+            if (l.linkNature() == SHARES_FIELDS) continue;
+            // anything else that reaches y, or a link of x itself or of a real field of x: not this rule's
+            if (l.to().equals(other) || Util.scopeVariables(l.to()).contains(other)) return false;
+            if (!(l.from() instanceof FieldReference from) || !primary.equals(from.scopeVariable())
+                || !Util.virtual(from) || Util.isVirtualModification(from)) return false;
+            if (!l.linkNature().isIdenticalToOrAssignedFromTo()) return false;
+            any = true;
+        }
+        return any;
+    }
+
     private boolean sharesOnlyHiddenContentOf(Links.Builder builder, Variable other) {
         if (!hiddenContentOfTypeParameters(other)) return false;
         boolean any = false;
@@ -2189,6 +2219,11 @@ class WriteLinksAndModification {
                 if (ln == SHARES_FIELDS && (sharesOnlyImmutable(builder, link.to()) || linksOnlyThroughValues(builder))) {
                     // x ≈ y, and every field-level link behind it carries an immutable value: nothing the two share
                     // can change, so y's modification does not reach x (analyzer TestSetterArgumentNotModified)
+                    continue;
+                }
+                if (ln == SHARES_FIELDS && immutableStoredNextTo(builder, toReal)) {
+                    // x ≈ y only because a third object holds both, x of an immutable type: y's modification is
+                    // not x's ('new OutputStreamWriter(out, charset)')
                     continue;
                 }
                 if (ln == SHARES_FIELDS && !NO_HOLDER_IS_NOT_ELEMENT && structurallyModifiedNow.containsKey(toReal)
