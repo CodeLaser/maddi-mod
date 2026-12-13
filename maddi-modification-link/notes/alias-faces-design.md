@@ -2830,3 +2830,39 @@ representatives of the return variable's groups), with `←`, `≡` and `≤` be
 So two kinds of group say "one object" of several: one marker for the objects of several calls (`CALLSITEOC`),
 and the return variable's group over the values of several returns. Both must go before one slot one group
 can be adopted.
+
+Guava with `CALLSITEOC` (12-12 night; one run each, none repeated).
+
+`CALLSITEOC=1` alone, usual order only (maddi-mod 9003b83e8, one laser): 0 undecided, 2 methods abandoned
+(`AbstractNetworkTest.validateNetwork`, `MediaTypeTest.testEquals`; the default abandons `validateNetwork` and
+`ImmutableNetwork.connectionsOf`), 56 minutes as the default. 30 verdict lines change against the default, 24 of
+them to unmodified or non-modifying; two go the other way (the field `PredicatesTest.FALSE`, and
+`MediaTypeTest.testEquals`, the newly abandoned method). None checked one by one. The statement digests cannot
+be compared with the default's: the marker names are in the hash.
+
+`CALLSITEOC=1 SLOTCONGRUENCE=canon SLOTVALUES=1`, both orders (maddi-mod 90b6b16a8, so without the mirror
+repair; the Mac, so the 72 and 73 minutes say nothing against the lasers' 51 to 56):
+
+| | default | `canon` | `CALLSITEOC` + `canon` |
+|---|---|---|---|
+| statements that differ by order | 391 | 77 | 181 |
+| methods | 132 | 39 | 78 (25 outside the tests) |
+| verdict lines by order | 5 | 4 | 3 |
+| abandoned | 2 | 0 | 0 |
+| undecided | 0 | 0 | 0 |
+
+So on Guava the per-call markers do not reduce what depends on the order under `canon`; the count goes up.
+166 of the 181 differ in the number of vertices or facts, so it is content, not marker names. The three verdict
+lines are three of `canon`'s four (`FreshValueGenerator.generate`, `generateFresh`,
+`GeneratedMonitorTest.TimeoutsToUse.<init>`). Against `CALLSITEOC` alone 6 verdict lines change, against the
+default 36.
+
+Where the 181 are: `ImmutableBiMap` 84 statements in 45 methods (`of` in ten arities, `copyOf`, `ofEntries`,
+`Builder.build*`, `RegularImmutableBiMap.fromEntries`, and their tests), `Lists.cartesianProduct` /
+`CartesianList.create` 28 in 11, `PreconditionsTest` 22 in 4, the `MapsTest.testAsConverter_*` 21 in 6,
+`StandardMutableNetwork.addEdge` and `StandardMutableValueGraph.putEdgeValue` 11 in 3, others 15 in 9. Only 12
+methods are shared with `canon`'s 39: `canon`'s `TypeToken.getSubtype` tests and the `ImmutableMultimap.copyOf`
+family no longer depend on the order, and `ImmutableBiMap.copyOf` and `CartesianList.create`, which did under
+`canon` alone with 2 and 1 statements, now carry their callers along. Not established: that the callers differ
+only because a per-call marker brings the callee's order-dependent content to them, where the shared marker
+did not; and what makes those two roots depend on the order in the first place.
