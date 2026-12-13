@@ -1296,6 +1296,13 @@ public class ShadowModificationPass {
                         .filter(l -> carriesWholeObjectModification(l)
                                      && l.from().fullyQualifiedName().equals(primaryFqn))
                         .forEach(l -> targets.addAll(project(mi, vd, l.to())));
+                // #233: the argument is a call result ('touchIt(es.get(0))'): its primary is the call's temporary,
+                // which the statement's links do not tie to the call's receiver. The result's own links do
+                // ('get ∈ this.§es'): take the argument as a receiver chain, as for a call without argument links
+                if (!NO_CALL_RESULT_ARGUMENT && !pi.isVarArgs() && pi.index() < argumentExpressions.size()
+                    && unwrap(argumentExpressions.get(pi.index())) instanceof MethodCall) {
+                    targets.addAll(projectReceiverChain(mi, vd, argumentExpressions.get(pi.index()), null));
+                }
             } else {
                 links.stream().forEach(link -> targets.addAll(project(mi, vd, Util.firstRealVariable(link.to()))));
             }
@@ -1503,6 +1510,18 @@ public class ShadowModificationPass {
                         // entry's map reached through the entry's ∩)
                         projectReceiverChain(mi, vd, container, null).forEach(node ->
                                 out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
+                        /*
+                         #233: the container's elements may come from another variable's ('it = es.iterator()':
+                         'it.§es ⊆ 0:es.§es'), so the result is one of that variable's elements too: 'it.next().touch()'
+                         modifies es's hidden content, as the ∈ path of project does for 'for (E e : es)'. The owners
+                         by #138's element-owner links, transitively. Gate NOELEMENTOWNERREACH.
+                         */
+                        if (!NO_ELEMENT_OWNER_REACH && container instanceof VariableExpression cve) {
+                            for (Variable owner : elementOwnersTransitively(vd, cve.variable())) {
+                                project(mi, vd, owner).forEach(node ->
+                                        out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
+                            }
+                        }
                         /*
                          #139: the container's hidden content may overlap another's ('e.§$s ∩ 0:c.succ.§$$s[-2]', e
                          gathered from c's lists, #134): modifying an element of e modifies that owner too, deep-only.
@@ -2055,6 +2074,25 @@ public class ShadowModificationPass {
      their type checks. Gate NOELEMENTSOURCES.
      */
     private static final boolean NO_ELEMENT_SOURCES = Gate.isSet("NOELEMENTSOURCES");
+    // #233, the two halves: a call result as an argument, and an element of a view of another container
+    private static final boolean NO_CALL_RESULT_ARGUMENT = Gate.isSet("NOCALLRESULTARGUMENT");
+    private static final boolean NO_ELEMENT_OWNER_REACH = Gate.isSet("NOELEMENTOWNERREACH");
+
+    /** The variables v's elements come from (elementOwners), transitively, at most 16, as elementSources walks them. */
+    private static List<Variable> elementOwnersTransitively(VariableData vd, Variable v) {
+        List<Variable> out = new ArrayList<>();
+        List<Variable> todo = new ArrayList<>(List.of(v));
+        Set<Variable> seen = new HashSet<>(todo);
+        while (!todo.isEmpty() && seen.size() <= 16) {
+            for (Variable owner : elementOwners(vd, todo.removeFirst())) {
+                if (seen.add(owner)) {
+                    todo.add(owner);
+                    out.add(owner);
+                }
+            }
+        }
+        return out;
+    }
 
     private static List<Variable> elementOwners(VariableData vd, Variable v) {
         List<Variable> out = new ArrayList<>();
