@@ -2943,3 +2943,196 @@ ceiling it was made for. One return variable for each `return` may not be needed
 b66474629) prints every recipient of several values with what was decided for it, and the return variable's
 groups that hold several values that are no local and no intermediate (an upper bound: a parameter stored in a
 field and returned counts as two).
+
+The count (`ALTCENSUS=1`, default engine, usual order, one thread, b66474629; distinct lines, a line is a
+recipient with its sources at one statement, or a method with the values in its return variable's group):
+
+| | langchain4j | Guava |
+|---|---|---|
+| methods / statements | 4,295 / 12,518 | 30,962 / 100,119 |
+| cases | 874 | 5,406 |
+| alternatives already (plain edges) | 111 | 2,124 |
+| group kept: a field | 661 (599 of a call result, 23 of the return variable, 39 other) | 1,888 (1,156 / 397 / 335) |
+| group kept: all sources created by a callee | 57 | 485 |
+| group kept: the return variable's group holds several values | 30, in 16 methods | 410, in 395 methods |
+| group kept: an alternative shared by two recipients | 2 | 273 |
+| group kept: primitive or string | 13 | 226 |
+
+So the field is the largest exception on both, and on langchain4j three quarters of everything. The return
+variable's row is in 16 and 395 methods (an upper bound, see above; two markers of one position in two files
+print alike and count as two). Both Guava runs of today on the default engine report no abandoned method,
+where the run of 12-12 had two (`validateNetwork`, `ImmutableNetwork.connectionsOf`); not looked at.
+
+The two Guava roots, traced (`GROUPTRACE`, default engine, both orders on one machine, c715b7520 and a0fd587d1;
+by order 389 statements in 130 methods, the 12-12 pair had 391 in 132). Both are the field exception of the
+list above: a field of a call result that takes several sources and keeps a group.
+
+* `ImmutableBiMap.copyOf`, statement 1.0.3. In both orders one group ends with `oc:49-40` (an
+  `ImmutableMapEntry<?,?>[]`), `oc:392-16` (a `RegularImmutableList<E>`), `entryArray`, and the return value's
+  `entries`, `keyTable` and `valueTable`: three arrays and a list, one object. In the usual order
+  `return copyOf.entries` is first in the list's group (`$__sv_oc:392-16 : RegularImmutableList<E>`) and that
+  group merges into the array's; in the links order it joins the array's group at once. The faces made while
+  the representative was a list are a list's (`§es`), those made under the array an array's (`§$s`,
+  `§t‹Iterable›s`), and a merge keeps what was made. `GROUPTYPEMIN` holds: the final type is the same. What
+  differs is the type the group had on the way.
+* `CartesianList.create`, statement 1.0.0, `copy = ImmutableList.copyOf(list)`. The group `$__sv_element`
+  (the singleton list's field, respelled onto every `ImmutableList` the summary returns) holds
+  `copy.element, EMPTY.element, oc:103-12.element` in the usual order and
+  `copy.element, oc:392-16.element, oc:368-16.element, oc:103-12.element` in the links order: which of the
+  result's alternatives lend their spelling of the field follows the order. At statement 2 the builder's
+  `contents[0]` then joins that group in one order and makes `$__sv_array[0]` in the other.
+
+So the remaining order dependence on Guava that was looked at, the wrong groups under one slot one group, and
+the census agree on where to work: the field of a recipient of several values.
+
+`NOALTFRESH` and `ALTCHAIN`, measured (12-13, maddi-mod 6e8f624ca, one laser, one thread; the census counts are
+of the usual order, the links order gives the same):
+
+| langchain4j | default | `NOALTFRESH` | `NOALTFRESH ALTCHAIN` |
+|---|---|---|---|
+| alternatives | 111 | 170 | 178 |
+| group kept: a field | 661 | 660 | 298 |
+| group kept: all created | 57 | 4 | 4 |
+| group kept: return variable | 30 | 5 | 4 |
+| group kept: shared alternative | 2 | 2 | 0 |
+| group kept: primitive or string | 13 | 13 | 15 |
+| statements that differ by order | 0 | 0 | 0 |
+| verdict lines by order | 0 | 0 | 0 |
+| verdict lines against the default | | 12 | 12 (the same; none between the two arms) |
+| abandoned, undecided | 0, 0 | 0, 0 | 0, 0 |
+| time, usual / links | 6m 39s / 8m 7s | 6m 42s / 8m 8s | 8m 21s / 7m 49s |
+
+Suites with both gates: link 639 tests, 2 failed (`TestAlternativeSources`, the #89 test that asserts the
+exception; `TestRecursiveResult`, "#127: the result of a recursive call links as the direct result does");
+analyzer BUILD SUCCESSFUL.
+
+So without the exception for created objects the return variable's row is all but gone (30 to 5), nothing is
+abandoned and nothing depends on the order, on this corpus; `ALTCHAIN` takes a bit more than half of the
+fields. The cost: all 12 verdict lines go to modified, and they are one family, `JsonSchemaElementJsonUtils.toMap`
+with its lambdas, `arraySchemaToMap`, `ToolSpecification.toJson`, `Builder.build` and the fields
+`ToolSpecification.parameters` and `JsonAnyOfSchema.anyOf`. `toMap(element)` reads a schema and fills a new map;
+its parameter modified looks wrong, and it is what the exception's comment says of plain edges: the result's
+fields go from `≺ oc` to `≈ oc`, both ways. Not traced yet. Guava and fernflower, where the exception was made
+for the ceiling, are not measured.
+
+The 12 verdict lines, traced on a reduction (12-13; `toMap(element)` dispatching to `objToMap`, `arrToMap`,
+`anyToMap`, `typed`, each returning a map it creates, and `arrToMap` doing `map.put("items", toMap(arr.items()))`;
+with `NOALTFRESH` the parameters of `toMap` and `arrToMap` and four fields turn modified, as on langchain4j).
+
+The cause is the recursion, not the alternatives as such. `toMap`'s summary names the creation sites of all five
+maps, `oc:54-35` (the `new LinkedHashMap` of `arrToMap`) among them, and says the result's values may hold each of
+them (`toMap.§<$$>s[-2] ∋ oc:54-35`: a map of maps). Inside `arrToMap` that same marker is the local `map`. So
+at the `put`, the call result is one of five maps of which one is spelled as the receiver, and its values hold
+the receiver:
+
+    map ∈ rv.§<$$>s[-2],  rv.§<$$>s[-2] ← oc:34-35.§<$$>s[-2]   gives   map ∈ oc:34-35.§<$$>s[-2]
+    map.§<$$>s ≺ oc:34-35,  map ≈ oc:34-35
+
+and the `put`'s modification of `map` reaches the other maps and from them the parameter. With the exception on,
+the five are one group, the same conflation says "the map holds itself", and nothing follows from it.
+
+Checked and ruled out: the fields are not grouped (`GROUPTRACE` shows no group but `map, oc:54-35`).
+
+`CALLSITEOC` is the answer to exactly this conflation. Alone it gives the clean summary (`arrToMap ← oc:54-35`,
+the callee's markers as `oc:$__c8|21-29`; it also clears `A.items`, modified in the default). With
+`NOALTFRESH CALLSITEOC` together the call result is one of `oc:$__c8|27-39 .. oc:$__c8|60-35`, none of them the
+local `map`, the receiver keeps `map ← oc:54-35` only, and every verdict of the reduction is as in the default
+(parameters unmodified, no field modified). So on the reduction the exception for created objects can go once
+the creation markers are per call.
+
+Correction (same day): an earlier version of this paragraph said the two gates together changed nothing, and
+that dropping `a.f ≺ a → r` in the composition changed nothing. Both came from runs in which the two gates were
+passed as one word and only `NOALTFRESH` was set. The first is wrong, as above; the second was never tested.
+
+Next: the three arms on langchain4j and Guava with `CALLSITEOC` in each, to see whether the 12 lines go and what
+the ceiling says.
+
+With `CALLSITEOC` in every arm, langchain4j (12-13, maddi-mod 9b3df17ff, one laser, one thread):
+
+| | default | `CALLSITEOC` | `+ NOALTFRESH` | `+ NOALTFRESH ALTCHAIN` |
+|---|---|---|---|---|
+| alternatives | 111 | 126 | 236 | 250 |
+| group kept: a field | 661 | 683 | 683 | 318 |
+| group kept: all created | 57 | 95 | 0 | 0 |
+| group kept: return variable | 30 | 36 | 5 | 4 |
+| group kept: shared alternative | 2 | 2 | 2 | 0 |
+| group kept: primitive or string | 13 | 13 | 13 | 15 |
+| verdict lines against the arm to its left | | 34 | 0 | 0 (against `CALLSITEOC`) |
+| statements, verdict lines by order | | not run | 0, 0 | 0, 0 |
+| abandoned, undecided | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| time, usual order | 7m 16s | 7m 48s | 8m 43s | 8m 13s |
+
+The 12 lines are gone: with per-call markers, taking the exception for created objects away moves no verdict,
+and neither does `ALTCHAIN` on top (352 statements in 109 methods differ between `CALLSITEOC` and
+`CALLSITEOC NOALTFRESH`; no verdict). The 34 lines `CALLSITEOC` itself moves all go to unmodified or
+non-modifying (19 parameters, 12 methods, 3 fields); they are the 34 listed before, still not checked one by
+one.
+
+Guava without `CALLSITEOC`, usual order only (maddi-mod e53d051c1; the run of three arms in both orders was
+stopped after two arms, the others measured a configuration the trace above had ruled out):
+
+| | default | `NOALTFRESH` |
+|---|---|---|
+| alternatives | 2,124 | 2,668 |
+| group kept: a field | 1,855 | 1,889 |
+| group kept: all created | 485 | 64 |
+| group kept: return variable | 410 | 191 |
+| group kept: shared alternative | 273 | 284 |
+| abandoned, undecided | 0, 0 | 0, 0 |
+| time | 54m 50s | 53m 18s |
+
+19 verdict lines differ, both ways, not looked at; 3,379 statements in 954 methods. No method over the
+ceiling without the exception on Guava in this order; fernflower (`StructClass.create`, the case the exception
+was made for) is not measured.
+
+Also: `TestRecursiveResult` (#127) fails with `ALTCHAIN` alone and passes with `NOALTFRESH`, with or without
+`CALLSITEOC`.
+
+Guava with `CALLSITEOC` in both arms, usual order, one thread (maddi-mod cbe9c34e0, laser3, 2026-12-13):
+
+| | `CALLSITEOC` | `CALLSITEOC NOALTFRESH` |
+|---|---|---|
+| alternatives | 2,605 | 3,362 |
+| group kept: a field | 2,336 | 2,329 |
+| group kept: all created | 776 | 11 |
+| group kept: return variable | 416 | 183 |
+| group kept: shared alternative | 303 | 314 |
+| group kept: primitive or string | 241 | 241 |
+| abandoned, undecided | 0, 0 | 0, 0 |
+| time | 57m 8s | 57m 14s |
+
+14 verdict lines differ, none of them a modification verdict: 13 methods and one type (`SortedIterable`) go
+from `@Dependent` to `@Independent` (`hc=true` for the methods). The methods are the filtered views:
+`Sets.FilteredNavigableSet.descendingSet/headSet/subSet/tailSet`, `Maps.FilteredKeyMap.createEntrySet/
+createKeySet`, `Maps.ViewCachingAbstractMap.createEntrySet`, `Multisets.FilteredMultiset.createElementSet/
+createEntrySet`, `AbstractMultiset.createEntrySet`, `FilteredEntrySetMultimap.createEntries`,
+`FilteredKeyMultimap.createKeySet`, `FilteredKeyMultimap.Entries.delegate`. Read from the source, not traced:
+`descendingSet()` is `Sets.filter(unfiltered().descendingSet(), predicate)`, a view over the receiver's own set,
+so `@Dependent` is the right answer and the move is a loss. Without the exception the result of `filter` (one of
+two created objects) no longer carries the structural link to `this.unfiltered`. So on Guava the exception for
+created objects still protects something that per-call markers do not replace: 12 lines on langchain4j were
+false positives it prevented, 14 here are dependences it keeps. The other order was not run for this arm.
+
+**Correction, same day: the 13 lines are not dependences the exception keeps.** Looked at on Guava's main source
+set alone (the maddi CLI with the input configuration cut to the source set `guava/9`; 3 minutes an arm, 5.5 GB,
+the same 13 methods differ, so this is the short loop for the question), in the written results:
+
+- `Sets.FilteredNavigableSet.descendingSet()` has no stored summary (`methodLinks`) in either arm. With the
+  exception its independence is not written at all, and the verdict dump prints the default for a missing value,
+  `@Dependent`. Without the exception it is written, as independent up to hidden content. So one arm leaves the
+  13 methods undecided and the other decides them; neither derives a dependence.
+- `Sets.filter(NavigableSet, Predicate)`, which they all return, has no stored summary either, in both arms, and
+  is `@Independent` with an `@Independent` parameter `unfiltered` in both arms. That is wrong in both: the result
+  is a view that holds `unfiltered`. The corpus trace does show links at its return statement
+  (`return filter.unfiltered` to `0:unfiltered`), so they are lost between the statement and the stored summary.
+- Two hand reductions of the shape (own classes; then the view class implementing `NavigableSet` and returned as
+  that interface, `checkNotNull` as a source method) keep the summary and are `@Dependent` in both arms, with
+  cleaner links without the exception. The class isolate of `Sets` does not compile for Guava (the printed
+  verbatim files lose imports and wildcards, the stubs name private nested types).
+
+So the open question on Guava is why `Sets.filter` exports no summary, not the exception. Until that is known the
+14 lines say nothing for or against removing it. The same 13 methods (plus one field or type line that varies)
+differ in every Guava comparison run so far: one thread with and without `CALLSITEOC`, default threads, and the
+main source set alone.
+
+Next: on the main source set, find where `Sets.filter`'s return links are dropped. Fernflower's ceiling after.

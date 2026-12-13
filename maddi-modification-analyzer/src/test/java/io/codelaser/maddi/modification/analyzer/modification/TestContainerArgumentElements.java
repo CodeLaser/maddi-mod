@@ -90,9 +90,9 @@ public class TestContainerArgumentElements extends CommonTest {
                                         ? "U" : "M").append(' ');
         // slotOnly: writing a slot modifies no element. viaFill: neither does a callee that only writes a slot
         // ('fillNull(cs) { cs[0] = null; }'; Bart, 2026-12-13). The reachability pass has it (Content of the array
-        // parameter, gate NOARRAYCONTENTONLY); the engine's containedElements still counts any modification of the
-        // array by a method with a body: M in default mode until it follows; the same for intoParam
-        String viaFill = modificationViaReachability ? "U" : "M";
+        // parameter) and so has the engine (WriteLinksAndModification.modifiesArrayContent): U in both modes, and
+        // the same for intoParam. One gate for both, NOARRAYCONTENTONLY: M, as before
+        String viaFill = System.getenv("NOARRAYCONTENTONLY") == null ? "U" : "M";
         assertEquals("setAll=M viaNewArray=M viaLocal=M viaSlot=M setAllList=M viaList=M "
                      + "readAll=U viaLocalRead=U clearAll=M viaListCleared=U slotOnly=U viaFill=" + viaFill + " intoParam=" + viaFill + " ",
                 sb.toString(),

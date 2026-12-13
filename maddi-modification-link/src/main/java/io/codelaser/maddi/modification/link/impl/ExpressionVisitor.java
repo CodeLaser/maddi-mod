@@ -1423,7 +1423,26 @@ public record ExpressionVisitor(Runtime runtime,
                         && !innerReceiver.contains(v)).collect(Collectors.toUnmodifiableSet()))
                 .add(new WriteMethodCall(mc, object.links()))
                 .addVariablesRepresentingConstant(params)
-                .addVariablesRepresentingConstant(object);
+                .addVariablesRepresentingConstant(object)
+                .addCasts(receiverCasts(object, params));
+    }
+
+    /*
+     The casts in the receiver and in the arguments of a call are the statement's: '((List<Integer>) o).add(1)' casts
+     o, as 'if (o instanceof List l)' does, and 'add((List) o)' too. The call's result was built anew and dropped
+     them, so DOWNCAST_PARAMETER was null for the receiver form, and @Modified(downcastTo) never printed for it
+     (analyzer TestDowncastTo). Gate NOCALLCASTS.
+     */
+    private static final boolean NO_CALL_CASTS = Gate.isSet("NOCALLCASTS");
+
+    private static Map<Variable, Set<TypeInfo>> receiverCasts(Result object, List<Result> params) {
+        if (NO_CALL_CASTS) return Map.of();
+        Map<Variable, Set<TypeInfo>> map = new HashMap<>();
+        object.casts().forEach((v, set) -> map.computeIfAbsent(v, _ -> new HashSet<>()).addAll(set));
+        for (Result p : params) {
+            p.casts().forEach((v, set) -> map.computeIfAbsent(v, _ -> new HashSet<>()).addAll(set));
+        }
+        return map;
     }
 
     /*

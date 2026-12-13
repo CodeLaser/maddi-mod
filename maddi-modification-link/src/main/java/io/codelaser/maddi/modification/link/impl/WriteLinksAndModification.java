@@ -40,6 +40,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.prepwork.Util;
+import io.codelaser.maddi.modification.prepwork.VariableCauses;
 import io.codelaser.maddi.modification.prepwork.variable.*;
 import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 
@@ -409,6 +410,80 @@ class WriteLinksAndModification {
         return !cause.parameters().isEmpty() && cause.parameters().getLast().isVarArgs();
     }
 
+    /*
+     #234, ruling (b) (Bart, 2026-12-13): assigning to a slot modifies the array, not the object that was in it. So a
+     callee with a body modifies what the caller put into the array only when it modifies an object in a slot:
+     'cs[0].set()', 'cs[0].n = 3', 'for (Conn c : cs) c.set()', 't = cs[0]; t.set()', or by handing the array on to a
+     callee that does. 'fillNull(cs) { cs[0] = null; }' and a swap of two slots do not. Read off the callee's
+     statements: a modified variable that is a slot of an array ('cs[0]'), an element of one ('c ∈ cs.§$s',
+     't ∈ cs'), or assigned from a slot. Which array of the callee is not asked: any array content modified counts
+     (conservative). A callee without statement data yet (a cycle) counts too. A method without a body is as before:
+     only a variable-arity one. Gate NOARRAYCONTENTONLY (presence; the reachability pass reads the same one): any
+     modification of the array by a method with a body, as before.
+     */
+    // NOARRAYCONTENTONLYLINK: this half only, to measure it apart from the pass's
+    private static final boolean ARRAY_CONTENT_ONLY = !Gate.isSet("NOARRAYCONTENTONLY")
+                                                      && !Gate.isSet("NOARRAYCONTENTONLYLINK");
+    private final Map<MethodInfo, Boolean> arrayContentModifiers = new HashMap<>();
+
+    private boolean modifiesArrayContent(MethodInfo cause, Set<MethodInfo> visited) {
+        if (cause == methodInfo || !visited.add(cause)) return false;
+        if (cause.methodBody() == null || cause.methodBody().isEmpty()) return analysedCallee(cause);
+        Boolean known = arrayContentModifiers.get(cause);
+        if (known != null) return known;
+        boolean[] seen = new boolean[2]; // statement data seen; array content modified
+        cause.methodBody().visit(e -> {
+            if (seen[1]) return false;
+            if (e instanceof Statement st) {
+                VariableData vd = io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl.of(st);
+                if (vd != null) {
+                    seen[0] = true;
+                    seen[1] = vd.variableInfoStream().anyMatch(vi -> {
+                        Value.Bool unmodified = vi.analysis().getOrNull(UNMODIFIED_VARIABLE, ValueImpl.BoolImpl.class);
+                        return unmodified != null && unmodified.isFalse() && inArray(vi);
+                    });
+                }
+            }
+            return true;
+        });
+        boolean result = !seen[0] || seen[1];
+        if (!result) {
+            // the callees it hands an array on to: the causes of its own modifications
+            Set<MethodInfo> deeper = new LinkedHashSet<>();
+            cause.analysis().getOrDefault(Util.MODIFICATION_CAUSES, ValueImpl.SetOfMethodInfoImpl.EMPTY)
+                    .methodInfoSet().forEach(deeper::add);
+            cause.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY).map().values()
+                    .forEach(deeper::addAll);
+            for (MethodInfo d : deeper) {
+                if (modifiesArrayContent(d, visited)) {
+                    result = true;
+                    break;
+                }
+            }
+        }
+        arrayContentModifiers.put(cause, result);
+        return result;
+    }
+
+    // a slot of an array, an element of one, or a variable assigned from a slot
+    private static boolean inArray(VariableInfo vi) {
+        Variable v = vi.variable();
+        if (v instanceof DependentVariable) return true;
+        Links links = vi.linkedVariables();
+        if (links == null) return false;
+        for (Link l : links) {
+            if (!l.from().equals(v)) continue;
+            Variable to = l.to();
+            if (l.linkNature() == IS_ELEMENT_OF) {
+                Variable container = Util.virtual(to) && to instanceof FieldReference fr ? fr.scopeVariable() : to;
+                if (container != null && container.parameterizedType().arrays() > 0) return true;
+            } else if (l.linkNature().isIdenticalToOrAssignedFromTo() && to instanceof DependentVariable) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Map<Variable, Set<MethodInfo>> containedElements(Map<Variable, Set<MethodInfo>> modified,
                                                              Set<Variable> deepOnly) {
         Map<Variable, Set<MethodInfo>> result = new HashMap<>();
@@ -419,7 +494,8 @@ class WriteLinksAndModification {
             // an array's elements are its accessible content: their modification is the array's, structurally. Only
             // through a call of a method with a body: a slot written here ('a[0] = c', its cause this method) modifies
             // no element, and the library's array methods write slots (Arrays.sort, fill, System.arraycopy)
-            boolean array = key.parameterizedType().arrays() > 0 && cause.stream().anyMatch(this::analysedCallee);
+            boolean array = key.parameterizedType().arrays() > 0 && cause.stream().anyMatch(ARRAY_CONTENT_ONLY
+                    ? c -> modifiesArrayContent(c, new HashSet<>()) : this::analysedCallee);
             if (!array && !deepOnly.contains(key)) continue;
             Set<Variable> vertices = new LinkedHashSet<>();
             for (Variable v : followGraph.graph().allShared(key)) {
@@ -918,6 +994,28 @@ class WriteLinksAndModification {
     }
 
     /*
+     Bart's ruling (a), 2026-12-13: a modification made through a downcast counts for a field only as far as its
+     declared type sees it. A field declared java.lang.Object sees nothing: Object has no state to modify, so
+     whatever modifies the object it holds does so after a downcast ('getDoneValue(Object obj) { ((Failure) obj)
+     .newExecutionException(); }', called with 'localValue = valueField'). The field reference is unmodified at every
+     statement, whether the modification arrives directly ('done(this.valueField)') or through a link
+     ('local ← this.valueField'). The local, the parameter and the owner keep their own verdicts. Guava:
+     AbstractFutureState.valueField, read modified in blockingGet(), was the seed that made Function.apply's
+     parameter modified. Gate NOOBJECTFIELDCUT (presence): as before.
+     */
+    private static final boolean OBJECT_FIELD_CUT = !Gate.isSet("NOOBJECTFIELDCUT");
+
+    private static boolean objectField(Variable variable) {
+        // the object's own field ('this.valueField'), which is what the field's verdict is read from. A field of
+        // another variable ('r.object', r a parameter) stays in the summary's modified set: that is how the
+        // parameter's @Modified(downcast) is recorded (TestCast)
+        if (!OBJECT_FIELD_CUT || !(variable instanceof FieldReference fr) || Util.virtual(fr)
+            || !fr.scopeIsThis()) return false;
+        ParameterizedType pt = fr.fieldInfo().type();
+        return pt != null && pt.arrays() == 0 && pt.isJavaLangObject();
+    }
+
+    /*
     The statement-local part of a non-return variable's processing: the modification verdict, the
     UNMODIFIED write, and the ⊇→~ flip collection. Runs on both the freshly assembled builder (slow path)
     and a reused one (fast path, remedy A) — every step here is idempotent on already-filtered links.
@@ -953,6 +1051,7 @@ class WriteLinksAndModification {
         }
         boolean unmodified =
                 variable.isIgnoreModifications()
+                || objectField(variable)
                 ||
                 !previouslyModified.contains(variable) && !modifiedInEval;
         // #25: the structural twin, the same decision over the structural view of the evaluation and without the
@@ -1660,6 +1759,58 @@ class WriteLinksAndModification {
      * the over-approximation stays. ⛔ {@code instance.setKind(command.getKind())}, an enum: {@code command ≈ instance},
      * and the setter's modification of {@code instance} made {@code command} modified.
      */
+    private static final boolean DEEP_IMMUTABLE_SHARES = !Gate.isSet("NODEEPIMMUTABLESHARES");
+
+    /*
+     #189, the call-result form ('getDirect().after = new Slice(value)'). 'value ≈ this.direct' has no field-level
+     link between the two to explain it: the links run to the call result's spelling of the field
+     ('getDirect().after.text ← value.text'), and sharesOnlyImmutable says nothing is known. But everything known
+     of 'value' at this statement is then a link of one of its real fields that carries a value (a primitive, a
+     concrete immutable type), next to the '≈' those links gave and the '≻' to the copies: whatever it shares with
+     anything, it shares such values only, and no modification reaches it through them. Any other link of the
+     variable (an assignment of the whole, an element, a virtual field) and nothing is concluded.
+     Gate NOVALUEONLYLINKS (presence): as before.
+     */
+    private static final boolean VALUE_ONLY_LINKS = !Gate.isSet("NOVALUEONLYLINKS");
+
+    private boolean linksOnlyThroughValues(Links.Builder builder) {
+        if (!VALUE_ONLY_LINKS) return false;
+        Variable primary = builder.primary();
+        boolean any = false;
+        for (Link l : builder) {
+            if (l.from().equals(primary)) {
+                if (l.linkNature() == SHARES_FIELDS) continue;
+                if (l.linkNature() == CONTAINS_AS_FIELD && carriesValue(l.to().parameterizedType())) continue;
+                return false;
+            }
+            if (!(l.from() instanceof FieldReference from) || !realFieldsDownFrom(primary, from)) return false;
+            if (!l.linkNature().isIdenticalToOrAssignedFromTo() && l.linkNature() != CONTAINS_AS_FIELD) return false;
+            if (!carriesValue(from.parameterizedType()) || !carriesValue(l.to().parameterizedType())) return false;
+            any = true;
+        }
+        return any;
+    }
+
+    // a primitive, or a concrete type that is fully immutable: the declared type says what the object is
+    private static boolean carriesValue(ParameterizedType pt) {
+        if (pt == null) return false;
+        if (pt.isPrimitiveExcludingVoid()) return LinkComputerImpl.PRIMITIVE_SHARES;
+        TypeInfo best = pt.bestTypeInfo();
+        if (pt.typeParameter() != null || pt.arrays() > 0 || best == null || best.isAbstract()) return false;
+        return ValueImpl.ImmutableImpl.IMMUTABLE.equals(new AnalysisHelper().typeImmutable(pt));
+    }
+
+    // 'v' is 'top.f', 'top.f.g', ..: real fields only, no virtual field and no element on the way
+    private static boolean realFieldsDownFrom(Variable top, FieldReference v) {
+        Variable w = v;
+        while (w instanceof FieldReference fr && !Util.virtual(fr.fieldInfo())) {
+            Variable scope = fr.scopeVariable();
+            if (top.equals(scope)) return true;
+            w = scope;
+        }
+        return false;
+    }
+
     private boolean sharesOnlyImmutable(Links.Builder builder, Variable other) {
         Variable primary = builder.primary();
         boolean any = false;
@@ -1672,7 +1823,13 @@ class WriteLinksAndModification {
             if (LinkComputerImpl.PRIMITIVE_SHARES
                 ? !Util.scopeVariables(from).contains(primary) || !Util.scopeVariables(to).contains(other)
                 : !primary.equals(from.fieldReferenceBase()) || !other.equals(to.fieldReferenceBase())) continue;
-            if (!primary.equals(from.scopeVariable()) || !other.equals(to.scopeVariable())) return false;
+            // #189 (default; NODEEPIMMUTABLESHARES): a link below a field of a field ('p.after.text ← value.text', from
+            // 'p.after = new Slice(value)') is judged as a direct one is, when every step down from the two
+            // variables is a real field: what is shared is the value at the end, and its type decides. Through a
+            // virtual field or an element the sharing is still not this method's to judge.
+            if (DEEP_IMMUTABLE_SHARES
+                ? !realFieldsDownFrom(primary, from) || !realFieldsDownFrom(other, to)
+                : !primary.equals(from.scopeVariable()) || !other.equals(to.scopeVariable())) return false;
             if (Util.isVirtualModificationField(from.fieldInfo()) || Util.isVirtualModificationField(to.fieldInfo())) {
                 return false;
             }
@@ -1880,6 +2037,38 @@ class WriteLinksAndModification {
      ('c.§$ ≻ d.§$', 'c ≻ d.§$'), whose object is not modified itself (contentObjectModified), and at least one does;
      a link to a real field of other, a deeper face or a §m says something else is shared. A link to other itself (the derived 'c ≈ d') says nothing about what, and is skipped.
      */
+    /*
+     x ≈ y, x of a type that is immutable at least up to its hidden content (Charset and Path, abstract; also Object
+     and an interface without state such as Serializable: 'oos.writeObject(o)'), and nothing links x to
+     y but that '≈': all x has is its hidden content stored somewhere ('charset.§$ → oc.§$', next to 'out.§$ → oc.§$':
+     'new OutputStreamWriter(out, charset)' keeps both). The '≈' says a third object holds the two; y is not in x's
+     hidden content, which '∋', '≥', an assignment into 'x.§$' or a link to something under y would say (none of
+     which this rule accepts). So what modifies y does not reach x; what modifies the holder still reaches x through
+     x's own links, as before. ⛔ the constructor's modification of 'out' (#218), and before it any use of
+     the writer ('w.write(..)', 'out.§m ≡ w.§m'), made the Charset parameter modified (TestShadowCloneBench:
+     isEqual's two Charsets, TextFileWriter.write). Gate NOIMMUTABLESTOREDCUT (presence): as before.
+     */
+    private static final boolean IMMUTABLE_STORED_CUT = !Gate.isSet("NOIMMUTABLESTOREDCUT");
+
+    private boolean immutableStoredNextTo(Links.Builder builder, Variable other) {
+        if (!IMMUTABLE_STORED_CUT) return false;
+        Variable primary = builder.primary();
+        ParameterizedType pt = primary.parameterizedType();
+        if (pt == null || pt.typeParameter() != null || pt.arrays() > 0
+            || !new AnalysisHelper().typeImmutable(pt).isAtLeastImmutableHC()) return false;
+        boolean any = false;
+        for (Link l : builder) {
+            if (l.linkNature() == SHARES_FIELDS) continue;
+            // anything else that reaches y, or a link of x itself or of a real field of x: not this rule's
+            if (l.to().equals(other) || Util.scopeVariables(l.to()).contains(other)) return false;
+            if (!(l.from() instanceof FieldReference from) || !primary.equals(from.scopeVariable())
+                || !Util.virtual(from) || Util.isVirtualModification(from)) return false;
+            if (!l.linkNature().isIdenticalToOrAssignedFromTo()) return false;
+            any = true;
+        }
+        return any;
+    }
+
     private boolean sharesOnlyHiddenContentOf(Links.Builder builder, Variable other) {
         if (!hiddenContentOfTypeParameters(other)) return false;
         boolean any = false;
@@ -2128,9 +2317,14 @@ class WriteLinksAndModification {
                     modifiedVariablesAndTheirCause.putIfAbsent(builder.primary(), shared);
                     return false;
                 }
-                if (ln == SHARES_FIELDS && sharesOnlyImmutable(builder, link.to())) {
+                if (ln == SHARES_FIELDS && (sharesOnlyImmutable(builder, link.to()) || linksOnlyThroughValues(builder))) {
                     // x ≈ y, and every field-level link behind it carries an immutable value: nothing the two share
                     // can change, so y's modification does not reach x (analyzer TestSetterArgumentNotModified)
+                    continue;
+                }
+                if (ln == SHARES_FIELDS && immutableStoredNextTo(builder, toReal)) {
+                    // x ≈ y only because a third object holds both, x of an immutable type: y's modification is
+                    // not x's ('new OutputStreamWriter(out, charset)')
                     continue;
                 }
                 if (ln == SHARES_FIELDS && !NO_HOLDER_IS_NOT_ELEMENT && structurallyModifiedNow.containsKey(toReal)
