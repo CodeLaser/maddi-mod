@@ -3088,5 +3088,30 @@ was made for) is not measured.
 Also: `TestRecursiveResult` (#127) fails with `ALTCHAIN` alone and passes with `NOALTFRESH`, with or without
 `CALLSITEOC`.
 
-Next: Guava with `CALLSITEOC` and `CALLSITEOC NOALTFRESH`, usual order; the other order only for an arm worth
-adopting. Then fernflower for the ceiling.
+Guava with `CALLSITEOC` in both arms, usual order, one thread (maddi-mod cbe9c34e0, laser3, 2026-12-13):
+
+| | `CALLSITEOC` | `CALLSITEOC NOALTFRESH` |
+|---|---|---|
+| alternatives | 2,605 | 3,362 |
+| group kept: a field | 2,336 | 2,329 |
+| group kept: all created | 776 | 11 |
+| group kept: return variable | 416 | 183 |
+| group kept: shared alternative | 303 | 314 |
+| group kept: primitive or string | 241 | 241 |
+| abandoned, undecided | 0, 0 | 0, 0 |
+| time | 57m 8s | 57m 14s |
+
+14 verdict lines differ, none of them a modification verdict: 13 methods and one type (`SortedIterable`) go
+from `@Dependent` to `@Independent` (`hc=true` for the methods). The methods are the filtered views:
+`Sets.FilteredNavigableSet.descendingSet/headSet/subSet/tailSet`, `Maps.FilteredKeyMap.createEntrySet/
+createKeySet`, `Maps.ViewCachingAbstractMap.createEntrySet`, `Multisets.FilteredMultiset.createElementSet/
+createEntrySet`, `AbstractMultiset.createEntrySet`, `FilteredEntrySetMultimap.createEntries`,
+`FilteredKeyMultimap.createKeySet`, `FilteredKeyMultimap.Entries.delegate`. Read from the source, not traced:
+`descendingSet()` is `Sets.filter(unfiltered().descendingSet(), predicate)`, a view over the receiver's own set,
+so `@Dependent` is the right answer and the move is a loss. Without the exception the result of `filter` (one of
+two created objects) no longer carries the structural link to `this.unfiltered`. So on Guava the exception for
+created objects still protects something that per-call markers do not replace: 12 lines on langchain4j were
+false positives it prevented, 14 here are dependences it keeps. The other order was not run for this arm.
+
+Next: reduce `descendingSet` (a result that is one of two created objects, each built around a view of a
+receiver field) and see which link is lost; the exception cannot go before that. Fernflower's ceiling after.
