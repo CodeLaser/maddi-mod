@@ -3162,5 +3162,18 @@ path. The recipe above is the regression check until a reduction exists.
 Found on the way, filed as CodeLaser/maddi-mod#243: `new V(in).list.add("x")` and `one(in).list.add("x")` leave
 `in` unmodified in the engine (through a local it is modified); the reachability pass covers it in the verdicts.
 
-Next: the default verdict A/B of the fix on Guava and langchain4j; then the full Guava comparison with and without
-the exception again, which should now be down to what the exception really decides. Fernflower's ceiling after.
+Verdict comparisons with the fix (laser3, default threads, `FPDUMP_PARAMS`, all arms rc 0, 0 undecided, 0
+abandoned):
+
+- default settings, fix on vs `NORETURNFIELDFACE` (`7d0644360`): langchain4j 10,368 lines, 0 differ; Guava 73,189
+  lines, 1 differs, the type `SortedIterable`'s independence.
+- Guava with `CALLSITEOC`, exception on vs `NOALTFRESH` (`e915101a2`): 1 line differs, again `SortedIterable`.
+  Before the fix this comparison gave 14.
+
+`SortedIterable` is not an effect of either: two pairs of identical default Guava runs at `eeb6c5855` gave it
+`@Independent` three times and `@Dependent` once, and the default arm of an A/B there `@Dependent`. A type's
+independence that differs between identical runs is an open fixpoint item.
+
+So on Guava and langchain4j, with markers, the exception for created objects decides no verdict any more.
+What it was introduced for is fernflower's work ceiling (`StructClass.create`): that is the remaining check
+before proposing its removal.
