@@ -3177,3 +3177,22 @@ independence that differs between identical runs is an open fixpoint item.
 So on Guava and langchain4j, with markers, the exception for created objects decides no verdict any more.
 What it was introduced for is fernflower's work ceiling (`StructClass.create`): that is the remaining check
 before proposing its removal.
+
+Fernflower, `CALLSITEOC`, exception on vs `NOALTFRESH` (laser3, `2fe5d6524`, default threads, both rc 0, 8,016
+lines, 0 undecided, 0 abandoned; the second of two runs, the first gave the same verdict line and times):
+
+| | with the exception | without |
+|---|---|---|
+| time | 8m30 | 10m25 |
+| methods at the work ceiling | 15 | 21 |
+| of which recomputed without alternatives | 5 | 11 |
+| of which shallow fallback | 10 | 10 |
+
+The six more are `IfHelper.collapseElse`, `MergeHelper.matchWhile`, `FlattenStatementsHelper.flattenStatement`,
+`Statement.collapseNodesToStatement`, `SwitchPatternHelper.JavacReferenceFinder.tryToFindNestedSwitch` and
+`SwitchPatternHelper.SwitchOnReferenceCandidate.remapWithPatterns`. None goes to the shallow fallback: each is
+computed again without alternatives, which is what the exception gave them in the first place.
+
+One verdict line: `SwitchStatement.mapEdgeIndicesToEdges(..):2:caseEdges` is `@Dependent` with the exception and
+`@Independent` without. By the code `@Dependent` is right: `caseEdges.add(edges)`, and `edges` holds elements of
+`first.getSuccessorEdges(..)`. Open: whether it is stable, and where the link is lost.
