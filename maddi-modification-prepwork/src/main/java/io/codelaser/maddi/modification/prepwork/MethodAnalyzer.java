@@ -414,7 +414,7 @@ public class MethodAnalyzer {
             LOGGER.error("Caught exception in method {}", methodInfo);
             throw t;
         }
-        registerImplementation(methodInfo);
+        registerImplementation(methodInfo, prepAnalyzer.options.testImplementationsCount());
     }
 
     /**
@@ -423,16 +423,25 @@ public class MethodAnalyzer {
      * which re-points an upstream method's set at the rewired copy ({@code SetOfMethodInfo.add} replaces an equal
      * entry) and changes nothing for a kept type.
      */
-    static void registerImplementation(MethodInfo methodInfo) {
+    static void registerImplementation(MethodInfo methodInfo, boolean testImplementationsCount) {
         if (!methodInfo.isAbstract()) {
+            // PrepAnalyzer.Options.testImplementationsCount false: a test implementation does not enter a main
+            // method's set
+            boolean testImplementation = !testImplementationsCount && inTestSources(methodInfo);
             // a concrete method of the sources collects its overrides too, the bodies a call through it may
             // dispatch to (CodeLaser/maddi-mod#84); only an abstract method or a placeholder takes their union
             // (Util.unionOverImplementations), so a reader that folds checks that first
             methodInfo.overrides().stream()
                     .filter(override -> override.isAbstract() || Util.isThrowOnlyPlaceholder(override)
                                         || !override.typeInfo().compilationUnit().externalLibrary())
+                    .filter(override -> !testImplementation || inTestSources(override))
                     .forEach(override -> addImplementation(override, methodInfo));
         }
+    }
+
+    private static boolean inTestSources(MethodInfo methodInfo) {
+        var sourceSet = methodInfo.typeInfo().compilationUnit().sourceSet();
+        return sourceSet != null && sourceSet.test();
     }
 
     private static void addImplementation(MethodInfo override, MethodInfo implementation) {

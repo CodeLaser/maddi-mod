@@ -194,13 +194,28 @@ public class PrepAnalyzer {
         this(runtime, new Options.Builder().build());
     }
 
+    /**
+     * @param testImplementationsCount test code counts as much as main code (the default, Bart 2026-12-13): an
+     *                                 implementation in a test source set enters the IMPLEMENTATIONS of the main
+     *                                 methods it overrides, so a test class that modifies makes their union modifying.
+     *                                 False: a main method's union is over main implementations only (guava's
+     *                                 FunctionsTest.CountingSupplier made Supplier.get() modifying, and through it
+     *                                 Function.apply's input). Like the closed-world option, a choice of what the
+     *                                 analysed world is.
+     */
     public record Options(boolean doNotRecurseIntoAnonymous, boolean trackObjectCreations, boolean parallel,
-                          boolean faultTolerant) {
+                          boolean faultTolerant, boolean testImplementationsCount) {
         public static class Builder {
             boolean doNotRecurseIntoAnonymous;
             boolean trackObjectCreations;
             boolean parallel;
             boolean faultTolerant;
+            boolean testImplementationsCount = true;
+
+            public Builder setTestImplementationsCount(boolean testImplementationsCount) {
+                this.testImplementationsCount = testImplementationsCount;
+                return this;
+            }
 
             public Builder setDoNotRecurseIntoAnonymous(boolean doNotRecurseIntoAnonymous) {
                 this.doNotRecurseIntoAnonymous = doNotRecurseIntoAnonymous;
@@ -228,7 +243,8 @@ public class PrepAnalyzer {
             }
 
             public Options build() {
-                return new Options(doNotRecurseIntoAnonymous, trackObjectCreations, parallel, faultTolerant);
+                return new Options(doNotRecurseIntoAnonymous, trackObjectCreations, parallel, faultTolerant,
+                        testImplementationsCount);
             }
         }
     }
@@ -509,7 +525,7 @@ public class PrepAnalyzer {
             if (typeInfo.isPrimaryType()) skipped.add(typeInfo);
             // kept, or rewired with its prep data carried: only the side effect on other types is repeated, for
             // every method doMethod would have registered, the anonymous, lambda and local types' included
-            forEachMethod(typeInfo, MethodAnalyzer::registerImplementation);
+            forEachMethod(typeInfo, m -> MethodAnalyzer.registerImplementation(m, options.testImplementationsCount()));
             return;
         }
         boolean collecting = methodAnalyzer.startGetSetAssumptions();
