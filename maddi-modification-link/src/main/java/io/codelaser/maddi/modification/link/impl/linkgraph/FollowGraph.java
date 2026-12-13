@@ -24,6 +24,8 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
 
 public record FollowGraph(Graph graph) {
+
+    private static final boolean RETURN_FIELD_FACE = !Gate.isSet("NORETURNFIELDFACE");
     // sorting is needed to consistently take the same direction for tests
     // queryFrom is the graph vertex we read the closure of; emitFrom is the variable the resulting link is keyed
     // on. They differ for a shared-variable rep: its field-precise member was collapsed out of the graph, so we
@@ -220,8 +222,14 @@ public record FollowGraph(Graph graph) {
                             graph.engine().countExtracted(linkNature + " " + (Util.virtual(from) ? 'v' : 'r')
                                                           + (Util.virtual(to) ? 'v' : 'r'));
                         }
+                        // A whole return value gets no §m companion; a real field of it does, as the write-out
+                        // gives the reconstructed edge of a group ('rv.f ← 0:p' carries 'rv.f.§m ≡ 0:p.§m'). When
+                        // the result is one of several created objects there is no group, the edge comes from here,
+                        // and without the companion the summary lost the modification link to the argument (Guava's
+                        // Sets.filter: its views came out independent of the set they wrap). Gate NORETURNFIELDFACE.
                         if (linkNature.isIdenticalToOrAssignedFromTo()
-                            && !(primaryTo instanceof ReturnVariable) && !(primaryFrom instanceof ReturnVariable)
+                            && (RETURN_FIELD_FACE ? !(to instanceof ReturnVariable) && !(from instanceof ReturnVariable)
+                                : !(primaryTo instanceof ReturnVariable) && !(primaryFrom instanceof ReturnVariable))
                             && !Util.virtual(from)
                             && !Util.virtual(to)
                             // no §m equivalence with an opaque someValue marker ('method.§m ≡ $_v.§m' is noise)
