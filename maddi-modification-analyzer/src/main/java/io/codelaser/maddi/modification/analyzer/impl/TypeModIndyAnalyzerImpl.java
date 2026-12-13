@@ -480,6 +480,16 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
                 for (Link link : links) {
                     FieldReference fr;
                     if ((fr = relevantLinkForModification(link)) != null) {
+                        FieldReference holder = NO_STORED_HOLDER ? null : storedHolder(fr, pi.methodInfo().typeInfo());
+                        if (holder != null) {
+                            Bool unmodifiedHolder = holder.fieldInfo().analysis().getOrNull(UNMODIFIED_FIELD,
+                                    ValueImpl.BoolImpl.class);
+                            if (unmodifiedHolder == null) {
+                                unmodifiedInMethod = null;
+                                break;
+                            }
+                            if (unmodifiedHolder.isTrue()) continue;
+                        }
                         Bool unmodifiedField = fr.fieldInfo().analysis().getOrNull(UNMODIFIED_FIELD,
                                 ValueImpl.BoolImpl.class);
                         if (unmodifiedField == null && !RESPELLED_FIELD_OFF) {
@@ -508,6 +518,27 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
         } else {
             UNDECIDED.debug("MI: Unmodified of parameter {} undecided", pi);
         }
+    }
+
+    /*
+     #241: a parameter stored in a field of another object that our own field holds ('this.box = new Box(a)', the link
+     'a.§m ≡ this.box.lines.§m'). The field the link names is Box.lines, modified by Box's own methods; but its content
+     can only change through our field 'box', and when nothing modifies that field's content, nothing modifies the
+     parameter through it, as a holder in a local is judged at its call (MethodModification's constructor rule, #218).
+     The outermost field of a chain rooted in our own 'this', when it is not the field the link names; null otherwise.
+     Gate NOSTOREDHOLDER: the field the link names only, as before.
+     */
+    private static final boolean NO_STORED_HOLDER = Gate.isSet("NOSTOREDHOLDER");
+
+    private static FieldReference storedHolder(FieldReference fr, TypeInfo owner) {
+        FieldReference outer = fr;
+        while (outer.scopeVariable() instanceof FieldReference scope) outer = scope;
+        if (outer == fr || !(outer.scopeVariable() instanceof This thisVar)) return null;
+        TypeInfo thisType = thisVar.typeInfo();
+        if (thisType == null || !(thisType.equals(owner) || owner.superTypesExcludingJavaLangObject().contains(thisType))) {
+            return null;
+        }
+        return outer;
     }
 
     // gate NORESPELLEDFIELD: a field declared nowhere keeps the parameter undecided (the old rule, A/B)
