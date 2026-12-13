@@ -3113,26 +3113,33 @@ two created objects) no longer carries the structural link to `this.unfiltered`.
 created objects still protects something that per-call markers do not replace: 12 lines on langchain4j were
 false positives it prevented, 14 here are dependences it keeps. The other order was not run for this arm.
 
-**Correction, same day: the 13 lines are not dependences the exception keeps.** Looked at on Guava's main source
-set alone (the maddi CLI with the input configuration cut to the source set `guava/9`; 3 minutes an arm, 5.5 GB,
-the same 13 methods differ, so this is the short loop for the question), in the written results:
+**Checked further, same day; the paragraph above stands, and an intermediate "correction" of it was wrong.** The
+tool: the maddi CLI on Guava's main source set alone (input configuration cut to source set `guava/9`): 3 minutes
+an arm, 5.5 GB, runs on the Mac, and the same 13 methods differ, on laser3 in two runs of each arm. It prints each
+summary in a warning, because the results writer has no encoding for object-creation variables (`oc:…`) and
+skips every summary that holds one (5,526 on this source set: a problem of its own for seeded and incremental
+runs, and the reason the results files seemed to say these methods had no summary).
 
-- `Sets.FilteredNavigableSet.descendingSet()` has no stored summary (`methodLinks`) in either arm. With the
-  exception its independence is not written at all, and the verdict dump prints the default for a missing value,
-  `@Dependent`. Without the exception it is written, as independent up to hidden content. So one arm leaves the
-  13 methods undecided and the other decides them; neither derives a dependence.
-- `Sets.filter(NavigableSet, Predicate)`, which they all return, has no stored summary either, in both arms, and
-  is `@Independent` with an `@Independent` parameter `unfiltered` in both arms. That is wrong in both: the result
-  is a view that holds `unfiltered`. The corpus trace does show links at its return statement
-  (`return filter.unfiltered` to `0:unfiltered`), so they are lost between the statement and the stored summary.
-- Two hand reductions of the shape (own classes; then the view class implementing `NavigableSet` and returned as
-  that interface, `checkNotNull` as a source method) keep the summary and are `@Dependent` in both arms, with
-  cleaner links without the exception. The class isolate of `Sets` does not compile for Guava (the printed
-  verbatim files lose imports and wildcards, the stubs name private nested types).
+The summaries, `CALLSITEOC` in both arms:
 
-So the open question on Guava is why `Sets.filter` exports no summary, not the exception. Until that is known the
-14 lines say nothing for or against removing it. The same 13 methods (plus one field or type line that varies)
-differ in every Guava comparison run so far: one thread with and without `CALLSITEOC`, default threads, and the
-main source set alone.
+- `Sets.filter(NavigableSet, Predicate)` with the exception: `filter.unfiltered.§m≡0:unfiltered.§m`,
+  `filter.unfiltered←0:unfiltered`, `filter←oc:1283-14`, `filter←oc:1286-12`, `filter≡?oc:1286-12`.
+  Without it: `filter≈0:unfiltered`, `filter~oc:1283-14`, `filter~oc:1286-12`, `filter.unfiltered←0:unfiltered`
+  still, and no `§m` link.
+- `descendingSet()` with the exception: `descendingSet.unfiltered.§m≡this.unfiltered.§m` next to
+  `descendingSet.unfiltered.§es⊆this.unfiltered.§es`. Without it only the `§es` link: independent up to hidden
+  content. (`@Dependent` is the default and is not written to the results, which made that arm look undecided.)
 
-Next: on the main source set, find where `Sets.filter`'s return links are dropped. Fernflower's ceiling after.
+So what is lost is the modification link between the returned object's field and the argument, in a method whose
+result is one of two created objects, one of them built from a field of the downcast argument
+(`new FilteredNavigableSet<>((NavigableSet<E>) filtered.unfiltered, combinedPredicate)`). Two hand reductions of
+that shape keep the link without the exception, so something of Guava's is still missing from them
+(`Predicate<? super E>`, `Preconditions.checkNotNull`, the `FilteredCollection`/`FilteredSet` classes in two
+files). The class isolate of `Sets` does not compile for Guava (the printed verbatim files lose imports and
+wildcards, the stubs name private nested types).
+
+The same 13 methods (plus one field or type line that varies) differ in every Guava comparison so far: one thread
+with and without `CALLSITEOC`, default threads, the main source set alone.
+
+Next: with the 3-minute loop, find what makes `Sets.filter` lose `filter.unfiltered.§m≡0:unfiltered.§m` without
+the exception, and make the reduction lose it too. The exception cannot go before that. Fernflower's ceiling after.
