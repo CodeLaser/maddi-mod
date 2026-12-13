@@ -40,6 +40,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.prepwork.Util;
+import io.codelaser.maddi.modification.prepwork.VariableCauses;
 import io.codelaser.maddi.modification.prepwork.variable.*;
 import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 
@@ -409,6 +410,78 @@ class WriteLinksAndModification {
         return !cause.parameters().isEmpty() && cause.parameters().getLast().isVarArgs();
     }
 
+    /*
+     #234, ruling (b) (Bart, 2026-12-13): assigning to a slot modifies the array, not the object that was in it. So a
+     callee with a body modifies what the caller put into the array only when it modifies an object in a slot:
+     'cs[0].set()', 'cs[0].n = 3', 'for (Conn c : cs) c.set()', 't = cs[0]; t.set()', or by handing the array on to a
+     callee that does. 'fillNull(cs) { cs[0] = null; }' and a swap of two slots do not. Read off the callee's
+     statements: a modified variable that is a slot of an array ('cs[0]'), an element of one ('c ∈ cs.§$s',
+     't ∈ cs'), or assigned from a slot. Which array of the callee is not asked: any array content modified counts
+     (conservative). A callee without statement data yet (a cycle) counts too. A method without a body is as before:
+     only a variable-arity one. Gate NOARRAYCONTENTONLY (presence; the reachability pass reads the same one): any
+     modification of the array by a method with a body, as before.
+     */
+    private static final boolean ARRAY_CONTENT_ONLY = !Gate.isSet("NOARRAYCONTENTONLY");
+    private final Map<MethodInfo, Boolean> arrayContentModifiers = new HashMap<>();
+
+    private boolean modifiesArrayContent(MethodInfo cause, Set<MethodInfo> visited) {
+        if (cause == methodInfo || !visited.add(cause)) return false;
+        if (cause.methodBody() == null || cause.methodBody().isEmpty()) return analysedCallee(cause);
+        Boolean known = arrayContentModifiers.get(cause);
+        if (known != null) return known;
+        boolean[] seen = new boolean[2]; // statement data seen; array content modified
+        cause.methodBody().visit(e -> {
+            if (seen[1]) return false;
+            if (e instanceof Statement st) {
+                VariableData vd = io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl.of(st);
+                if (vd != null) {
+                    seen[0] = true;
+                    seen[1] = vd.variableInfoStream().anyMatch(vi -> {
+                        Value.Bool unmodified = vi.analysis().getOrNull(UNMODIFIED_VARIABLE, ValueImpl.BoolImpl.class);
+                        return unmodified != null && unmodified.isFalse() && inArray(vi);
+                    });
+                }
+            }
+            return true;
+        });
+        boolean result = !seen[0] || seen[1];
+        if (!result) {
+            // the callees it hands an array on to: the causes of its own modifications
+            Set<MethodInfo> deeper = new LinkedHashSet<>();
+            cause.analysis().getOrDefault(Util.MODIFICATION_CAUSES, ValueImpl.SetOfMethodInfoImpl.EMPTY)
+                    .methodInfoSet().forEach(deeper::add);
+            cause.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY).map().values()
+                    .forEach(deeper::addAll);
+            for (MethodInfo d : deeper) {
+                if (modifiesArrayContent(d, visited)) {
+                    result = true;
+                    break;
+                }
+            }
+        }
+        arrayContentModifiers.put(cause, result);
+        return result;
+    }
+
+    // a slot of an array, an element of one, or a variable assigned from a slot
+    private static boolean inArray(VariableInfo vi) {
+        Variable v = vi.variable();
+        if (v instanceof DependentVariable) return true;
+        Links links = vi.linkedVariables();
+        if (links == null) return false;
+        for (Link l : links) {
+            if (!l.from().equals(v)) continue;
+            Variable to = l.to();
+            if (l.linkNature() == IS_ELEMENT_OF) {
+                Variable container = Util.virtual(to) && to instanceof FieldReference fr ? fr.scopeVariable() : to;
+                if (container != null && container.parameterizedType().arrays() > 0) return true;
+            } else if (l.linkNature().isIdenticalToOrAssignedFromTo() && to instanceof DependentVariable) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Map<Variable, Set<MethodInfo>> containedElements(Map<Variable, Set<MethodInfo>> modified,
                                                              Set<Variable> deepOnly) {
         Map<Variable, Set<MethodInfo>> result = new HashMap<>();
@@ -419,7 +492,8 @@ class WriteLinksAndModification {
             // an array's elements are its accessible content: their modification is the array's, structurally. Only
             // through a call of a method with a body: a slot written here ('a[0] = c', its cause this method) modifies
             // no element, and the library's array methods write slots (Arrays.sort, fill, System.arraycopy)
-            boolean array = key.parameterizedType().arrays() > 0 && cause.stream().anyMatch(this::analysedCallee);
+            boolean array = key.parameterizedType().arrays() > 0 && cause.stream().anyMatch(ARRAY_CONTENT_ONLY
+                    ? c -> modifiesArrayContent(c, new HashSet<>()) : this::analysedCallee);
             if (!array && !deepOnly.contains(key)) continue;
             Set<Variable> vertices = new LinkedHashSet<>();
             for (Variable v : followGraph.graph().allShared(key)) {
