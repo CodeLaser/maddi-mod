@@ -249,7 +249,7 @@ public class SharedVariables {
 
     public SharedVariable isAssignedFrom(Variable from, Variable to, String statementIndex) {
         String ff = from.fullyQualifiedName(), tf = to.fullyQualifiedName();
-        if (GROUP_TRACE.isEmpty() || java.util.Arrays.stream(GROUP_TRACE.split(";"))
+        if (GROUP_TRACE == null || GROUP_TRACE.isEmpty() || java.util.Arrays.stream(GROUP_TRACE.split(";"))
                 .noneMatch(part -> ff.contains(part) || tf.contains(part))) {
             return isAssignedFrom0(from, to, statementIndex);
         }
