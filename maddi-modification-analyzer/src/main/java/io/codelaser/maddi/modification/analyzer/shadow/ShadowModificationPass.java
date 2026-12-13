@@ -1521,10 +1521,11 @@ public class ShadowModificationPass {
                          #233: the container's elements may come from another variable's ('it = es.iterator()':
                          'it.§es ⊆ 0:es.§es'), so the result is one of that variable's elements too: 'it.next().touch()'
                          modifies es's hidden content, as the ∈ path of project does for 'for (E e : es)'. The owners
-                         by #138's element-owner links, transitively. Gate NOELEMENTOWNERREACH.
+                         by #138's element-owner links, transitively, each hop on the face the result is an element of: a map value's owners are not its keys' ('ranges.computeIfAbsent(c, ..).addAll(..)' does not
+                         modify where c came from). Gate NOELEMENTOWNERREACH.
                          */
                         if (!NO_ELEMENT_OWNER_REACH && container instanceof VariableExpression cve) {
-                            for (Variable owner : elementOwnersTransitively(vd, cve.variable())) {
+                            for (Variable owner : elementOwnersTransitively(vd, cve.variable(), faceSlice(link.to()))) {
                                 project(mi, vd, owner).forEach(node ->
                                         out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
                             }
@@ -2151,13 +2152,18 @@ public class ShadowModificationPass {
         return out;
     }
 
-    /** The variables v's elements come from (elementOwners), transitively, at most 16, as elementSources walks them. */
-    private static List<Variable> elementOwnersTransitively(VariableData vd, Variable v) {
+    /**
+     * The variables v's elements come from (elementOwners), transitively, at most 16, as elementSources walks them; at
+     * every step by the links on the face with this slice only (faceSlice; null: no face, no owner): a map's values
+     * reached through its creation must not widen to its keys.
+     */
+    private static List<Variable> elementOwnersTransitively(VariableData vd, Variable v, String slice) {
         List<Variable> out = new ArrayList<>();
+        if (slice == null) return out;
         List<Variable> todo = new ArrayList<>(List.of(v));
         Set<Variable> seen = new HashSet<>(todo);
         while (!todo.isEmpty() && seen.size() <= 16) {
-            for (Variable owner : elementOwners(vd, todo.removeFirst())) {
+            for (Variable owner : elementOwners(vd, todo.removeFirst(), slice)) {
                 if (seen.add(owner)) {
                     todo.add(owner);
                     out.add(owner);
@@ -2168,6 +2174,11 @@ public class ShadowModificationPass {
     }
 
     private static List<Variable> elementOwners(VariableData vd, Variable v) {
+        return elementOwners(vd, v, null);
+    }
+
+    // slice not null: only links on v's face with that slice ('[-2]' a map's values, '' a collection's elements)
+    private static List<Variable> elementOwners(VariableData vd, Variable v, String slice) {
         List<Variable> out = new ArrayList<>();
         vd.variableInfoStream().forEach(vi -> {
             Links links = vi.linkedVariables();
@@ -2179,6 +2190,9 @@ public class ShadowModificationPass {
                 }
                 LinkNature n = l.linkNature();
                 Variable other = null;
+                if (slice != null && !slice.equals(faceSlice(v.equals(Util.firstRealVariable(l.from())) ? l.from() : l.to()))) {
+                    return;
+                }
                 if (v.equals(Util.firstRealVariable(l.from()))
                     && (n == LinkNatureImpl.IS_SUBSET_OF || n == LinkNatureImpl.IS_IN_OBJECT_GRAPH
                         || n == LinkNatureImpl.SHARES_ELEMENTS || n.isIdenticalToOrAssignedFromTo())) {
