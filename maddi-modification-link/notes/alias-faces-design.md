@@ -2984,3 +2984,33 @@ list above: a field of a call result that takes several sources and keeps a grou
 
 So the remaining order dependence on Guava that was looked at, the wrong groups under one slot one group, and
 the census agree on where to work: the field of a recipient of several values.
+
+`NOALTFRESH` and `ALTCHAIN`, measured (12-13, maddi-mod 6e8f624ca, one laser, one thread; the census counts are
+of the usual order, the links order gives the same):
+
+| langchain4j | default | `NOALTFRESH` | `NOALTFRESH ALTCHAIN` |
+|---|---|---|---|
+| alternatives | 111 | 170 | 178 |
+| group kept: a field | 661 | 660 | 298 |
+| group kept: all created | 57 | 4 | 4 |
+| group kept: return variable | 30 | 5 | 4 |
+| group kept: shared alternative | 2 | 2 | 0 |
+| group kept: primitive or string | 13 | 13 | 15 |
+| statements that differ by order | 0 | 0 | 0 |
+| verdict lines by order | 0 | 0 | 0 |
+| verdict lines against the default | | 12 | 12 (the same; none between the two arms) |
+| abandoned, undecided | 0, 0 | 0, 0 | 0, 0 |
+| time, usual / links | 6m 39s / 8m 7s | 6m 42s / 8m 8s | 8m 21s / 7m 49s |
+
+Suites with both gates: link 639 tests, 2 failed (`TestAlternativeSources`, the #89 test that asserts the
+exception; `TestRecursiveResult`, "#127: the result of a recursive call links as the direct result does");
+analyzer BUILD SUCCESSFUL.
+
+So without the exception for created objects the return variable's row is all but gone (30 to 5), nothing is
+abandoned and nothing depends on the order, on this corpus; `ALTCHAIN` takes a bit more than half of the
+fields. The cost: all 12 verdict lines go to modified, and they are one family, `JsonSchemaElementJsonUtils.toMap`
+with its lambdas, `arraySchemaToMap`, `ToolSpecification.toJson`, `Builder.build` and the fields
+`ToolSpecification.parameters` and `JsonAnyOfSchema.anyOf`. `toMap(element)` reads a schema and fills a new map;
+its parameter modified looks wrong, and it is what the exception's comment says of plain edges: the result's
+fields go from `≺ oc` to `≈ oc`, both ways. Not traced yet. Guava and fernflower, where the exception was made
+for the ceiling, are not measured.
