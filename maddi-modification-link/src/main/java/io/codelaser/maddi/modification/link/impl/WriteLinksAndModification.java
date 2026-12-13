@@ -1939,11 +1939,13 @@ class WriteLinksAndModification {
      a link to a real field of other, a deeper face or a §m says something else is shared. A link to other itself (the derived 'c ≈ d') says nothing about what, and is skipped.
      */
     /*
-     x ≈ y, x of an immutable type (with hidden content, as an abstract one is: Charset, Path), and nothing links x to
+     x ≈ y, x of a type that is immutable at least up to its hidden content (Charset and Path, abstract; also Object
+     and an interface without state such as Serializable: 'oos.writeObject(o)'), and nothing links x to
      y but that '≈': all x has is its hidden content stored somewhere ('charset.§$ → oc.§$', next to 'out.§$ → oc.§$':
      'new OutputStreamWriter(out, charset)' keeps both). The '≈' says a third object holds the two; y is not in x's
-     hidden content, which '∋', '≥' or an assignment into 'x.§$' would say, and x has no state of its own to change.
-     So what modifies y does not reach x. ⛔ the constructor's modification of 'out' (#218), and before it any use of
+     hidden content, which '∋', '≥', an assignment into 'x.§$' or a link to something under y would say (none of
+     which this rule accepts). So what modifies y does not reach x; what modifies the holder still reaches x through
+     x's own links, as before. ⛔ the constructor's modification of 'out' (#218), and before it any use of
      the writer ('w.write(..)', 'out.§m ≡ w.§m'), made the Charset parameter modified (TestShadowCloneBench:
      isEqual's two Charsets, TextFileWriter.write). Gate NOIMMUTABLESTOREDCUT (presence): as before.
      */
