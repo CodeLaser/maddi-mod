@@ -1926,9 +1926,32 @@ public class ShadowModificationPass {
     }
 
     private static void pushT(Deque<Variable> todo, Variable from, Map<String, String> parents, Variable v) {
-        if (v == null) return;
+        if (v == null || downcastCut(from, v)) return;
         todo.add(v);
         if (parents != null) parents.putIfAbsent(v.fullyQualifiedName(), from.fullyQualifiedName());
+    }
+
+    /*
+     A modification counts for a variable only as far as its declared type sees it (Bart, 2026-12-13, the 11-19
+     definition: declared types; a subclass's own content is hidden). An object declared java.lang.Object shows none of
+     its content, so the walk does not step from a variable of another type onto one declared Object: in
+     'Object o = valueField; if (o instanceof Deleg d) d.run()', d's modification stops at d, and neither o nor
+     valueField nor its owner is modified (guava AbstractFutureState.valueField, and through it every value set into
+     a future, Function.apply's input, Cache.put's key, ...). Declared types other than Object would need to know
+     whether the modified content is visible in them: not cut. A parameter declared Object stays reachable
+     ('void m(Object o) { ((List) o).add(1); }' modifies o for its callers) unless DOWNCASTCUTPARAMS=1 (open point).
+     Gate NODOWNCASTCUT.
+     */
+    private static final boolean NO_DOWNCAST_CUT = Gate.isSet("NODOWNCASTCUT");
+    private static final boolean DOWNCAST_CUT_PARAMS = Gate.isSet("DOWNCASTCUTPARAMS");
+
+    private static boolean downcastCut(Variable from, Variable to) {
+        if (NO_DOWNCAST_CUT || from == null || from == to) return false;
+        if (to instanceof ParameterInfo && !DOWNCAST_CUT_PARAMS) return false;
+        ParameterizedType toType = to.parameterizedType();
+        ParameterizedType fromType = from.parameterizedType();
+        return toType != null && fromType != null && toType.isJavaLangObject() && toType.arrays() == 0
+               && !fromType.isJavaLangObject();
     }
 
     /*
