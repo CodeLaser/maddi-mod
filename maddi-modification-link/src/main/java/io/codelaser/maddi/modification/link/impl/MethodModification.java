@@ -207,6 +207,8 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                                            && PassedFunction.sam(methodInfo)
                                            && PassedFunction.functional(fp) ? fp : null;
         Set<Variable> recordedThroughPassedFunction = new HashSet<>();
+        // the callee's parameters whose argument was marked as a whole object, with that argument (#242)
+        Map<ParameterInfo, Variable> markedArguments = new HashMap<>();
         if (!receiverDisclaimed) {
             for (ParameterInfo pi : methodInfo.parameters()) {
                 if (!parameterPart.test(pi)) continue;
@@ -256,7 +258,9 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                     Set<ParameterInfo> elementOf = functionalReceiver == null || throughPassedFunction == null
                             ? Set.of() : PassedFunction.elementOf(rp.links(), variableData, stage, currentMethod);
                     if (elementOf.isEmpty()) {
-                        handleModifiedParameter(argument, rp, modified, structural);
+                        if (handleModifiedParameter(argument, rp, modified, structural)) {
+                            markedArguments.put(pi, rp.links().primary());
+                        }
                     } else {
                         for (ParameterInfo owner : elementOf) {
                             throughPassedFunction.accept(owner,
@@ -288,10 +292,15 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         // receiver itself was spared above; with the summary's 'this.cache' the caller was marked all the same
         // (TestIgnoreModificationsArrayField, MethodAnnotated.year). Gate NOCALLEEDISCLAIMER: as before.
         boolean calleeDisclaimed = !NO_CALLEE_DISCLAIMER && methodInfo.isIgnoreModification();
-        if (!receiverDisclaimed && !calleeDisclaimed && calleeHasEffects && objectPrimary != null) {
-            Variable methodThis = runtime.newThis(methodInfo.typeInfo().asParameterizedType());
-            VariableTranslationMap vtm = new VariableTranslationMap(runtime).put(methodThis, objectPrimary);
-            if (!NO_FOREIGN_MODIFIED) {
+        if (NO_PARAMETER_FIELDS) markedArguments.clear();
+        if (!receiverDisclaimed && !calleeDisclaimed && calleeHasEffects
+            && (objectPrimary != null || !markedArguments.isEmpty())) {
+            VariableTranslationMap vtm = new VariableTranslationMap(runtime);
+            if (objectPrimary != null) {
+                vtm.put(runtime.newThis(methodInfo.typeInfo().asParameterizedType()), objectPrimary);
+            }
+            markedArguments.forEach(vtm::put);
+            if (!NO_FOREIGN_MODIFIED && objectPrimary != null) {
                 // the callee's body reaches its supertypes' code: their 'this' is the same object (#126)
                 for (var superType : methodInfo.typeInfo().superTypesExcludingJavaLangObject()) {
                     vtm.put(runtime.newThis(superType.asParameterizedType()), objectPrimary);
@@ -312,10 +321,17 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                 // the receiver rules excused the object: the callee's own claim on its 'this' (a shallow summary
                 // of an abstract callee claims exactly the union verdict) is the same claim, not a second one
                 if (receiverExcused && Util.variableAndScopes(translated).anyMatch(objectPrimary::equals)) continue;
-                if (NO_FOREIGN_MODIFIED
+                // #242: a part of one of the callee's parameters ('b.lines' of 'fill(Box b)'), onto that part of
+                // the argument. The argument is ours, whether the caller's variable data knows the part or not
+                // (a temporary for 'new Box(a)' has none): the caller's variables linked through it are reached
+                // from there. The whole parameter was marked above; an untranslated parameter never enters.
+                boolean partOfMarkedArgument = !translated.equals(mv) && root(mv) instanceof ParameterInfo rpi
+                                               && markedArguments.containsKey(rpi) && !mv.equals(rpi);
+                if (objectPrimary == null && !partOfMarkedArgument) continue; // a static callee: as before
+                if (partOfMarkedArgument || (NO_FOREIGN_MODIFIED
                     ? translated.equals(mv)
                       || variableData != null && variableData.isKnown(translated.fullyQualifiedName())
-                    : inCallerScope(translated, translated.equals(mv))) {
+                    : inCallerScope(translated, translated.equals(mv)))) {
                     LOGGER.debug("Propagated modification to {}", translated);
                     Set<MethodInfo> causes = calleeCauses.get(mv);
                     if (causes == null) causes = calleeCauses.get(translated);
@@ -411,17 +427,32 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         return false;
     }
 
-    private boolean inCallerScope(Variable translated, boolean untranslated) {
-        Variable root = translated;
+    /*
+     CodeLaser/maddi-mod#242. The callee's modified set names the parts of its parameters it modifies ('b.lines' of
+     'fill(Box b) { b.add(..) }'). At the call only the argument as a whole object was marked, and a mark on the whole
+     does not reach the part the caller's variable is linked through ('$__c0.lines ≡ 0:a' in 'fill(new Box(a))'): 'a'
+     stayed unmodified. The parameters whose argument was marked are translated onto their arguments, as the
+     callee's 'this' is onto the receiver, for a static callee too. Only the parameters of this callee, only through
+     the translation: NOFOREIGNPARAMETER's rule stands for every parameter left as it was.
+     Gate NOPARAMETERFIELDS (presence): as before.
+     */
+    private static final boolean NO_PARAMETER_FIELDS = Gate.isSet("NOPARAMETERFIELDS");
+
+    private static Variable root(Variable v) {
+        Variable root = v;
         while (true) {
             if (root instanceof FieldReference fr && fr.scopeVariable() != null) {
                 root = fr.scopeVariable();
             } else if (root instanceof DependentVariable dv && dv.arrayVariable() != null) {
                 root = dv.arrayVariable();
             } else {
-                break;
+                return root;
             }
         }
+    }
+
+    private boolean inCallerScope(Variable translated, boolean untranslated) {
+        Variable root = root(translated);
         if (root instanceof This thisVar) return ownThis(thisVar);
         if (!NO_FOREIGN_PARAMETER && root instanceof ParameterInfo pi && !ownParameter(pi)) return false;
         return untranslated || variableData != null && variableData.isKnown(translated.fullyQualifiedName());
@@ -472,13 +503,14 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         return cone != null && cone.isTrue();
     }
 
-    private void handleModifiedParameter(Expression argument, Result rp, Collector modified, boolean structural) {
+    private boolean handleModifiedParameter(Expression argument, Result rp, Collector modified, boolean structural) {
+        boolean marked = false;
         if (rp.links() != null && rp.links().primary() != null && !Util.isHiddenContentField(rp.links().primary())) {
             if (ReceiverLevel.enabled()
                 && ReceiverLevel.immutableObject(rp.links().primary(), argument == null ? null : argument.parameterizedType())) {
                 LOGGER.debug("Argument primary {} of {} is immutable: not modified", rp.links().primary(), mc.methodInfo());
                 if (argument instanceof MethodReference mr) propagateModificationOfObject(modified, mr);
-                return;
+                return false;
             }
             LOGGER.debug("Mark argument primary {} as modified by {}", rp.links().primary(), mc.methodInfo());
             // the LAST of go()'s four modification-recording sites to get this filter (fix C, 2026-09-22): a
@@ -488,10 +520,12 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             // already honoured. ShadowModificationPass.project() has ALWAYS filtered it here (its FieldReference
             // arm), so before this the two implementations disagreed on the argument site by construction.
             modified.addWithScopes(rp.links().primary(), structural);
+            marked = true;
         }
         if (argument instanceof MethodReference mr) {
             propagateModificationOfObject(modified, mr);
         }
+        return marked;
     }
 
     private void propagateModificationOfObject(Collector modified, MethodReference mr) {

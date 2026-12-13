@@ -62,6 +62,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
                                   Result object,
                                   List<Result> params,
                                   MethodLinkedVariables mlv) {
+        String callTag = CALL_SITE_OC ? "$__c" + variableCounter.getAndIncrement() : null;
         Map<Variable, Links> extra = new HashMap<>(object.extra().map());
         MethodInfo methodInfo = cc.constructor();
         copyParamsIntoExtra(methodInfo.parameters(), params, extra);
@@ -71,7 +72,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
         // 'new Pair<>(a, b)' -> 'makePair.a←0:a, makePair.b←1:b'.
         Set<Variable> extraModified = new HashSet<>();
         Set<Variable> extraDeepOnly = new HashSet<>();
-        Links newObjectLinks = parametersToObject(methodInfo, object, params, mlv, extraModified, extraDeepOnly, true);
+        Links newObjectLinks = parametersToObject(methodInfo, object, params, mlv, extraModified, extraDeepOnly, true, callTag);
         if (linkComputerOptions.trackObjectCreations()) {
             // LEAF (option on) — additionally record that the temporary object primary was assigned a fresh object,
             // so later modification analysis can tell freshly-created (unaliased) objects apart.
@@ -138,6 +139,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
                              Result object,
                              List<Result> paramsIn,
                              MethodLinkedVariables mlv) {
+        String callTag = CALL_SITE_OC ? "$__c" + variableCounter.getAndIncrement() : null;
         Map<Variable, Links> extra = new HashMap<>(object.extra().map());
         List<Result> params = expandParams(mlv,
                 // FIXME hard-coded
@@ -168,7 +170,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
             // factory-return. E.g. 'X read(Box<X> box){return box.get();}' -> 'read←0:box.t';
             // 'Box<X> fluent(Box<X> box){return box.self();}' -> 'fluent←0:box';
             // 'X id(X x){return identity(x);}' -> 'id←0:x' (argument passed straight through).
-            LM lm = objectToReturnValue(methodInfo, concreteReturnType, params, mlv, objectPrimary);
+            LM lm = objectToReturnValue(methodInfo, concreteReturnType, params, mlv, objectPrimary, callTag);
             concreteReturnValue = lm.links;
             extraModified = lm.extraModified;
             extraDeepOnly = lm.extraDeepOnly;
@@ -186,7 +188,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
         // Independently: how do the ARGUMENTS relate to the OBJECT (or, for a static call, to each other)?
         if (objectPrimary != null) {
             Links newObjectLinks = parametersToObject(methodInfo, object, params, mlv, extraModified, extraDeepOnly,
-                    NO_SINGLE_THIS);
+                    NO_SINGLE_THIS, callTag);
             if (newObjectLinks.primary() instanceof This && !newObjectLinks.isEmpty()) {
                 // LEAF 4a — the receiver is the implicit 'this' (an unqualified own-method call): the object-side
                 // links come back rooted at 'this'; regroup them so each real field/variable becomes its own primary.
@@ -447,11 +449,35 @@ public record LinkMethodCall(JavaInspector javaInspector,
         return new LinksImpl.Builder(newPrimary).add(retHc, LinkNatureImpl.IS_SUBSET_OF, objHc).build();
     }
 
+    /*
+     CALLSITEOC (experiment, off): an object the callee made is another object at every call. The callee's marker
+     ('oc:9-49', the position of its 'new') is replaced by one of this call: the position stays, the call's return
+     variable and the calling method are added. A marker that went through a call already keeps its position and
+     takes this call in place of the earlier one, so that a recursive method's summary does not grow.
+     Without it two calls of one factory are assigned from one marker, and their results are one group.
+     The same in what a call stores in its receiver ('parametersToObject'); the links between arguments are not done.
+     */
+    private static final boolean CALL_SITE_OC = Gate.isSet("CALLSITEOC");
+
+    // callTag: of the call being translated, one for its return value and for what it stores in its receiver
+    private void callSiteMarker(VariableTranslationMap tm, Variable primary, String callTag) {
+        if (!(primary instanceof ObjectCreationVariableImpl oc) || currentMethod == null || callTag == null) return;
+        String index = oc.index;
+        int bar = index.indexOf('|');
+        String position = bar < 0 ? index : index.substring(bar + 1);
+        String origin = oc.origin == null ? "" : oc.origin;
+        int lt = origin.indexOf('<');
+        String site = lt < 0 ? origin : origin.substring(0, lt);
+        tm.put(oc, new ObjectCreationVariableImpl(oc.methodInfo(), callTag + "|" + position,
+                oc.parameterizedType(), site + "<" + currentMethod.fullyQualifiedName()));
+    }
+
     private LM objectToReturnValue(MethodInfo methodInfo,
                                    ParameterizedType concreteReturnType,
                                    List<Result> params,
                                    MethodLinkedVariables mlv,
-                                   Variable objectPrimary) {
+                                   Variable objectPrimary,
+                                   String callTag) {
         Links ofReturnValue = mlv.ofReturnValue();
         assert !methodInfo.isVoid() || methodInfo.isConstructor()
                 : "Cannot be a void function if we have a return variable";
@@ -477,6 +503,12 @@ public record LinkMethodCall(JavaInspector javaInspector,
             ++index;
         }
         tm.put(ofReturnValue.primary(), newPrimary);
+        if (CALL_SITE_OC) {
+            for (Link link : ofReturnValue.linkSet()) {
+                callSiteMarker(tm, Util.primary(link.from()), callTag);
+                callSiteMarker(tm, Util.primary(link.to()), callTag);
+            }
+        }
         Function<Variable, List<Links>> samLinks = v ->
                 v instanceof ParameterInfo pi && params.size() > pi.index() ? List.of(params.get(pi.index()).links())
                         : List.of();
@@ -734,7 +766,8 @@ public record LinkMethodCall(JavaInspector javaInspector,
                                               MethodLinkedVariables mlv,
                                               Set<Variable> extraModified,
                                               Set<Variable> extraDeepOnly,
-                                              boolean translateThis) {
+                                              boolean translateThis,
+                                              String callTag) {
         Variable objectPrimary = object.links().primary();
         int i = 0;
         Links.Builder builder = new LinksImpl.Builder(objectPrimary);
@@ -758,6 +791,10 @@ public record LinkMethodCall(JavaInspector javaInspector,
             if (i >= params.size()) continue; // varargs
             Result r = params.get(i);
             for (Link link : links) {
+                if (CALL_SITE_OC) {
+                    callSiteMarker(tm, Util.primary(link.from()), callTag);
+                    callSiteMarker(tm, Util.primary(link.to()), callTag);
+                }
                 Variable translatedFrom = tm.translateVariableRecursively(link.from());
                 Variable translatedTo = tm.translateVariableRecursively(link.to());
                 // Only the case "translatedTo is part of the object" contributes a link: we reverse the callee link so

@@ -20,7 +20,9 @@ import java.util.stream.Stream;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
+import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
+import io.codelaser.maddi.modification.common.AnalysisHelper;
 import io.codelaser.maddi.cst.api.variable.LocalVariable;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.Gate;
@@ -153,7 +155,11 @@ public class SharedVariables {
         Map<String, String> canonical = new LinkedHashMap<>();
         for (String name : names) {
             SharedVariable sv = sharedVariablesByName.get(name);
-            String first = sv.variables().stream().map(LinkGraph::canonicalVertexPrinter).min(java.util.Comparator.<String>naturalOrder()).orElse("");
+            // a member spelled through no representative first: a name through another group's name follows the
+            // order again, and in a group that holds its own face it never ends
+            List<String> printed = sv.variables().stream().map(LinkGraph::canonicalVertexPrinter).sorted().toList();
+            String first = printed.stream().filter(p -> !p.contains(SharedVariable.PREFIX)).findFirst()
+                    .orElse(printed.isEmpty() ? "" : printed.getFirst());
             canonical.put(sv.simpleName(), "$__SV{" + first + "}");
         }
         List<Map.Entry<java.util.regex.Pattern, String>> patterns = new ArrayList<>();
@@ -238,7 +244,26 @@ public class SharedVariables {
         return a.detailedString().compareTo(b.detailedString());
     }
 
+    // GROUPTRACE=<part of a variable's name>[;<part>]: what an assignment between two variables does to the groups (diagnostic)
+    private static final String GROUP_TRACE = Gate.get("GROUPTRACE");
+
     public SharedVariable isAssignedFrom(Variable from, Variable to, String statementIndex) {
+        String ff = from.fullyQualifiedName(), tf = to.fullyQualifiedName();
+        if (GROUP_TRACE == null || GROUP_TRACE.isEmpty() || java.util.Arrays.stream(GROUP_TRACE.split(";"))
+                .noneMatch(part -> ff.contains(part) || tf.contains(part))) {
+            return isAssignedFrom0(from, to, statementIndex);
+        }
+        SharedVariable g1 = groupOf(from), g2 = groupOf(to);
+        SharedVariable r = isAssignedFrom0(from, to, statementIndex);
+        System.out.println("GROUPTRACE\t" + statementIndex + "\t" + from + " : " + from.parameterizedType()
+                           + "\t-> " + to + " : " + to.parameterizedType()
+                           + "\twas " + (g1 == null ? "-" : g1 + " : " + g1.parameterizedType())
+                           + " | " + (g2 == null ? "-" : g2 + " : " + g2.parameterizedType())
+                           + "\tnow " + (r == null ? "-" : r + " : " + r.parameterizedType() + " " + r.variables()));
+        return r;
+    }
+
+    private SharedVariable isAssignedFrom0(Variable from, Variable to, String statementIndex) {
         joinedBySpelling = false;
         SharedVariable sv1 = groupOfWithSiblingSpelling(from);
         boolean joined1 = joinedBySpelling;
@@ -337,6 +362,8 @@ public class SharedVariables {
 
     private SharedVariable groupOfSibling(Variable v) {
         if (Gate.isSet("NOSIBFACE")) return null;
+        if (SLOT_CONGRUENCE && !slotTakesPart(v)) return null;
+        if (SLOT_CANON) return groupOfSlot(v);
         if (v instanceof FieldReference fr && fr.scopeVariable() != null) {
             SharedVariable scopeGroup = memberToGroup.get(fr.scopeVariable());
             if (scopeGroup != null) {
@@ -345,6 +372,7 @@ public class SharedVariables {
                     VariableTranslationMap vtm = new VariableTranslationMap(runtime);
                     vtm.put(fr.scopeVariable(), sib);
                     Variable spelled = vtm.translateVariableRecursively(v);
+                    if (SLOT_CONGRUENCE && !slotTakesPart(spelled)) continue;
                     SharedVariable g = memberToGroup.get(spelled);
                     if (g != null) return g;
                 }
@@ -421,13 +449,10 @@ public class SharedVariables {
             for (Variable m : emitters) {
                 // emitM is 'm' keyed onto the primary: 'm' itself when part of the primary, or the sibling-rehomed
                 // form ('p.f' -> 'create2.f') when 'm' is a proper field/element of a sibling face.
-                Variable emitM = faceKeyed(m, primary, primaryFaces);
-                boolean derivedFace = false;
-                if (emitM == null) {
-                    emitM = derivedFaceKeyed(m, primary);
-                    derivedFace = emitM != null;
-                }
-                if (emitM == null) continue;
+                Variable faceM = faceKeyed(m, primary, primaryFaces);
+                boolean derivedFace = faceM == null;
+                // every derived spelling of 'm', not the first: see derivedFacesKeyed
+                for (Variable emitM : faceM != null ? List.of(faceM) : derivedFacesKeyed(m, primary)) {
                 // Chain through method-internal locals only when reconstructing the return value (the whole
                 // return, or one of its faces — 'justJ.j'): there a chain of assignments
                 // (return ← ttt ← tt ← 0:t; justJ.j ← b.j ← 0:jp) must collapse to the summary form
@@ -562,6 +587,7 @@ public class SharedVariables {
                         }
                     }
                 }
+                }
             }
         }
         return builder.build();
@@ -621,8 +647,24 @@ public class SharedVariables {
     // slot links (ldIn.variables[1] ← matrix) survive the collapse. Only the SOURCE direction transfers
     // (pf ← s; assignmentSources), mirroring the memberFieldsOf projection: source knowledge flows to the
     // recipient, never the reverse.
-    private Variable derivedFaceKeyed(Variable m, Variable primary) {
-        if (Gate.isSet("NODF")) return null;
+    /*
+     Every spelling, not the first (gate FIRSTDERIVEDFACE to go back). The first followed the order in which the
+     members joined, so the order of a statement's edges: of 'rv.yIntercept ← this.x' and 'rv.inverse ← this',
+     'this.x' was keyed 'rv.yIntercept' (on itself: no link) when that group came first and 'rv.inverse.x' when
+     the other did, and only then the summary had 'rv.inverse.x → rv.yIntercept' (Guava,
+     LinearTransformation's createInverse, notes section 39). All of them is also the monotone answer: one more
+     member gives one more spelling and takes none away.
+     */
+    private static final boolean FIRST_DERIVED_FACE = Gate.isSet("FIRSTDERIVEDFACE");
+
+    private List<Variable> derivedFacesKeyed(Variable m, Variable primary) {
+        if (Gate.isSet("NODF")) return List.of();
+        Set<Variable> result = new LinkedHashSet<>();
+        derivedFaceKeyed(m, primary, result);
+        return List.copyOf(result);
+    }
+
+    private void derivedFaceKeyed(Variable m, Variable primary, Set<Variable> result) {
         /*
          The candidates are the members that are PARTS of the primary, and membersByPrefix answers that
          directly. Scanning the whole key set with isPartOf here was 40% of the analysis of a transformed
@@ -661,12 +703,12 @@ public class SharedVariables {
                     if (Util.isPartOf(sFace, m)) {
                         VariableTranslationMap vtm = new VariableTranslationMap(runtime);
                         vtm.put(sFace, pf);
-                        return vtm.translateVariableRecursively(m);
+                        result.add(vtm.translateVariableRecursively(m));
+                        if (FIRST_DERIVED_FACE) return;
                     }
                 }
             }
         }
-        return null;
     }
 
     // The inverse of derivedFaceKeyed, for modification expansion: 'key' (ldIn.variables[1], modified through a
@@ -811,7 +853,12 @@ public class SharedVariables {
     }
 
     public Variable translateForward(Variable variable) {
-        return variableTranslationMap.translateVariableRecursively(variable);
+        Variable translated = variableTranslationMap.translateVariableRecursively(variable);
+        // SLOTCONGRUENCE=canon: the vertex of a slot is its one spelling, a group's representative when it has one
+        if (SLOT_CANON && translated instanceof FieldReference && !memberToGroup.isEmpty()) {
+            return slotKey(translated, slotIndex());
+        }
+        return translated;
     }
 
     /*
@@ -1235,6 +1282,233 @@ public class SharedVariables {
     // 'x = y; ...; x = z' style bridging of two existing groups: fold sv2 into sv1. Members, assignments and
     // member->group/translation entries move; the bridging assignment is recorded on the survivor. sv2's rep is
     // remembered in lastMergedAway so the caller can re-key its graph vertices onto sv1.
+    /*
+     One runtime slot is one group, also when the scope joins AFTER the face (gate SLOTCONGRUENCE). The lookup by
+     sibling spelling (groupOfWithSiblingSpelling) only helps a face that has no group yet. Of a callee's
+     'rv.left ← this' and 'rv ← this.right', with 'this.right.left' in a group already: when the second comes
+     first, 'rv.left' is found as a spelling of 'this.right.left' and 'this' joins that group; when the first
+     comes first, 'rv.left' and 'this' make a group of their own, and the later 'rv ≡ this.right' leaves the two
+     spellings of one slot in two groups. Which partition a statement got followed the order of its edges
+     (Guava, TreeMultiset.AvlNode.rebalance; notes section 39). Closing under 'a ≡ b gives a.f ≡ b.f', restricted
+     to the faces that are members, has one answer whatever the order.
+
+     Returns the group that stays after merging one such pair found among the faces of this group's members, or
+     null when there is none. The group that goes is in lastMergedAway. No assignment is recorded: nothing was
+     assigned, as for a face that joins by its spelling.
+     */
+    static final boolean SLOT_CONGRUENCE = Gate.isSet("SLOTCONGRUENCE");
+    private static final boolean SLOT_CONGRUENCE_MEMBERS_ONLY = "members".equals(Gate.get("SLOTCONGRUENCE"));
+
+    /*
+     Which faces take part in 'one slot, one group': a property of the variable, never of when it came.
+     SLOTVALUES=1 lets in the faces that cannot alias (a primitive, a deeply immutable type: a value, no shared
+     object). SLOTDEPTH=<k> bounds the number of self-typed fields on the path ('this.right.left' has two for a
+     node with 'left' and 'right' of its own type); default 1, 0 for no bound. The bound holds for the lookup by
+     sibling spelling too, or the order would decide again.
+     */
+    private static final boolean SLOT_VALUES = Gate.isSet("SLOTVALUES");
+    private static final int SLOT_DEPTH = Gate.isSet("SLOTDEPTH") ? Integer.parseInt(Gate.get("SLOTDEPTH"))
+            : "canon".equals(Gate.get("SLOTCONGRUENCE")) ? 0 : 1;
+
+    private static boolean slotTakesPart(Variable face) {
+        if (!SLOT_VALUES) {
+            ParameterizedType pt = face.parameterizedType();
+            if (pt != null && (pt.isPrimitiveExcludingVoid()
+                               || new AnalysisHelper().typeImmutable(pt).isImmutable())) return false;
+        }
+        return SLOT_DEPTH <= 0 || selfTypedDepth(face) <= SLOT_DEPTH;
+    }
+
+    static int selfTypedDepth(Variable v) {
+        int n = 0;
+        for (Variable c = v; c != null; ) {
+            if (c instanceof FieldReference fr) {
+                ParameterizedType t = fr.fieldInfo().type();
+                if (t != null && t.typeInfo() != null && t.typeInfo().equals(fr.fieldInfo().owner())) ++n;
+                c = fr.scopeVariable();
+            } else if (c instanceof DependentVariable dv) {
+                c = dv.arrayVariable();
+            } else break;
+        }
+        return n;
+    }
+
+    /*
+     SLOTCONGRUENCE=canon: one spelling per slot. A face is known by its slot key: itself with its scope replaced
+     by the scope's key, and the key of a member is its group's representative. 'rv.left' with 'rv' in the group
+     of 'this.right', 'this.right.left' and '$__sv_x.left' are one key, whatever the order they came in. Two
+     groups with a member of one key are one group. The members keep their own spellings (the records and the
+     reconstruction read those); the key is an index beside them.
+     */
+    private static final boolean SLOT_CANON = "canon".equals(Gate.get("SLOTCONGRUENCE"));
+    private final Map<SharedVariable, SharedVariable> mergedInto = new HashMap<>();
+
+    private SharedVariable liveRep(SharedVariable rep) {
+        // a representative that is alive here stands for itself: the map also holds what another alternative
+        // of a branch merged, and that says nothing about this one
+        SharedVariable r = rep;
+        while (sharedVariablesByName.get(r.fullyQualifiedName()) != r) {
+            SharedVariable n = mergedInto.get(r);
+            if (n == null) break;
+            r = n;
+        }
+        return r;
+    }
+
+    // the key of a slot, given the keys known so far: a member's is its representative; a face's is itself with
+    // its scope replaced by the scope's key, or the representative of the group that has a member of that spelling
+    private Variable slotKey(Variable v, Map<Variable, SharedVariable> index) {
+        if (v instanceof SharedVariable rep) return liveRep(rep);
+        SharedVariable g = memberToGroup.get(v);
+        if (g != null) return g;
+        Variable spelling = slotSpelling(v, index);
+        SharedVariable byIndex = index.get(spelling);
+        return byIndex != null ? byIndex : spelling;
+    }
+
+    private Variable slotSpelling(Variable v, Map<Variable, SharedVariable> index) {
+        if (v instanceof FieldReference fr && fr.scopeVariable() != null) {
+            Variable scopeKey = slotKey(fr.scopeVariable(), index);
+            if (scopeKey.equals(fr.scopeVariable())) return v;
+            return new VariableTranslationMap(runtime).put(fr.scopeVariable(), scopeKey)
+                    .translateVariableRecursively(v);
+        }
+        return v;
+    }
+
+    /*
+     The spellings of the members that are faces, each with its group. Returns in 'split' the first two groups
+     found with one spelling, if any. Built in rounds: a face's spelling reads the index for its scope.
+     */
+    private Map<Variable, SharedVariable> slotIndex(SharedVariable[] split) {
+        Map<Variable, SharedVariable> index = new HashMap<>();
+        for (int round = 0; round < 8; round++) {
+            Map<Variable, SharedVariable> next = new HashMap<>();
+            for (Map.Entry<Variable, SharedVariable> e : memberToGroup.entrySet()) {
+                Variable m = e.getKey();
+                if (!(m instanceof FieldReference) || !slotTakesPart(m)) continue;
+                SharedVariable other = next.putIfAbsent(slotSpelling(m, index), e.getValue());
+                if (other != null && other != e.getValue() && split != null && split[0] == null) {
+                    split[0] = other;
+                    split[1] = e.getValue();
+                }
+            }
+            if (next.equals(index)) break;
+            index = next;
+        }
+        return index;
+    }
+
+    private SharedVariable groupOfSlot(Variable v) {
+        if (!(v instanceof FieldReference) || !slotTakesPart(v)) return null;
+        Map<Variable, SharedVariable> index = slotIndex();
+        return index.get(slotSpelling(v, index));
+    }
+
+    // SLOTCONGRUENCE=canon, for the graph: the group whose slot this vertex spells, when it is no member itself
+    SharedVariable groupOfVertexSlot(Variable vertex, Map<Variable, SharedVariable> index) {
+        if (vertex instanceof SharedVariable || memberToGroup.containsKey(vertex)) return null;
+        if (!(vertex instanceof FieldReference) || !slotTakesPart(vertex)) return null;
+        return index.get(slotSpelling(vertex, index));
+    }
+
+    private Map<Variable, SharedVariable> cachedSlotIndex;
+    private long cachedSlotIndexVersion = -1;
+
+    Map<Variable, SharedVariable> slotIndex() {
+        long version = membershipVersion();
+        if (cachedSlotIndex == null || cachedSlotIndexVersion != version) {
+            cachedSlotIndex = slotIndex(null);
+            cachedSlotIndexVersion = version;
+        }
+        return cachedSlotIndex;
+    }
+
+    // ALTCENSUS: the groups that hold a return variable, with the members that are no return variable and no
+    // intermediate: the values of the method's returns that the group says are one object
+    Map<SharedVariable, List<Variable>> returnGroupsForCensus() {
+        Map<SharedVariable, List<Variable>> result = new LinkedHashMap<>();
+        for (SharedVariable sv : sharedVariablesByName.values()) {
+            if (sv.variables().stream().noneMatch(v -> v instanceof
+                    io.codelaser.maddi.modification.prepwork.variable.ReturnVariable)) continue;
+            List<Variable> values = sv.variables().stream()
+                    .filter(v -> !(Util.primary(v) instanceof io.codelaser.maddi.modification.prepwork.variable.ReturnVariable)
+                                 && !(Util.primary(v) instanceof IntermediateVariable)
+                                 // a local is a name for one of the others ('map = new ..; return map')
+                                 && !(v instanceof io.codelaser.maddi.cst.api.variable.LocalVariable
+                                      && !(v instanceof io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable)))
+                    .sorted(java.util.Comparator.comparing(Variable::fullyQualifiedName)).toList();
+            if (values.size() > 1) result.put(sv, values);
+        }
+        return result;
+    }
+
+    SharedVariable anyGroup() {
+        return sharedVariablesByName.isEmpty() ? null : sharedVariablesByName.values().iterator().next();
+    }
+
+    static boolean slotCanon() {
+        return SLOT_CANON;
+    }
+
+    private SharedVariable mergeSplitSlotCanon() {
+        SharedVariable[] split = new SharedVariable[2];
+        slotIndex(split);
+        if (split[0] == null) return null;
+        SharedVariable h2 = split[0], h1 = split[1];
+        int byType = Graph.GROUPS_DEPTH ? typeOrder(h2.parameterizedType(), h1.parameterizedType()) : 0;
+        boolean h2Stays = byType < 0 || byType == 0 && MERGE_OLDEST && olderThan(h2, h1);
+        SharedVariable stays = h2Stays ? h2 : h1;
+        mergeMembers(stays, h2Stays ? h1 : h2);
+        return stays;
+    }
+
+    SharedVariable mergeSplitSlot(SharedVariable group) {
+        if (SLOT_CANON) return mergeSplitSlotCanon();
+        // the representative is one more spelling of the group: a face '$__sv_x.f' is the slot 'm.f' of a member
+        List<Variable> spellings = new ArrayList<>(group.variables());
+        if (!SLOT_CONGRUENCE_MEMBERS_ONLY) spellings.add(group);
+        for (Variable m : spellings) {
+            for (Variable face : List.copyOf(membersRootedAt(m))) {
+                if (face.equals(m) || !slotTakesPart(face)) continue;
+                SharedVariable h1 = memberToGroup.get(face);
+                if (h1 == null) continue;
+                for (Variable sibling : spellings) {
+                    if (sibling.equals(m)) continue;
+                    Variable spelled = new VariableTranslationMap(runtime).put(m, sibling)
+                            .translateVariableRecursively(face);
+                    if (!slotTakesPart(spelled)) continue;
+                    SharedVariable h2 = memberToGroup.get(spelled);
+                    if (h2 == null || h2 == h1) continue;
+                    int byType = Graph.GROUPS_DEPTH ? typeOrder(h2.parameterizedType(), h1.parameterizedType()) : 0;
+                    boolean h2Stays = byType < 0 || byType == 0 && MERGE_OLDEST && olderThan(h2, h1);
+                    SharedVariable stays = h2Stays ? h2 : h1;
+                    SharedVariable goes = h2Stays ? h1 : h2;
+                    mergeMembers(stays, goes);
+                    return stays;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void mergeMembers(SharedVariable sv1, SharedVariable sv2) {
+        bumpMembershipVersion();
+        for (Variable v : sv2.variables()) {
+            sv1.add(v);
+            memberToGroup.put(v, sv1);
+            variableTranslationMap.put(v, sv1);
+        }
+        if (ELEMSIB) {
+            dropOwnFaces(sv1, sv2);
+            for (Variable v : List.copyOf(sv2.variables())) addElementFaces(sv1, v);
+        }
+        sv1.addAssignments(sv2.assignments());
+        sharedVariablesByName.remove(sv2.fullyQualifiedName());
+        mergedInto.put(sv2, sv1);
+        lastMergedAway = sv2;
+    }
+
     private void merge(SharedVariable sv1, SharedVariable sv2, Variable from, Variable to, String statementIndex) {
         bumpMembershipVersion();
         for (Variable v : sv2.variables()) {
@@ -1249,6 +1523,7 @@ public class SharedVariables {
         sv1.addAssignments(sv2.assignments());
         sv1.addAssignment(from, to, statementIndex);
         sharedVariablesByName.remove(sv2.fullyQualifiedName());
+        mergedInto.put(sv2, sv1);
         lastMergedAway = sv2;
     }
 

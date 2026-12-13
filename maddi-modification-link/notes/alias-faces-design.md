@@ -2621,3 +2621,325 @@ order of a statement's edges, 1,066 statements and 59 verdict lines without them
 usual order; the ratchets hold and langchain4j's verdicts are unchanged with both on. In the suites two
 expectations of `TestReassignedLocalFaces` gain four links, all following from links that were there
 (`array∋element` from `array[0]→element` and `array[0]∈array`, which the earlier subsection left unjudged).
+
+==== Guava after decision 28: two artefacts of the digest, one root in the summary (12-12)
+
+With both defaults (usual order on the Mac, links order on laser3, so not one machine): 424 statements differ
+in 142 methods, 4 verdict lines, no undecided type, 2 methods abandoned in each order.
+
+`RAWDIGEST=1` adds a hash of a statement's raw edges to its digest line. It separates less than hoped: it
+differs on 7,951 statements whose closures agree, because the groups' names in it are not canonical. What it
+gave: 17 statements in 6 methods with equal raw edges and unequal closures. None of them is a difference of the
+engine. The digest wrote a dependent variable by its simple name, which is made from its array's simple name
+when the variable is created; two names of one virtual field (`§$vs`, `§e$s` for `x.§<$$>s`) are one vertex,
+the stored object is the one that arrived first, and so the line followed the order. The digest now prints
+through `LinkGraph.canonicalVertexPrinter` (a slice by its array as the vertex has it, the first member of a
+group likewise). The same for `this`: `super.cacheEntry` and `this.cacheEntry` are one vertex (the name is the
+type's and `.this`), printed two ways (`MapRetrievalCache.get`). After the first correction 400 statements in
+137 methods differ; the second is not measured alone. Not checked: the stored vertex still carries the type of
+the field that arrived first; equal closures on these statements say that it did not matter there.
+
+A root, in the reconstruction of a summary from a group's records (`SharedVariables.assignmentEdgeStream`).
+A member that is no part of the primary is keyed onto a field of the primary that was assigned from a face it
+belongs to (`derivedFaceKeyed`), and the first match was taken, in the order in which the members joined.
+Guava's `LinearTransformation`: `new RegularLinearTransformation(0.0, x, this)` gives `rv.yIntercept ← this.x`
+and `rv.inverse ← this`. When the first came first, `this.x` was keyed `rv.yIntercept`, itself, and gave no
+link; when the second came first it was keyed `rv.inverse.x` and gave `rv.inverse.x → rv.yIntercept`. The
+caller, the lazy getter `inverse()`, then had 38 pairs against 36. Every spelling is emitted now (gate
+`FIRSTDERIVEDFACE` to go back): one more member gives one more spelling and takes none away.
+`TestDerivedFaceSpellings` is the reduction; it needs the analyzer, a link test of one class did not show it.
+To measure: langchain4j with the gate against without, and Guava in both orders.
+
+Still open from the dumps of this round: `TreeMultiset.AvlNode.rebalance` and `deleteMe` (the groups of `left`
+and `right` differ already at the first statement), `ImmutableSortedMap.fromEntries`, `ImmutableBiMap.copyOf`.
+
+==== One slot, one group: the partition is not closed, and three ways to close it (12-12)
+
+The second root of Guava's order dependence (`TreeMultiset.AvlNode.rebalance`, reduced to one class of 40 lines
+with `rotateLeft`, `rotateRight` and `rebalance`; 72 pairs against 48 at the method's end). A rotation's summary
+has `rv.left ← this` and `rv ← this.right`, and `this.right.left` is in a group already. When the second comes
+first, `rv.left` is found as a spelling of `this.right.left` (`groupOfWithSiblingSpelling`) and `this` joins that
+group. When the first comes first, `rv.left` and `this` make a group of their own, and the later `rv ≡ this.right`
+leaves two spellings of one slot in two groups. The rule "one runtime slot is one group" is applied when a face
+without a group is looked up, not when its scope joins a group afterwards: the partition is not closed under
+`a ≡ b gives a.f ≡ b.f`, and the order decides which part of the closure a statement gets.
+
+Tried, all behind the gate `SLOTCONGRUENCE`, off by default (Bart, 12-12: restrict the variables that take part
+first; if that does not solve nearly everything, one spelling per slot):
+
+[cols="3,1"]
+|===
+|on the reduction, lines that differ between the usual and the links order |
+
+|no gate |8
+|`members`: after a join, merge the groups of two spellings of a face of the group's members |5 statements, the last closure equal
+|the same with the representative as one more spelling |worse
+|`members`, faces of primitive and immutable types left out, at most one self-typed field on a path |8
+|`canon`, value faces left out |2
+|`canon` with `SLOTVALUES=1` |0
+|===
+
+Leaving the value faces out does not help: they are grouped all the same, so outside the rule they keep following
+the order. The depth bound has no clean definition: a face spelled through a representative (`$__sv_right.right`)
+looks shallow and denotes a deep slot. What defeated `members` is that members themselves are spelled through
+representatives, and a representative changes with every merge.
+
+`canon`, one spelling per slot. The key of a member is its group's representative; the key of a face is the face
+with its scope replaced by the scope's key, or the representative of the group that has a member of that
+spelling. Three places use it: the lookup of a face (in place of the sibling lookup), the merge of two groups
+that have a member of one key (no record: nothing was assigned), and `translateForward`, so that a vertex is
+made under its key. The members keep their own spellings, which the records and the reconstruction read. The
+index is rebuilt at every change of membership: no timing means anything yet.
+
+Measured with `canon` and `SLOTVALUES=1` (maddi-mod 8a66ab43b):
+
+* link suite: 5 tests fail (`TestExportCollapse.on`, `TestSummaryObjectCreationFaces`, `TestRecursiveCaseOne`,
+  `TestStaticValuesRecord` twice), each by one to a few links. Two spellings of one slot are one vertex now, and
+  what was an edge between them (`r.variables~b.variables`) is a loop that the extraction does not print; the
+  `←` between them, from the record, stays. `TestRecursiveCaseOne` loses `leaf2.kids≡0:n.kids` and gains
+  `leaf2.kids≤0:n`: not explained. The analyzer suite passes.
+* langchain4j, both orders on one machine: 1,443 of 12,518 statements change against the default, in 279
+  methods; no verdict line changes. The default has no statement that differs by order; `canon` has 13, in two
+  methods (`OutputGuardrailExecutor.execute` from statement 6, one vertex less in one order;
+  `BatchResponseTest.results_should...`). So the mode is not yet order-independent itself. Not explained.
+  The time is the same (7 minutes).
+* the reduction: the tree folds into one group, as it must. `rotateLeft` gains links that hold and were missing
+  (`rv.left.right ← this.right`). `rebalance` gains `←` between the count fields of different nodes: could-be
+  facts written as assignments, from an identity (`rv ≡ this.right`) that held before the call and not after.
+  This is the stale identity that a full closure spreads; how many consumers read `←` as definite is not
+  established.
+
+The third corpus (Bart, 12-12: fernflower, then vavr). Fernflower, default engine, both orders on one machine: 95
+of 19,581 statements differ, in 12 methods, no verdict line (`EcjStringRecognizer.recognize` 23,
+`SwitchOnReferenceCandidate.remapWithPatterns` 19, `IdeaNotNullHelper.removeReturnCheck` 15,
+`ConstExprent.toJava` 14, `TryHelper.collapseTry` 8). None looked at. `TestVavr` is new.
+
+=== One spelling per slot, measured on the corpora; and one marker for two objects (12-12, later)
+
+The 13 statements of langchain4j that differed by order under `canon` were the experiment's own: the map from a
+merged representative to its successor was not part of what a branch's alternatives save and restore, and the
+slots were not closed again after the join. With both repaired (maddi-mod 421757107): langchain4j, both orders
+on one machine, 0 of 12,518 statements differ and no verdict line. The five link tests fail as before, all by
+the loop that an edge between two spellings of one slot becomes (`TestRecursiveCaseOne` too).
+
+Guava, `canon` with `SLOTVALUES=1`, both orders on one machine (421757107), against the default at a329fb790:
+
+[cols="3,1,1"]
+|===
+| |default |`canon`
+
+|statements that differ by order |391 |77
+|methods |132 |39
+|verdict lines that differ by order |5 |4
+|methods abandoned |2 |0
+|minutes for one order (other jobs ran: no timing) |56 |51
+|===
+
+Against the default, 7,819 of 100,119 statements change, in 1,814 methods, and 8 verdict lines: four are the
+ones that follow the order in the mode itself (`FreshValueGenerator.generate` and `generateFresh`,
+`NullPointerTester.Visibility.getStaticMethods`, `GeneratedMonitorTest.TimeoutsToUse.<init>`), the others are
+`CacheBuilder.CACHE_STATS_COUNTER` (unmodified to modified), `CacheBuilder.from` twice (dependent to
+independent), `ImmutableListMultimap.invert` and `ImmutableSetMultimap.invert` (to dependent),
+`SubtypeTester.getSubtype` and `getSupertype`, `TypeTokenTest.$265.run`. None looked at. What still follows the
+order: `StandardMutableNetwork.addEdge` 6, `StandardMutableValueGraph.putEdgeValue` 4, `RegularContiguousSet`,
+`ImmutableBiMap.copyOf` 2, `CartesianList.create`, and the tests of `TypeToken.getSubtype`.
+
+Vavr, default engine, both orders on one machine (8a66ab43b): 270 of 32,620 statements differ, in 149 methods, 81
+of them not tests (most by one statement: `Array.ofAll`, `Array.range...`, `LinkedHashMap.ofEntries`); no verdict
+line, nothing undecided. Two test methods are abandoned in both orders (`VectorPropertyTest.shouldBehaveLikeArray`,
+`shouldCreateAndGet`) and account for 54 of the 270. 49 minutes an order, 7.2 GB.
+
+The census of definite links. langchain4j, usual order, every statement's closure at its last visit, the lines
+with `←` or `≡` in the label, the names of groups unwrapped: the default has 55,246, `canon` 52,506 (fewer
+vertices), and 378 of `canon`'s are not in the default, in 26 methods (5 not tests:
+`JsonSchemaElementJsonUtils.fromMap`, `ToolSpecificationJsonUtils.fromJson`, `OutputGuardrailExecutor.execute`,
+`InputGuardrailRequest.rewriteUserMessage`, `DefaultContentInjector.inject`). Some hold and were missing
+(`rewriteUserMessage.attributes.§m ← this.userMessage.attributes.§m`). The largest block, 130 lines in
+`EmbeddingStoreWithFilteringIT.should_filter_by_metadata` and its twin, is false:
+
+    for (Metadata a : as) { TextSegment sa = TextSegment.from("matching", a); segments.add(sa); }
+    for (Metadata b : bs) { TextSegment sb = TextSegment.from("not matching", b); segments.add(sb); }
+
+gives `b ← a`. The mode only draws the conclusion. The premise is the default engine's: `from` returns
+`new TextSegment(..)`, its summary is `from ← oc:9-49`, and both calls are assigned from that one marker, so `sa`
+and `sb` are one group, one vertex for two objects (in the default the group has `text ← "matching"` and
+`text ← "not matching"` both). With one slot one group, `sa.metadata` and `sb.metadata` are one slot, and `a`
+and `b` are merged. So a wrong group, which costs the default a few could-be links, costs the mode a definite
+one; the groups have to be right before the slots are closed.
+
+`CALLSITEOC` (opt-in; the commit after 421757107): at a call, a creation marker of the callee's summary is replaced
+by a marker of the call: the position of the `new` stays, the call's return variable and the calling method are
+added. A marker that went through a call before keeps its position and takes the new call in place of the old
+one, so that a recursive method's summary does not grow; the price is that two objects of one `new` that reach
+a method through one call are one marker again. Return values only; the markers that a callee stores in its
+receiver or its arguments are not done. On the reduction the two calls are two groups, the closures with and
+without `canon` are the same, and `b ← a` is gone.
+
+`CALLSITEOC` measured (maddi-mod ececef889; suites, then langchain4j, all on one machine):
+
+* link suite: 2 tests fail, `TestObjectCreationOrigin.off` and `TestSummaryObjectCreationFaces`, which print
+  markers. The analyzer suite passes.
+* against the default: 3,576 of 12,518 statements change, in 767 methods, and 34 verdict lines, all from
+  modified to unmodified (19 parameters, 12 methods, 3 fields; `ToolSpecification.Builder.build`,
+  `JsonSchemaElementJsonUtils.toMap` and its family). None checked for being right.
+* by order, without `canon`: 47 statements differ in 15 methods, and 19 verdict lines; the default has none of
+  either. All in the mutually recursive `JsonSchemaElementJsonUtils.toMap` / `objectSchemaToMap` /
+  `arraySchemaToMap` / `anyOfSchemaToMap` and their callers: in one order they come out unmodified, in the other
+  modified. Explained afterwards: `toMap` is abandoned at the work ceiling in the links order and not in the
+  usual one. Its last statement has 20,947 facts in the default and 32,946 with the gate (28,158 with `canon`
+  on top, where it passes in both orders): more markers, more vertices. Every other difference follows from its
+  summary. So it is the ceiling, as in section 38, and no defect of the markers' names. A reduction of the
+  family (five returns, three of them calls of one factory, two recursive) is the same in both orders.
+  `toMap` only reads its argument: unmodified is the right verdict, and the default's modified was the price of
+  the one marker.
+* with `canon` on top: no statement and no verdict line differs by order, and the verdicts are those of
+  `CALLSITEOC` alone in the usual order. Against `CALLSITEOC` alone 1,359 statements change in 259 methods.
+* the census again, `canon` against no `canon`, both with `CALLSITEOC`: 219 definite lines only with the mode, in
+  17 methods (378 in 26 without the gate). The two `EmbeddingStoreWithFilteringIT` methods are gone from the
+  list. What stays: `JsonSchemaElementJsonUtils.fromMap` 58, `ToolSpecificationJsonUtils.fromJson` 32, the two
+  `...ChatModelListenerIT.should_listen_request_and_response` 29 and 25 (`$__rv23.stopSequences.§es ←
+  $__rv9.stopSequences.§es`), `OutputGuardrailExecutor.execute` 26. Not looked at one by one.
+
+Where this leaves the three ways. Leaving faces out and bounding the depth solve nothing. One spelling per slot
+removes the order from langchain4j and four fifths of it from Guava, abandons no method, and costs no time that
+shows; it loses the links that become loops, and it makes definite facts out of every wrong group. The wrong
+groups found so far come from one marker standing for several objects. So the order of work is: the groups
+(per-call markers, done properly: stored markers too, and the recursion), then the slots, then the loops.
+
+`CALLSITEOC`, second step (maddi-mod 90b6b16a8): one tag for a call (`$__c<n>`, from the method's counter), used
+for its return value and for the markers it stores in its receiver. The links between two arguments are not
+done.
+
+The links `canon` loses in the suite, looked at one by one (12-12, evening). `TestRecursiveCaseOne`, `leaf2`:
+in the default the slot `n.kids` has three vertices (`$__sv_kids`, and the field `kids` of the two
+representatives of the return variable's groups), with `←`, `≡` and `≤` between them; in `canon` it has one.
+
+* `leaf2.kids.§es ← 0:n.kids.§es` was lost because the mirrors of `leaf2 ← 0:n` walk the vertices under the
+  return's representative, and there are none any more: the field is a member of another group, and its faces
+  hang under that group's representative. Repaired inside the gate (`Graph.mirrorsOf`, the commit after
+  90b6b16a8): the parts of a member field's representative are mirrored as the field is.
+* `leaf2.kids ≡ 0:n.kids`, `≤`, and the same on `.§es`, stay lost: labels between two spellings of one vertex,
+  beside a `←` that says more. The same for `r.variables ~ b.variables` in `TestStaticValuesRecord`. These are
+  expectations to change, not links to bring back.
+* gained, and wrong: `leaf2.kids.§es ≥ 0:n.kids`, from `$__sv_kids.§es ≥ $__sv_kids` in the closure: a list in
+  its own elements. The return variable's group holds `n` (from `return n`) and `k` (from `return leaf2(k)`,
+  whose summary is `leaf2 ← 0:n`), so `n` and `k` are one group, a node and its child, and with one slot one
+  group `n.kids` and `k.kids` are one slot. This is the second kind of wrong group, the row of returns of
+  section 38 (`RVPLAIN` did not solve it), and `canon` makes it definite as it does the first kind.
+
+So two kinds of group say "one object" of several: one marker for the objects of several calls (`CALLSITEOC`),
+and the return variable's group over the values of several returns. Both must go before one slot one group
+can be adopted.
+
+Guava with `CALLSITEOC` (12-12 night; one run each, none repeated).
+
+`CALLSITEOC=1` alone, usual order only (maddi-mod 9003b83e8, one laser): 0 undecided, 2 methods abandoned
+(`AbstractNetworkTest.validateNetwork`, `MediaTypeTest.testEquals`; the default abandons `validateNetwork` and
+`ImmutableNetwork.connectionsOf`), 56 minutes as the default. 30 verdict lines change against the default, 24 of
+them to unmodified or non-modifying; two go the other way (the field `PredicatesTest.FALSE`, and
+`MediaTypeTest.testEquals`, the newly abandoned method). None checked one by one. The statement digests cannot
+be compared with the default's: the marker names are in the hash.
+
+`CALLSITEOC=1 SLOTCONGRUENCE=canon SLOTVALUES=1`, both orders (maddi-mod 90b6b16a8, so without the mirror
+repair; the Mac, so the 72 and 73 minutes say nothing against the lasers' 51 to 56):
+
+| | default | `canon` | `CALLSITEOC` + `canon` |
+|---|---|---|---|
+| statements that differ by order | 391 | 77 | 181 |
+| methods | 132 | 39 | 78 (25 outside the tests) |
+| verdict lines by order | 5 | 4 | 3 |
+| abandoned | 2 | 0 | 0 |
+| undecided | 0 | 0 | 0 |
+
+So on Guava the per-call markers do not reduce what depends on the order under `canon`; the count goes up.
+166 of the 181 differ in the number of vertices or facts, so it is content, not marker names. The three verdict
+lines are three of `canon`'s four (`FreshValueGenerator.generate`, `generateFresh`,
+`GeneratedMonitorTest.TimeoutsToUse.<init>`). Against `CALLSITEOC` alone 6 verdict lines change, against the
+default 36.
+
+Where the 181 are: `ImmutableBiMap` 84 statements in 45 methods (`of` in ten arities, `copyOf`, `ofEntries`,
+`Builder.build*`, `RegularImmutableBiMap.fromEntries`, and their tests), `Lists.cartesianProduct` /
+`CartesianList.create` 28 in 11, `PreconditionsTest` 22 in 4, the `MapsTest.testAsConverter_*` 21 in 6,
+`StandardMutableNetwork.addEdge` and `StandardMutableValueGraph.putEdgeValue` 11 in 3, others 15 in 9. Only 12
+methods are shared with `canon`'s 39: `canon`'s `TypeToken.getSubtype` tests and the `ImmutableMultimap.copyOf`
+family no longer depend on the order, and `ImmutableBiMap.copyOf` and `CartesianList.create`, which did under
+`canon` alone with 2 and 1 statements, now carry their callers along. Not established: that the callers differ
+only because a per-call marker brings the callee's order-dependent content to them, where the shared marker
+did not; and what makes those two roots depend on the order in the first place.
+
+The roots of those 181 (12-13, morning; a second run of the same arm at d374b5de5, with the mirror repair, gives
+181 in 78 again). The 25 methods outside the tests are 9 that depend on the order in the default and under
+`canon` alone as well (`ImmutableBiMap.copyOf` twice, `CartesianList.create`, `ArrayTable.create`,
+`RegularContiguousSet.size` and `indexOf`, `Sets.UnmodifiableNavigableSet.descendingSet`,
+`StandardMutableNetwork.addEdge`, `StandardMutableValueGraph.putEdgeValue`), and 16 that do in this arm only:
+the other `ImmutableBiMap` factories and builders, and `Lists.cartesianProduct`. Of the 53 test methods 4 are in
+the default's list. So the per-call markers add no root that was found; they carry two old ones to the callers,
+where the shared marker stopped them. (`PreconditionsTest.allSignatures` and the `asConverter` tests are taken
+to be callers of the two, by what they call; not traced.)
+
+What the two roots are, from the closures of both orders (`CLOSUREDIGEST=<parts>`):
+
+* `RegularImmutableBiMap.fromEntries(entries)` is `return fromEntryArray(entries.length, entries)`. The
+  callee's closures are the same in both orders, at every visit. In the caller, the group of the parameter
+  `entries` (`Entry<K,V>[]`) and the callee's array marker (`ImmutableMapEntry<?,?>[]`, from
+  `createEntryArray`) has the marker's name and the faces `§$s` and `§t‹Iterable›s` in the usual order, and the
+  name `$__sv_entries` and the face `§es` in the links order: from the first visit on. So the type of the group
+  follows the order, which `GROUPTYPEMIN` was to exclude; which path gets past it is not found yet.
+* `CartesianList.create`: element 0 of the copied list's array is a group of its own (`$__sv_element1`, a
+  member of `$__sv_array`) in the usual order, and the element face of the array's representative
+  (`$__sv_array[0]`, with a member's vertex `copy.array[0]` left beside it) in the links order.
+
+Two reductions (`TestProbeFace`, `TestProbeCart`, not committed) show no difference by order, with and without
+the gates. `GROUPTRACE=<part of a variable's name>[;<part>]` (diagnostic, c715b7520, and a0fd587d1 for the null
+pointer the first commit has when the gate is not set) prints what each assignment does to the groups; two
+Guava runs with it, on the default engine, are to say where the two orders part.
+
+==== Decisions 29 to 31: "is" and "is one of" (Bart, 2026-12-13)
+
+The return variable's group over the values of several returns, the caller's group over the several sources of
+one target of a summary, and `c ? a : b` are one question: a variable that is one of several objects was put in
+a group, which says it is each of them, and so that they are one.
+
+**Decision 29: a group means "is". "Is one of" is another representation.** A variable is in a group with a
+value only when it is that value on every path that reaches the point.
+
+**Decision 30: under "is one of", a field has the label of its owner.** `x.f` has toward `a.f` the label `x`
+has toward `a` (decided earlier for the mirrors of an assignment; it holds here too), and a modification
+through `x.f` is a possible modification of the `f` of every candidate.
+
+**Decision 31: returns, calls and the conditional expression together.** Returns alone move the wrong group
+from the callee to the caller.
+
+The form to build (proposed 12-13, accepted with the three decisions): inside a method one return variable
+for each `return` statement, each in a group with its own value only; the summary is the union over the exits,
+and a target with several sources is marked "is one of"; at a call a group is made for "is" only, and for "is
+one of" a `←` edge to each source with the fields linked to each source's fields, made from the summary in a
+fixed order; `c ? a : b` as the call. A method with one `return` is as before. The risk is at the call: it is
+the second form of `RVPLAIN` (section 38) again, for the several-sources case only and with the order fixed,
+and it is not known that these two changes are enough. First a count: how many methods and calls have a
+several-sources target, on langchain4j and Guava.
+
+What exists of "is one of" already (read in the code after the decisions, 12-13; I proposed the form above
+without having read it). `Graph.markMultiValuedRecipients` (#72, #89, #158, gate `NOALTSOURCES`): a recipient
+of several values in one statement takes them as plain edges onto their representatives and joins no group.
+That is decision 29, for a call result and for `c ? a : b`. A return is in it too where
+`LinkGraph.carryReturn` (#127) brings the earlier returns' values next to this statement's. So the wrong
+groups are the exceptions to that rule, each made for a recorded reason:
+
+* all sources are objects created by a callee (`aliasingIsMoot`, gate `NOALTFRESH` to remove): "the group
+  aliases nothing here"; as plain edges fernflower's `StructClass.create` grew past the work ceiling. The row
+  of `return new XException(..)` is this one.
+* the recipient is a primitive or a string (`NOALTPRIMITIVE`).
+* an alternative shared by two recipients of the statement keeps the group: as plain edges Guava's
+  `ImmutableMapTest.testEquals` grew past the ceiling. No gate.
+* a field recipient keeps its group (`return f.entries ← 0:entries, ← oc`: the `ImmutableBiMap` root);
+  experiment `ALTCHAIN` (off) makes it a recipient when every source is anchored outside the call results.
+* over the work ceiling the method is computed once more with alternatives off.
+* a return whose value does not arrive through an intermediate (`return n;`) is not reduced, nothing is
+  carried, and the return variable stays in its group (`Graph.mergeEdgeBi`).
+
+So the form is not built from nothing: it is the removal of these exceptions, one by one, each against the
+ceiling it was made for. One return variable for each `return` may not be needed. `ALTCENSUS=1` (diagnostic,
+b66474629) prints every recipient of several values with what was decided for it, and the return variable's
+groups that hold several values that are no local and no intermediate (an upper bound: a parameter stored in a
+field and returned counts as two).

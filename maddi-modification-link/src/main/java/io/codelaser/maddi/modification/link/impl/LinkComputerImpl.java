@@ -2383,6 +2383,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             if (testVisitor != null) {
                 testVisitor.visit(statementIndex, linkGraph.graph());
             }
+            linkGraph.graph().censusReturnGroups(methodInfo.fullyQualifiedName());
             if (CLOSURE_DIGEST) {
                 // CLOSUREDIGEST: one line per statement, to compare two runs (the order ratchet, notes section 29)
                 System.out.println("CLOSUREDIGEST\t" + methodInfo.fullyQualifiedName() + "\t" + statementIndex + "\t"

@@ -205,6 +205,11 @@ public class Graph {
         sharedVariables.restore(plan.joined());
         clearRepExpansionCache();
         dirtyEverything = true;
+        // SLOTCONGRUENCE=canon: the join took members away and united the alternatives' vertices; the slots of
+        // what is left are closed again
+        if (SharedVariables.slotCanon() && sharedVariables.anyGroup() != null) {
+            mergeSplitSlots(sharedVariables.anyGroup(), statementIndex);
+        }
     }
 
     /*
@@ -1050,6 +1055,22 @@ public class Graph {
                 if (LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(rehomed)
                     && LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(m)) {
                     out.add(new Mirror(new LinksImpl.LinkImpl(rehomed, link.linkNature(), m, link.mediated()), true, 4));
+                    // SLOTCONGRUENCE=canon: the recipient's field is that same slot, so it has no vertices of its
+                    // own: the parts of the member's representative ('$__sv_kids.§es') are the parts of both, and
+                    // without this the link between the fields has no link between their faces beside it
+                    if (SharedVariables.slotCanon() && !Gate.isSet("NOSLOTMIRROR")
+                        && sharedVariables.translateForward(m) instanceof SharedVariable repM) {
+                        for (Variable v : verticesPartOf(repM)) {
+                            if (v.equals(repM)) continue;
+                            Variable fromSub = rehome(v, repM, rehomed);
+                            Variable toSub = rehome(v, repM, m);
+                            if (LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(fromSub)
+                                && LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField(toSub)) {
+                                out.add(new Mirror(new LinksImpl.LinkImpl(fromSub, link.linkNature(), toSub,
+                                        link.mediated()), true, 4));
+                            }
+                        }
+                    }
                     // ... and what that member-field was itself assigned from in its own group: 'h.first ← $__rv1'
                     // with '$__rv1.id ← 0:x.relocationId' collapsed into {$__rv1.id, 0:x.relocationId, ..} gives
                     // 'h.first.id ← 0:x.relocationId'. The mirror alone stops at the intermediate, which the summary
@@ -1263,6 +1284,7 @@ public class Graph {
      LinkGraph.compute, from the statement's own links. Gate NOALTSOURCES.
      */
     private static final boolean NO_ALT_SOURCES = Gate.isSet("NOALTSOURCES");
+    private static final boolean ALT_CENSUS = Gate.isSet("ALTCENSUS");
     private static final boolean ALT_CHAIN = Gate.isSet("ALTCHAIN");
     private static final boolean IMPORT_NO_GROUP = Gate.isSet("IMPORTNOGROUP");
 
@@ -1305,6 +1327,14 @@ public class Graph {
     public static void setAltSources(boolean off, boolean used) {
         ALT_SOURCES_OFF.set(off);
         ALT_SOURCES_USED.set(used);
+    }
+
+    // ALTCENSUS: the return variable's group holds several values (the row of returns, notes section 38)
+    public void censusReturnGroups(String methodFqn) {
+        if (!ALT_CENSUS) return;
+        sharedVariables.returnGroupsForCensus().forEach((sv, values) ->
+                System.out.println("ALTCENSUS\tgroup: return variable\treturn\t" + values.size() + "\t" + methodFqn
+                                   + " " + values));
     }
 
     void markMultiValuedRecipients(List<Link> statementLinks, Set<Variable> assigned) {
@@ -1426,6 +1456,33 @@ public class Graph {
                 }
             }
         }
+        // ALTCENSUS (notes, decisions 29 to 31): every recipient of several values in one statement, and whether it
+        // took them as alternatives or kept a group, and why. One line each; a script counts the distinct lines.
+        if (ALT_CENSUS) {
+            Map<Variable, Set<Variable>> all = new LinkedHashMap<>();
+            for (Link link : statementLinks) {
+                if (link.linkNature().isAssignedFrom() && !(link.to() instanceof MarkerVariable)
+                    && !Util.virtual(link.from()) && !Util.virtual(link.to())
+                    && !Util.isPartOf(link.from(), link.to())) {
+                    all.computeIfAbsent(link.from(), _ -> new LinkedHashSet<>()).add(link.to());
+                }
+            }
+            all.forEach((recipient, set) -> {
+                Set<Variable> values = set.stream().map(find).collect(Collectors.toCollection(LinkedHashSet::new));
+                if (values.size() < 2) return;
+                boolean whole = recipient.equals(Util.primary(recipient));
+                String verdict = multiValued.contains(recipient) ? "alternatives"
+                        : !whole && !sources.containsKey(recipient) ? "group: a field"
+                        : recipient.parameterizedType() != null
+                          && recipient.parameterizedType().isPrimitiveStringClass() ? "group: primitive or string"
+                        : set.stream().allMatch(v -> v instanceof ObjectCreationVariable) ? "group: all created"
+                        : "group: shared alternative";
+                String kind = Util.primary(recipient) instanceof ReturnVariable ? "return"
+                        : Util.primary(recipient) instanceof IntermediateVariable ? "call result" : "other";
+                System.out.println("ALTCENSUS\t" + verdict + "\t" + kind + "\t" + values.size() + "\t"
+                                   + recipient + " <- " + set);
+            });
+        }
         // LINKTRACE (#158): every recipient of several sources, and what the guard decided for it
         if (IncrementalFixpointEngine.TRACE) {
             sources.forEach((recipient, set) -> {
@@ -1519,6 +1576,65 @@ public class Graph {
     }
 
     boolean mergeEdgeBi(Variable from, LinkNature linkNature, Variable to, String statementIndex) {
+        boolean change = mergeEdgeBi0(from, linkNature, to, statementIndex);
+        if (SharedVariables.SLOT_CONGRUENCE && !NOSV && linkNature.isAssignedFrom()) {
+            SharedVariable group = sharedVariables.groupOf(from);
+            if (group == null) group = sharedVariables.groupOf(to);
+            if (group != null) change |= mergeSplitSlots(group, statementIndex);
+        }
+        return change;
+    }
+
+    // SLOTCONGRUENCE, see SharedVariables.mergeSplitSlot: until no slot of the group, or of a group that a merge
+    // made, is spelled in two groups. Ends: every round takes one group away.
+    private boolean mergeSplitSlots(SharedVariable start, String statementIndex) {
+        java.util.ArrayDeque<SharedVariable> todo = new java.util.ArrayDeque<>();
+        todo.add(start);
+        boolean change = false;
+        while (!todo.isEmpty()) {
+            SharedVariable group = todo.peek();
+            SharedVariable stays = sharedVariables.mergeSplitSlot(group);
+            if (stays == null) {
+                todo.poll();
+                continue;
+            }
+            SharedVariable goes = sharedVariables.consumeLastMergedAway();
+            change = true;
+            clearRepExpansionCache();
+            touchVariable(stays);
+            touchAll(stays.variables());
+            touchVariable(goes);
+            Set<Variable> inGraph = isKnownInGraph(goes);
+            if (!inGraph.isEmpty()) transformToSharedVariable(goes, inGraph, stays, statementIndex);
+            todo.remove(goes);
+            if (!todo.contains(stays)) todo.add(stays);
+        }
+        if (SharedVariables.slotCanon()) {
+            // a vertex spelled through a representative ('$__sv_x.f') whose slot is a member of a group: onto
+            // that group's representative, as a member's vertex is
+            for (int round = 0; round < 10_000; round++) {
+                Map<Variable, SharedVariable> index = sharedVariables.slotIndex();
+                Variable stale = null;
+                SharedVariable group = null;
+                for (Variable v : engine.vertices().stream()
+                        .sorted(Comparator.comparing(Variable::fullyQualifiedName)).toList()) {
+                    group = sharedVariables.groupOfVertexSlot(v, index);
+                    if (group != null) {
+                        stale = v;
+                        break;
+                    }
+                }
+                if (stale == null) break;
+                clearRepExpansionCache();
+                touchVariable(group);
+                transformToSharedVariable(stale, isKnownInGraph(stale), group, statementIndex);
+                change = true;
+            }
+        }
+        return change;
+    }
+
+    private boolean mergeEdgeBi0(Variable from, LinkNature linkNature, Variable to, String statementIndex) {
         if (CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to))) return false;
         if (Gate.isSet("TRACEVAR")
             && (from.toString().contains(Gate.get("TRACEVAR")) || to.toString().contains(Gate.get("TRACEVAR")))) {
