@@ -31,9 +31,10 @@ import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 
 /**
- * CodeLaser/maddi-mod#233, the controls of {@link TestModificationOfCollectionElements}: the same shapes, with the
- * element only read. The collection stays unmodified in both modes: reaching it from a call result
- * ({@code touchIt(es.get(0))}) and through an iterator's elements ({@code it.next().touch()}) only carries a
+ * CodeLaser/maddi-mod#233 and #236, the controls of {@link TestModificationOfCollectionElements} and
+ * {@link TestResultOfReturnedArgumentWritten}: the same shapes, with the element only read. The collection stays unmodified in both modes: reaching it from a call result
+ * ({@code touchIt(es.get(0))}), through an iterator's elements ({@code it.next().touch()}) and through what a called
+ * method's result holds ({@code query(root).get(0)}) only carries a
  * modification that is there.
  */
 public class TestCollectionElementsReadOnly extends CommonTest {
@@ -59,10 +60,13 @@ public class TestCollectionElementsReadOnly extends CommonTest {
                 }
                 static int getHelper(List<E> es) { return readIt(es.get(0)); }
                 static int forEachHelper(Collection<E> es) { int s = 0; for (E e : es) s += readIt(e); return s; }
+                static class Node { int n; Node child; }
+                static List<Node> query(Node root) { List<Node> r = new ArrayList<>(); r.add(root.child); return r; }
+                static int partRead(Node root) { return query(root).get(0).n; }
             }
             """;
 
-    private static final String EXPECTED = "forEachHelper=U getHelper=U iteratorDirect=U iteratorHelper=U ";
+    private static final String EXPECTED = "forEachHelper=U getHelper=U iteratorDirect=U iteratorHelper=U partRead=U ";
 
     @Test
     public void defaultMode() {
@@ -80,7 +84,7 @@ public class TestCollectionElementsReadOnly extends CommonTest {
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
                 .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         return X.methods().stream().filter(m -> m.name().startsWith("iterator") || m.name().startsWith("get")
-                                                || m.name().startsWith("forEach"))
+                                                || m.name().startsWith("forEach") || m.name().startsWith("part"))
                 .map(m -> m.name() + "=" + (m.parameters().getFirst().isUnmodified() ? "U" : "M"))
                 .sorted().collect(Collectors.joining(" ", "", " "));
     }

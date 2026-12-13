@@ -1549,6 +1549,17 @@ public class ShadowModificationPass {
                                 project(mi, vd, c).forEach(node -> out.add(NO_STRUCTURAL_CO_ELEMENT ? deepOnly(node) : node));
                             }
                         }
+                        /*
+                         #236: the same when the container is itself a call result ('query(root).get(0).n++'): its
+                         elements are what that callee's summary says its result holds ('query.§es ∋ 0:root.child'),
+                         translated to the call's receiver or arguments, in the result's own mode. Gate
+                         NOCALLRESULTMEMBER.
+                         */
+                        if (!NO_CALL_RESULT_MEMBER && !NO_CO_ELEMENT && unwrap(container) instanceof MethodCall inner) {
+                            for (Object node : callResultMembers(mi, vd, inner)) {
+                                out.add(NO_STRUCTURAL_CO_ELEMENT ? deepOnly(node) : node);
+                            }
+                        }
                     }
                 }
                 return out;
@@ -2077,6 +2088,43 @@ public class ShadowModificationPass {
     // #233, the two halves: a call result as an argument, and an element of a view of another container
     private static final boolean NO_CALL_RESULT_ARGUMENT = Gate.isSet("NOCALLRESULTARGUMENT");
     private static final boolean NO_ELEMENT_OWNER_REACH = Gate.isSet("NOELEMENTOWNERREACH");
+
+    private static final boolean NO_CALL_RESULT_MEMBER = Gate.isSet("NOCALLRESULTMEMBER");
+
+    /*
+     #236: the objects a call's result holds as elements, by the callee's summary ('query.§es ∋ 0:root.child'), on the
+     caller's side: a member that is (a field of) the receiver or a parameter projects that receiver or argument, its
+     fields as field nodes. Members local to the callee ('oc:...') have nothing caller-side.
+     */
+    private Set<Object> callResultMembers(MethodInfo mi, VariableData vd, MethodCall call) {
+        MethodInfo callee = call.methodInfo();
+        MethodLinkedVariables mlv = callee == null ? null
+                : callee.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class);
+        if (mlv == null || mlv.ofReturnValue().primary() == null) return Set.of();
+        String resultFqn = mlv.ofReturnValue().primary().fullyQualifiedName();
+        Set<Object> out = new LinkedHashSet<>();
+        for (Link l : mlv.ofReturnValue()) {
+            if (l.linkNature() != LinkNatureImpl.CONTAINS_AS_MEMBER || !Util.virtual(l.from())
+                || Util.isVirtualModification(l.from()) || Util.firstRealVariable(l.from()) == null
+                || !resultFqn.equals(Util.firstRealVariable(l.from()).fullyQualifiedName())) {
+                continue;
+            }
+            Variable member = l.to();
+            while (member instanceof FieldReference fr && fr.scopeVariable() != null) {
+                if (fieldNode(mi, fr)) out.add(fr.fieldInfo());
+                member = fr.scopeVariable();
+            }
+            Expression source = switch (member) {
+                case This thisVar when callee.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo()) -> call.object();
+                case ParameterInfo pi when pi.methodInfo() == callee && !pi.isVarArgs()
+                                           && pi.index() < call.parameterExpressions().size() ->
+                        call.parameterExpressions().get(pi.index());
+                case null, default -> null;
+            };
+            if (source != null) out.addAll(projectReceiverChain(mi, vd, source, null));
+        }
+        return out;
+    }
 
     /** The variables v's elements come from (elementOwners), transitively, at most 16, as elementSources walks them. */
     private static List<Variable> elementOwnersTransitively(VariableData vd, Variable v) {
