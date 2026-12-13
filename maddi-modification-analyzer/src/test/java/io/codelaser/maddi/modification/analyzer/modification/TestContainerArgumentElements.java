@@ -58,6 +58,7 @@ public class TestContainerArgumentElements extends CommonTest {
                 static void slotOnly(Conn c) { Conn[] a = new Conn[1]; a[0] = c; }
                 static void fillNull(Conn[] cs) { cs[0] = null; }
                 static void viaFill(Conn c) { Conn[] a = {c}; fillNull(a); }
+                static void intoParam(Conn c, Conn[] a) { a[0] = c; fillNull(a); }
             }
             """;
 
@@ -83,10 +84,18 @@ public class TestContainerArgumentElements extends CommonTest {
             sb.append(name).append('=').append(m.parameters().getFirst().isUnmodified() ? "U" : "M").append(' ');
         }
         // the last four: a callee that only reads, and one that modifies the list and not its elements
-        // slotOnly: writing a slot modifies no element. viaFill: not exact, fillNull writes a slot only; an array has
-        // no hidden content to tell the two apart, so a call of a method with a body that modifies it counts
+        // intoParam: the shape of a recursive insertion sort ('a[last + 1] = element; insertInOrder(element, a, ..)'),
+        // an element put into the method's own array, handed to a callee that writes slots only
+        sb.append("intoParam=").append(X.findUniqueMethod("intoParam", 2).parameters().getFirst().isUnmodified()
+                                        ? "U" : "M").append(' ');
+        // slotOnly: writing a slot modifies no element. viaFill: neither does a callee that only writes a slot
+        // ('fillNull(cs) { cs[0] = null; }'; Bart, 2026-12-13). The reachability pass has it (Content of the array
+        // parameter, gate NOARRAYCONTENTONLY); the engine's containedElements still counts any modification of the
+        // array by a method with a body: M in default mode until it follows; the same for intoParam
+        String viaFill = modificationViaReachability ? "U" : "M";
         assertEquals("setAll=M viaNewArray=M viaLocal=M viaSlot=M setAllList=M viaList=M "
-                     + "readAll=U viaLocalRead=U clearAll=M viaListCleared=U slotOnly=U viaFill=M ", sb.toString(),
+                     + "readAll=U viaLocalRead=U clearAll=M viaListCleared=U slotOnly=U viaFill=" + viaFill + " intoParam=" + viaFill + " ",
+                sb.toString(),
                 "modification reachability " + (modificationViaReachability ? "on" : "off"));
     }
 }

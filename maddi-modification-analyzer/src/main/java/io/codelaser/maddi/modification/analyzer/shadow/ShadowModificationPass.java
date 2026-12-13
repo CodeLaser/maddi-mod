@@ -1185,6 +1185,16 @@ public class ShadowModificationPass {
     }
 
     private static final boolean NO_CONTAINED_ELEMENT_MOD = Gate.isSet("NOCONTAINEDELEMENTMOD");
+    private static final boolean NO_ARRAY_CONTENT_ONLY = Gate.isSet("NOARRAYCONTENTONLY");
+
+    // the content of the method's own array parameter, reached by a modification of an object in it (see the #234
+    // call-site edge)
+    private void arrayContent(MethodInfo mi, Variable array, Set<Object> out) {
+        if (!NO_CONTAINED_ELEMENT_MOD && !NO_ARRAY_CONTENT_ONLY && array instanceof ParameterInfo own
+            && ownParameter(mi, own) && own.parameterizedType().arrays() > 0) {
+            out.add(new Content(own));
+        }
+    }
     private static final boolean NO_ARRAY_SLOT_ELEMENT = Gate.isSet("NOARRAYSLOTELEMENT");
 
     // the real variables put into an array variable, by the statement's links of it
@@ -1335,11 +1345,33 @@ public class ShadowModificationPass {
             // engine mirror (WriteLinksAndModification.containedElements, #234): an array's elements are its
             // accessible content, so what was put into the argument is modified when a callee with a body modifies it,
             // or any callee whose parameter is variable-arity: 'm.invoke(null, new Object[]{c})' is 'm.invoke(null, c)'
+            //
+            // Bart, 2026-12-13: assigning a slot modifies the array, not the object that was in it. A callee with a body
+            // modifies the elements only when it modifies the array's CONTENT, an object in a slot ('a[0].set()',
+            // 'for (Conn c : cs) c.set()') or the content of another callee's array it hands a to: the edge goes from
+            // Content(pi), which only those reach, so 'fillNull(cs) { cs[0] = null; }' leaves what was put in alone.
+            // Gate NOARRAYCONTENTONLY: from pi itself, as before.
             if (!NO_CONTAINED_ELEMENT_MOD && links.primary() != null
                 && links.primary().parameterizedType().arrays() > 0
                 && (callee.methodBody() != null && !callee.methodBody().isEmpty() || pi.isVarArgs())) {
+                boolean viaContent = !NO_ARRAY_CONTENT_ONLY && callee.methodBody() != null
+                                     && !callee.methodBody().isEmpty();
+                Content content = new Content(pi);
                 for (Variable element : arrayElements(vd, links)) {
-                    if (!immutableVariable(element)) targets.addAll(project(mi, vd, element));
+                    if (immutableVariable(element)) continue;
+                    if (viaContent) {
+                        for (Object node : project(mi, vd, element)) addEdge(content, node);
+                    } else {
+                        targets.addAll(project(mi, vd, element));
+                    }
+                }
+                if (viaContent) {
+                    for (Object node : targets) {
+                        if (unwrap(node) instanceof ParameterInfo own && own != pi
+                            && own.parameterizedType().arrays() > 0) {
+                            successors.computeIfAbsent(content, k -> new HashSet<>()).add(new Content(own));
+                        }
+                    }
                 }
             }
             // #234, the same for a container with hidden content: the callee modifies the parameter's content, and
@@ -1708,6 +1740,8 @@ public class ShadowModificationPass {
                 }
                 case DependentVariable dv -> {
                     pushT(todo, v, parents, dv.arrayVariable());
+                    // an object in a slot of the method's own array parameter: that array's content
+                    arrayContent(mi, dv.arrayVariable(), out);
                     // #238: the slot's object is one that was put into the array ('Conn[] a = {c}; a[0].set()')
                     if (!NO_ARRAY_SLOT_ELEMENT && dv.arrayVariable() != null) {
                         for (Variable element : arrayElementsOf(vd, dv.arrayVariable())) pushT(todo, v, parents, element);
@@ -1751,6 +1785,8 @@ public class ShadowModificationPass {
                                         .forEach(l -> {
                                             Variable container = Util.firstRealVariable(l.to());
                                             if (container != null) containers.add(container);
+                                            // an element of the method's own array parameter: its content
+                                            arrayContent(mi, container, out);
                                             // #238: an element of an array ('for (Conn x : a) x.set()') may be
                                             // any object put into it, in the element's own mode
                                             if (!NO_ARRAY_SLOT_ELEMENT && !Util.virtual(l.to())
