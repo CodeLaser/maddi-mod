@@ -23,7 +23,6 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -87,7 +86,6 @@ public class TestModificationOfCollectionElements extends CommonTest {
         run(false);
     }
 
-    @Disabled("KNOWN BUG (#233), modification reachability: an element taken from a collection by iterator() or get() and then written leaves the collection unmodified")
     @Test
     public void modificationReachability() {
         run(true);

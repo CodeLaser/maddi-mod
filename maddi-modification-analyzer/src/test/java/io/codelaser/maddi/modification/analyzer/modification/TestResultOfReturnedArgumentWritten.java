@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -75,7 +74,6 @@ public class TestResultOfReturnedArgumentWritten extends CommonTest {
         run(false);
     }
 
-    @Disabled("KNOWN BUG (#236), modification reachability: writing into part of an argument returned in a list ('query(root).get(0).n++') leaves it unmodified")
     @Test
     public void modificationReachability() {
         run(true);

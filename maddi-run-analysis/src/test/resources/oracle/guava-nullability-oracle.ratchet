@@ -61,6 +61,12 @@
 # The same run with NONONNULLRETURNARGS measured 224 unsafe, 1,778 noise (the Mac).
 # 2026-12-06, maddi 07b393586 / maddi-mod 96f560ab2: unsafe 225 -> 224, the same on laser1 (slowTest gate 47652332512)
 # and twice on the Mac at maddi-mod cf702b3a3; noise within its slack. Three runs alike, so not the #157 rows.
+# 2026-12-13, accepted by Bart: noise 1,756 -> 1,871, unsafe unchanged at 224. maddi-mod 8c0917f7f (decisions 26/27:
+# REALFIELDKEEP=inherited, EXPANDOWNER=real, SAMBYUSE=leaf,shallow as defaults) adds the 100 or so rows, mostly the
+# type arguments and element slots of collection fields (AbstractMultiset.entrySet, ImmutableMultimap.map,
+# RegularImmutableMap.entries); "getting the linker to work solidly has priority over nullability". The slowTest gate
+# 49081241344 (laser1, maddi a9738885a / maddi-mod dc8412b9c) and an A/B on laser3 at maddi-mod 9d2f71e2e alike: 1,871;
+# with the three switched to =none, 1,766; with decision 28's two off instead, 1,872.
 unsafe	224
-noise	1756
+noise	1871
 noiseSlack	20
