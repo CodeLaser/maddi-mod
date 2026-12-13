@@ -1424,6 +1424,25 @@ public class SharedVariables {
         return cachedSlotIndex;
     }
 
+    // ALTCENSUS: the groups that hold a return variable, with the members that are no return variable and no
+    // intermediate: the values of the method's returns that the group says are one object
+    Map<SharedVariable, List<Variable>> returnGroupsForCensus() {
+        Map<SharedVariable, List<Variable>> result = new LinkedHashMap<>();
+        for (SharedVariable sv : sharedVariablesByName.values()) {
+            if (sv.variables().stream().noneMatch(v -> v instanceof
+                    io.codelaser.maddi.modification.prepwork.variable.ReturnVariable)) continue;
+            List<Variable> values = sv.variables().stream()
+                    .filter(v -> !(Util.primary(v) instanceof io.codelaser.maddi.modification.prepwork.variable.ReturnVariable)
+                                 && !(Util.primary(v) instanceof IntermediateVariable)
+                                 // a local is a name for one of the others ('map = new ..; return map')
+                                 && !(v instanceof io.codelaser.maddi.cst.api.variable.LocalVariable
+                                      && !(v instanceof io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable)))
+                    .sorted(java.util.Comparator.comparing(Variable::fullyQualifiedName)).toList();
+            if (values.size() > 1) result.put(sv, values);
+        }
+        return result;
+    }
+
     SharedVariable anyGroup() {
         return sharedVariablesByName.isEmpty() ? null : sharedVariablesByName.values().iterator().next();
     }

@@ -1284,6 +1284,7 @@ public class Graph {
      LinkGraph.compute, from the statement's own links. Gate NOALTSOURCES.
      */
     private static final boolean NO_ALT_SOURCES = Gate.isSet("NOALTSOURCES");
+    private static final boolean ALT_CENSUS = Gate.isSet("ALTCENSUS");
     private static final boolean ALT_CHAIN = Gate.isSet("ALTCHAIN");
     private static final boolean IMPORT_NO_GROUP = Gate.isSet("IMPORTNOGROUP");
 
@@ -1326,6 +1327,14 @@ public class Graph {
     public static void setAltSources(boolean off, boolean used) {
         ALT_SOURCES_OFF.set(off);
         ALT_SOURCES_USED.set(used);
+    }
+
+    // ALTCENSUS: the return variable's group holds several values (the row of returns, notes section 38)
+    public void censusReturnGroups(String methodFqn) {
+        if (!ALT_CENSUS) return;
+        sharedVariables.returnGroupsForCensus().forEach((sv, values) ->
+                System.out.println("ALTCENSUS\tgroup: return variable\treturn\t" + values.size() + "\t" + methodFqn
+                                   + " " + values));
     }
 
     void markMultiValuedRecipients(List<Link> statementLinks, Set<Variable> assigned) {
@@ -1446,6 +1455,33 @@ public class Graph {
                     if (imported) multiValued.add(r);
                 }
             }
+        }
+        // ALTCENSUS (notes, decisions 29 to 31): every recipient of several values in one statement, and whether it
+        // took them as alternatives or kept a group, and why. One line each; a script counts the distinct lines.
+        if (ALT_CENSUS) {
+            Map<Variable, Set<Variable>> all = new LinkedHashMap<>();
+            for (Link link : statementLinks) {
+                if (link.linkNature().isAssignedFrom() && !(link.to() instanceof MarkerVariable)
+                    && !Util.virtual(link.from()) && !Util.virtual(link.to())
+                    && !Util.isPartOf(link.from(), link.to())) {
+                    all.computeIfAbsent(link.from(), _ -> new LinkedHashSet<>()).add(link.to());
+                }
+            }
+            all.forEach((recipient, set) -> {
+                Set<Variable> values = set.stream().map(find).collect(Collectors.toCollection(LinkedHashSet::new));
+                if (values.size() < 2) return;
+                boolean whole = recipient.equals(Util.primary(recipient));
+                String verdict = multiValued.contains(recipient) ? "alternatives"
+                        : !whole && !sources.containsKey(recipient) ? "group: a field"
+                        : recipient.parameterizedType() != null
+                          && recipient.parameterizedType().isPrimitiveStringClass() ? "group: primitive or string"
+                        : set.stream().allMatch(v -> v instanceof ObjectCreationVariable) ? "group: all created"
+                        : "group: shared alternative";
+                String kind = Util.primary(recipient) instanceof ReturnVariable ? "return"
+                        : Util.primary(recipient) instanceof IntermediateVariable ? "call result" : "other";
+                System.out.println("ALTCENSUS\t" + verdict + "\t" + kind + "\t" + values.size() + "\t"
+                                   + recipient + " <- " + set);
+            });
         }
         // LINKTRACE (#158): every recipient of several sources, and what the guard decided for it
         if (IncrementalFixpointEngine.TRACE) {
