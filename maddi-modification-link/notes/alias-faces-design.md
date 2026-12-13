@@ -3014,3 +3014,29 @@ with its lambdas, `arraySchemaToMap`, `ToolSpecification.toJson`, `Builder.build
 its parameter modified looks wrong, and it is what the exception's comment says of plain edges: the result's
 fields go from `≺ oc` to `≈ oc`, both ways. Not traced yet. Guava and fernflower, where the exception was made
 for the ceiling, are not measured.
+
+The 12 verdict lines, traced on a reduction (12-13; `toMap(element)` dispatching to `objToMap`, `arrToMap`,
+`anyToMap`, `typed`, each returning a map it creates, and `arrToMap` doing `map.put("items", toMap(arr.items()))`;
+with `NOALTFRESH` the parameters of `toMap` and `arrToMap` and four fields turn modified, as on langchain4j).
+
+The cause is the recursion, not the alternatives as such. `toMap`'s summary names the creation sites of all five
+maps, `oc:54-35` (the `new LinkedHashMap` of `arrToMap`) among them, and says the result's values may hold each of
+them (`toMap.§<$$>s[-2] ∋ oc:54-35`: a map of maps). Inside `arrToMap` that same marker is the local `map`. So
+at the `put`, the call result is one of five maps of which one is spelled as the receiver, and its values hold
+the receiver:
+
+    map ∈ rv.§<$$>s[-2],  rv.§<$$>s[-2] ← oc:34-35.§<$$>s[-2]   gives   map ∈ oc:34-35.§<$$>s[-2]
+    map.§<$$>s ≺ oc:34-35,  map ≈ oc:34-35
+
+and the `put`'s modification of `map` reaches the other maps and from them the parameter. With the exception on,
+the five are one group, the same conflation says "the map holds itself", and nothing follows from it.
+
+Checked and ruled out: the fields are not grouped (`GROUPTRACE` shows no group but `map, oc:54-35`); dropping
+`a.f ≺ a → r` and its mirror in the composition changes nothing here (tried, not kept).
+
+`CALLSITEOC` is the answer to exactly this conflation, and alone it gives the clean summary
+(`arrToMap ← oc:54-35`, the callee's markers as `oc:$__c8|21-29`; it also clears `A.items`, modified in the
+default). With `NOALTFRESH CALLSITEOC` together the verdicts are as with `NOALTFRESH` alone and the summary shows
+the callee's markers unrenamed (`arrToMap ≈ oc:34-35`): the per-call renaming does not reach a result that is a
+recipient of alternatives. So the order is: make `CALLSITEOC` rename on the alternatives path, then measure the
+removal of the exception again.
