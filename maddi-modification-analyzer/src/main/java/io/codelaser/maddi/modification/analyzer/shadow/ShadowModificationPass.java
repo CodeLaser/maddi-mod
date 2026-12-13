@@ -1049,6 +1049,13 @@ public class ShadowModificationPass {
                             for (MethodInfo implementation : cone) addEdge(implementation, node);
                         }
                     }
+                    // #231: the callee, a method of an inner class, modifies its outer instance, the caller's object.
+                    // Gate NOSHADOWOUTERINSTANCE
+                    if (!NO_SHADOW_OUTER_INSTANCE && !receiverExempt) {
+                        for (MethodInfo implementation : cone == null ? List.of(mc.methodInfo()) : cone) {
+                            if (modifiesCallersOuterInstance(mi, implementation)) addEdge(implementation, mi);
+                        }
+                    }
                     // ... and through the receiver's ☷ links: an identical-to link between modification components
                     // whose pass set contains the called method (WriteLinksAndModification's rule, pass-marked half).
                     // The iterator of `this`: it.§m ☷(remove) this.§m, so it.remove() modifies this, it.next() not.
@@ -2090,6 +2097,24 @@ public class ShadowModificationPass {
     private static final boolean NO_ELEMENT_OWNER_REACH = Gate.isSet("NOELEMENTOWNERREACH");
 
     private static final boolean NO_CALL_RESULT_MEMBER = Gate.isSet("NOCALLRESULTMEMBER");
+    private static final boolean NO_SHADOW_OUTER_INSTANCE = Gate.isSet("NOSHADOWOUTERINSTANCE");
+
+    /*
+     #231, engine mirror (MethodModification.ownThis): a callee of a non-static inner class that modifies its outer
+     instance ('T.this.n++', the summary's modified set holding a 'this' of T, a type enclosing the callee's) modifies
+     the caller's own object when that is a T or the caller sits inside T: 'new H().touch()', 'h.touch()' in a method
+     of T. The engine takes such a 'this' as the caller's whatever the receiver; so does this.
+     */
+    private static boolean modifiesCallersOuterInstance(MethodInfo mi, MethodInfo callee) {
+        TypeInfo inner = callee.typeInfo();
+        if (mi.isStatic() || callee.isStatic() || !inner.isInnerClass()) return false;
+        MethodLinkedVariables mlv = callee.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        if (mlv == null) return false;
+        return mlv.modified().stream().map(Util::primary).anyMatch(v -> v instanceof This thisVar
+                && thisVar.typeInfo() != inner && inner.isEqualToOrInnerClassOf(thisVar.typeInfo())
+                && mi.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo()));
+    }
 
     /*
      #236: the objects a call's result holds as elements, by the callee's summary ('query.§es ∋ 0:root.child'), on the
