@@ -3046,3 +3046,47 @@ passed as one word and only `NOALTFRESH` was set. The first is wrong, as above; 
 
 Next: the three arms on langchain4j and Guava with `CALLSITEOC` in each, to see whether the 12 lines go and what
 the ceiling says.
+
+With `CALLSITEOC` in every arm, langchain4j (12-13, maddi-mod 9b3df17ff, one laser, one thread):
+
+| | default | `CALLSITEOC` | `+ NOALTFRESH` | `+ NOALTFRESH ALTCHAIN` |
+|---|---|---|---|---|
+| alternatives | 111 | 126 | 236 | 250 |
+| group kept: a field | 661 | 683 | 683 | 318 |
+| group kept: all created | 57 | 95 | 0 | 0 |
+| group kept: return variable | 30 | 36 | 5 | 4 |
+| group kept: shared alternative | 2 | 2 | 2 | 0 |
+| group kept: primitive or string | 13 | 13 | 13 | 15 |
+| verdict lines against the arm to its left | | 34 | 0 | 0 (against `CALLSITEOC`) |
+| statements, verdict lines by order | | not run | 0, 0 | 0, 0 |
+| abandoned, undecided | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| time, usual order | 7m 16s | 7m 48s | 8m 43s | 8m 13s |
+
+The 12 lines are gone: with per-call markers, taking the exception for created objects away moves no verdict,
+and neither does `ALTCHAIN` on top (352 statements in 109 methods differ between `CALLSITEOC` and
+`CALLSITEOC NOALTFRESH`; no verdict). The 34 lines `CALLSITEOC` itself moves all go to unmodified or
+non-modifying (19 parameters, 12 methods, 3 fields); they are the 34 listed before, still not checked one by
+one.
+
+Guava without `CALLSITEOC`, usual order only (maddi-mod e53d051c1; the run of three arms in both orders was
+stopped after two arms, the others measured a configuration the trace above had ruled out):
+
+| | default | `NOALTFRESH` |
+|---|---|---|
+| alternatives | 2,124 | 2,668 |
+| group kept: a field | 1,855 | 1,889 |
+| group kept: all created | 485 | 64 |
+| group kept: return variable | 410 | 191 |
+| group kept: shared alternative | 273 | 284 |
+| abandoned, undecided | 0, 0 | 0, 0 |
+| time | 54m 50s | 53m 18s |
+
+19 verdict lines differ, both ways, not looked at; 3,379 statements in 954 methods. No method over the
+ceiling without the exception on Guava in this order; fernflower (`StructClass.create`, the case the exception
+was made for) is not measured.
+
+Also: `TestRecursiveResult` (#127) fails with `ALTCHAIN` alone and passes with `NOALTFRESH`, with or without
+`CALLSITEOC`.
+
+Next: Guava with `CALLSITEOC` and `CALLSITEOC NOALTFRESH`, usual order; the other order only for an arm worth
+adopting. Then fernflower for the ceiling.
