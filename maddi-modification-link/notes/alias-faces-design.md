@@ -2962,3 +2962,25 @@ So the field is the largest exception on both, and on langchain4j three quarters
 variable's row is in 16 and 395 methods (an upper bound, see above; two markers of one position in two files
 print alike and count as two). Both Guava runs of today on the default engine report no abandoned method,
 where the run of 12-12 had two (`validateNetwork`, `ImmutableNetwork.connectionsOf`); not looked at.
+
+The two Guava roots, traced (`GROUPTRACE`, default engine, both orders on one machine, c715b7520 and a0fd587d1;
+by order 389 statements in 130 methods, the 12-12 pair had 391 in 132). Both are the field exception of the
+list above: a field of a call result that takes several sources and keeps a group.
+
+* `ImmutableBiMap.copyOf`, statement 1.0.3. In both orders one group ends with `oc:49-40` (an
+  `ImmutableMapEntry<?,?>[]`), `oc:392-16` (a `RegularImmutableList<E>`), `entryArray`, and the return value's
+  `entries`, `keyTable` and `valueTable`: three arrays and a list, one object. In the usual order
+  `return copyOf.entries` is first in the list's group (`$__sv_oc:392-16 : RegularImmutableList<E>`) and that
+  group merges into the array's; in the links order it joins the array's group at once. The faces made while
+  the representative was a list are a list's (`§es`), those made under the array an array's (`§$s`,
+  `§t‹Iterable›s`), and a merge keeps what was made. `GROUPTYPEMIN` holds: the final type is the same. What
+  differs is the type the group had on the way.
+* `CartesianList.create`, statement 1.0.0, `copy = ImmutableList.copyOf(list)`. The group `$__sv_element`
+  (the singleton list's field, respelled onto every `ImmutableList` the summary returns) holds
+  `copy.element, EMPTY.element, oc:103-12.element` in the usual order and
+  `copy.element, oc:392-16.element, oc:368-16.element, oc:103-12.element` in the links order: which of the
+  result's alternatives lend their spelling of the field follows the order. At statement 2 the builder's
+  `contents[0]` then joins that group in one order and makes `$__sv_array[0]` in the other.
+
+So the remaining order dependence on Guava that was looked at, the wrong groups under one slot one group, and
+the census agree on where to work: the field of a recipient of several values.
