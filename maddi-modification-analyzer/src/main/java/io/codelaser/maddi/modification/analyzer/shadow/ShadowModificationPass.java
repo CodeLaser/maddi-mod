@@ -1288,6 +1288,9 @@ public class ShadowModificationPass {
             // engine mirror (MethodModification.handleModifiedParameter): a hidden-content field handed to a
             // @Modified parameter is not modified by it, nor is its holder
             if (Util.isHiddenContentField(links.primary())) continue;
+            // the callee modifies an Object parameter only through its downcasts (@Modified(downcastTo)): an argument
+            // that cannot be one of those types is not modified by it
+            if (downcastExcludes(pi, argumentExpressions)) continue;
             // engine mirror: the callee modifies this parameter only through a function, and ours leaves it alone
             PassedFunction.Effect effect = PassedFunction.effectAtCallSite(pi, argumentExpressions);
             if (effect == PassedFunction.Effect.UNMODIFIED) continue;
@@ -1983,6 +1986,50 @@ public class ShadowModificationPass {
      */
     private static final boolean NO_DOWNCAST_CUT = Gate.isSet("NODOWNCASTCUT");
     private static final boolean DOWNCAST_CUT_PARAMS = Gate.isSet("DOWNCASTCUTPARAMS");
+
+    /*
+     @Modified(downcast = true, downcastTo = {..}) put to use (Bart, 2026-12-13): a parameter declared java.lang.Object
+     has no modification surface, so the callee modifies it only after a downcast, to the types DOWNCAST_PARAMETER
+     records for the parameter itself ('void m(Object o) { ((List) o).add(1); }': List). An argument whose static type
+     cannot be cast to any of them ('m("abc")') is not modified by that call; one that can ('m(list)', an Object, a
+     type parameter, an interface a subclass may add) still is. Only for the parameter's own variable: a cast of a
+     field of it or of a local derived from it is not recorded under the parameter. Gate NODOWNCASTTO.
+     */
+    private static final boolean NO_DOWNCAST_TO = Gate.isSet("NODOWNCASTTO");
+
+    private static boolean downcastExcludes(ParameterInfo pi, List<Expression> argumentExpressions) {
+        if (NO_DOWNCAST_TO || pi.isVarArgs() || pi.index() >= argumentExpressions.size()
+            || !pi.parameterizedType().isJavaLangObject()) {
+            return false;
+        }
+        Value.VariableToTypeInfoSet casts = pi.analysis().getOrNull(PropertyImpl.DOWNCAST_PARAMETER,
+                ValueImpl.VariableToTypeInfoSetImpl.class);
+        if (casts == null) return false;
+        Set<TypeInfo> targets = null;
+        for (Map.Entry<Variable, Set<TypeInfo>> e : casts.variableToTypeInfoSet().entrySet()) {
+            if (e.getKey() instanceof ParameterInfo p && p.equals(pi)) targets = e.getValue();
+        }
+        if (targets == null || targets.isEmpty()) return false;
+        ParameterizedType argType = argumentExpressions.get(pi.index()).parameterizedType();
+        TypeInfo a = argType == null || argType.arrays() > 0 || argType.isTypeParameter() ? null : argType.typeInfo();
+        if (a == null || a.isJavaLangObject()) return false;
+        for (TypeInfo t : targets) {
+            if (castable(a, t)) return false;
+        }
+        return true;
+    }
+
+    // a reference of static type a may point to an object of type t (Java's cast rule, without type arguments)
+    private static boolean castable(TypeInfo a, TypeInfo t) {
+        if (a.equals(t) || a.superTypesExcludingJavaLangObject().contains(t)
+            || t.superTypesExcludingJavaLangObject().contains(a)) {
+            return true;
+        }
+        if (a.isInterface() && t.isInterface()) return true;
+        if (a.isInterface()) return !t.isFinal();
+        if (t.isInterface()) return !a.isFinal();
+        return false;
+    }
 
     private static boolean downcastCut(Variable from, Variable to) {
         if (NO_DOWNCAST_CUT || from == null || from == to) return false;
