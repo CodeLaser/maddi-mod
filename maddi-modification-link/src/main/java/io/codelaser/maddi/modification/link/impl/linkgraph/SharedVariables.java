@@ -244,7 +244,26 @@ public class SharedVariables {
         return a.detailedString().compareTo(b.detailedString());
     }
 
+    // GROUPTRACE=<part of a variable's name>[;<part>]: what an assignment between two variables does to the groups (diagnostic)
+    private static final String GROUP_TRACE = Gate.get("GROUPTRACE");
+
     public SharedVariable isAssignedFrom(Variable from, Variable to, String statementIndex) {
+        String ff = from.fullyQualifiedName(), tf = to.fullyQualifiedName();
+        if (GROUP_TRACE.isEmpty() || java.util.Arrays.stream(GROUP_TRACE.split(";"))
+                .noneMatch(part -> ff.contains(part) || tf.contains(part))) {
+            return isAssignedFrom0(from, to, statementIndex);
+        }
+        SharedVariable g1 = groupOf(from), g2 = groupOf(to);
+        SharedVariable r = isAssignedFrom0(from, to, statementIndex);
+        System.out.println("GROUPTRACE\t" + statementIndex + "\t" + from + " : " + from.parameterizedType()
+                           + "\t-> " + to + " : " + to.parameterizedType()
+                           + "\twas " + (g1 == null ? "-" : g1 + " : " + g1.parameterizedType())
+                           + " | " + (g2 == null ? "-" : g2 + " : " + g2.parameterizedType())
+                           + "\tnow " + (r == null ? "-" : r + " : " + r.parameterizedType() + " " + r.variables()));
+        return r;
+    }
+
+    private SharedVariable isAssignedFrom0(Variable from, Variable to, String statementIndex) {
         joinedBySpelling = false;
         SharedVariable sv1 = groupOfWithSiblingSpelling(from);
         boolean joined1 = joinedBySpelling;
