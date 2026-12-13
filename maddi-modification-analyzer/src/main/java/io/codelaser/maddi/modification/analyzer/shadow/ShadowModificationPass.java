@@ -1305,10 +1305,18 @@ public class ShadowModificationPass {
                         .forEach(l -> targets.addAll(project(mi, vd, l.to())));
                 // #233: the argument is a call result ('touchIt(es.get(0))'): its primary is the call's temporary,
                 // which the statement's links do not tie to the call's receiver. The result's own links do
-                // ('get ∈ this.§es'): take the argument as a receiver chain, as for a call without argument links
+                // ('get ∈ this.§es'): the containers it is an element of, as the receiver chain takes them. Only those:
+                // following a result that IS an argument ('getOrDefault(p.list(), list)') carried a builder's own
+                // field verdict onto every object whose content it was handed (langchain4j A/B, 41 lines)
                 if (!NO_CALL_RESULT_ARGUMENT && !pi.isVarArgs() && pi.index() < argumentExpressions.size()
-                    && unwrap(argumentExpressions.get(pi.index())) instanceof MethodCall) {
-                    targets.addAll(projectReceiverChain(mi, vd, argumentExpressions.get(pi.index()), null));
+                    && unwrap(argumentExpressions.get(pi.index())) instanceof MethodCall argCall
+                    && argCall.methodInfo() != null) {
+                    MethodLinkedVariables argMlv = argCall.methodInfo().analysis().getOrNull(
+                            MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class);
+                    if (argMlv != null && argMlv.ofReturnValue().primary() != null) {
+                        elementOfContainers(mi, vd, argCall, argCall.methodInfo(), argMlv,
+                                argMlv.ofReturnValue().primary().fullyQualifiedName(), targets);
+                    }
                 }
             } else {
                 links.stream().forEach(link -> targets.addAll(project(mi, vd, Util.firstRealVariable(link.to()))));
@@ -1490,86 +1498,7 @@ public class ShadowModificationPass {
                         }
                     }
                 }));
-                // the result is an element of the receiver or of an argument ('m.get(k).touch()': 'rv ∈ this.§$$s'):
-                // modifying it modifies that object's hidden content, deep-only (see project)
-                if (resultFqn != null) {
-                    for (Link link : mlv.ofReturnValue()) {
-                        // #147: or the result IS the receiver's hidden content ('getValue→this.§kv.§v', Map.Entry's
-                        // value): the same, deep-only. Gate NOELEMENTSMAYHOLD
-                        boolean hiddenContentItself = !Util.NO_ELEMENTS_MAY_HOLD
-                                                      && (link.linkNature() == LinkNatureImpl.IS_ASSIGNED_TO
-                                                          || link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM)
-                                                      && Util.virtual(link.to())
-                                                      && !Util.isVirtualModification(link.to());
-                        if (link.linkNature() != LinkNatureImpl.IS_ELEMENT_OF && !hiddenContentItself
-                            || !resultFqn.equals(link.from().fullyQualifiedName())) continue;
-                        Expression container = switch (Util.firstRealVariable(link.to())) {
-                            case This thisVar when callee.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo()) ->
-                                    mc.object();
-                            case ParameterInfo pi when pi.methodInfo() == callee
-                                                       && pi.index() < mc.parameterExpressions().size() ->
-                                    mc.parameterExpressions().get(pi.index());
-                            case null, default -> null;
-                        };
-                        // #130: unless the result may be the container's accessible content too
-                        Written written = new Written(mc.parameterizedType(), false);
-                        // (a node the container's projection reached deep-only is judged on what it wraps: #147, the
-                        // entry's map reached through the entry's ∩)
-                        projectReceiverChain(mi, vd, container, null).forEach(node ->
-                                out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
-                        /*
-                         #233: the container's elements may come from another variable's ('it = es.iterator()':
-                         'it.§es ⊆ 0:es.§es'), so the result is one of that variable's elements too: 'it.next().touch()'
-                         modifies es's hidden content, as the ∈ path of project does for 'for (E e : es)'. The owners
-                         by #138's element-owner links, transitively, each hop on the face the result is an element of: a map value's owners are not its keys' ('ranges.computeIfAbsent(c, ..).addAll(..)' does not
-                         modify where c came from). Gate NOELEMENTOWNERREACH.
-                         */
-                        if (!NO_ELEMENT_OWNER_REACH && container instanceof VariableExpression cve) {
-                            for (Variable owner : elementOwnersTransitively(vd, cve.variable(), faceSlice(link.to()))) {
-                                project(mi, vd, owner).forEach(node ->
-                                        out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
-                            }
-                        }
-                        /*
-                         #139: the container's hidden content may overlap another's ('e.§$s ∩ 0:c.succ.§$$s[-2]', e
-                         gathered from c's lists, #134): modifying an element of e modifies that owner too, deep-only.
-                         The ∈ path of project does this for an element held in a local; a call result ('e.get(0)')
-                         takes this one. Gate NONESTEDGATHERED.
-                         */
-                        if (!NO_NESTED_GATHERED && container instanceof VariableExpression cve) {
-                            List<Variable> owners = new ArrayList<>();
-                            overlappingOwners(vd, cve.variable(), faceSlice(link.to()), mc.parameterizedType(), owners);
-                            for (Variable owner : owners) {
-                                project(mi, vd, owner).forEach(node ->
-                                        out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
-                            }
-                        }
-                        /*
-                         CodeLaser/maddi-mod#154: the result may be any element the container was given ('l.§$s ∋ 0:b',
-                         'Arrays.asList(a, b)' or 'l.add(b)'): that object itself, in the result's own mode, as the ∈
-                         path of project takes the co-elements of an element held in a local (#113, #130). Gate
-                         NOCALLRESULTCOELEMENT.
-                         */
-                        if (!NO_CALL_RESULT_CO_ELEMENT && !NO_CO_ELEMENT && container instanceof VariableExpression cve) {
-                            List<Variable> co = new ArrayList<>();
-                            coElementsOfOwner(vd, cve.variable(), faceSlice(link.to()), co);
-                            for (Variable c : co) {
-                                project(mi, vd, c).forEach(node -> out.add(NO_STRUCTURAL_CO_ELEMENT ? deepOnly(node) : node));
-                            }
-                        }
-                        /*
-                         #236: the same when the container is itself a call result ('query(root).get(0).n++'): its
-                         elements are what that callee's summary says its result holds ('query.§es ∋ 0:root.child'),
-                         translated to the call's receiver or arguments, in the result's own mode. Gate
-                         NOCALLRESULTMEMBER.
-                         */
-                        if (!NO_CALL_RESULT_MEMBER && !NO_CO_ELEMENT && unwrap(container) instanceof MethodCall inner) {
-                            for (Object node : callResultMembers(mi, vd, inner)) {
-                                out.add(NO_STRUCTURAL_CO_ELEMENT ? deepOnly(node) : node);
-                            }
-                        }
-                    }
-                }
+                elementOfContainers(mi, vd, mc, callee, mlv, resultFqn, out);
                 return out;
             }
             case ConstructorCall cc when cc.callsConstructorOfCreatedType() -> {
@@ -2096,6 +2025,96 @@ public class ShadowModificationPass {
     // #233, the two halves: a call result as an argument, and an element of a view of another container
     private static final boolean NO_CALL_RESULT_ARGUMENT = Gate.isSet("NOCALLRESULTARGUMENT");
     private static final boolean NO_ELEMENT_OWNER_REACH = Gate.isSet("NOELEMENTOWNERREACH");
+
+    /*
+     The containers a call's result is an element of ('m.get(k)': 'rv ∈ this.§$$s'), or the hidden content of (#147),
+     projected caller-side as modifying the result modifies them (projectReceiverChain's element rules). Also the
+     argument rule's, for an argument that is a call result (#233), which takes only these: a result that IS the
+     receiver or an argument ('getOrDefault(a, b)') is the argument's own link work.
+     */
+    private void elementOfContainers(MethodInfo mi, VariableData vd, MethodCall mc, MethodInfo callee,
+                                     MethodLinkedVariables mlv, String resultFqn, Set<Object> out) {
+        // the result is an element of the receiver or of an argument ('m.get(k).touch()': 'rv ∈ this.§$$s'):
+        // modifying it modifies that object's hidden content, deep-only (see project)
+        if (resultFqn != null) {
+            for (Link link : mlv.ofReturnValue()) {
+                // #147: or the result IS the receiver's hidden content ('getValue→this.§kv.§v', Map.Entry's
+                // value): the same, deep-only. Gate NOELEMENTSMAYHOLD
+                boolean hiddenContentItself = !Util.NO_ELEMENTS_MAY_HOLD
+                                              && (link.linkNature() == LinkNatureImpl.IS_ASSIGNED_TO
+                                                  || link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM)
+                                              && Util.virtual(link.to())
+                                              && !Util.isVirtualModification(link.to());
+                if (link.linkNature() != LinkNatureImpl.IS_ELEMENT_OF && !hiddenContentItself
+                    || !resultFqn.equals(link.from().fullyQualifiedName())) continue;
+                Expression container = switch (Util.firstRealVariable(link.to())) {
+                    case This thisVar when callee.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo()) ->
+                            mc.object();
+                    case ParameterInfo pi when pi.methodInfo() == callee
+                                               && pi.index() < mc.parameterExpressions().size() ->
+                            mc.parameterExpressions().get(pi.index());
+                    case null, default -> null;
+                };
+                // #130: unless the result may be the container's accessible content too
+                Written written = new Written(mc.parameterizedType(), false);
+                // (a node the container's projection reached deep-only is judged on what it wraps: #147, the
+                // entry's map reached through the entry's ∩)
+                projectReceiverChain(mi, vd, container, null).forEach(node ->
+                        out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
+                /*
+                 #233: the container's elements may come from another variable's ('it = es.iterator()':
+                 'it.§es ⊆ 0:es.§es'), so the result is one of that variable's elements too: 'it.next().touch()'
+                 modifies es's hidden content, as the ∈ path of project does for 'for (E e : es)'. The owners
+                 by #138's element-owner links, transitively, each hop on the face the result is an element of: a map value's owners are not its keys' ('ranges.computeIfAbsent(c, ..).addAll(..)' does not
+                 modify where c came from). Gate NOELEMENTOWNERREACH.
+                 */
+                if (!NO_ELEMENT_OWNER_REACH && container instanceof VariableExpression cve) {
+                    for (Variable owner : elementOwnersTransitively(vd, cve.variable(), faceSlice(link.to()))) {
+                        project(mi, vd, owner).forEach(node ->
+                                out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
+                    }
+                }
+                /*
+                 #139: the container's hidden content may overlap another's ('e.§$s ∩ 0:c.succ.§$$s[-2]', e
+                 gathered from c's lists, #134): modifying an element of e modifies that owner too, deep-only.
+                 The ∈ path of project does this for an element held in a local; a call result ('e.get(0)')
+                 takes this one. Gate NONESTEDGATHERED.
+                 */
+                if (!NO_NESTED_GATHERED && container instanceof VariableExpression cve) {
+                    List<Variable> owners = new ArrayList<>();
+                    overlappingOwners(vd, cve.variable(), faceSlice(link.to()), mc.parameterizedType(), owners);
+                    for (Variable owner : owners) {
+                        project(mi, vd, owner).forEach(node ->
+                                out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
+                    }
+                }
+                /*
+                 CodeLaser/maddi-mod#154: the result may be any element the container was given ('l.§$s ∋ 0:b',
+                 'Arrays.asList(a, b)' or 'l.add(b)'): that object itself, in the result's own mode, as the ∈
+                 path of project takes the co-elements of an element held in a local (#113, #130). Gate
+                 NOCALLRESULTCOELEMENT.
+                 */
+                if (!NO_CALL_RESULT_CO_ELEMENT && !NO_CO_ELEMENT && container instanceof VariableExpression cve) {
+                    List<Variable> co = new ArrayList<>();
+                    coElementsOfOwner(vd, cve.variable(), faceSlice(link.to()), co);
+                    for (Variable c : co) {
+                        project(mi, vd, c).forEach(node -> out.add(NO_STRUCTURAL_CO_ELEMENT ? deepOnly(node) : node));
+                    }
+                }
+                /*
+                 #236: the same when the container is itself a call result ('query(root).get(0).n++'): its
+                 elements are what that callee's summary says its result holds ('query.§es ∋ 0:root.child'),
+                 translated to the call's receiver or arguments, in the result's own mode. Gate
+                 NOCALLRESULTMEMBER.
+                 */
+                if (!NO_CALL_RESULT_MEMBER && !NO_CO_ELEMENT && unwrap(container) instanceof MethodCall inner) {
+                    for (Object node : callResultMembers(mi, vd, inner)) {
+                        out.add(NO_STRUCTURAL_CO_ELEMENT ? deepOnly(node) : node);
+                    }
+                }
+            }
+        }
+    }
 
     private static final boolean NO_CALL_RESULT_MEMBER = Gate.isSet("NOCALLRESULTMEMBER");
     private static final boolean NO_SHADOW_OUTER_INSTANCE = Gate.isSet("NOSHADOWOUTERINSTANCE");
