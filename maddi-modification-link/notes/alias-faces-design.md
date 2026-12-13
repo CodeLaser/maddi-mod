@@ -3141,5 +3141,26 @@ wildcards, the stubs name private nested types).
 The same 13 methods (plus one field or type line that varies) differ in every Guava comparison so far: one thread
 with and without `CALLSITEOC`, default threads, the main source set alone.
 
-Next: with the 3-minute loop, find what makes `Sets.filter` lose `filter.unfiltered.§m≡0:unfiltered.§m` without
-the exception, and make the reduction lose it too. The exception cannot go before that. Fernflower's ceiling after.
+**Cause found, same day.** The modification identity of a field (`rv.f.§m ≡ 0:p.§m`) is made as the companion of
+an assignment edge, in two places with different guards. The write-out, for an edge reconstructed inside a group,
+skips a whole return value only, so a real field of the return gets it. The follow step
+(`FollowGraph`), for an edge read from the graph, skipped every edge whose owner is a return value, its real
+fields too. With the exception the two creations and the result are one group and `filter.unfiltered ←
+0:unfiltered` takes the first path; without it there is no group, the edge takes the second, and no companion is
+made: the write-out trace (`RVTRACE`) shows the result's face identical to the two creations' faces only.
+
+Fix, gate `NORETURNFIELDFACE` (opt-out): the follow step uses the write-out's guard. Measured on the main source
+set (laser3, `7d0644360`): markers without the exception now give `filter.unfiltered.§m≡0:unfiltered.§m` and
+`descendingSet.unfiltered.§m≡this.unfiltered.§m`, and the number of methods with a written independence equals
+the arm with the exception (9,869; 9,882 with the fix off). As a side effect `filter≈0:unfiltered` is gone from
+that summary. Default settings: 9,866 with the fix on and off. Link suite passes.
+
+No small test: five shapes (one of two creations, through a caller, as a view of a receiver field, with the
+downcast, with and without markers) keep the companion with the fix off, so they do not reach the follow-step
+path. The recipe above is the regression check until a reduction exists.
+
+Found on the way, filed as CodeLaser/maddi-mod#243: `new V(in).list.add("x")` and `one(in).list.add("x")` leave
+`in` unmodified in the engine (through a local it is modified); the reachability pass covers it in the verdicts.
+
+Next: the default verdict A/B of the fix on Guava and langchain4j; then the full Guava comparison with and without
+the exception again, which should now be down to what the exception really decides. Fernflower's ceiling after.
