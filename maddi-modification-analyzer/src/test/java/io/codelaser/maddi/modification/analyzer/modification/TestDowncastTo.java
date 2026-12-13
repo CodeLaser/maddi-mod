@@ -60,20 +60,27 @@ public class TestDowncastTo extends CommonTest {
             }
             """;
 
+    // a StringBuilder or a final class without List can never be a List; an interface, an Object or an open class
+    // may be. The same in both modes: the engine (MethodModification.downcastExcludes) and the reachability pass
+    // (ShadowModificationPass.downcastExcludes) read DOWNCAST_PARAMETER, one gate for both, NODOWNCASTTO. viaBuilder
+    // and viaFinal need the cast of a call's receiver recorded ('((List) o).add(1)', ExpressionVisitor.receiverCasts,
+    // gate NOCALLCASTS); the instanceof pattern of addIf always was.
+    private static String expected() {
+        boolean downcastTo = System.getenv("NODOWNCASTTO") == null;
+        String pattern = downcastTo ? "U" : "M";
+        String receiver = downcastTo && System.getenv("NOCALLCASTS") == null ? "U" : "M";
+        return "addIf=M addTo=M ifBuilder=" + pattern + " ifList=M viaBuilder=" + receiver
+               + " viaCollection=M viaFinal=" + receiver + " viaList=M viaObject=M viaOpen=M ";
+    }
+
     @Test
     public void defaultMode() {
-        assertEquals("addIf=M addTo=M ifBuilder=M ifList=M viaBuilder=M viaCollection=M viaFinal=M viaList=M "
-                     + "viaObject=M viaOpen=M ", run(false));
+        assertEquals(expected(), run(false));
     }
 
     @Test
     public void modificationReachability() {
-        // a StringBuilder or a final class without List can never be a List; an interface, an Object or an open
-        // class may be. viaBuilder and viaFinal: M until the link module records a cast that is a call's receiver
-        // ('((List) o).add(1)'); it records the instanceof pattern of addIf, so ifBuilder is U already. They become U
-        // then.
-        assertEquals("addIf=M addTo=M ifBuilder=U ifList=M viaBuilder=M viaCollection=M viaFinal=M viaList=M "
-                     + "viaObject=M viaOpen=M ", run(true));
+        assertEquals(expected(), run(true));
     }
 
     private String run(boolean modificationViaReachability) {

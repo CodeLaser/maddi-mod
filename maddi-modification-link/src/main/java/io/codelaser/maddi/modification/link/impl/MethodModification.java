@@ -126,6 +126,51 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         }
     }
 
+    /*
+     @Modified(downcast = true, downcastTo = {..}) put to use (Bart, 2026-12-13), the engine's half; the reachability
+     pass has the same rule (ShadowModificationPass.downcastExcludes, one gate for both). A parameter declared
+     java.lang.Object has no modification surface: the callee modifies it only after a downcast, to the types
+     DOWNCAST_PARAMETER records for the parameter itself ('void m(Object o) { ((List) o).add(1); }': List). An
+     argument whose static type cannot be cast to any of them ('m(stringBuilder)', a final class that is no List) is
+     not modified by the call; one that can (a List, an Object, a type parameter, an interface, an open class when the
+     target is an interface) still is. Gate NODOWNCASTTO.
+     */
+    private static final boolean NO_DOWNCAST_TO = Gate.isSet("NODOWNCASTTO");
+
+    public static boolean downcastExcludes(ParameterInfo pi, List<Expression> argumentExpressions) {
+        if (NO_DOWNCAST_TO || pi.isVarArgs() || pi.index() >= argumentExpressions.size()
+            || !pi.parameterizedType().isJavaLangObject()) {
+            return false;
+        }
+        Value.VariableToTypeInfoSet casts = pi.analysis().getOrNull(PropertyImpl.DOWNCAST_PARAMETER,
+                ValueImpl.VariableToTypeInfoSetImpl.class);
+        if (casts == null) return false;
+        Set<TypeInfo> targets = null;
+        for (Map.Entry<Variable, Set<TypeInfo>> e : casts.variableToTypeInfoSet().entrySet()) {
+            if (e.getKey() instanceof ParameterInfo p && p.equals(pi)) targets = e.getValue();
+        }
+        if (targets == null || targets.isEmpty()) return false;
+        ParameterizedType argType = argumentExpressions.get(pi.index()).parameterizedType();
+        TypeInfo a = argType == null || argType.arrays() > 0 || argType.isTypeParameter() ? null : argType.typeInfo();
+        if (a == null || a.isJavaLangObject()) return false;
+        for (TypeInfo t : targets) {
+            if (castable(a, t)) return false;
+        }
+        return true;
+    }
+
+    // a reference of static type a may point to an object of type t (Java's cast rule, without type arguments)
+    private static boolean castable(TypeInfo a, TypeInfo t) {
+        if (a.equals(t) || a.superTypesExcludingJavaLangObject().contains(t)
+            || t.superTypesExcludingJavaLangObject().contains(a)) {
+            return true;
+        }
+        if (a.isInterface() && t.isInterface()) return true;
+        if (a.isInterface()) return !t.isFinal();
+        if (t.isInterface()) return !a.isFinal();
+        return false;
+    }
+
     public Modified go(Variable objectPrimary, List<Result> params, MethodLinkedVariables methodLinkedVariables) {
         return go(objectPrimary, params, methodLinkedVariables,
                 !NO_CONSTRUCTOR_BODY_ONLY && mc.methodInfo().isConstructor()
@@ -220,6 +265,11 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                 }
                 if ((!pi.isModified() && !throughOnly) || pi.isIgnoreModifications()
                     || parameterExcusedByCone(pi, receiverType)) {
+                    continue;
+                }
+                if (downcastExcludes(pi, mc.parameterExpressions())) {
+                    LOGGER.debug("Argument {} of {} not modified: it cannot be any of the downcast types", pi.index(),
+                            methodInfo);
                     continue;
                 }
                 // deep-modified but structurally unmodified (its elements are modified, it is not): deep-only
