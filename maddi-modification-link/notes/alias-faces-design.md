@@ -2866,3 +2866,30 @@ family no longer depend on the order, and `ImmutableBiMap.copyOf` and `Cartesian
 `canon` alone with 2 and 1 statements, now carry their callers along. Not established: that the callers differ
 only because a per-call marker brings the callee's order-dependent content to them, where the shared marker
 did not; and what makes those two roots depend on the order in the first place.
+
+The roots of those 181 (12-13, morning; a second run of the same arm at d374b5de5, with the mirror repair, gives
+181 in 78 again). The 25 methods outside the tests are 9 that depend on the order in the default and under
+`canon` alone as well (`ImmutableBiMap.copyOf` twice, `CartesianList.create`, `ArrayTable.create`,
+`RegularContiguousSet.size` and `indexOf`, `Sets.UnmodifiableNavigableSet.descendingSet`,
+`StandardMutableNetwork.addEdge`, `StandardMutableValueGraph.putEdgeValue`), and 16 that do in this arm only:
+the other `ImmutableBiMap` factories and builders, and `Lists.cartesianProduct`. Of the 53 test methods 4 are in
+the default's list. So the per-call markers add no root that was found; they carry two old ones to the callers,
+where the shared marker stopped them. (`PreconditionsTest.allSignatures` and the `asConverter` tests are taken
+to be callers of the two, by what they call; not traced.)
+
+What the two roots are, from the closures of both orders (`CLOSUREDIGEST=<parts>`):
+
+* `RegularImmutableBiMap.fromEntries(entries)` is `return fromEntryArray(entries.length, entries)`. The
+  callee's closures are the same in both orders, at every visit. In the caller, the group of the parameter
+  `entries` (`Entry<K,V>[]`) and the callee's array marker (`ImmutableMapEntry<?,?>[]`, from
+  `createEntryArray`) has the marker's name and the faces `§$s` and `§t‹Iterable›s` in the usual order, and the
+  name `$__sv_entries` and the face `§es` in the links order: from the first visit on. So the type of the group
+  follows the order, which `GROUPTYPEMIN` was to exclude; which path gets past it is not found yet.
+* `CartesianList.create`: element 0 of the copied list's array is a group of its own (`$__sv_element1`, a
+  member of `$__sv_array`) in the usual order, and the element face of the array's representative
+  (`$__sv_array[0]`, with a member's vertex `copy.array[0]` left beside it) in the links order.
+
+Two reductions (`TestProbeFace`, `TestProbeCart`, not committed) show no difference by order, with and without
+the gates. `GROUPTRACE=<part of a variable's name>[;<part>]` (diagnostic, c715b7520, and a0fd587d1 for the null
+pointer the first commit has when the gate is not set) prints what each assignment does to the groups; two
+Guava runs with it, on the default engine, are to say where the two orders part.
