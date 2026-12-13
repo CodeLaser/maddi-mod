@@ -421,7 +421,9 @@ class WriteLinksAndModification {
      only a variable-arity one. Gate NOARRAYCONTENTONLY (presence; the reachability pass reads the same one): any
      modification of the array by a method with a body, as before.
      */
-    private static final boolean ARRAY_CONTENT_ONLY = !Gate.isSet("NOARRAYCONTENTONLY");
+    // NOARRAYCONTENTONLYLINK: this half only, to measure it apart from the pass's
+    private static final boolean ARRAY_CONTENT_ONLY = !Gate.isSet("NOARRAYCONTENTONLY")
+                                                      && !Gate.isSet("NOARRAYCONTENTONLYLINK");
     private final Map<MethodInfo, Boolean> arrayContentModifiers = new HashMap<>();
 
     private boolean modifiesArrayContent(MethodInfo cause, Set<MethodInfo> visited) {
