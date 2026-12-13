@@ -2893,3 +2893,28 @@ Two reductions (`TestProbeFace`, `TestProbeCart`, not committed) show no differe
 the gates. `GROUPTRACE=<part of a variable's name>[;<part>]` (diagnostic, c715b7520, and a0fd587d1 for the null
 pointer the first commit has when the gate is not set) prints what each assignment does to the groups; two
 Guava runs with it, on the default engine, are to say where the two orders part.
+
+==== Decisions 29 to 31: "is" and "is one of" (Bart, 2026-12-13)
+
+The return variable's group over the values of several returns, the caller's group over the several sources of
+one target of a summary, and `c ? a : b` are one question: a variable that is one of several objects was put in
+a group, which says it is each of them, and so that they are one.
+
+**Decision 29: a group means "is". "Is one of" is another representation.** A variable is in a group with a
+value only when it is that value on every path that reaches the point.
+
+**Decision 30: under "is one of", a field has the label of its owner.** `x.f` has toward `a.f` the label `x`
+has toward `a` (decided earlier for the mirrors of an assignment; it holds here too), and a modification
+through `x.f` is a possible modification of the `f` of every candidate.
+
+**Decision 31: returns, calls and the conditional expression together.** Returns alone move the wrong group
+from the callee to the caller.
+
+The form to build (proposed 12-13, accepted with the three decisions): inside a method one return variable
+for each `return` statement, each in a group with its own value only; the summary is the union over the exits,
+and a target with several sources is marked "is one of"; at a call a group is made for "is" only, and for "is
+one of" a `←` edge to each source with the fields linked to each source's fields, made from the summary in a
+fixed order; `c ? a : b` as the call. A method with one `return` is as before. The risk is at the call: it is
+the second form of `RVPLAIN` (section 38) again, for the several-sources case only and with the order fixed,
+and it is not known that these two changes are enough. First a count: how many methods and calls have a
+several-sources target, on langchain4j and Guava.
