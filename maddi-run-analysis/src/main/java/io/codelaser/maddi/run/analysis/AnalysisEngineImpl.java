@@ -110,10 +110,11 @@ public class AnalysisEngineImpl implements AnalysisEngine {
 
     @Override
     public PrepOutcome prep(PrepRequest request) {
-        // TESTIMPLEMENTATIONS=0: a main method's union is over main implementations only (PrepAnalyzer.Options
-        // .testImplementationsCount; the default counts test code as main code). An environment switch until the
-        // option is on ModificationOptions and the command line.
-        boolean testImplementationsCount = !"0".equals(System.getenv("TESTIMPLEMENTATIONS"));
+        // a main method's union over main implementations only (PrepAnalyzer.Options.testImplementationsCount; the
+        // default counts test code as main code): --no-test-implementations / test-implementations=false, which the
+        // runners put on the request; TESTIMPLEMENTATIONS=0 as the environment fallback
+        boolean testImplementationsCount = !Boolean.FALSE.equals(request.testImplementationsCount())
+                                           && !"0".equals(System.getenv("TESTIMPLEMENTATIONS"));
         PrepAnalyzer prepAnalyzer = request.faultTolerant() == null && testImplementationsCount
                 ? new PrepAnalyzer(request.runtime())
                 : new PrepAnalyzer(request.runtime(), new PrepAnalyzer.Options.Builder()
