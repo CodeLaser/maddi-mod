@@ -994,6 +994,28 @@ class WriteLinksAndModification {
     }
 
     /*
+     Bart's ruling (a), 2026-12-13: a modification made through a downcast counts for a field only as far as its
+     declared type sees it. A field declared java.lang.Object sees nothing: Object has no state to modify, so
+     whatever modifies the object it holds does so after a downcast ('getDoneValue(Object obj) { ((Failure) obj)
+     .newExecutionException(); }', called with 'localValue = valueField'). The field reference is unmodified at every
+     statement, whether the modification arrives directly ('done(this.valueField)') or through a link
+     ('local ← this.valueField'). The local, the parameter and the owner keep their own verdicts. Guava:
+     AbstractFutureState.valueField, read modified in blockingGet(), was the seed that made Function.apply's
+     parameter modified. Gate NOOBJECTFIELDCUT (presence): as before.
+     */
+    private static final boolean OBJECT_FIELD_CUT = !Gate.isSet("NOOBJECTFIELDCUT");
+
+    private static boolean objectField(Variable variable) {
+        // the object's own field ('this.valueField'), which is what the field's verdict is read from. A field of
+        // another variable ('r.object', r a parameter) stays in the summary's modified set: that is how the
+        // parameter's @Modified(downcast) is recorded (TestCast)
+        if (!OBJECT_FIELD_CUT || !(variable instanceof FieldReference fr) || Util.virtual(fr)
+            || !fr.scopeIsThis()) return false;
+        ParameterizedType pt = fr.fieldInfo().type();
+        return pt != null && pt.arrays() == 0 && pt.isJavaLangObject();
+    }
+
+    /*
     The statement-local part of a non-return variable's processing: the modification verdict, the
     UNMODIFIED write, and the ⊇→~ flip collection. Runs on both the freshly assembled builder (slow path)
     and a reused one (fast path, remedy A) — every step here is idempotent on already-filtered links.
@@ -1029,6 +1051,7 @@ class WriteLinksAndModification {
         }
         boolean unmodified =
                 variable.isIgnoreModifications()
+                || objectField(variable)
                 ||
                 !previouslyModified.contains(variable) && !modifiedInEval;
         // #25: the structural twin, the same decision over the structural view of the evaluation and without the
