@@ -3195,4 +3195,17 @@ computed again without alternatives, which is what the exception gave them in th
 
 One verdict line: `SwitchStatement.mapEdgeIndicesToEdges(..):2:caseEdges` is `@Dependent` with the exception and
 `@Independent` without. By the code `@Dependent` is right: `caseEdges.add(edges)`, and `edges` holds elements of
-`first.getSuccessorEdges(..)`. Open: whether it is stable, and where the link is lost.
+`first.getSuccessorEdges(..)`. It is stable (four runs without the exception, three with, on laser3 and the Mac).
+
+It is not the exception's doing. Reduced, in default settings (CodeLaser/maddi-mod#244):
+`if (c) { List<E> fs = first.get(1); out.add(fs); }` gives the summary `[-, -, -]` and `out` `@Independent`; the
+same two statements without the block give `2:out*.§ess∩this.first.map.§<$$>s` and `@Dependent`. In a `for`,
+`while` or for-each body as in the `if`. At the block's end the local is removed, its face `fs.§es` stays with
+`out.§ess ≥ fs.§es` and `fs.§es ∩ this.first.map.§<$$>s[-1]`, and nothing connects the two survivors: the pair
+was never in the closure (the write-out reached the field through `fs`), so the witness materialisation has
+nothing to keep. With the exception, the call result on fernflower is a shared-variable group, which is not removed
+with the local: the link survives there by accident.
+
+So, with `CALLSITEOC`, the exception for created objects now decides no verdict on langchain4j and Guava, and on
+fernflower one, which is #244 showing. What removing it costs on fernflower: six more methods recomputed without
+alternatives, two minutes on eight. Vavr not measured. Removing it is Bart's decision; #244 first.
