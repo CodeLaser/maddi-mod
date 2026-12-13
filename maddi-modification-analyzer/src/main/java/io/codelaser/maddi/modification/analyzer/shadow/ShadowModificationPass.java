@@ -1310,7 +1310,10 @@ public class ShadowModificationPass {
                 // field verdict onto every object whose content it was handed (langchain4j A/B, 41 lines)
                 if (!NO_CALL_RESULT_ARGUMENT && !pi.isVarArgs() && pi.index() < argumentExpressions.size()
                     && unwrap(argumentExpressions.get(pi.index())) instanceof MethodCall argCall
-                    && argCall.methodInfo() != null) {
+                    && argCall.methodInfo() != null
+                    // an immutable result cannot be modified ('action.accept(e.getKey(), e.getValue())' over a
+                    // Map<String, String>), as the walk's own immutable cut has it
+                    && !immutableForModification(argCall.parameterizedType())) {
                     MethodLinkedVariables argMlv = argCall.methodInfo().analysis().getOrNull(
                             MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class);
                     if (argMlv != null && argMlv.ofReturnValue().primary() != null) {

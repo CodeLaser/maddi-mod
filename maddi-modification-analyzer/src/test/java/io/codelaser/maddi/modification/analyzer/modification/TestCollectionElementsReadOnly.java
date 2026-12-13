@@ -43,6 +43,7 @@ public class TestCollectionElementsReadOnly extends CommonTest {
     private static final String INPUT = """
             package a.b;
             import java.util.*;
+            import java.util.function.BiConsumer;
             public class X {
                 static class E { int n; int read() { return n; } }
                 static int readIt(E e) { return e.read(); }
@@ -63,10 +64,13 @@ public class TestCollectionElementsReadOnly extends CommonTest {
                 static class Node { int n; Node child; }
                 static List<Node> query(Node root) { List<Node> r = new ArrayList<>(); r.add(root.child); return r; }
                 static int partRead(Node root) { return query(root).get(0).n; }
+                static void forEachEntry(Map<String, String> map, BiConsumer<String, String> action) {
+                    for (Map.Entry<String, String> entry : map.entrySet()) action.accept(entry.getKey(), entry.getValue());
+                }
             }
             """;
 
-    private static final String EXPECTED = "forEachHelper=U getHelper=U iteratorDirect=U iteratorHelper=U partRead=U ";
+    private static final String EXPECTED = "forEachEntry=U forEachHelper=U getHelper=U iteratorDirect=U iteratorHelper=U partRead=U ";
 
     @Test
     public void defaultMode() {
