@@ -3031,12 +3031,18 @@ the receiver:
 and the `put`'s modification of `map` reaches the other maps and from them the parameter. With the exception on,
 the five are one group, the same conflation says "the map holds itself", and nothing follows from it.
 
-Checked and ruled out: the fields are not grouped (`GROUPTRACE` shows no group but `map, oc:54-35`); dropping
-`a.f ≺ a → r` and its mirror in the composition changes nothing here (tried, not kept).
+Checked and ruled out: the fields are not grouped (`GROUPTRACE` shows no group but `map, oc:54-35`).
 
-`CALLSITEOC` is the answer to exactly this conflation, and alone it gives the clean summary
-(`arrToMap ← oc:54-35`, the callee's markers as `oc:$__c8|21-29`; it also clears `A.items`, modified in the
-default). With `NOALTFRESH CALLSITEOC` together the verdicts are as with `NOALTFRESH` alone and the summary shows
-the callee's markers unrenamed (`arrToMap ≈ oc:34-35`): the per-call renaming does not reach a result that is a
-recipient of alternatives. So the order is: make `CALLSITEOC` rename on the alternatives path, then measure the
-removal of the exception again.
+`CALLSITEOC` is the answer to exactly this conflation. Alone it gives the clean summary (`arrToMap ← oc:54-35`,
+the callee's markers as `oc:$__c8|21-29`; it also clears `A.items`, modified in the default). With
+`NOALTFRESH CALLSITEOC` together the call result is one of `oc:$__c8|27-39 .. oc:$__c8|60-35`, none of them the
+local `map`, the receiver keeps `map ← oc:54-35` only, and every verdict of the reduction is as in the default
+(parameters unmodified, no field modified). So on the reduction the exception for created objects can go once
+the creation markers are per call.
+
+Correction (same day): an earlier version of this paragraph said the two gates together changed nothing, and
+that dropping `a.f ≺ a → r` in the composition changed nothing. Both came from runs in which the two gates were
+passed as one word and only `NOALTFRESH` was set. The first is wrong, as above; the second was never tested.
+
+Next: the three arms on langchain4j and Guava with `CALLSITEOC` in each, to see whether the 12 lines go and what
+the ceiling says.
