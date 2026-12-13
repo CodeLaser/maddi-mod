@@ -2221,9 +2221,15 @@ public class Graph {
      */
     private static final boolean NO_PRIMITIVE_SPINE = Gate.isSet("NOPRIMITIVESPINE");
 
+    // experiment STRINGSPINEOFF (off; #189): a String field as a primitive one. It solves #189 at the source, and
+    // loses links the suite asserts ('forIdx∩0:in.§es', an array of copies sharing the input's strings): not adopted
+    private static final boolean STRING_SPINE_OFF = Gate.isSet("STRINGSPINEOFF");
+
     private static boolean primitiveField(Variable v) {
         return !NO_PRIMITIVE_SPINE && v instanceof FieldReference fr && !Util.virtual(fr.fieldInfo())
-               && fr.parameterizedType() != null && fr.parameterizedType().isPrimitiveExcludingVoid();
+               && fr.parameterizedType() != null && (fr.parameterizedType().isPrimitiveExcludingVoid()
+                                                     || STRING_SPINE_OFF && fr.parameterizedType().arrays() == 0
+                                                        && fr.parameterizedType().isJavaLangString());
     }
 
     boolean addField(Variable from, Variable primary, String statementIndex) {

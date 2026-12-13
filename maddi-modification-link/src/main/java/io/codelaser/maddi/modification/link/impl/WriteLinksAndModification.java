@@ -1660,6 +1660,58 @@ class WriteLinksAndModification {
      * the over-approximation stays. ⛔ {@code instance.setKind(command.getKind())}, an enum: {@code command ≈ instance},
      * and the setter's modification of {@code instance} made {@code command} modified.
      */
+    private static final boolean DEEP_IMMUTABLE_SHARES = !Gate.isSet("NODEEPIMMUTABLESHARES");
+
+    /*
+     #189, the call-result form ('getDirect().after = new Slice(value)'). 'value ≈ this.direct' has no field-level
+     link between the two to explain it: the links run to the call result's spelling of the field
+     ('getDirect().after.text ← value.text'), and sharesOnlyImmutable says nothing is known. But everything known
+     of 'value' at this statement is then a link of one of its real fields that carries a value (a primitive, a
+     concrete immutable type), next to the '≈' those links gave and the '≻' to the copies: whatever it shares with
+     anything, it shares such values only, and no modification reaches it through them. Any other link of the
+     variable (an assignment of the whole, an element, a virtual field) and nothing is concluded.
+     Gate NOVALUEONLYLINKS (presence): as before.
+     */
+    private static final boolean VALUE_ONLY_LINKS = !Gate.isSet("NOVALUEONLYLINKS");
+
+    private boolean linksOnlyThroughValues(Links.Builder builder) {
+        if (!VALUE_ONLY_LINKS) return false;
+        Variable primary = builder.primary();
+        boolean any = false;
+        for (Link l : builder) {
+            if (l.from().equals(primary)) {
+                if (l.linkNature() == SHARES_FIELDS) continue;
+                if (l.linkNature() == CONTAINS_AS_FIELD && carriesValue(l.to().parameterizedType())) continue;
+                return false;
+            }
+            if (!(l.from() instanceof FieldReference from) || !realFieldsDownFrom(primary, from)) return false;
+            if (!l.linkNature().isIdenticalToOrAssignedFromTo() && l.linkNature() != CONTAINS_AS_FIELD) return false;
+            if (!carriesValue(from.parameterizedType()) || !carriesValue(l.to().parameterizedType())) return false;
+            any = true;
+        }
+        return any;
+    }
+
+    // a primitive, or a concrete type that is fully immutable: the declared type says what the object is
+    private static boolean carriesValue(ParameterizedType pt) {
+        if (pt == null) return false;
+        if (pt.isPrimitiveExcludingVoid()) return LinkComputerImpl.PRIMITIVE_SHARES;
+        TypeInfo best = pt.bestTypeInfo();
+        if (pt.typeParameter() != null || pt.arrays() > 0 || best == null || best.isAbstract()) return false;
+        return ValueImpl.ImmutableImpl.IMMUTABLE.equals(new AnalysisHelper().typeImmutable(pt));
+    }
+
+    // 'v' is 'top.f', 'top.f.g', ..: real fields only, no virtual field and no element on the way
+    private static boolean realFieldsDownFrom(Variable top, FieldReference v) {
+        Variable w = v;
+        while (w instanceof FieldReference fr && !Util.virtual(fr.fieldInfo())) {
+            Variable scope = fr.scopeVariable();
+            if (top.equals(scope)) return true;
+            w = scope;
+        }
+        return false;
+    }
+
     private boolean sharesOnlyImmutable(Links.Builder builder, Variable other) {
         Variable primary = builder.primary();
         boolean any = false;
@@ -1672,7 +1724,13 @@ class WriteLinksAndModification {
             if (LinkComputerImpl.PRIMITIVE_SHARES
                 ? !Util.scopeVariables(from).contains(primary) || !Util.scopeVariables(to).contains(other)
                 : !primary.equals(from.fieldReferenceBase()) || !other.equals(to.fieldReferenceBase())) continue;
-            if (!primary.equals(from.scopeVariable()) || !other.equals(to.scopeVariable())) return false;
+            // #189 (default; NODEEPIMMUTABLESHARES): a link below a field of a field ('p.after.text ← value.text', from
+            // 'p.after = new Slice(value)') is judged as a direct one is, when every step down from the two
+            // variables is a real field: what is shared is the value at the end, and its type decides. Through a
+            // virtual field or an element the sharing is still not this method's to judge.
+            if (DEEP_IMMUTABLE_SHARES
+                ? !realFieldsDownFrom(primary, from) || !realFieldsDownFrom(other, to)
+                : !primary.equals(from.scopeVariable()) || !other.equals(to.scopeVariable())) return false;
             if (Util.isVirtualModificationField(from.fieldInfo()) || Util.isVirtualModificationField(to.fieldInfo())) {
                 return false;
             }
@@ -2128,7 +2186,7 @@ class WriteLinksAndModification {
                     modifiedVariablesAndTheirCause.putIfAbsent(builder.primary(), shared);
                     return false;
                 }
-                if (ln == SHARES_FIELDS && sharesOnlyImmutable(builder, link.to())) {
+                if (ln == SHARES_FIELDS && (sharesOnlyImmutable(builder, link.to()) || linksOnlyThroughValues(builder))) {
                     // x ≈ y, and every field-level link behind it carries an immutable value: nothing the two share
                     // can change, so y's modification does not reach x (analyzer TestSetterArgumentNotModified)
                     continue;
