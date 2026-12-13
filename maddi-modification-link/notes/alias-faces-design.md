@@ -2943,3 +2943,22 @@ ceiling it was made for. One return variable for each `return` may not be needed
 b66474629) prints every recipient of several values with what was decided for it, and the return variable's
 groups that hold several values that are no local and no intermediate (an upper bound: a parameter stored in a
 field and returned counts as two).
+
+The count (`ALTCENSUS=1`, default engine, usual order, one thread, b66474629; distinct lines, a line is a
+recipient with its sources at one statement, or a method with the values in its return variable's group):
+
+| | langchain4j | Guava |
+|---|---|---|
+| methods / statements | 4,295 / 12,518 | 30,962 / 100,119 |
+| cases | 874 | 5,406 |
+| alternatives already (plain edges) | 111 | 2,124 |
+| group kept: a field | 661 (599 of a call result, 23 of the return variable, 39 other) | 1,888 (1,156 / 397 / 335) |
+| group kept: all sources created by a callee | 57 | 485 |
+| group kept: the return variable's group holds several values | 30, in 16 methods | 410, in 395 methods |
+| group kept: an alternative shared by two recipients | 2 | 273 |
+| group kept: primitive or string | 13 | 226 |
+
+So the field is the largest exception on both, and on langchain4j three quarters of everything. The return
+variable's row is in 16 and 395 methods (an upper bound, see above; two markers of one position in two files
+print alike and count as two). Both Guava runs of today on the default engine report no abandoned method,
+where the run of 12-12 had two (`validateNetwork`, `ImmutableNetwork.connectionsOf`); not looked at.
