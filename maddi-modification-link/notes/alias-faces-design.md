@@ -2918,3 +2918,28 @@ fixed order; `c ? a : b` as the call. A method with one `return` is as before. T
 the second form of `RVPLAIN` (section 38) again, for the several-sources case only and with the order fixed,
 and it is not known that these two changes are enough. First a count: how many methods and calls have a
 several-sources target, on langchain4j and Guava.
+
+What exists of "is one of" already (read in the code after the decisions, 12-13; I proposed the form above
+without having read it). `Graph.markMultiValuedRecipients` (#72, #89, #158, gate `NOALTSOURCES`): a recipient
+of several values in one statement takes them as plain edges onto their representatives and joins no group.
+That is decision 29, for a call result and for `c ? a : b`. A return is in it too where
+`LinkGraph.carryReturn` (#127) brings the earlier returns' values next to this statement's. So the wrong
+groups are the exceptions to that rule, each made for a recorded reason:
+
+* all sources are objects created by a callee (`aliasingIsMoot`, gate `NOALTFRESH` to remove): "the group
+  aliases nothing here"; as plain edges fernflower's `StructClass.create` grew past the work ceiling. The row
+  of `return new XException(..)` is this one.
+* the recipient is a primitive or a string (`NOALTPRIMITIVE`).
+* an alternative shared by two recipients of the statement keeps the group: as plain edges Guava's
+  `ImmutableMapTest.testEquals` grew past the ceiling. No gate.
+* a field recipient keeps its group (`return f.entries ← 0:entries, ← oc`: the `ImmutableBiMap` root);
+  experiment `ALTCHAIN` (off) makes it a recipient when every source is anchored outside the call results.
+* over the work ceiling the method is computed once more with alternatives off.
+* a return whose value does not arrive through an intermediate (`return n;`) is not reduced, nothing is
+  carried, and the return variable stays in its group (`Graph.mergeEdgeBi`).
+
+So the form is not built from nothing: it is the removal of these exceptions, one by one, each against the
+ceiling it was made for. One return variable for each `return` may not be needed. `ALTCENSUS=1` (diagnostic,
+b66474629) prints every recipient of several values with what was decided for it, and the return variable's
+groups that hold several values that are no local and no intermediate (an upper bound: a parameter stored in a
+field and returned counts as two).
