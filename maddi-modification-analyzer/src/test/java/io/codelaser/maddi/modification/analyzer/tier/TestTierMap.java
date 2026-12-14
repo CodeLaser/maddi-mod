@@ -34,7 +34,7 @@ import io.codelaser.maddi.modification.analyzer.CommonTest;
  * complicated (see {@link TierFeatures}), and the library methods it calls without an analysis hint. An input with
  * none of the complicated features is basic. Opt-in: {@code TIERMAP=write} rewrites
  * {@code src/test/resources/tiers/tier-map.tsv}, which {@link TestTierVerdicts} reads; any other value is the
- * path of a file to write instead.
+ * path of a file to write instead. Only test sources git tracks count: 'git add' a new test before regenerating.
  */
 public class TestTierMap extends CommonTest {
 

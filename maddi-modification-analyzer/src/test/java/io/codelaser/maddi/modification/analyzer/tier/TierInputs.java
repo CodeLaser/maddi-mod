@@ -59,12 +59,15 @@ public final class TierInputs {
 
     public static List<Input> all() throws IOException {
         Path root = repositoryRoot();
+        Set<Path> tracked = tracked(root);
         List<Input> inputs = new ArrayList<>();
         for (String m : List.of("maddi-modification-link", "maddi-modification-analyzer")) {
             List<Path> files;
             try (Stream<Path> s = Files.walk(root.resolve(m).resolve("src/test/java"))) {
                 files = s.filter(p -> p.getFileName().toString().startsWith("Test")
-                                      && p.toString().endsWith(".java")).sorted().toList();
+                                      && p.toString().endsWith(".java")
+                                      && (tracked == null || tracked.contains(root.relativize(p))))
+                        .sorted().toList();
             }
             String module = m.substring("maddi-modification-".length());
             for (Path f : files) {
@@ -82,6 +85,27 @@ public final class TierInputs {
             return HexFormat.of().formatHex(d, 0, 4);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /*
+     The test sources git tracks: an untracked scratch test in a working copy must not enter the map, or the committed
+     ratchet asks a clean checkout for an input it does not have. Null when git cannot tell (no repository): all files.
+     */
+    private static Set<Path> tracked(Path root) {
+        try {
+            Process process = new ProcessBuilder("git", "ls-files", "maddi-modification-link/src/test/java",
+                    "maddi-modification-analyzer/src/test/java").directory(root.toFile()).redirectErrorStream(true).start();
+            Set<Path> files = new HashSet<>();
+            try (var reader = process.inputReader()) {
+                reader.lines().forEach(line -> files.add(Path.of(line)));
+            }
+            return process.waitFor() == 0 && !files.isEmpty() ? files : null;
+        } catch (IOException e) {
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
         }
     }
 

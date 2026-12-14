@@ -2194,6 +2194,26 @@ X.Builder.setJK(int,int):0:jp unmodifiedParameter=true independentParameter=@Ind
 X.Builder.setJK(int,int):1:kp unmodifiedParameter=true independentParameter=@Independent
 X.Builder.setK(int) nonModifyingMethod=false independentMethod=@Independent
 X.Builder.setK(int):0:kp unmodifiedParameter=true independentParameter=-
+== analyzer TestStringBuilderQueries 11f022cd
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.sb unmodifiedField=true independentField=@Independent
+X.append(StringBuilder) nonModifyingMethod=true independentMethod=@Independent
+X.append(StringBuilder):0:p unmodifiedParameter=false independentParameter=@Independent
+X.capacity(StringBuilder) nonModifyingMethod=true independentMethod=@Independent
+X.capacity(StringBuilder):0:p unmodifiedParameter=true independentParameter=@Independent
+X.charAt(StringBuilder) nonModifyingMethod=true independentMethod=@Independent
+X.charAt(StringBuilder):0:p unmodifiedParameter=true independentParameter=@Independent
+X.fieldQueries() nonModifyingMethod=true independentMethod=@Independent
+X.indexOf(StringBuilder) nonModifyingMethod=true independentMethod=@Independent
+X.indexOf(StringBuilder):0:p unmodifiedParameter=true independentParameter=@Independent
+X.lastIndexOf(StringBuilder) nonModifyingMethod=true independentMethod=@Independent
+X.lastIndexOf(StringBuilder):0:p unmodifiedParameter=true independentParameter=@Independent
+X.length(StringBuilder) nonModifyingMethod=true independentMethod=@Independent
+X.length(StringBuilder):0:p unmodifiedParameter=true independentParameter=@Independent
+X.setLength(StringBuilder) nonModifyingMethod=true independentMethod=@Independent
+X.setLength(StringBuilder):0:p unmodifiedParameter=false independentParameter=@Independent
+X.substring(StringBuilder) nonModifyingMethod=true independentMethod=@Independent
+X.substring(StringBuilder):0:p unmodifiedParameter=true independentParameter=@Independent
 == analyzer TestSuperConstructorSetter 472eb8e1
 Node immutableType=@Mutable independentType=@Dependent
 Node.names unmodifiedField=false independentField=@Dependent

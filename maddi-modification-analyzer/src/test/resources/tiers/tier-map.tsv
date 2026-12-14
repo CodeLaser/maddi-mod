@@ -4,7 +4,6 @@ link	TestAlternativeResultFields	818a89ff	5	array-access,array-field,cast,condit
 link	TestAlternativeSources	f5bd7ea9	3	array-access,array-field,conditional-expression,switch,library-calls	
 link	TestAnonymousMemberRecordOpenJdk	445d29eb	5	anonymous-class,array,interface,library-functional,method-reference,nested-static-type,own-override,library-calls	
 link	TestAppliedFunctionalInterface	b14e5cba	1	method-reference,nested-static-type,library-calls	
-link	TestArrayElementLinkVolume	0da24109	4	array,array-access,array-field,loop,nested-static-type,library-calls	
 link	TestArrayLoopElement	df40efc8	3	array,array-access,for-each,nested-static-type,library-calls	
 link	TestBareBlockStatement	fad128df	4	array,cast,try,varargs-array-call,library-calls	
 link	TestBlockLocalBetweenSurvivors	7805baf1	1	conditional-expression,for-each,nested-static-type,library-calls	
@@ -93,7 +92,6 @@ link	TestMediatedLinks	18f1b8e7	basic	interface,nested-static-type
 link	TestObjectCreationOrigin	5b31353f	basic		
 link	TestObjectCreationOrigin	0587e07d	unparsed	CompilationProblems	
 link	TestObjectCreationOrigin	f4fa381e	unparsed	CompilationProblems	
-link	TestParentPointerCycleWork	a95b39f2	unparsed	CompilationProblems	
 link	TestPrimaryOfElementOfCallResult	67b46380	2	array-access,array-field,interface,nested-static-type,library-calls	
 link	TestPrimitiveAlternativesEdgeOrder	30ecf495	basic	conditional-expression	
 link	TestReassignedLocalFaces	9de026db	6	array-access,array-field,cast,generic-method,generic-type,if-else-alternatives,nested-static-type,own-hierarchy,switch	
@@ -418,10 +416,10 @@ analyzer	TestGuardIndependent	f24cfdaf	2	interface,nested-static-type,own-hierar
 analyzer	TestGuardIndependentType	d63a5b0a	basic	generic-type,nested-static-type,library-calls	
 analyzer	TestGuardIndependentType	be1e3c93	basic	generic-type,nested-static-type,library-calls	
 analyzer	TestGuardIndependentType	c05ea1e8	basic	generic-type,nested-static-type,library-calls	
-analyzer	TestGuardIndependentType	7f55b106	basic	generic-type,nested-static-type,library-calls	java.lang.AbstractStringBuilder.length
-analyzer	TestNearMissContainer	339d814b	basic	library-calls	java.lang.AbstractStringBuilder.length
-analyzer	TestNearMissContainer	7f56f922	basic	library-calls	java.lang.AbstractStringBuilder.length
-analyzer	TestNearMissContainer	54c08978	basic	library-calls	java.lang.AbstractStringBuilder.length
+analyzer	TestGuardIndependentType	7f55b106	basic	generic-type,nested-static-type,library-calls	
+analyzer	TestNearMissContainer	339d814b	basic	library-calls	
+analyzer	TestNearMissContainer	7f56f922	basic	library-calls	
+analyzer	TestNearMissContainer	54c08978	basic	library-calls	
 analyzer	TestNearMissMethod	6ca5c7a2	2	interface,nested-static-type,own-hierarchy,own-override	
 analyzer	TestNearMissMethod	d4e1ef3e	2	interface,nested-static-type,own-hierarchy,own-override	
 analyzer	TestNearMissMethod	e3355520	2	interface,nested-static-type,own-hierarchy,own-override	
@@ -439,7 +437,7 @@ analyzer	TestUtilityClass	27648bb5	2	conditional-expression,generic-method,neste
 analyzer	TestAnalysedModelRelease	9ac8b3ff	1	generic-method,generic-type,nested-static-type,own-hierarchy,library-calls	
 analyzer	TestAnalysisTimeBudget	c82a65e6	basic		
 analyzer	TestAnalysisValueFeed	c82a65e6	basic		
-analyzer	TestCapturedModifiedLocal	10e8fd89	6	anonymous-class,cast,conditional-expression,for-each,interface,lambda,nested-static-type,own-hierarchy,own-override,library-calls	java.lang.AbstractStringBuilder.length
+analyzer	TestCapturedModifiedLocal	10e8fd89	6	anonymous-class,cast,conditional-expression,for-each,interface,lambda,nested-static-type,own-hierarchy,own-override,library-calls	
 analyzer	TestCheckpointResume	795f8228	basic	library-calls	
 analyzer	TestClearBeforeRecomputeHook	60da0ed6	basic		
 analyzer	TestCodecRoundTrip	38271c6e	6	array,array-access,array-field,cast,conditional-expression,generic-method,generic-type,local-type,nested-static-type,varargs-array-call,library-calls	
@@ -459,9 +457,9 @@ analyzer	TestTypeNullBreaking	720b045b	basic	interface,nested-static-type
 analyzer	TestWriteAnalysisSyntheticFields	33efc2ac	2	interface,nested-static-type,own-hierarchy,own-override	
 analyzer	TestKotlinAnalyzerCollections	2b128bd6	basic	library-calls	
 analyzer	TestKotlinAnalyzerConstruction	ea0cfa3c	2	array-access,array-field,library-calls	
-analyzer	TestKotlinAnalyzerControl	4b09fbba	6	conditional-expression,for-each,if-else-alternatives,instanceof,interface,nested-static-type,own-hierarchy,own-override,varargs-array-call,library-calls	java.lang.AbstractStringBuilder.length
+analyzer	TestKotlinAnalyzerControl	4b09fbba	6	conditional-expression,for-each,if-else-alternatives,instanceof,interface,nested-static-type,own-hierarchy,own-override,varargs-array-call,library-calls	
 analyzer	TestKotlinAnalyzerCopyLoopElements	e187c421	1	for-each,library-calls	
-analyzer	TestKotlinAnalyzerDegradedCompanion	ca7cca54	basic	library-calls	java.lang.AbstractStringBuilder.length
+analyzer	TestKotlinAnalyzerDegradedCompanion	ca7cca54	basic	library-calls	
 analyzer	TestKotlinAnalyzerDelegatingConstructor	d9913740	1	own-hierarchy	
 analyzer	TestKotlinAnalyzerElementModification	f285ed3e	6	for-each,lambda,library-functional,loop,own-hierarchy,own-override,library-calls	
 analyzer	TestKotlinAnalyzerFunctions	710d538c	1	conditional-expression,for-each,library-calls	
@@ -507,9 +505,10 @@ analyzer	TestArrayRowsRead	797deb45	3	array,array-access,loop
 analyzer	TestArraySlotElementReach	c75b502a	3	array,array-access,for-each,nested-static-type	
 analyzer	TestArraySlotWriteLeavesElements	6f3fbd9b	3	array,array-access,for-each,nested-static-type	
 analyzer	TestBook080Elements	3736aec7	2	for-each,generic-type,nested-static-type,recursive-type,library-calls	
-analyzer	TestBridgeLinkDrop	df324537	11	array,array-access,array-field,cast,for-each,interface,lambda,library-functional,loop,method-reference,nested-static-type,own-hierarchy,own-override,library-calls	java.lang.AbstractStringBuilder.length
+analyzer	TestBridgeLinkDrop	df324537	11	array,array-access,array-field,cast,for-each,interface,lambda,library-functional,loop,method-reference,nested-static-type,own-hierarchy,own-override,library-calls	
 analyzer	TestBuilderFieldAssignment	2a2d1e6f	1	cast,nested-static-type,library-calls	
 analyzer	TestCallResultElementModification	d7724dfb	2	conditional-expression,generic-type,loop,nested-static-type,recursive-type,library-calls	
+analyzer	TestCallResultFieldStore	4643ef8d	1	nested-static-type,recursive-type,library-calls	
 analyzer	TestCalleeModifiesParameterPart	ffd26d62	2	array-access,array-field,nested-static-type	
 analyzer	TestCapturedDelegate	38d57ebe	2	anonymous-class,generic-method,generic-type,nested-static-type,own-override,library-calls	
 analyzer	TestCapturedDelegate	f2bbb8c9	5	anonymous-class,array-access,array-field,for-each,nested-static-type,throw,library-calls	
@@ -555,7 +554,8 @@ analyzer	TestEnumKeyUndecided	07d2e5a0	5	array,conditional-expression,for-each,l
 analyzer	TestFieldOfElementInLoop	29c7f485	2	array-access,loop,nested-static-type,library-calls	
 analyzer	TestGenericCarrierImmutability	137ae62e	basic	generic-method,generic-type,interface,nested-static-type,library-calls	
 analyzer	TestHiddenAliasesAccessible	c02b98ed	3	for-each,loop,nested-static-type,recursive-type,library-calls	
-analyzer	TestHiddenContentToModifiedArgument	584cbd90	4	for-each,generic-method,generic-type,interface,lambda,nested-static-type,own-hierarchy,own-override,library-calls	java.lang.AbstractStringBuilder.length
+analyzer	TestHiddenContentThroughDowncast	ef973817	3	generic-type,instanceof,interface,nested-static-type,own-hierarchy,own-override	
+analyzer	TestHiddenContentToModifiedArgument	584cbd90	4	for-each,generic-method,generic-type,interface,lambda,nested-static-type,own-hierarchy,own-override,library-calls	
 analyzer	TestHintReturnedObjectArgumentWritten	d0aaa834	unparsed	UnsupportedOperationException	
 analyzer	TestHolderIsNotElement	e248fb4f	1	generic-type,interface,loop,nested-static-type,library-calls	
 analyzer	TestIdentityGuard	a712b04c	1	for-each,nested-static-type	
@@ -582,7 +582,7 @@ analyzer	TestLazyStageElementModification	db387dc0	2	interface,lambda,library-fu
 analyzer	TestLibraryObjectParameterModified	002f39c6	unparsed	UnsupportedOperationException	
 analyzer	TestLoggerModification	1b7546c2	1	varargs-call,library-calls	java.util.logging.Logger.log,java.util.logging.Logger.setLevel
 analyzer	TestLoopTransformDivergence	3c1936b0	5	array,array-access,array-field,for-each,loop	
-analyzer	TestLoopTransformDivergence	19f31601	5	array,array-access,array-field,for-each,loop,library-calls	java.lang.AbstractStringBuilder.length
+analyzer	TestLoopTransformDivergence	19f31601	5	array,array-access,array-field,for-each,loop,library-calls	
 analyzer	TestMapFromParts	1eeccb75	6	instanceof,interface,lambda,library-functional,nested-static-type,own-hierarchy,own-override,recursion,library-calls	
 analyzer	TestMapGetElementModification	4425e9ea	1	for-each,nested-static-type,library-calls	
 analyzer	TestMapValueModification	7fd92835	basic	library-calls	
@@ -659,14 +659,8 @@ analyzer	TestOptimisticModificationShapes	e17200b8	2	interface,nested-static-typ
 analyzer	TestOverrideOfLibraryMethodModifies	7bd6ee9d	3	array-access,nested-static-type,own-hierarchy,own-override,library-calls	
 analyzer	TestParameterContractOnBody	847f8c48	3	anonymous-class,nested-static-type,own-override,throw,library-calls	
 analyzer	TestPatternVariableModification	2598c322	2	cast,instanceof,nested-static-type,library-calls	
+analyzer	TestPessimisticFinish	3a238c2e	3	conditional-expression,interface,nested-static-type,own-hierarchy,own-override,recursion,library-calls	
 analyzer	TestPrimitiveCopiesIntoOneObject	a094018c	2	array-access,array-field,nested-static-type	
-analyzer	TestProbeAvl	23b91328	2	conditional-expression,generic-type,recursive-type,switch,library-calls	
-analyzer	TestProbeCart	70b8a1e2	7	array-access,array-field,cast,for-each,generic-method,generic-type,nested-static-type,own-hierarchy,own-override,recursive-type,library-calls	
-analyzer	TestProbeCyc	7135db12	3	conditional-expression,generic-type,instanceof,interface,lambda,nested-static-type,synchronized,library-calls	
-analyzer	TestProbeFace	4ebfabd9	6	array,array-access,array-field,cast,conditional-expression,generic-method,generic-type,loop,nested-static-type,own-hierarchy	
-analyzer	TestProbeGetter	eed323f2	2	conditional-expression,generic-method,generic-type,interface,nested-static-type,own-hierarchy,throw,library-calls	
-analyzer	TestProbeRet	49444364	7	instanceof,interface,lambda,library-functional,nested-static-type,own-hierarchy,own-override,recursion,throw,library-calls	
-analyzer	TestProbeSeg	8a29202e	1	for-each,nested-static-type,library-calls	
 analyzer	TestReceiverChainThroughLibrary	1bc051ad	4	conditional-expression,for-each,nested-static-type,throw,varargs-array-call,varargs-call,library-calls	
 analyzer	TestReceiverLevel	59c78f72	3	interface,nested-static-type,own-hierarchy,own-override,throw,library-calls	
 analyzer	TestReceiverLevelInheritedImplementation	75898845	2	interface,nested-static-type,own-hierarchy,own-override,library-calls	
@@ -699,6 +693,7 @@ analyzer	TestStaticSideEffects	5ee4262d	3	for-each,mutable-static-field,recursio
 analyzer	TestStoredHolder	41440f31	3	array,array-access,array-field,nested-static-type	
 analyzer	TestStreamElementStructural	de3c91ca	3	for-each,lambda,library-functional,nested-static-type,library-calls	
 analyzer	TestStreamMappedElements	279a35c4	4	for-each,lambda,library-functional,method-reference,nested-static-type,library-calls	
+analyzer	TestStringBuilderQueries	11f022cd	basic	library-calls	
 analyzer	TestStructuralModification	4614ad2a	5	for-each,interface,library-functional,method-reference,nested-static-type,own-hierarchy,own-override,library-calls	
 analyzer	TestStructuralModificationContract	8b972ca2	1	for-each,interface,nested-static-type,library-calls	
 analyzer	TestStructuralModificationContract	9c1f4a28	unparsed	CompilationProblems	
@@ -710,7 +705,7 @@ analyzer	TestSuperConstructorSetter	a9d0d989	unparsed	CompilationProblems
 analyzer	TestSuperConstructorSetter	f58fbd3e	unparsed	CompilationProblems	
 analyzer	TestSuperConstructorSetter	5e64f999	unparsed	CompilationProblems	
 analyzer	TestSwitchExpressionBlockModification	290fc1fb	1	switch,library-calls	
-analyzer	TestSwitchPatternModification	af2fb83b	3	cast,instanceof,nested-static-type,switch,library-calls	java.lang.AbstractStringBuilder.length
+analyzer	TestSwitchPatternModification	af2fb83b	3	cast,instanceof,nested-static-type,switch,library-calls	
 analyzer	TestThreadLocalContext	f301620d	1	mutable-static-field,nested-static-type,library-calls	
 analyzer	TestTryBlockModification	fced4230	1	nested-static-type,try,library-calls	
 analyzer	TestTwoDimensionalArrayLoop	afdbf31e	4	array-access,array-field,for-each,loop,nested-static-type,library-calls	
@@ -848,7 +843,7 @@ analyzer	TestMethodWalker	efd1261d	1	generic-type,nested-static-type,recursive-t
 analyzer	TestMethodWalker	7809ad79	3	throw,varargs-array-call,varargs-call,library-calls	
 analyzer	TestMethodWalker	99b40956	basic	library-calls	
 analyzer	TestMethodWalker	3d60dd78	3	anonymous-class,conditional-expression,interface,nested-static-type,own-override,try	
-analyzer	TestMethodWalker	c29503c2	3	conditional-expression,lambda,library-functional,throw,library-calls	java.lang.AbstractStringBuilder.length
+analyzer	TestMethodWalker	c29503c2	3	conditional-expression,lambda,library-functional,throw,library-calls	
 analyzer	TestMethodWalker	42f18afe	basic	conditional-expression,library-calls	org.opentest4j.AssertionFailedError.getExpected
 analyzer	TestMethodWalker	0880d435	4	array,array-field,if-else-alternatives,varargs-call,library-calls	
 analyzer	TestMethodWalker	52af42c3	4	array,array-access,array-field,if-else-alternatives,library-calls	
@@ -972,7 +967,7 @@ analyzer	TestWholeObjectNull	d25ecf58	3	array-access,array-field,cast,conditiona
 analyzer	TestWholeObjectNull	1857dce5	3	array-access,array-field,cast,generic-method,generic-type	
 analyzer	TestWholeObjectNull	51d4a3f5	5	array,generic-method,nested-static-type,own-hierarchy,own-override,throw,varargs-array-call,library-calls	
 analyzer	TestAllOwnershipReasons	9e0c5098	basic	nested-static-type,library-calls	
-analyzer	TestBook055Ownership	7b9f4625	4	conditional-expression,for-each,lambda,library-functional,method-reference,nested-static-type,library-calls	java.lang.AbstractStringBuilder.length
+analyzer	TestBook055Ownership	7b9f4625	4	conditional-expression,for-each,lambda,library-functional,method-reference,nested-static-type,library-calls	
 analyzer	TestBorrowedParameter	e1c32d1c	13	anonymous-class,cast,conditional-expression,for-each,generic-type,instanceof,interface,lambda,loop,method-reference,nested-static-type,own-hierarchy,own-override,recursion,recursive-type,varargs-array-call,varargs-call,library-calls	
 analyzer	TestEffectivelyPrivate	22cd46f9	basic	nested-static-type,library-calls	
 analyzer	TestFinalizer	92dbde5a	3	lambda,library-functional,method-reference,nested-static-type,library-calls	
