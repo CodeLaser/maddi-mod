@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
@@ -38,18 +39,17 @@ import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 
 /**
- * The verdicts on the basic tier, cemented. The basic inputs of the link and analyzer test suites (level 'basic' in
+ * The verdicts on the lower tiers, cemented: basic, then one complicated feature. The basic inputs of the link and analyzer test suites (level 'basic' in
  * {@code tiers/tier-map.tsv}, see {@link TestTierMap}) are analysed with the default configuration, each in an
  * inspector of its own, and every verdict -- modification, independence, immutability of each type, method,
- * parameter and field -- is compared with {@code tiers/basic-verdicts.txt}. A change there is a change of behaviour
+ * parameter and field -- is compared with {@code tiers/verdicts-basic.txt}; the same for the one-feature tier in
+ * {@code tiers/verdicts-one-feature.txt}, grouped by the feature. A change there is a change of behaviour
  * on the simplest code the engine sees, and needs a decision: {@code RATCHET_UPDATE=1} rewrites the file, and the
  * diff goes to review. Link strings are not part of it: they are the engine's internal spelling.
  */
-public class TestBasicTierVerdicts extends CommonTest {
+public class TestTierVerdicts extends CommonTest {
 
     private static final int SHARE = Integer.parseInt(System.getenv().getOrDefault("TIERSHARE", "20"));
-
-    static final String VERDICTS = "src/test/resources/tiers/basic-verdicts.txt";
 
     private static final List<Property> TYPE = List.of(PropertyImpl.IMMUTABLE_TYPE, PropertyImpl.INDEPENDENT_TYPE);
     private static final List<Property> METHOD = List.of(PropertyImpl.NON_MODIFYING_METHOD,
@@ -59,18 +59,40 @@ public class TestBasicTierVerdicts extends CommonTest {
     private static final List<Property> FIELD = List.of(PropertyImpl.UNMODIFIED_FIELD, PropertyImpl.INDEPENDENT_FIELD);
 
     @Test
-    public void verdicts() throws IOException {
-        Set<String> basic = new HashSet<>();
+    public void basic() throws IOException {
+        check("basic", level -> "basic".equals(level[0]) ? "" : null);
+    }
+
+    /**
+     * The inputs with exactly one complicated feature, grouped by that feature: a change in one group concerns that
+     * one mechanism, on code that is otherwise basic.
+     */
+    @Test
+    public void oneFeature() throws IOException {
+        check("one-feature", level -> {
+            if (!"1".equals(level[0])) return null;
+            return Arrays.stream(level[1].split(",")).filter(TierFeatures.COMPLICATED::contains).findFirst()
+                    .orElseThrow() + " ";
+        });
+    }
+
+    /**
+     * @param group from the map's level and feature columns, the group an input belongs to (a prefix of its section
+     *              header), or null when the tier does not take it
+     */
+    private void check(String tier, Function<String[], String> group) throws IOException {
+        Map<String, String> groups = new HashMap<>();
         for (String line : Files.readAllLines(Path.of(TestTierMap.MAP))) {
             if (line.startsWith("#")) continue;
             String[] f = line.split("\t", -1);
-            if ("basic".equals(f[3])) basic.add(f[0] + "\t" + f[1] + "\t" + f[2]);
+            String g = group.apply(new String[]{f[3], f[4]});
+            if (g != null) groups.put(f[0] + "\t" + f[1] + "\t" + f[2], g);
         }
-        StringBuilder sb = new StringBuilder();
+        SortedMap<String, String> sections = new TreeMap<>();
         int count = 0;
         for (TierInputs.Input input : TierInputs.all()) {
-            if (!basic.contains(input.key())) continue;
-            sb.append("== ").append(input.testClass()).append(' ').append(input.index()).append('\n');
+            String g = groups.get(input.key());
+            if (g == null) continue;
             // a fresh inspector every SHARE inputs: the inputs live in packages of their own, so they do not see
             // each other; sharing makes the run several times faster and leaves every verdict as it was
             if (count++ % SHARE == 0) {
@@ -78,25 +100,11 @@ public class TestBasicTierVerdicts extends CommonTest {
                 javaInspector = b.javaInspector();
                 prepAnalyzer = b.prepAnalyzer();
             }
-            TypeInfo t = javaInspector.parse(input.fqn(), input.text());
-            List<Info> order = prepWork(t);
-            new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().build())
-                    .analyze(order);
-            String prefix = input.fqn().substring(0, input.fqn().lastIndexOf('.') + 1);
-            t.recursiveSubTypeStream().sorted(Comparator.comparing(TypeInfo::fullyQualifiedName)).forEach(ti -> {
-                line(sb, prefix, ti.fullyQualifiedName(), ti, TYPE);
-                for (FieldInfo fi : ti.fields()) line(sb, prefix, fi.fullyQualifiedName(), fi, FIELD);
-                ti.constructorAndMethodStream().sorted(Comparator.comparing(MethodInfo::fullyQualifiedName))
-                        .forEach(mi -> {
-                            if (!mi.isConstructor()) line(sb, prefix, mi.fullyQualifiedName(), mi, METHOD);
-                            for (ParameterInfo pi : mi.parameters()) {
-                                line(sb, prefix, mi.fullyQualifiedName() + ":" + pi.index() + ":" + pi.name(), pi,
-                                        PARAMETER);
-                            }
-                        });
-            });
+            sections.put("== " + g + input.module() + " " + input.testClass() + " " + input.id(), verdicts(input));
         }
-        Path file = Path.of(VERDICTS);
+        StringBuilder sb = new StringBuilder();
+        sections.forEach((h, v) -> sb.append(h).append('\n').append(v));
+        Path file = Path.of("src/test/resources/tiers/verdicts-" + tier + ".txt");
         if (System.getenv("RATCHET_UPDATE") != null) {
             Files.writeString(file, sb.toString());
             return;
@@ -104,12 +112,45 @@ public class TestBasicTierVerdicts extends CommonTest {
         String expected = Files.readString(file);
         String actual = sb.toString();
         if (!expected.equals(actual)) {
-            Path written = Path.of("build/tiers/basic-verdicts.actual.txt");
+            Path written = Path.of("build/tiers/verdicts-" + tier + ".actual.txt");
             Files.createDirectories(written.getParent());
             Files.writeString(written, actual);
-            fail("the verdicts on the basic tier changed (all of them in " + written.toAbsolutePath()
+            fail("the verdicts on the " + tier + " tier changed (all of them in " + written.toAbsolutePath()
                  + "); review, then RATCHET_UPDATE=1\n" + changes(expected, actual));
         }
+    }
+
+    private String verdicts(TierInputs.Input input) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        TypeInfo t;
+        try {
+            t = javaInspector.parse(input.fqn(), input.text());
+            // every top-level type of the input, not only the one named: a helper class beside it is part of it
+            List<Info> order = prepAnalyzer.doPrimaryTypes(Set.copyOf(t.compilationUnit().types()));
+            new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().build())
+                    .analyze(order);
+        } catch (RuntimeException | AssertionError e) {
+            // a crash is a verdict too; the inspector may be half-way, so the next input gets a fresh one
+            CommonTest.AnalyzerBundle b = buildAnalyzerBundle();
+            javaInspector = b.javaInspector();
+            prepAnalyzer = b.prepAnalyzer();
+            return "CRASH " + e.getClass().getSimpleName() + "\n";
+        }
+        String prefix = input.fqn().substring(0, input.fqn().lastIndexOf('.') + 1);
+        t.compilationUnit().types().stream().flatMap(TypeInfo::recursiveSubTypeStream)
+                .sorted(Comparator.comparing(TypeInfo::fullyQualifiedName)).forEach(ti -> {
+            line(sb, prefix, ti.fullyQualifiedName(), ti, TYPE);
+            for (FieldInfo fi : ti.fields()) line(sb, prefix, fi.fullyQualifiedName(), fi, FIELD);
+            ti.constructorAndMethodStream().sorted(Comparator.comparing(MethodInfo::fullyQualifiedName))
+                    .forEach(mi -> {
+                        if (!mi.isConstructor()) line(sb, prefix, mi.fullyQualifiedName(), mi, METHOD);
+                        for (ParameterInfo pi : mi.parameters()) {
+                            line(sb, prefix, mi.fullyQualifiedName() + ":" + pi.index() + ":" + pi.name(), pi,
+                                    PARAMETER);
+                        }
+                    });
+        });
+        return sb.toString();
     }
 
     // the changed lines, each under the input it belongs to
@@ -144,7 +185,7 @@ public class TestBasicTierVerdicts extends CommonTest {
     }
 
     private static void line(StringBuilder sb, String prefix, String name, Info info, List<Property> properties) {
-        sb.append(name.startsWith(prefix) ? name.substring(prefix.length()) : name).append(' ');
+        sb.append(name.replace(prefix, "")).append(' ');
         sb.append(properties.stream().map(p -> {
             Value v = info.analysis().getOrNull(p, Value.class);
             return p.key() + "=" + (v == null ? "-" : v.toString());

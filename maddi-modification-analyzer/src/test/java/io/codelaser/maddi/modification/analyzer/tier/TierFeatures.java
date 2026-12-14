@@ -35,11 +35,14 @@ import io.codelaser.maddi.cst.api.variable.DependentVariable;
  * analysis loaded with the results) or not.
  */
 public final class TierFeatures {
-    /** The features that make an input more than basic. */
+    /**
+     * The features that make an input more than basic. Generic types and methods are basic (Bart, 2026-12-14): a type
+     * parameter is hidden content, the plainest case the engine has.
+     */
     public static final Set<String> COMPLICATED = Set.of("loop", "for-each", "lambda", "method-reference",
             "library-functional", "cast", "instanceof", "switch", "try", "throw", "recursion", "recursive-type",
             "inner-class", "anonymous-class", "local-type", "varargs-call", "varargs-array-call", "own-hierarchy",
-            "own-override", "generic-type", "generic-method", "array", "array-access", "array-field", "synchronized",
+            "own-override", "array", "array-access", "array-field", "synchronized",
             "mutable-static-field", "if-else-alternatives");
 
     private final String pkg;
@@ -55,10 +58,12 @@ public final class TierFeatures {
 
     boolean isOwn(TypeInfo t) { return t != null && t.fullyQualifiedName().startsWith(pkg + "."); }
 
-    public void scan(TypeInfo primary) {
-        primary.recursiveSubTypeStream().forEach(own::add);
-        for (TypeInfo t : own) {
-            if (t != primary && t.compilationUnitOrEnclosingType().isRight()) add(t.isStatic() ? "nested-static-type" : "inner-class");
+    /** Scans every type of the input: all top-level types of its compilation unit, and their nested types. */
+    public void scan(TypeInfo anyPrimary) {
+        anyPrimary.compilationUnit().types().forEach(p -> p.recursiveSubTypeStream().forEach(own::add));
+        // a snapshot: anonymous classes join 'own' during the scan (their methods are scanned where they are found)
+        for (TypeInfo t : List.copyOf(own)) {
+            if (t.compilationUnitOrEnclosingType().isRight()) add(t.isStatic() ? "nested-static-type" : "inner-class");
             if (!t.typeParameters().isEmpty()) add("generic-type");
             if (t.isInterface()) add("interface");
             ParameterizedType parent = t.parentClass();
