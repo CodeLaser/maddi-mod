@@ -16,6 +16,7 @@ import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.This;
+import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
@@ -1520,14 +1521,31 @@ public class Graph {
      Public for TestAlternativeSources.
      */
     public static boolean aliasingIsMoot(Variable recipient, Set<Variable> sources) {
-        if (!NO_ALT_PRIMITIVE && recipient.parameterizedType() != null
-            && recipient.parameterizedType().isPrimitiveStringClass()) {
-            return true;
-        }
+        if (!NO_ALT_PRIMITIVE && !PRIMITIVE_LEAF && isValueWithoutIdentity(recipient)) return true;
         return !NO_ALT_FRESH && sources.stream().allMatch(v -> v instanceof ObjectCreationVariable);
     }
 
     private static final boolean NO_ALT_PRIMITIVE = Gate.isSet("NOALTPRIMITIVE");
+
+    /*
+     Experiment PRIMITIVELEAF: a value without identity (a primitive, a String, a Class) is never the middle of a
+     composition, and in exchange the first exception of aliasingIsMoot goes: 'int k = c ? index : from' is two plain
+     edges, as for any other type. The group the exception kept depends on which of the two assignments is entered
+     first (TestPrimitiveAlternativesEdgeOrder, from fernflower's MethodDescriptor.parseDescriptor), and it claims
+     'k ≡ from'. Plain edges alone are order independent but compose: every constant and every local that reached
+     'index' or 'from' reaches 'k' (4 pairs become 18). With the value as a leaf the closure stays the edges that
+     were written: 'k ← index' holds, 'k ← $_ce1' through 'index' is not derived.
+     PRIMITIVELEAF=primitive restricts the rule to true primitives.
+     */
+    public static final boolean PRIMITIVE_LEAF = Gate.isSet("PRIMITIVELEAF");
+    private static final boolean PRIMITIVE_LEAF_STRICT = "primitive".equals(Gate.get("PRIMITIVELEAF"));
+
+    public static boolean isValueWithoutIdentity(Variable v) {
+        ParameterizedType pt = v.parameterizedType();
+        if (pt == null) return false;
+        if (PRIMITIVE_LEAF_STRICT) return pt.isPrimitiveExcludingVoid();
+        return pt.isPrimitiveStringClass();
+    }
     private static final boolean NO_ALT_FRESH = Gate.isSet("NOALTFRESH");
 
     /*

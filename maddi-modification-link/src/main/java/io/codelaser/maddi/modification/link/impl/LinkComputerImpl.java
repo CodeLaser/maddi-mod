@@ -1171,6 +1171,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     // two values that are returned are not each other's ('a → rv' + 'rv ← b')
                     (fact, middle) -> !(middle instanceof MarkerVariable mv && mv.isConstant())
                             && !(Graph.RV_PLAIN && middle instanceof ReturnVariable)
+                            // PRIMITIVELEAF: nor a value without identity, see Graph.PRIMITIVE_LEAF
+                            && !(Graph.PRIMITIVE_LEAF && Graph.isValueWithoutIdentity(middle))
                             && (!nullTerminal || nullOnlyAssigned(fact))
                             && sharesAtElementDepth(fact, middle)
                             && (Util.notOwnFieldPath(fact.source(), fact.target())
