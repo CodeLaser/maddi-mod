@@ -99,17 +99,20 @@ public class TestBareBlockStatement extends CommonTest {
                 m.methodBody().statements().stream().map(s -> s.getClass().getSimpleName() + "@" + s.source().index()).toList().toString());
         // the return value of findMethod.invoke(plugin, ...) inside the bare block is linked to the parameter
         // a constant takes no fields (#158, KEEPCONSTFACES restores '0:plugin.§$∩$_ce18.§$' and '.§$←$_ce18.§$')
-        assertEquals("[-, -] --> getPluginImageURL←$_ce33,getPluginImageURL.§$≺$_ce33,getPluginImageURL.§$←0:plugin.§$",
+        // 'plugin' is the target of Method.invoke, in the try and in the bare block: a reflective call can run any
+        // method on its target, so the JDK hint declares it modified since 2026-12-13 (maddi 7505b6ef0). 'name' is
+        // the control for the block merge: it stays unmodified at every statement.
+        assertEquals("[-, -] --> getPluginImageURL←$_ce33,getPluginImageURL.§$≺$_ce33,getPluginImageURL.§$←0:plugin*.§$",
                 mlv.toString());
         ParameterInfo plugin = m.parameters().getFirst();
-        assertTrue(plugin.analysis().getOrDefault(PropertyImpl.UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.FALSE).isTrue());
+        assertTrue(plugin.analysis().getOrDefault(PropertyImpl.UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.TRUE).isFalse());
         ParameterInfo name = m.parameters().get(1);
         assertTrue(name.analysis().getOrDefault(PropertyImpl.UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.FALSE).isTrue());
         for (Statement st : m.methodBody().statements()) {
             VariableData vd = VariableDataImpl.of(st);
             assertNotNull(vd);
             for (VariableInfo vi : vd.variableInfoIterable()) {
-                if (vi.variable() instanceof ParameterInfo) {
+                if (vi.variable() instanceof ParameterInfo pi && pi != plugin) {
                     assertTrue(vi.isUnmodified(), st.source().index() + " " + vi.variable());
                 }
             }
