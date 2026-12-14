@@ -116,6 +116,21 @@ public class LinkGraph {
         }
     }
 
+    /*
+     Links that hold before a block inside an expression is linked: the pattern binding of a switch expression's
+     arm (ExpressionVisitor.evaluateSwitchEntry). The statement's own compute comes after the block.
+     */
+    public void addBeforeBlock(String statementIndex, Links links) {
+        if (links.isEmpty()) return;
+        for (Link link : links) {
+            graph.addStatementLink(link.from(), link.linkNature(), link.to(), statementIndex, link.mediated());
+        }
+        int rounds = 0;
+        while (makeGraph.expandGraph(statementIndex, Set.of())) {
+            if (++rounds > 30) throw new DegradedAnalysisException(DegradedAnalysisException.Reason.EXPANSION_ROUNDS);
+        }
+    }
+
     public void compute(String statementIndex,
                         Map<Variable, Links> newLinks,
                         Set<Variable> toRemove,

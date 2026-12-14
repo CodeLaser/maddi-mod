@@ -2177,6 +2177,15 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 if (expression != null && !expression.isEmpty()) {
                     Expression e = javaInspector.runtime().sortAndSimplify(true, expression);
                     Result u = expressionVisitor.visit(e, previousVd, stageOfPrevious);
+                    // a switch statement binds its patterns to the selector, as a switch expression does
+                    if (statement instanceof SwitchStatementNewStyle sn) {
+                        u = expressionVisitor.bindSwitchPatterns(u, sn.entries().stream()
+                                .map(SwitchEntry::patternVariable).filter(Objects::nonNull).toList());
+                    } else if (statement instanceof SwitchStatementOldStyle so) {
+                        u = expressionVisitor.bindSwitchPatterns(u, so.switchLabels().stream()
+                                .map(SwitchStatementOldStyle.SwitchLabel::patternVariable)
+                                .filter(Objects::nonNull).toList());
+                    }
                     r = r == null ? u : r.merge(u);
                 }
                 if (ECI_LINKS && statement instanceof ExplicitConstructorInvocation eci && !eci.isSynthetic()) {
