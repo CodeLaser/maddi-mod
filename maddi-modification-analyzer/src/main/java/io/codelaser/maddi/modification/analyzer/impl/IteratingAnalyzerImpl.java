@@ -168,7 +168,9 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                                     boolean nullabilityOpenWorld,
                                     boolean ownership,
                                     boolean ownershipClosedWorld,
-                                    boolean implLessModified) implements Configuration {
+                                    boolean implLessModified,
+                                    int maxReachabilityRounds,
+                                    boolean finishPessimistically) implements Configuration {
     }
 
     /**
@@ -201,6 +203,20 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         private Duration maxDuration; // null = unlimited
         private NearMissPolicy nearMissPolicy = NearMissPolicy.STRICT;
         private CycleBreakingStrategy cycleBreakingStrategy = CycleBreakingStrategy.NONE;
+        private int maxReachabilityRounds; // 0: the analyzer's default, MODREACH_MAX_ROUNDS
+        private boolean finishPessimistically;
+
+        /** See {@link Configuration#maxReachabilityRounds()}. */
+        public ConfigurationBuilder setMaxReachabilityRounds(int maxReachabilityRounds) {
+            this.maxReachabilityRounds = maxReachabilityRounds;
+            return this;
+        }
+
+        /** See {@link Configuration#finishPessimistically()}. */
+        public ConfigurationBuilder setFinishPessimistically(boolean finishPessimistically) {
+            this.finishPessimistically = finishPessimistically;
+            return this;
+        }
 
         public ConfigurationBuilder setCycleBreakingStrategy(CycleBreakingStrategy cycleBreakingStrategy) {
             this.cycleBreakingStrategy = cycleBreakingStrategy;
@@ -296,7 +312,8 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             return new ConfigurationImpl(maxIterations, stopWhenCycleDetectedAndNoImprovements, cycleBreakingStrategy,
                     trackObjectCreations, guardContracts, faultTolerant, warnNearMisses, nearMissPolicy,
                     modificationViaReachability, flattenVariableData, maxDuration, nullability,
-                    nullabilityOpenWorld, ownership, ownershipClosedWorld, implLessModified);
+                    nullabilityOpenWorld, ownership, ownershipClosedWorld, implLessModified, maxReachabilityRounds,
+                    finishPessimistically);
         }
     }
 
@@ -733,6 +750,12 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         int iterations = 0;
         int maxIterations = configuration.maxIterations(); // extended per MODREACH re-derivation round
         int modReachRounds = 0; // P2.5: pass <-> re-derivation to joint fixpoint, bounded
+        int reachabilityRounds = configuration.maxReachabilityRounds() > 0 ? configuration.maxReachabilityRounds()
+                : MODREACH_MAX_ROUNDS;
+        // docs/design/pessimistic-finish.md: was the run cut short by a cap, and what had not settled then
+        boolean cutShort = false;
+        boolean unsettledAll = false;
+        Set<Info> unsettledSeeds = new HashSet<>();
         // #137: per element, the main modification value after each round that changed it; an element that went
         // FALSE, TRUE, FALSE is oscillating (its links depend on its own verdict) and is settled at FALSE
         Map<Info, List<Boolean>> modReachHistory = new HashMap<>();
@@ -1100,6 +1123,21 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                 }
             }
             if (iterations == maxIterations || done || plateau) {
+                if (!done && !plateau) {
+                    // cut by the iteration cap: what the last pass changed has not reached its readers
+                    cutShort = true;
+                    Set<Info> changedNow = singleIterationAnalyzer.summaryChangedInfos();
+                    if (dependersOf == null || dirty == null && changedNow.isEmpty() && propertiesChanged > 0) {
+                        unsettledAll = true;
+                    } else {
+                        for (Info c : changedNow) {
+                            Info mc = mapToOrderElement(c, orderSet);
+                            unsettledSeeds.add(mc == null ? c : mc);
+                        }
+                        // element-internal changes are not in the summary set: a worklist pass's elements count
+                        if (dirty != null && propertiesChanged > 0) unsettledSeeds.addAll(subset);
+                    }
+                }
                 // clean iff we terminate via a genuine certification (not plateau / maxIterations) with no frozen
                 // optimistic values; re-evaluated on each terminal pass, so a MODREACH re-derivation that continues
                 // overwrites it and the final pass wins.
@@ -1116,7 +1154,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         plateau ? " (plateau: " + propertiesChanged + " vs " + previousPropertiesChanged + ")" : "");
                 // incremental: not yet. Its rounds clear and re-derive the derived family over the whole order, which
                 // is the cold run; scoping it is the next step (docs/design/incremental-and-overlay.md §3 item 3)
-                if (configuration.modificationViaReachability() && modReachRounds < MODREACH_MAX_ROUNDS
+                if (configuration.modificationViaReachability() && modReachRounds < reachabilityRounds
                     && !incremental) {
                     // PLAN §14 P2.3: post-convergence single-writer cutover. One-shot reachability
                     // over the converged link artifacts becomes the authority for the three
@@ -1189,7 +1227,14 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                                                                + roundLogValue(c) + " " + c.fullyQualifiedName())
                                     .sorted().forEach(System.out::println);
                         }
-                        if (modReachRounds == MODREACH_MAX_ROUNDS && !counts.changed().isEmpty()) {
+                        if (modReachRounds == reachabilityRounds && !counts.changed().isEmpty()) {
+                            // cut by the round cap: no round checks the re-derivation that follows
+                            cutShort = true;
+                            for (Info c : counts.changed()) {
+                                Info owner = c instanceof ParameterInfo pi ? pi.methodInfo() : c;
+                                Info mc = mapToOrderElement(owner, orderSet);
+                                unsettledSeeds.add(mc == null ? owner : mc);
+                            }
                             // the re-derivation below runs, but no round checks it: a frozen verdict may now
                             // disagree with the summary it re-derives (#133)
                             LOGGER.warn("MODREACH: round {} still wrote {} change(s); bound reached, the modification "
@@ -1439,6 +1484,11 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                     if (EventualCluster.ENABLED
                         && singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl sia) {
                         EventualClusterContraction.retract(analysisOrder, sia.eventualCluster());
+                    }
+                    if (cutShort && configuration.finishPessimistically() && !PessimisticFinish.DISABLED) {
+                        feed(f -> f.stage("pessimistic finish"));
+                        PessimisticFinish.go(analysisOrder, dependencyGraph, unsettledAll, unsettledSeeds,
+                                contracted(singleIterationAnalyzer));
                     }
                     logVerdictFingerprint(analysisOrder);
                     if (configuration.guardContracts() || configuration.warnNearMisses()

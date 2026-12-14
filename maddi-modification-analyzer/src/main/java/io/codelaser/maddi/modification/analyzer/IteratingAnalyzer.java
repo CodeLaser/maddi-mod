@@ -42,6 +42,25 @@ public interface IteratingAnalyzer {
 
         int maxIterations();
 
+        /**
+         * The number of MODREACH pass / re-derivation rounds ({@link #modificationViaReachability()}); 0 keeps the
+         * analyzer's default (env {@code MODREACH_ROUNDS}, 10). A run whose last allowed round still changed a verdict
+         * is cut short: see {@link #finishPessimistically()}.
+         */
+        default int maxReachabilityRounds() {
+            return 0;
+        }
+
+        /**
+         * When the run is cut short by a cap ({@link #maxIterations()}, {@link #maxReachabilityRounds()}), the
+         * verdicts of the elements that had not settled, and every verdict still undecided, go to their weak end:
+         * modified, dependent, mutable (docs/design/pessimistic-finish.md). A certified run is not touched. Off by
+         * default, as the tests' default of one pass is provisional by design; the engine switches it on.
+         */
+        default boolean finishPessimistically() {
+            return false;
+        }
+
         // the alternative is: set all to non-modifying
         boolean stopWhenCycleDetectedAndNoImprovements();
 

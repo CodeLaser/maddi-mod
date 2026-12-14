@@ -198,6 +198,12 @@ public class AnalysisEngineImpl implements AnalysisEngine {
         // re-derivation) adds the same budget again (convergence-in-call-cycles.adoc, open question 3)
         String maxIter = System.getenv("MAXITER");
         if (maxIter != null) builder.setMaxIterations(Integer.parseInt(maxIter.trim()));
+        // DIAGNOSTIC until ModificationOptions carries it (maddi-analysis-api): MAXREACHROUNDS=<n> caps the MODREACH
+        // pass / re-derivation rounds (docs/design/pessimistic-finish.md)
+        String maxReachRounds = System.getenv("MAXREACHROUNDS");
+        if (maxReachRounds != null) builder.setMaxReachabilityRounds(Integer.parseInt(maxReachRounds.trim()));
+        // a run cut short by either cap finishes on the weak side: a cap may weaken verdicts, never strengthen them
+        builder.setFinishPessimistically(true);
         if (o.stopWhenCycleDetectedAndNoImprovements() != null) {
             builder.setStopWhenCycleDetectedAndNoImprovements(o.stopWhenCycleDetectedAndNoImprovements());
         }
