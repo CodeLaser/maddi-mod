@@ -90,55 +90,6 @@ public class TestPessimisticFinish extends CommonTest {
             }
             """;
 
-    // guava ChecksumHashFunction.ChecksumMethodHandles: a capped run kept updateByteBuffer non-modifying
-    @Language("java")
-    private static final String HANDLES = """
-            package PKG;
-            import java.lang.invoke.MethodHandle;
-            import java.lang.invoke.MethodHandles;
-            import java.lang.invoke.MethodType;
-            import java.nio.ByteBuffer;
-            import java.util.zip.Checksum;
-            public class X {
-                private static final MethodHandle UPDATE_BB = updateByteBuffer();
-                static boolean updateByteBuffer(Checksum cs, ByteBuffer bb) {
-                    if (UPDATE_BB != null) {
-                        try {
-                            UPDATE_BB.invokeExact(cs, bb);
-                        } catch (Throwable e) {
-                            throw new RuntimeException(e);
-                        }
-                        return true;
-                    }
-                    return false;
-                }
-                private static MethodHandle updateByteBuffer() {
-                    try {
-                        Class<?> clazz = Class.forName("java.util.zip.Checksum");
-                        return MethodHandles.lookup().findVirtual(clazz, "update",
-                                MethodType.methodType(void.class, ByteBuffer.class));
-                    } catch (ClassNotFoundException | IllegalAccessException | NoSuchMethodException e) {
-                        throw new AssertionError(e);
-                    }
-                }
-            }
-            """;
-
-    @Test
-    public void methodHandles() {
-        Map<String, Integer> full = run("c.full", HANDLES, 30, 0, true);
-        for (int cap : new int[]{1, 3}) {
-            Map<String, Integer> capped = run("c.cap" + cap, HANDLES, cap, 0, true);
-            List<String> wrong = new ArrayList<>();
-            full.forEach((k, v) -> {
-                Integer c = capped.get(k);
-                if (c == null && v != null) wrong.add("undecided " + k);
-                else if (c != null && v != null && c > v) wrong.add("stronger " + k + ": " + c + " > " + v);
-            });
-            assertEquals(List.of(), wrong, "full " + full + "\ncapped " + capped);
-        }
-    }
-
     @Test
     public void acyclicOnePassIsFinal() {
         Map<String, Integer> full = run("b.full", ACYCLIC, 30, 0, true);

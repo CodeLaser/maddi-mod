@@ -88,17 +88,6 @@ final class PessimisticFinish {
             unsettled = tracker.unsettled(analysisOrder, ConsumptionEdgeRecorder.edgesSnapshot());
         }
         int[] weakened = {0};
-        String explain = System.getenv("PFEXPLAIN");
-        if (explain != null && tracker != null) {
-            for (Info info : analysisOrder) {
-                if (info.fullyQualifiedName().contains(explain)) {
-                    LOGGER.info("PFEXPLAIN {} unsettled={} {} values {}", info.fullyQualifiedName(),
-                            unsettled.contains(info), tracker.explain(info), info.analysis().propertyValueStream()
-                                    .filter(pv -> pv.property().key().contains("odif"))
-                                    .map(pv -> pv.property().key() + "=" + pv.value()).toList());
-                }
-            }
-        }
         weakenAll(unsettled, contracted, weakened);
         int rounds = 0;
         if (shadowPass != null && unsettled.size() < order.size()) {
@@ -129,12 +118,6 @@ final class PessimisticFinish {
                          does not share with the full one. Their TRUE goes.
                          */
                         boolean historic = frontierIncomplete.contains(node) || onceFalse.contains(node);
-                        if (explain != null && node.fullyQualifiedName().contains(explain)) {
-                            LOGGER.info("PFEXPLAIN round {} reached={} structural={} frontierIncomplete={} "
-                                        + "onceFalse={} extra={}", node.fullyQualifiedName(),
-                                    reached.contains(node), reachedStructural.contains(node),
-                                    frontierIncomplete.contains(node), onceFalse.contains(node), extra.contains(node));
-                        }
                         if (reached.contains(node) || historic) n += force(node.analysis(), deep(node), FALSE);
                         if (reachedStructural.contains(node) || historic) n += force(node.analysis(), structural(node), FALSE);
                         if (n > 0) {
@@ -158,16 +141,6 @@ final class PessimisticFinish {
             ownNodes(info, member -> {
                 if (!contracted.test(member)) undecided[0] += decideUndecided(member);
             });
-        }
-        if (explain != null) {
-            for (Info info : analysisOrder) {
-                if (info.fullyQualifiedName().contains(explain)) {
-                    LOGGER.info("PFEXPLAIN final {} unsettled={} values {}", info.fullyQualifiedName(),
-                            unsettled.contains(info), info.analysis().propertyValueStream()
-                                    .filter(pv -> pv.property().key().contains("odif"))
-                                    .map(pv -> pv.property().key() + "=" + pv.value()).toList());
-                }
-            }
         }
         Result result = new Result(unsettled.size(), rounds, weakened[0], undecided[0]);
         LOGGER.info("Pessimistic finish: {} unsettled element(s) of {}, {} reachability round(s), {} value(s) "

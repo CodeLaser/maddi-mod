@@ -167,18 +167,6 @@ final class SettledTracker {
         return closeOverConsumers(stale, consumers, order);
     }
 
-    // DIAGNOSTIC (PFEXPLAIN): the clock's view of one element
-    String explain(Info e) {
-        Long s = started.get(e);
-        StringBuilder sb = new StringBuilder("started=" + s + " own=" + changedOwn.get(e) + " others="
-                                             + changedByOthers.get(e) + " inputs:");
-        for (Info i : inputs.getOrDefault(e, Set.of())) {
-            Info n = normalize(i);
-            sb.append(' ').append(n.fullyQualifiedName()).append('@').append(lastChange(n));
-        }
-        return sb.toString();
-    }
-
     static Set<Info> closeOverConsumers(Set<Info> from, Map<Info, Set<Info>> consumers, Set<Info> order) {
         Set<Info> result = new HashSet<>();
         Deque<Info> todo = new ArrayDeque<>(from);
