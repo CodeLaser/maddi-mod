@@ -83,7 +83,32 @@ public class TestCallResultFieldStore extends CommonTest {
             assertEquals("@Dependent", independence(parameter(X, m)), m);
         }
         assertEquals(callResult ? "@Dependent" : "@Independent", independence(parameter(X, "append")));
-        assertEquals(callResult ? "@Dependent" : "@Independent", independence(parameter(X, "setNoCopyLazy")));
+        assertEquals(callResult ? "@Dependent" : "@Independent", independence(parameter(X, "setNoCopyLazy")), "setNoCopyLazy");
+    }
+
+    /*
+     Production's configuration: 30 passes, modification via reachability, which tracks object creations. 'getLazy()'
+     is then assigned from 'this.lazy' and from the 'new Props()' it stores there; the call still stands for the
+     field (gate NOCALLRESULTCREATION: it did not, and the parameters stored through the lazy getter came out
+     independent, found by the run-time check of the tier inputs).
+     OPEN: the local form, 'Props p = getLazy(); p.after = value'. There 'p ← oc:.., p ← this.lazy' makes p a
+     recipient of alternatives (linkgraph Graph), which keeps it out of this.lazy's group, so the store stays on p and
+     value reads independent. Without object-creation tracking the summary has one source and the store reaches
+     this.lazy.after. Pinned as it is.
+     */
+    @Test
+    public void withReachability() {
+        boolean callResult = System.getenv("NOCALLRESULTEVAL") == null;
+        boolean creation = callResult && System.getenv("NOCALLRESULTCREATION") == null;
+        TypeInfo X = javaInspector.parse("a.b.X", INPUT);
+        List<Info> ao = prepWork(X);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(30)
+                .setModificationViaReachability(true).setFinishPessimistically(true).build()).analyze(ao);
+        for (String m : List.of("setNoCopy", "setFieldNoCopy", "appendLocal")) {
+            assertEquals("@Dependent", independence(parameter(X, m)), m);
+        }
+        assertEquals(creation ? "@Dependent" : "@Independent", independence(parameter(X, "setNoCopyLazy")), "setNoCopyLazy");
+        assertEquals("@Independent", independence(parameter(X, "setNoCopyLazyLocal")), "setNoCopyLazyLocal (OPEN)");
     }
 
     private static ParameterInfo parameter(TypeInfo X, String method) {

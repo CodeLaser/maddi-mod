@@ -2038,7 +2038,7 @@ X.setFieldNoCopy(X.Node):0:value unmodifiedParameter=true independentParameter=@
 X.setNoCopy(X.Node) nonModifyingMethod=false independentMethod=@Independent
 X.setNoCopy(X.Node):0:value unmodifiedParameter=true independentParameter=@Dependent
 X.setNoCopyLazy(X.Node) nonModifyingMethod=false independentMethod=@Independent
-X.setNoCopyLazy(X.Node):0:value unmodifiedParameter=true independentParameter=@Independent
+X.setNoCopyLazy(X.Node):0:value unmodifiedParameter=true independentParameter=@Dependent
 X.setNoCopyLazyLocal(X.Node) nonModifyingMethod=false independentMethod=@Independent
 X.setNoCopyLazyLocal(X.Node):0:value unmodifiedParameter=true independentParameter=@Independent
 X.Node immutableType=@Mutable independentType=@Independent

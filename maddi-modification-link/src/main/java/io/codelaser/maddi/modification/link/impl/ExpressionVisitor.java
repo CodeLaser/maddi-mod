@@ -1340,11 +1340,29 @@ public record ExpressionVisitor(Runtime runtime,
         Links links = r.links();
         if (links == null || links.primary() == null) return r;
         Variable primary = links.primary();
-        List<Variable> assigned = links.stream()
+        // facts about the result's own parts ('pick.array ← 0:e' beside 'pick ← X.EMPTYR', a callee returning EMPTY
+        // or 'new Reg(e)'; #246): the result is not just that variable, and the evaluation would drop them
+        // (TestAlternativeResultFields.read2)
+        if (!NO_CALL_RESULT_PARTS && links.stream().anyMatch(l -> !l.from().equals(primary)
+                                                                  && Util.isPartOf(primary, l.from())
+                                                                  && !Util.virtual(l.from()))) {
+            return r;
+        }
+        List<Variable> sources = links.stream()
                 .filter(l -> l.from().equals(primary) && l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM)
                 .map(Link::to)
                 .distinct()
                 .toList();
+        // with object creations tracked (as under reachability), 'getLazy()' is assigned from 'this.lazy' and from
+        // 'oc:..', the 'new Props()' its lazy branch stores into that same field: one object, the field's. Such a
+        // creation is dropped. Not a creation the callee returns otherwise ('c ? EMPTY : new Reg(e)': the result may be
+        // the fresh Reg; TestAlternativeResultFields.read2). Gate NOCALLRESULTCREATION
+        List<Variable> real = sources.stream().filter(v -> !(Util.primary(v) instanceof ObjectCreationVariable)).toList();
+        List<Variable> assigned = !NO_CALL_RESULT_CREATION && real.size() == 1
+                                  && real.getFirst() instanceof FieldReference field
+                                  && sources.stream().allMatch(v -> v == field
+                                                                    || storedInto(mc.methodInfo(), Util.primary(v), field))
+                ? real : sources;
         if (assigned.size() != 1) return r;
         Variable to = assigned.getFirst();
         if (Util.primary(to) instanceof IntermediateVariable || to.simpleName().startsWith("$")
@@ -1356,7 +1374,31 @@ public record ExpressionVisitor(Runtime runtime,
         return r.setEvaluated(runtime.newVariableExpression(to));
     }
 
+    // the callee assigns this very creation ('oc:<position>') to the field: 'lazy = new Props()'
+    private static boolean storedInto(MethodInfo callee, Variable created, FieldReference field) {
+        // (the variable's methodInfo is the constructor; the position, looked up in the callee's own body, is the creation)
+        if (!(created instanceof ObjectCreationVariable oc) || callee.methodBody() == null) return false;
+        // 'oc:17-48', or as a call site tags it, 'oc:<call>|17-48' (LinkMethodCall)
+        String name = oc.simpleName();
+        if (!name.startsWith("oc:")) return false;
+        String position = name.substring(name.lastIndexOf('|') + 1).replaceFirst("^oc:", "");
+        boolean[] found = {false};
+        callee.methodBody().visit(e -> {
+            if (found[0]) return false;
+            if (e instanceof Assignment a && a.variableTarget() instanceof FieldReference target
+                && target.fieldInfo().equals(field.fieldInfo())
+                && a.value() instanceof ConstructorCall cc && cc.source() != null
+                && position.equals(cc.source().compact())) {
+                found[0] = true;
+            }
+            return true;
+        });
+        return found[0];
+    }
+
     private static final boolean NO_CALL_RESULT_EVAL = Gate.isSet("NOCALLRESULTEVAL");
+    private static final boolean NO_CALL_RESULT_PARTS = Gate.isSet("NOCALLRESULTPARTS");
+    private static final boolean NO_CALL_RESULT_CREATION = Gate.isSet("NOCALLRESULTCREATION");
 
     private Result methodCall(VariableData variableData, Stage stage, MethodCall mc) {
         // recursion, translation
