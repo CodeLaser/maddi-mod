@@ -2637,6 +2637,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         VariableData subVd = doBlock(block, vd);
                         if (subVd != null) vds.add(subVd);
                     }
+                    if (!NO_SWITCH_RUN_ENDS && statement instanceof SwitchStatementOldStyle ss) addRunEnds(ss, vds);
                 }
             } finally {
                 varied.forEach(variedInOpenLoops::remove);
@@ -2803,6 +2804,34 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          gained 15 unsafe parameters and 167 reflection tests threw (worktree-maddi-all, 2026-10-29).
          */
         private static final boolean NO_SWITCH_FORK = !Gate.isSet("SWITCHFORK");
+
+        /*
+         The body of a colon-form switch is one block, and the variable data of a statement at a label does not
+         continue from the statement before it (prepwork's doOldStyleSwitchBlock starts again from the switch at
+         every label, and after a break or return). So the block's last statement knows nothing of the cases before
+         it, and the merge of the switch read that one only: 'switch (i) { case 1: f = o; break; default: break; }'
+         lost 'f ← o' and the modification of 'this', 'case 1: o.add(1); break; default: ..' the modification of o
+         (CodeLaser/maddi-mod#245). The merge now reads the end of every run, as prepwork's own merge does
+         (lastOfEachSubBlock). Gate NOSWITCHRUNENDS.
+         */
+        private static final boolean NO_SWITCH_RUN_ENDS = Gate.isSet("NOSWITCHRUNENDS");
+
+        private static void addRunEnds(SwitchStatementOldStyle ss, List<VariableData> vds) {
+            List<Statement> statements = ss.block().statements();
+            Set<Integer> ends = new TreeSet<>();
+            ss.switchLabels().forEach(l -> ends.add(l.startFromPosition() - 1));
+            for (int i = 0; i < statements.size() - 1; i++) {
+                Statement st = statements.get(i);
+                if (st instanceof BreakStatement || st instanceof ReturnStatement) ends.add(i);
+            }
+            List<VariableData> runEnds = new ArrayList<>();
+            for (int end : ends) {
+                if (end < 0 || end >= statements.size() - 1) continue;
+                VariableData runEnd = VariableDataImpl.of(statements.get(end));
+                if (runEnd != null && vds.stream().noneMatch(v -> v == runEnd)) runEnds.add(runEnd);
+            }
+            vds.addAll(0, runEnds);
+        }
 
         private static boolean hasDefault(SwitchStatementOldStyle ss) {
             return ss.switchLabels().stream().anyMatch(l -> l.literal().isEmpty() && l.patternVariable() == null);

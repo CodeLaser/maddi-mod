@@ -137,7 +137,8 @@ public class TestSwitchPatternModification extends CommonTest {
 
     // what is stored through a binding is the selector: the parameter is linked to the field, as with instanceof.
     // The switch expression keeps the modification companion as well: the binding of its block is still in the
-    // graph when the method ends, where a statement's block removes its locals.
+    // graph when the method ends, where a statement's block removes its locals. Without the run ends of a colon-form
+    // switch (#245, gate NOSWITCHRUNENDS), stmtOld lost the modification of 'this'.
     @Test
     public void storedThroughBinding() {
         boolean off = System.getenv("NOSWITCHPATTERNBINDING") != null;
@@ -161,9 +162,9 @@ public class TestSwitchPatternModification extends CommonTest {
                 """ : """
                 inst [0:o→this*.f] --> - @Independent(hc=true)
                 stmt [0:o→this*.f] --> - @Independent(hc=true)
-                stmtOld [0:o→this.f] --> - @Independent(hc=true)
+                stmtOld [0:o→this%s.f] --> - @Independent(hc=true)
                 expr [0:o→this*.f,0:o.§m≡this*.f.§m] --> - @Independent(hc=true)
-                """, sb.toString());
+                """.formatted(System.getenv("NOSWITCHRUNENDS") != null ? "" : "*"), sb.toString());
     }
 
     private void run(boolean modificationViaReachability) {
