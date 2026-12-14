@@ -1288,7 +1288,9 @@ public class Graph {
     private static final boolean ALT_CENSUS = Gate.isSet("ALTCENSUS");
     private static final boolean ALT_CHAIN = Gate.isSet("ALTCHAIN");
     private static final boolean IMPORT_NO_GROUP = Gate.isSet("IMPORTNOGROUP");
-    private static final boolean NO_PARTIAL_ALT = Gate.isSet("NOPARTIALALT");
+    // opt-in since 2026-12-14: on guava it turned 22 parameters modified and 21 methods modifying, took 2.4x the time,
+    // and gave back 1 of the 60 #245 lines it was for (A/B ab15, laser3)
+    private static final boolean NO_PARTIAL_ALT = !Gate.isSet("PARTIALALT");
 
     // a whole variable (not a call result), or a path from 'this' or a static field
     private static boolean anchoredSource(Variable v) {
@@ -1537,7 +1539,7 @@ public class Graph {
          'r.array[0]' reaches both EMPTY's array and the argument. Not covered: a recipient with a value made in the
          same statement ('r = c ? EMPTY : new Reg(e)', a constructor or call result among the sources), and a part
          also linked to the source's own part ('return box' after 'box.t = x' is one object). TestAlternativeResultFields,
-         TestAlternativeResultWriteThrough. Gate NOPARTIALALT; PATRACE prints where it applies.
+         TestAlternativeResultWriteThrough. Opt-in gate PARTIALALT; PATRACE prints where it applies.
          */
         if (!NO_PARTIAL_ALT) {
             sources.forEach((recipient, set) -> {

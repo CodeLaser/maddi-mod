@@ -34,7 +34,7 @@ import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 
 /**
  * CodeLaser/maddi-mod#246 at the analyzer: 'pick' returns EMPTY or a new object holding its argument. With the fix
- * (gate NOPARTIALALT restores), 'read' leaves its argument unmodified and independent of EMPTY, 'write' still
+ * (opt-in gate PARTIALALT), 'read' leaves its argument unmodified and independent of EMPTY, 'write' still
  * modifies it and still links the stored value to both EMPTY's array and the argument; the argument is not linked
  * to EMPTY. EMPTY's own modification by 'write' is seen in the reachability mode only, with and without the fix.
  */
@@ -98,7 +98,7 @@ public class TestAlternativeResultWriteThrough extends CommonTest {
             var fi = X.getFieldByName(f, true);
             sb.append(f).append(" field ").append(fi.isUnmodified() ? "U" : "M").append('\n');
         }
-        boolean off = System.getenv("NOPARTIALALT") != null;
+        boolean off = System.getenv("PARTIALALT") == null;
         String expected;
         if (modificationViaReachability) {
             expected = off ? """

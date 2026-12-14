@@ -36,7 +36,7 @@ import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
  * different returns. In the caller they composed through the result into a link between the argument and EMPTY
  * ('0:elements.§$s ≺ X.EMPTY', '0:elements.§m ≡ X.EMPTY.array.§m'), which no execution makes.
  * <p>
- * With the fix (gate NOPARTIALALT restores) the caller keeps the facts side by side: the result may be EMPTY, its
+ * With the fix (opt-in gate PARTIALALT) the caller keeps the facts side by side: the result may be EMPTY, its
  * array may be EMPTY's or the argument; a store into the result's array reaches both, a read of it comes from either;
  * the argument and EMPTY are not linked. Each case pins both arms.
  */
@@ -150,7 +150,7 @@ public class TestAlternativeResultFields extends CommonTest {
             }
             """;
 
-    private static final boolean OFF = System.getenv("NOPARTIALALT") != null;
+    private static final boolean OFF = System.getenv("PARTIALALT") == null;
 
     private static void check(String name, String before, String after, List<String> lines) {
         String m = name.contains("/") ? name.substring(0, name.indexOf('/')) : name;
