@@ -2067,10 +2067,10 @@ X.Planet.valueOf(String):0:name unmodifiedParameter=true independentParameter=-
 X.Planet.values() nonModifyingMethod=true independentMethod=-
 == recursive-type analyzer TestFieldAnalyzerFieldOfCallResult d8f4445f
 L immutableType=@FinalFields independentType=@Dependent
-L.tail unmodifiedField=false independentField=@Independent
+L.tail unmodifiedField=false independentField=@Dependent
 L.last unmodifiedField=false independentField=@Dependent
 L.append(L.Node) nonModifyingMethod=false independentMethod=@Independent
-L.append(L.Node):0:node unmodifiedParameter=true independentParameter=@Independent
+L.append(L.Node):0:node unmodifiedParameter=true independentParameter=@Dependent
 L.appendLast(L.Node) nonModifyingMethod=false independentMethod=@Independent
 L.appendLast(L.Node):0:node unmodifiedParameter=true independentParameter=@Dependent
 L.self() nonModifyingMethod=true independentMethod=@Dependent

@@ -814,6 +814,7 @@ public record ExpressionVisitor(Runtime runtime,
         Result scopeResult = EMPTY;
         if (v instanceof FieldReference fr) {
             Result r = visit(fr.scope(), variableData, stage);
+            if (fr.scope() instanceof MethodCall scopeCall) r = callResultEvaluated(r, scopeCall);
             // what the scope did travels on (its links are handled below): 'return lookup(y).year' lost lookup's
             // modification of this, and the method read non-modifying (TestModifyingCallFieldAccess)
             scopeResult = r.withoutLinks();
@@ -892,13 +893,21 @@ public record ExpressionVisitor(Runtime runtime,
         // (road §050) covers the slot as well as the content -- symmetric with the isIgnoreModifications
         // filter MethodModification.go applies to call-through modification. No-op without the annotation.
         // A lazily cached value or view (LazyCacheField, maddi-mod#136) disclaims the slot write only.
-        Set<Variable> scopeVariables = a.variableTarget() instanceof FieldReference fr
+        // the target as evaluated: 't.s().r().i = 3' writes 't.s.r.i' once the accessors are inlined, and its scopes
+        // are 't.s.r', 't.s', 't'. Read off the target as written, the scope chain stopped at the call and 't' stayed
+        // unmodified while the links had it right (TestStaticValues1.method2, found by the dynamic check). Gate
+        // NOEVALASSIGNSCOPE
+        Variable target = !NO_EVAL_ASSIGN_SCOPE && rTarget.getEvaluated() instanceof VariableExpression eve
+                          && eve.variable() instanceof FieldReference
+                          && a.variableTarget() instanceof FieldReference written && written.scopeVariable() == null
+                ? eve.variable() : a.variableTarget();
+        Set<Variable> scopeVariables = target instanceof FieldReference fr
                                        && LazyCacheField.isMemoSlot(fr.fieldInfo())
                 ? Set.of()
                 // and an element of one ('cache[i] = info', the array disclaimed): not the field's owner either
-                : Util.NO_DISCLAIMED_SCOPES ? Util.scopeVariables(a.variableTarget())
-                : Util.modifiedVariableAndScopes(a.variableTarget())
-                        .filter(v -> v != a.variableTarget())
+                : Util.NO_DISCLAIMED_SCOPES ? Util.scopeVariables(target)
+                : Util.modifiedVariableAndScopes(target)
+                        .filter(v -> v != target)
                         .collect(Collectors.toUnmodifiableSet());
         // a field of an expression's result ('requireNonNull(tail).next = node'): no scope VARIABLE, but the
         // expression's result is modified, and through its links whatever it stands for (guava LinkedListMultimap)
@@ -928,6 +937,7 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private static final boolean NO_SLOT_ONLY_ASSIGN = Gate.isSet("NOSLOTONLYASSIGN");
+    private static final boolean NO_EVAL_ASSIGN_SCOPE = Gate.isSet("NOEVALASSIGNSCOPE");
     private static final boolean NO_REF_LOCAL_ALIAS = Gate.isSet("NOREFLOCALALIAS");
     private static final boolean NO_EXPRESSION_SCOPE_ARRAY = Gate.isSet("NOEXPRESSIONSCOPEARRAY");
 
@@ -1308,6 +1318,45 @@ public record ExpressionVisitor(Runtime runtime,
             tm.put(runtime.newThis(superType.asParameterizedType()), objectPrimary);
         }
     }
+
+    /*
+     As the scope of a field, a call whose result is one variable of the caller evaluates to that variable, as a getter
+     evaluates to its field:
+     an identity method ('Objects.requireNonNull(tail)' is 'tail'), or a method whose summary says its result is
+     assigned from exactly one such variable ('getLazy()', which creates the field when it is null, is 'this.lazy').
+     So 'requireNonNull(tail).next = node' stores into 'this.tail.next'. Kept as the call, the target was a field of
+     the call's result, which no independence computation reads as the receiver's: the parameter came out independent
+     (TestFieldAnalyzerFieldOfCallResult, TestCopyStoredInAnotherObjectsField; found by the dynamic check). The call's
+     links and modifications stay as they are. Only as a field's scope, and never to a virtual field: a call evaluated
+     everywhere turned 'd.get().append(x)' on an AtomicReference into a call on its hidden content, and the
+     modification no longer reached what 'd' held (TestHolderIsNotElement.refFieldDeep). Gate NOCALLRESULTEVAL.
+     */
+    private Result callResultEvaluated(Result r, MethodCall mc) {
+        if (NO_CALL_RESULT_EVAL || !(r.getEvaluated() == null || r.getEvaluated() == mc)) return r;
+        if (mc.methodInfo().isIdentity() && !mc.parameterExpressions().isEmpty()
+            && mc.parameterExpressions().getFirst() instanceof VariableExpression arg) {
+            return r.setEvaluated(arg);
+        }
+        Links links = r.links();
+        if (links == null || links.primary() == null) return r;
+        Variable primary = links.primary();
+        List<Variable> assigned = links.stream()
+                .filter(l -> l.from().equals(primary) && l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM)
+                .map(Link::to)
+                .distinct()
+                .toList();
+        if (assigned.size() != 1) return r;
+        Variable to = assigned.getFirst();
+        if (Util.primary(to) instanceof IntermediateVariable || to.simpleName().startsWith("$")
+            || to instanceof FieldReference toField && toField.fieldInfo().name().startsWith("§")
+            || !(to instanceof FieldReference || to instanceof LocalVariable || to instanceof ParameterInfo
+                 || to instanceof This)) {
+            return r;
+        }
+        return r.setEvaluated(runtime.newVariableExpression(to));
+    }
+
+    private static final boolean NO_CALL_RESULT_EVAL = Gate.isSet("NOCALLRESULTEVAL");
 
     private Result methodCall(VariableData variableData, Stage stage, MethodCall mc) {
         // recursion, translation

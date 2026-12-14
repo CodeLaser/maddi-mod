@@ -470,7 +470,7 @@ P.setField(P.Slice):0:value unmodifiedParameter=true independentParameter=@Indep
 P.setFieldNoCopy(P.Slice) nonModifyingMethod=false independentMethod=@Independent
 P.setFieldNoCopy(P.Slice):0:value unmodifiedParameter=true independentParameter=@Dependent
 P.setNoCopy(P.Slice) nonModifyingMethod=false independentMethod=@Independent
-P.setNoCopy(P.Slice):0:value unmodifiedParameter=true independentParameter=@Independent
+P.setNoCopy(P.Slice):0:value unmodifiedParameter=true independentParameter=@Dependent
 P.setOwn(P.Slice) nonModifyingMethod=false independentMethod=@Independent
 P.setOwn(P.Slice):0:value unmodifiedParameter=true independentParameter=@Independent
 P.shareAndModify(P.Bag) nonModifyingMethod=false independentMethod=@Independent
@@ -3415,7 +3415,7 @@ X immutableType=@Immutable(hc=true) independentType=@Independent
 X.method1(X.T) nonModifyingMethod=true independentMethod=@Independent
 X.method1(X.T):0:t unmodifiedParameter=false independentParameter=@Independent
 X.method2(X.T) nonModifyingMethod=true independentMethod=@Independent
-X.method2(X.T):0:t unmodifiedParameter=true independentParameter=@Independent
+X.method2(X.T):0:t unmodifiedParameter=false independentParameter=@Independent
 X.R immutableType=@Mutable independentType=@Independent
 X.R.i unmodifiedField=true independentField=@Independent
 X.R.j unmodifiedField=true independentField=@Independent
