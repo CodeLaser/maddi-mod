@@ -127,6 +127,61 @@ X.C2.c1 unmodifiedField=false independentField=@Dependent
 X.C2.<init>(int,X.C1):0:j unmodifiedParameter=true independentParameter=@Independent
 X.C2.<init>(int,X.C1):1:c1 unmodifiedParameter=false independentParameter=@Dependent
 X.C2.incrementAndGetWithI() nonModifyingMethod=false independentMethod=@Independent
+== analyzer TestBoundYieldsToSlot 8eb99cca
+VL immutableType=@FinalFields independentType=@Independent(hc=true)
+VL.values unmodifiedField=false independentField=@Independent(hc=true)
+VL.conditional unmodifiedField=false independentField=@Independent(hc=true)
+VL.others unmodifiedField=false independentField=@Independent
+VL.<init>(boolean):0:b unmodifiedParameter=true independentParameter=@Independent
+VL.call() nonModifyingMethod=false independentMethod=@Independent
+VL.local() nonModifyingMethod=true independentMethod=@Independent
+VL.moved(Object) nonModifyingMethod=false independentMethod=@Independent
+VL.moved(Object):0:o unmodifiedParameter=true independentParameter=@Independent(hc=true)
+VL.pred() nonModifyingMethod=true independentMethod=@Independent
+VL.put(Object) nonModifyingMethod=false independentMethod=@Independent
+VL.put(Object):0:o unmodifiedParameter=true independentParameter=@Independent(hc=true)
+VL.CondSet immutableType=- independentType=-
+VL.CondSet.list unmodifiedField=false independentField=@Independent(hc=true)
+VL.CondSet.add(Object) nonModifyingMethod=false independentMethod=@Independent
+VL.CondSet.add(Object):0:c unmodifiedParameter=true independentParameter=@Independent(hc=true)
+VL.CondSet.iterator() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+VL.CondSet.size() nonModifyingMethod=true independentMethod=@Independent
+VL.IdSet immutableType=- independentType=-
+VL.IdSet.list unmodifiedField=false independentField=@Independent(hc=true)
+VL.IdSet.add(Object) nonModifyingMethod=false independentMethod=@Independent
+VL.IdSet.add(Object):0:v unmodifiedParameter=true independentParameter=@Independent(hc=true)
+VL.IdSet.iterator() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+VL.IdSet.size() nonModifyingMethod=true independentMethod=@Independent
+VL.Kept immutableType=- independentType=-
+VL.Kept.list unmodifiedField=true independentField=@Independent(hc=true)
+VL.Kept.iterator() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+VL.Kept.size() nonModifyingMethod=true independentMethod=@Independent
+VL.LocalSet immutableType=- independentType=-
+VL.LocalSet.list unmodifiedField=false independentField=@Independent(hc=true)
+VL.LocalSet.add(Object) nonModifyingMethod=false independentMethod=@Independent
+VL.LocalSet.add(Object):0:l unmodifiedParameter=true independentParameter=@Independent(hc=true)
+VL.LocalSet.iterator() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+VL.LocalSet.size() nonModifyingMethod=true independentMethod=@Independent
+VL.NullMarked immutableType=@Immutable independentType=@Independent
+VL.Nullable immutableType=@Immutable independentType=@Independent
+VL.Pred immutableType=- independentType=@Independent
+VL.Pred.test(Object) nonModifyingMethod=true independentMethod=@Independent
+VL.Pred.test(Object):0:p unmodifiedParameter=true independentParameter=@Independent
+== analyzer TestCallResults 24fff63e
+G9 immutableType=@Immutable(hc=true) independentType=@Independent
+G9.map unmodifiedField=true independentField=@Independent
+G9.getInteger(String) nonModifyingMethod=true independentMethod=@Independent
+G9.getInteger(String):0:key unmodifiedParameter=true independentParameter=@Independent
+G9.getInteger(String,Integer) nonModifyingMethod=true independentMethod=@Independent
+G9.getInteger(String,Integer):0:key unmodifiedParameter=true independentParameter=@Independent
+G9.getInteger(String,Integer):1:defaultValue unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+G9.retries() nonModifyingMethod=true independentMethod=@Independent
+G9.retriesValue() nonModifyingMethod=true independentMethod=@Independent
+G9.search(String,Class) nonModifyingMethod=true independentMethod=@Independent
+G9.search(String,Class):0:key unmodifiedParameter=true independentParameter=@Independent
+G9.search(String,Class):1:type unmodifiedParameter=true independentParameter=@Independent
+G9.timeout() nonModifyingMethod=true independentMethod=@Independent
+G9.timeoutValue() nonModifyingMethod=true independentMethod=@Independent
 == analyzer TestCallResults 3f621e16
 LF immutableType=@FinalFields independentType=@Dependent
 LF.items unmodifiedField=true independentField=@Dependent
@@ -204,6 +259,25 @@ X.M immutableType=@Mutable independentType=@Independent
 X.M.i unmodifiedField=true independentField=@Independent
 X.M.set(int) nonModifyingMethod=false independentMethod=@Independent
 X.M.set(int):0:v unmodifiedParameter=true independentParameter=-
+== analyzer TestContainer 1d2c276c
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.ErrorMessage immutableType=@Mutable independentType=@Independent
+X.ErrorMessage.message unmodifiedField=true independentField=@Independent
+X.ErrorMessage.<init>(String):0:message unmodifiedParameter=true independentParameter=@Independent
+X.ErrorMessage.getMessage() nonModifyingMethod=true independentMethod=@Independent
+X.ErrorMessage.setMessage(String) nonModifyingMethod=false independentMethod=@Independent
+X.ErrorMessage.setMessage(String):0:message unmodifiedParameter=true independentParameter=-
+X.Pair immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.Pair.k unmodifiedField=true independentField=@Independent(hc=true)
+X.Pair.v unmodifiedField=true independentField=@Independent(hc=true)
+X.Pair.<init>(Object,Object):0:k unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Pair.<init>(Object,Object):1:v unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Pair.getK() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Pair.getV() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Sink immutableType=@Immutable(hc=true) independentType=@Independent
+X.Sink.addTo(java.util.List,String) nonModifyingMethod=true independentMethod=@Independent
+X.Sink.addTo(java.util.List,String):0:list unmodifiedParameter=false independentParameter=@Independent
+X.Sink.addTo(java.util.List,String):1:s unmodifiedParameter=true independentParameter=@Independent
 == analyzer TestContainer 8fdc95e2
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.Box immutableType=@Mutable independentType=@Dependent
@@ -218,6 +292,23 @@ X.M.set(int):0:i unmodifiedParameter=true independentParameter=-
 X.Mutator immutableType=@Immutable(hc=true) independentType=@Independent
 X.Mutator.bump(X.M) nonModifyingMethod=true independentMethod=@Independent
 X.Mutator.bump(X.M):0:m unmodifiedParameter=false independentParameter=@Independent
+== analyzer TestContracts 11efc7bb
+CL immutableType=@Mutable independentType=@Dependent
+CL.deque unmodifiedField=true independentField=@Dependent
+CL.list unmodifiedField=true independentField=@Dependent
+CL.f unmodifiedField=true independentField=@Independent(hc=true)
+== analyzer TestContracts 33b29479
+BS immutableType=@Immutable(hc=true) independentType=@Independent
+BS.box() nonModifyingMethod=true independentMethod=@Independent
+BS.holder() nonModifyingMethod=true independentMethod=@Independent
+BS.Box immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+BS.Box.c unmodifiedField=true independentField=@Independent(hc=true)
+BS.Box.<init>(Comparable):0:c unmodifiedParameter=true independentParameter=@Independent(hc=true)
+BS.Box.get() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+BS.Holder immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+BS.Holder.t unmodifiedField=true independentField=@Independent(hc=true)
+BS.Holder.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+BS.Holder.get() nonModifyingMethod=true independentMethod=@Independent(hc=true)
 == analyzer TestContracts 4b952b05
 NM immutableType=@Immutable(hc=true) independentType=@Independent
 NM.Reporter immutableType=- independentType=-
@@ -233,6 +324,17 @@ C.getGuarded() nonModifyingMethod=true independentMethod=@Independent
 C.make() nonModifyingMethod=true independentMethod=@Independent
 C.maybe() nonModifyingMethod=true independentMethod=@Independent
 C.viaMaybe() nonModifyingMethod=true independentMethod=@Independent
+== analyzer TestContracts 6487a1a5
+JD immutableType=@Immutable(hc=true) independentType=@Independent
+JD.Fwd immutableType=- independentType=-
+JD.Fwd.delegate() nonModifyingMethod=- independentMethod=@Independent
+JD.Fwd.replace(Object,Object) nonModifyingMethod=false independentMethod=@Independent
+JD.Fwd.replace(Object,Object):0:key unmodifiedParameter=true independentParameter=@Independent
+JD.Fwd.replace(Object,Object):1:value unmodifiedParameter=true independentParameter=@Independent
+JD.Nullable immutableType=@Immutable independentType=@Independent
+JD.View immutableType=- independentType=-
+JD.View.get(Object) nonModifyingMethod=true independentMethod=@Independent(hc=true)
+JD.View.get(Object):0:key unmodifiedParameter=true independentParameter=@Independent
 == analyzer TestContracts 942b90f1
 LZ immutableType=@Mutable independentType=@Dependent
 LZ.source unmodifiedField=true independentField=@Dependent
@@ -240,6 +342,33 @@ LZ.map unmodifiedField=true independentField=@Dependent
 LZ.other unmodifiedField=true independentField=@Dependent
 LZ.chained() nonModifyingMethod=false independentMethod=@Dependent
 LZ.separate() nonModifyingMethod=false independentMethod=@Dependent
+== analyzer TestContracts 9555777a
+PP immutableType=@Immutable(hc=true) independentType=@Independent
+PP.submit(Runnable) nonModifyingMethod=true independentMethod=@Independent
+PP.submit(Runnable):0:r unmodifiedParameter=true independentParameter=@Independent
+PP.ParametricNullness immutableType=@Immutable independentType=@Independent
+PP.Task immutableType=@FinalFields independentType=@Dependent
+PP.Task.callable unmodifiedField=true independentField=@Dependent
+PP.Task.<init>(java.util.concurrent.Callable):0:callable unmodifiedParameter=true independentParameter=@Dependent
+PP.Task.create(Runnable,Object) nonModifyingMethod=true independentMethod=@Independent
+PP.Task.create(Runnable,Object):0:runnable unmodifiedParameter=true independentParameter=@Independent
+PP.Task.create(Runnable,Object):1:result unmodifiedParameter=true independentParameter=@Independent
+== analyzer TestContracts bdedcbac
+TO immutableType=@Immutable(hc=true) independentType=@Independent
+TO.call(TO.Function,TO.Cut) nonModifyingMethod=true independentMethod=@Independent
+TO.call(TO.Function,TO.Cut):0:f unmodifiedParameter=false independentParameter=@Independent
+TO.call(TO.Function,TO.Cut):1:c unmodifiedParameter=true independentParameter=@Independent
+TO.Cut immutableType=@Immutable independentType=@Independent
+TO.Cut.compareTo(TO.Cut) nonModifyingMethod=true independentMethod=@Independent
+TO.Cut.compareTo(TO.Cut):0:that unmodifiedParameter=true independentParameter=@Independent
+TO.Eq immutableType=- independentType=@Independent
+TO.Eq.test(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+TO.Eq.test(Object,Object):0:t unmodifiedParameter=true independentParameter=@Independent
+TO.Eq.test(Object,Object):1:u unmodifiedParameter=true independentParameter=@Independent
+TO.Function immutableType=- independentType=@Independent(hc=true)
+TO.Function.apply(Object) nonModifyingMethod=- independentMethod=@Independent(hc=true)
+TO.Function.apply(Object):0:input unmodifiedParameter=true independentParameter=@Independent(hc=true)
+TO.Nullable immutableType=@Immutable independentType=@Independent
 == analyzer TestContracts cf1179e4
 IF immutableType=@Immutable(hc=true) independentType=@Independent
 IF.find(int) nonModifyingMethod=true independentMethod=@Independent
@@ -248,6 +377,17 @@ IF.one(int) nonModifyingMethod=true independentMethod=@Independent
 IF.one(int):0:i unmodifiedParameter=true independentParameter=@Independent
 IF.two(int) nonModifyingMethod=true independentMethod=@Independent
 IF.two(int):0:i unmodifiedParameter=true independentParameter=@Independent
+== analyzer TestContracts cf92b56d
+TV immutableType=@Immutable(hc=true) independentType=@Independent
+TV.concrete(String) nonModifyingMethod=true independentMethod=@Independent
+TV.concrete(String):0:b unmodifiedParameter=true independentParameter=@Independent
+TV.generic(String) nonModifyingMethod=true independentMethod=@Independent
+TV.generic(String):0:b unmodifiedParameter=true independentParameter=@Independent
+TV.Pair immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+TV.Pair.a unmodifiedField=true independentField=@Independent(hc=true)
+TV.Pair.b unmodifiedField=true independentField=@Independent(hc=true)
+TV.Pair.<init>(Object,Object):0:a unmodifiedParameter=true independentParameter=@Independent(hc=true)
+TV.Pair.<init>(Object,Object):1:b unmodifiedParameter=true independentParameter=@Independent(hc=true)
 == analyzer TestContracts eabb8208
 NR immutableType=- independentType=-
 NR.generateDisplayNameForClass(Class) nonModifyingMethod=false independentMethod=@Independent
@@ -440,6 +580,11 @@ W.list unmodifiedField=true independentField=@Dependent
 W.<init>(java.util.List):0:list unmodifiedParameter=true independentParameter=@Dependent
 W.getList() nonModifyingMethod=true independentMethod=@Dependent
 W.init() nonModifyingMethod=true independentMethod=@Independent
+== analyzer TestFieldAnalyzerFinalField 4872477b
+B immutableType=@FinalFields independentType=@Dependent
+B.set unmodifiedField=true independentField=@Dependent
+B.<init>(java.util.Set):0:set unmodifiedParameter=true independentParameter=@Dependent
+B.getSet() nonModifyingMethod=true independentMethod=@Dependent
 == analyzer TestFieldAnalyzerFinalField 4de84efb
 E immutableType=@Mutable independentType=@Dependent
 E.arguments unmodifiedField=true independentField=@Dependent
@@ -478,6 +623,20 @@ D immutableType=@Mutable independentType=@Dependent
 D.arguments unmodifiedField=true independentField=@Dependent
 D.argc unmodifiedField=true independentField=@Independent
 D.getArguments() nonModifyingMethod=false independentMethod=@Dependent
+== analyzer TestFieldAnalyzerFinalField 82f9491c
+B immutableType=@FinalFields independentType=@Dependent
+B.set unmodifiedField=false independentField=@Dependent
+B.<init>(java.util.Set):0:set unmodifiedParameter=false independentParameter=@Dependent
+B.add(Object) nonModifyingMethod=false independentMethod=@Independent
+B.add(Object):0:c unmodifiedParameter=true independentParameter=@Independent(hc=true)
+B.getSet() nonModifyingMethod=true independentMethod=@Dependent
+== analyzer TestFieldAnalyzerFinalField 8f3339fc
+B immutableType=@FinalFields independentType=@Dependent
+B.set unmodifiedField=false independentField=@Dependent
+B.<init>(java.util.Set):0:set unmodifiedParameter=true independentParameter=@Independent(hc=true)
+B.add(Object) nonModifyingMethod=false independentMethod=@Independent
+B.add(Object):0:c unmodifiedParameter=true independentParameter=@Independent(hc=true)
+B.getSet() nonModifyingMethod=true independentMethod=@Dependent
 == analyzer TestFieldAnalyzerFinalField d69a2840
 Counter immutableType=@FinalFields independentType=@Dependent
 Counter.counts unmodifiedField=false independentField=@Dependent
@@ -541,6 +700,41 @@ X.EF2.initialize(long) nonModifyingMethod=false independentMethod=@Independent
 X.EF2.initialize(long):0:seed unmodifiedParameter=true independentParameter=@Independent
 X.EF2.nextInt() nonModifyingMethod=false independentMethod=@Independent
 X.EF2.reset() nonModifyingMethod=false independentMethod=@Independent
+== analyzer TestGenericCarrierImmutability 137ae62e
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.Carrier immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.Carrier.t unmodifiedField=true independentField=@Independent(hc=true)
+X.Carrier.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Carrier.apply(java.util.function.Function) nonModifyingMethod=true independentMethod=@Independent
+X.Carrier.apply(java.util.function.Function):0:f unmodifiedParameter=false independentParameter=@Independent
+X.Carrier.get() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Factory immutableType=@Immutable(hc=true) independentType=@Independent
+X.Factory.of(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+X.Factory.of(Object,Object):0:a unmodifiedParameter=true independentParameter=@Independent
+X.Factory.of(Object,Object):1:b unmodifiedParameter=true independentParameter=@Independent
+X.Indirect immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.Indirect._1 unmodifiedField=true independentField=@Independent(hc=true)
+X.Indirect._2 unmodifiedField=true independentField=@Independent(hc=true)
+X.Indirect.<init>(Object,Object):0:_1 unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Indirect.<init>(Object,Object):1:_2 unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Indirect.swap() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Indirect.toEntry() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Pair immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.Pair._1 unmodifiedField=true independentField=@Independent(hc=true)
+X.Pair._2 unmodifiedField=true independentField=@Independent(hc=true)
+X.Pair.<init>(Object,Object):0:_1 unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Pair.<init>(Object,Object):1:_2 unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Pair.apply(java.util.function.BiFunction) nonModifyingMethod=true independentMethod=@Independent
+X.Pair.apply(java.util.function.BiFunction):0:f unmodifiedParameter=false independentParameter=@Independent
+X.Pair.compareTo(X.Pair) nonModifyingMethod=true independentMethod=@Independent
+X.Pair.compareTo(X.Pair):0:o unmodifiedParameter=true independentParameter=@Independent
+X.Pair.concat(X.Pair) nonModifyingMethod=true independentMethod=@Independent
+X.Pair.concat(X.Pair):0:that unmodifiedParameter=true independentParameter=@Independent
+X.Pair.toEntry() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.PlainCarrier immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.PlainCarrier.t unmodifiedField=true independentField=@Independent(hc=true)
+X.PlainCarrier.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.PlainCarrier.get() nonModifyingMethod=true independentMethod=@Independent(hc=true)
 == analyzer TestGuardContainer d79045ab
 Y immutableType=@Mutable independentType=@Independent
 Y.count unmodifiedField=true independentField=@Independent
@@ -631,6 +825,12 @@ X.ExposesTwice.items unmodifiedField=true independentField=@Dependent
 X.ExposesTwice.all() nonModifyingMethod=true independentMethod=@Dependent
 X.ExposesTwice.head() nonModifyingMethod=true independentMethod=@Dependent
 X.ExposesTwice.size() nonModifyingMethod=true independentMethod=@Independent
+== analyzer TestGuardImmutable 3c6d7aee
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.ExposesViaGetter immutableType=@FinalFields independentType=@Dependent
+X.ExposesViaGetter.data unmodifiedField=true independentField=@Dependent
+X.ExposesViaGetter.<init>(java.util.Set):0:ts unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.ExposesViaGetter.getSet() nonModifyingMethod=true independentMethod=@Dependent
 == analyzer TestGuardImmutable 4b0a83f3
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.ModifiesField immutableType=@FinalFields independentType=@Independent
@@ -648,6 +848,51 @@ X immutableType=@Immutable(hc=true) independentType=@Independent
 X.PublicMutableField immutableType=@FinalFields independentType=@Dependent
 X.PublicMutableField.list unmodifiedField=true independentField=@Dependent
 X.PublicMutableField.size() nonModifyingMethod=true independentMethod=@Independent
+== analyzer TestGuardImmutable e3a2c259
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.DeeplyGood immutableType=@Immutable(hc=true) independentType=@Independent
+X.DeeplyGood.x unmodifiedField=true independentField=@Independent
+X.DeeplyGood.message unmodifiedField=true independentField=@Independent
+X.DeeplyGood.<init>(int,String):0:x unmodifiedParameter=true independentParameter=@Independent
+X.DeeplyGood.<init>(int,String):1:message unmodifiedParameter=true independentParameter=@Independent
+X.Good immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.Good.list unmodifiedField=true independentField=@Independent(hc=true)
+X.Good.<init>(java.util.List):0:input unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Good.size() nonModifyingMethod=true independentMethod=@Independent
+== analyzer TestGuardIndependentType 7f55b106
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.OnlyPrimitives immutableType=@FinalFields independentType=@Independent
+X.OnlyPrimitives.sb unmodifiedField=false independentField=@Independent
+X.OnlyPrimitives.add(String) nonModifyingMethod=false independentMethod=@Independent
+X.OnlyPrimitives.add(String):0:s unmodifiedParameter=true independentParameter=@Independent
+X.OnlyPrimitives.length() nonModifyingMethod=true independentMethod=@Independent
+X.Unannotated immutableType=@FinalFields independentType=@Dependent
+X.Unannotated.set unmodifiedField=true independentField=@Dependent
+X.Unannotated.<init>(java.util.Set):0:set unmodifiedParameter=true independentParameter=@Dependent
+X.Unannotated.size() nonModifyingMethod=true independentMethod=@Independent
+== analyzer TestGuardIndependentType be1e3c93
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.ViaRequireNonNull immutableType=@FinalFields independentType=@Dependent
+X.ViaRequireNonNull.set unmodifiedField=true independentField=@Dependent
+X.ViaRequireNonNull.<init>(java.util.Set):0:set unmodifiedParameter=true independentParameter=@Dependent
+X.ViaRequireNonNull.size() nonModifyingMethod=true independentMethod=@Independent
+== analyzer TestGuardIndependentType c05ea1e8
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.GetterSetter immutableType=@Mutable independentType=@Independent
+X.GetterSetter.i unmodifiedField=true independentField=@Independent
+X.GetterSetter.getI() nonModifyingMethod=true independentMethod=@Independent
+X.GetterSetter.setI(int) nonModifyingMethod=false independentMethod=@Independent
+X.GetterSetter.setI(int):0:i unmodifiedParameter=true independentParameter=-
+X.OwnsItsSet immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.OwnsItsSet.set unmodifiedField=true independentField=@Independent(hc=true)
+X.OwnsItsSet.<init>(java.util.Set):0:input unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.OwnsItsSet.size() nonModifyingMethod=true independentMethod=@Independent
+== analyzer TestGuardIndependentType d63a5b0a
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.HoldsSomeoneElsesSet immutableType=@FinalFields independentType=@Dependent
+X.HoldsSomeoneElsesSet.set unmodifiedField=true independentField=@Dependent
+X.HoldsSomeoneElsesSet.<init>(java.util.Set):0:set unmodifiedParameter=true independentParameter=@Dependent
+X.HoldsSomeoneElsesSet.size() nonModifyingMethod=true independentMethod=@Independent
 == analyzer TestIdentity 4d2a1e06
 C1 immutableType=@Immutable(hc=true) independentType=@Independent
 C1.method(C1.II) nonModifyingMethod=true independentMethod=@Independent
@@ -690,6 +935,81 @@ X.Plain.go(java.util.List,X.Sink):1:s unmodifiedParameter=true independentParame
 X.Sink immutableType=@Immutable(hc=true) independentType=@Independent
 X.Sink.consume(java.util.List) nonModifyingMethod=true independentMethod=@Independent
 X.Sink.consume(java.util.List):0:list unmodifiedParameter=false independentParameter=@Independent
+== analyzer TestIgnoreModificationsOnFunctionalParameter eb34aa33
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.Disclaimed immutableType=@FinalFields independentType=@Dependent
+X.Disclaimed.t unmodifiedField=true independentField=@Dependent
+X.Disclaimed.<init>(StringBuilder):0:t unmodifiedParameter=true independentParameter=@Dependent
+X.Disclaimed.apply(java.util.function.Function) nonModifyingMethod=true independentMethod=@Independent
+X.Disclaimed.apply(java.util.function.Function):0:f unmodifiedParameter=true independentParameter=@Independent
+X.Plain immutableType=@FinalFields independentType=@Dependent
+X.Plain.t unmodifiedField=false independentField=@Dependent
+X.Plain.<init>(StringBuilder):0:t unmodifiedParameter=false independentParameter=@Dependent
+X.Plain.apply(java.util.function.Function) nonModifyingMethod=false independentMethod=@Independent
+X.Plain.apply(java.util.function.Function):0:f unmodifiedParameter=false independentParameter=@Independent
+== analyzer TestImmutable 753cfdbd
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.M immutableType=@Mutable independentType=@Independent
+X.M.i unmodifiedField=true independentField=@Independent
+X.M.setI(int) nonModifyingMethod=false independentMethod=@Independent
+X.M.setI(int):0:i unmodifiedParameter=true independentParameter=-
+X.MF immutableType=@FinalFields independentType=@Dependent
+X.MF.m unmodifiedField=true independentField=@Dependent
+X.MF.<init>(X.M):0:m unmodifiedParameter=true independentParameter=@Dependent
+X.R immutableType=@Immutable independentType=@Independent
+X.R.s unmodifiedField=true independentField=@Independent
+X.R.i unmodifiedField=true independentField=@Independent
+X.R.<init>(String,int):0:s unmodifiedParameter=true independentParameter=@Independent
+X.R.<init>(String,int):1:i unmodifiedParameter=true independentParameter=@Independent
+X.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.R.i() nonModifyingMethod=true independentMethod=@Independent
+X.R.s() nonModifyingMethod=true independentMethod=@Independent
+X.R.toString() nonModifyingMethod=true independentMethod=@Independent
+X.RM immutableType=@FinalFields independentType=@Dependent
+X.RM.m unmodifiedField=true independentField=@Dependent
+X.RM.i unmodifiedField=true independentField=@Independent
+X.RM.<init>(X.M,int):0:m unmodifiedParameter=true independentParameter=@Dependent
+X.RM.<init>(X.M,int):1:i unmodifiedParameter=true independentParameter=@Independent
+X.RM.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.RM.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.RM.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.RM.i() nonModifyingMethod=true independentMethod=@Independent
+X.RM.m() nonModifyingMethod=true independentMethod=@Dependent
+X.RM.toString() nonModifyingMethod=true independentMethod=@Independent
+X.RT immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.RT.s unmodifiedField=true independentField=@Independent
+X.RT.t unmodifiedField=true independentField=@Independent(hc=true)
+X.RT.<init>(String,Object):0:s unmodifiedParameter=true independentParameter=@Independent
+X.RT.<init>(String,Object):1:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.RT.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.RT.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.RT.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.RT.s() nonModifyingMethod=true independentMethod=@Independent
+X.RT.t() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.RT.toString() nonModifyingMethod=true independentMethod=@Independent
+== analyzer TestImmutable c6ca3599
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.Pair immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.Pair.f unmodifiedField=true independentField=@Independent(hc=true)
+X.Pair.g unmodifiedField=true independentField=@Independent(hc=true)
+X.Pair.<init>(Object,Object):0:f unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Pair.<init>(Object,Object):1:g unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Pair.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.Pair.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.Pair.f() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Pair.g() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Pair.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.Pair.toString() nonModifyingMethod=true independentMethod=@Independent
+X.R immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.R.pair unmodifiedField=true independentField=@Independent(hc=true)
+X.R.<init>(X.Pair):0:pair unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.R.pair() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.R.toString() nonModifyingMethod=true independentMethod=@Independent
 == analyzer TestImmutableHiddenContent 321d4962
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.Holder immutableType=@Immutable(hc=true) independentType=@Independent
@@ -698,6 +1018,38 @@ X.Holder.read() nonModifyingMethod=true independentMethod=@Independent
 X.Mut immutableType=@Mutable independentType=@Independent
 X.Mut.i unmodifiedField=true independentField=@Independent
 X.Mut.inc() nonModifyingMethod=false independentMethod=@Independent
+== analyzer TestImmutableHiddenContent 3c49a36a
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.Box immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.Box.t unmodifiedField=true independentField=@Independent(hc=true)
+X.Box.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Box.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.Box.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.Box.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.Box.t() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Box.toString() nonModifyingMethod=true independentMethod=@Independent
+X.IntPair immutableType=@Immutable independentType=@Independent
+X.IntPair.a unmodifiedField=true independentField=@Independent
+X.IntPair.b unmodifiedField=true independentField=@Independent
+X.IntPair.<init>(int,int):0:a unmodifiedParameter=true independentParameter=@Independent
+X.IntPair.<init>(int,int):1:b unmodifiedParameter=true independentParameter=@Independent
+X.IntPair.a() nonModifyingMethod=true independentMethod=@Independent
+X.IntPair.b() nonModifyingMethod=true independentMethod=@Independent
+X.IntPair.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.IntPair.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.IntPair.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.IntPair.toString() nonModifyingMethod=true independentMethod=@Independent
+X.Pair immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.Pair.k unmodifiedField=true independentField=@Independent(hc=true)
+X.Pair.v unmodifiedField=true independentField=@Independent(hc=true)
+X.Pair.<init>(Object,Object):0:k unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Pair.<init>(Object,Object):1:v unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Pair.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.Pair.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.Pair.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.Pair.k() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Pair.toString() nonModifyingMethod=true independentMethod=@Independent
+X.Pair.v() nonModifyingMethod=true independentMethod=@Independent(hc=true)
 == analyzer TestImmutableViaModification 5fec5f73
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.MutablePoint immutableType=@Mutable independentType=@Independent
@@ -796,6 +1148,32 @@ X.A.i unmodifiedField=true independentField=@Independent
 X.A.get() nonModifyingMethod=true independentMethod=@Independent
 X.A.set(int) nonModifyingMethod=false independentMethod=@Independent
 X.A.set(int):0:v unmodifiedParameter=true independentParameter=-
+== analyzer TestIteratorNextNull a420e766
+X immutableType=- independentType=@Dependent
+X.values unmodifiedField=true independentField=@Dependent
+X.<init>(java.util.List):0:values unmodifiedParameter=true independentParameter=@Dependent
+X.iterator() nonModifyingMethod=true independentMethod=@Dependent
+X.It immutableType=@Mutable independentType=@Dependent
+X.It.values unmodifiedField=true independentField=@Dependent
+X.It.pointer unmodifiedField=true independentField=@Independent
+X.It.<init>(java.util.List):0:values unmodifiedParameter=true independentParameter=@Dependent
+X.It.hasNext() nonModifyingMethod=true independentMethod=@Independent
+X.It.next() nonModifyingMethod=false independentMethod=@Independent(hc=true)
+X.It.plain() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.VB immutableType=- independentType=-
+X.VB.lstKeys unmodifiedField=false independentField=@Independent(hc=true)
+X.VB.addWithKey(Object,Object) nonModifyingMethod=false independentMethod=@Independent
+X.VB.addWithKey(Object,Object):0:element unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.VB.addWithKey(Object,Object):1:key unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.VB.getKey(int) nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.VB.getKey(int):0:index unmodifiedParameter=true independentParameter=@Independent
+X.VBIt immutableType=@Mutable independentType=-
+X.VBIt.col unmodifiedField=true independentField=-
+X.VBIt.size unmodifiedField=true independentField=@Independent
+X.VBIt.pointer unmodifiedField=true independentField=@Independent
+X.VBIt.<init>(X.VB):0:col unmodifiedParameter=true independentParameter=-
+X.VBIt.hasNext() nonModifyingMethod=true independentMethod=@Independent
+X.VBIt.next() nonModifyingMethod=false independentMethod=@Independent(hc=true)
 == analyzer TestJdkHintsCalendarArguments 30e649af
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.fromDateFields(java.util.Date) nonModifyingMethod=true independentMethod=@Independent
@@ -1050,6 +1428,21 @@ X.M immutableType=@Mutable independentType=@Independent
 X.M.i unmodifiedField=true independentField=@Independent
 X.M.setI(int) nonModifyingMethod=false independentMethod=@Independent
 X.M.setI(int):0:i unmodifiedParameter=true independentParameter=-
+== analyzer TestModificationBasics 42f8587a
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.method(Object) nonModifyingMethod=true independentMethod=@Independent
+X.method(Object):0:t unmodifiedParameter=true independentParameter=@Independent
+X.R immutableType=@FinalFields independentType=@Dependent
+X.R.s unmodifiedField=false independentField=@Dependent
+X.R.l unmodifiedField=true independentField=@Dependent
+X.R.<init>(java.util.Set,java.util.List):0:s unmodifiedParameter=false independentParameter=@Dependent
+X.R.<init>(java.util.Set,java.util.List):1:l unmodifiedParameter=true independentParameter=@Dependent
+X.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.R.l() nonModifyingMethod=true independentMethod=@Dependent
+X.R.s() nonModifyingMethod=true independentMethod=@Dependent
+X.R.toString() nonModifyingMethod=true independentMethod=@Independent
 == analyzer TestModificationBasics 538bc1fc
 Test immutableType=@Mutable independentType=@Dependent
 Test.list unmodifiedField=false independentField=@Dependent
@@ -1311,6 +1704,35 @@ WR.through(java.util.Map,String) nonModifyingMethod=true independentMethod=@Inde
 WR.through(java.util.Map,String):0:m unmodifiedParameter=true independentParameter=@Independent
 WR.through(java.util.Map,String):1:k unmodifiedParameter=true independentParameter=@Independent
 WR.written() nonModifyingMethod=true independentMethod=@Independent
+== analyzer TestNullGraph 79e1c63d
+TR immutableType=@Immutable(hc=true) independentType=@Independent
+TR.MAP_TYPE unmodifiedField=true independentField=@Independent
+TR.extract(TR.Mapper,String) nonModifyingMethod=true independentMethod=@Independent
+TR.extract(TR.Mapper,String):0:mapper unmodifiedParameter=false independentParameter=@Independent
+TR.extract(TR.Mapper,String):1:json unmodifiedParameter=true independentParameter=@Independent
+TR.fill(TR.Mapper) nonModifyingMethod=true independentMethod=@Independent
+TR.fill(TR.Mapper):0:mapper unmodifiedParameter=false independentParameter=@Independent
+TR.Mapper immutableType=- independentType=@Independent(hc=true)
+TR.Mapper.read(String,TR.TypeRef) nonModifyingMethod=- independentMethod=@Independent(hc=true)
+TR.Mapper.read(String,TR.TypeRef):0:json unmodifiedParameter=true independentParameter=@Independent
+TR.Mapper.read(String,TR.TypeRef):1:type unmodifiedParameter=true independentParameter=@Independent(hc=true)
+TR.TypeRef immutableType=@Immutable(hc=true) independentType=@Independent
+== analyzer TestNullGraph 943c8e24
+HF immutableType=@Immutable(hc=true) independentType=@Independent
+HF.box() nonModifyingMethod=true independentMethod=@Independent
+HF.make(HF.Store) nonModifyingMethod=true independentMethod=@Independent
+HF.make(HF.Store):0:s unmodifiedParameter=true independentParameter=@Independent
+HF.Box immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+HF.Box.t unmodifiedField=true independentField=@Independent(hc=true)
+HF.Box.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+HF.Ctx immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+HF.Ctx.store unmodifiedField=true independentField=@Independent(hc=true)
+HF.Ctx.embedded unmodifiedField=true independentField=@Independent(hc=true)
+HF.Ctx.<init>(HF.Store):0:store unmodifiedParameter=true independentParameter=@Independent(hc=true)
+HF.Ctx.<init>(HF.Store,Object):0:store unmodifiedParameter=true independentParameter=@Independent(hc=true)
+HF.Ctx.<init>(HF.Store,Object):1:embedded unmodifiedParameter=true independentParameter=@Independent(hc=true)
+HF.Ctx.embedded() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+HF.Store immutableType=@Immutable(hc=true) independentType=@Independent
 == analyzer TestNullGraph c7dd74e7
 C immutableType=@Mutable independentType=@Dependent
 C.holes unmodifiedField=false independentField=@Dependent
@@ -1348,6 +1770,27 @@ T.Node.<init>(T.Struct):0:struct unmodifiedParameter=true independentParameter=@
 T.Struct immutableType=@Immutable(hc=true) independentType=@Independent
 T.Struct.qualifiedName unmodifiedField=true independentField=@Independent
 T.Struct.<init>(String):0:q unmodifiedParameter=true independentParameter=@Independent
+== analyzer TestNullGraph da3695c4
+SG immutableType=@Immutable(hc=true) independentType=@Independent
+SG.extract(SG.Wrapper,String) nonModifyingMethod=true independentMethod=@Independent
+SG.extract(SG.Wrapper,String):0:wrapper unmodifiedParameter=false independentParameter=@Independent
+SG.extract(SG.Wrapper,String):1:key unmodifiedParameter=true independentParameter=@Independent
+SG.Keyed immutableType=- independentType=-
+SG.Keyed.map unmodifiedField=false independentField=@Independent(hc=true)
+SG.Keyed.addWithKey(Object,Object) nonModifyingMethod=false independentMethod=@Independent
+SG.Keyed.addWithKey(Object,Object):0:element unmodifiedParameter=true independentParameter=@Independent(hc=true)
+SG.Keyed.addWithKey(Object,Object):1:key unmodifiedParameter=true independentParameter=@Independent(hc=true)
+SG.Wrapper immutableType=@FinalFields independentType=-
+SG.Wrapper.inits unmodifiedField=false independentField=-
+SG.Wrapper.getInits() nonModifyingMethod=true independentMethod=-
+== analyzer TestNullGraph e3eac7a7
+SI immutableType=@Mutable independentType=@Dependent
+SI.table unmodifiedField=true independentField=@Dependent
+SI.init(int) nonModifyingMethod=false independentMethod=@Independent
+SI.init(int):0:n unmodifiedParameter=true independentParameter=@Independent
+SI.newEntryArray(int) nonModifyingMethod=true independentMethod=@Independent
+SI.newEntryArray(int):0:size unmodifiedParameter=true independentParameter=@Independent
+SI.Entry immutableType=@Immutable(hc=true) independentType=@Independent
 == analyzer TestNullGraph e95c474e
 VA immutableType=@FinalFields independentType=@Independent
 VA.args unmodifiedField=false independentField=@Independent
@@ -1358,6 +1801,24 @@ VA.onArg(String):0:text unmodifiedParameter=true independentParameter=@Independe
 VA.run() nonModifyingMethod=true independentMethod=@Independent
 VA.use(VA) nonModifyingMethod=true independentMethod=@Independent
 VA.use(VA):0:va unmodifiedParameter=false independentParameter=@Independent
+== analyzer TestNullGraph f3c00948
+Q immutableType=@FinalFields independentType=@Independent
+Q.names unmodifiedField=false independentField=@Independent
+Q.self unmodifiedField=true independentField=@Independent
+Q.fill() nonModifyingMethod=false independentMethod=@Independent
+Q.inner(Q.Holder) nonModifyingMethod=true independentMethod=@Independent
+Q.inner(Q.Holder):0:h unmodifiedParameter=false independentParameter=@Independent
+Q.Holder immutableType=@Mutable independentType=@Independent(hc=true)
+Q.Holder.value unmodifiedField=true independentField=@Independent(hc=true)
+Q.Holder.set(Object) nonModifyingMethod=false independentMethod=@Independent
+Q.Holder.set(Object):0:t unmodifiedParameter=true independentParameter=-
+Q.Stack immutableType=@FinalFields independentType=@Independent(hc=true)
+Q.Stack.items unmodifiedField=false independentField=@Independent(hc=true)
+Q.Stack.peek() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+Q.Stack.push(Object) nonModifyingMethod=false independentMethod=@Independent
+Q.Stack.push(Object):0:item unmodifiedParameter=true independentParameter=@Independent(hc=true)
+Q.Stack.pushTwice(Object) nonModifyingMethod=false independentMethod=@Independent
+Q.Stack.pushTwice(Object):0:item unmodifiedParameter=true independentParameter=@Independent(hc=true)
 == analyzer TestNullGraph fabcacf6
 MV immutableType=@FinalFields independentType=@Dependent
 MV.byNamespace unmodifiedField=false independentField=@Dependent
@@ -1608,6 +2069,19 @@ L.lookup(String):0:k unmodifiedParameter=true independentParameter=@Independent
 L.size() nonModifyingMethod=true independentMethod=@Independent
 L.viaLocal(String) nonModifyingMethod=true independentMethod=@Independent
 L.viaLocal(String):0:k unmodifiedParameter=true independentParameter=@Independent
+== analyzer TestSeeds d6c59331
+R immutableType=@Immutable(hc=true) independentType=@Independent
+R.direct() nonModifyingMethod=true independentMethod=@Independent
+R.generic(Object) nonModifyingMethod=true independentMethod=@Independent
+R.generic(Object):0:t unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+R.identity(String) nonModifyingMethod=true independentMethod=@Independent
+R.identity(String):0:s unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+R.literal() nonModifyingMethod=true independentMethod=@Independent
+R.primitive() nonModifyingMethod=true independentMethod=@Independent
+R.ternary(boolean,String) nonModifyingMethod=true independentMethod=@Independent
+R.ternary(boolean,String):0:b unmodifiedParameter=true independentParameter=@Independent
+R.ternary(boolean,String):1:s unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+R.viaCall() nonModifyingMethod=true independentMethod=@Independent
 == analyzer TestSeeds dd054bea
 SP immutableType=@Immutable(hc=true) independentType=@Independent
 SP.custom() nonModifyingMethod=true independentMethod=@Independent
@@ -1619,6 +2093,21 @@ CL.literal() nonModifyingMethod=true independentMethod=@Independent
 CL.of(CL) nonModifyingMethod=true independentMethod=@Independent
 CL.of(CL):0:cl unmodifiedParameter=true independentParameter=@Independent
 CL.own() nonModifyingMethod=true independentMethod=@Independent
+== analyzer TestSeeds fb28e248
+FI immutableType=@FinalFields independentType=@Independent(hc=true)
+FI.context unmodifiedField=false independentField=@Independent(hc=true)
+FI.NULL unmodifiedField=true independentField=@Independent(hc=true)
+FI.ready(Object) nonModifyingMethod=false independentMethod=@Independent
+FI.ready(Object):0:c unmodifiedParameter=false independentParameter=@Independent(hc=true)
+FI.Context immutableType=@Mutable independentType=@Independent(hc=true)
+FI.Context.connection unmodifiedField=true independentField=@Independent(hc=true)
+FI.Context.<init>(Object):0:connection unmodifiedParameter=true independentParameter=@Independent(hc=true)
+FI.Context.reset(Object) nonModifyingMethod=false independentMethod=@Independent
+FI.Context.reset(Object):0:connection unmodifiedParameter=true independentParameter=-
+FI.Holder immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+FI.Holder.value unmodifiedField=true independentField=@Independent(hc=true)
+FI.Holder.<init>(Object):0:value unmodifiedParameter=true independentParameter=@Independent(hc=true)
+FI.Holder.get() nonModifyingMethod=true independentMethod=@Independent(hc=true)
 == analyzer TestSeeds fdb32e7f
 JM immutableType=@Immutable(hc=true) independentType=@Independent
 JM.addSpace(java.util.jar.JarFile,JM.Unit) nonModifyingMethod=true independentMethod=@Independent
@@ -1710,6 +2199,13 @@ Node immutableType=@Mutable independentType=@Dependent
 Node.names unmodifiedField=false independentField=@Dependent
 Node.name(String) nonModifyingMethod=false independentMethod=@Independent
 Node.name(String):0:n unmodifiedParameter=true independentParameter=@Independent
+== analyzer TestToArrayArgument 28ca2f1d
+X immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.delegate unmodifiedField=true independentField=@Independent(hc=true)
+X.count(Object[]) nonModifyingMethod=true independentMethod=@Independent
+X.count(Object[]):0:a unmodifiedParameter=true independentParameter=@Independent
+X.toArray(Object[]) nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.toArray(Object[]):0:a unmodifiedParameter=false independentParameter=@Independent
 == analyzer TestTolerance 4b187161
 GD immutableType=@Immutable(hc=true) independentType=@Independent
 GD.callsGuarded() nonModifyingMethod=true independentMethod=@Independent
@@ -1738,6 +2234,23 @@ Bag.count(java.util.List,String):0:list unmodifiedParameter=true independentPara
 Bag.count(java.util.List,String):1:s unmodifiedParameter=true independentParameter=@Independent
 Bag.describe(String) nonModifyingMethod=true independentMethod=@Independent
 Bag.describe(String):0:s unmodifiedParameter=true independentParameter=@Independent
+== analyzer TestTypeCulprit ff78a6f8
+Z immutableType=@Immutable(hc=true) independentType=@Independent
+Z.Hidden immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+Z.Hidden.t unmodifiedField=true independentField=@Independent(hc=true)
+Z.Hidden.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+Z.Hidden.get() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+Z.Mods immutableType=@FinalFields independentType=@Independent
+Z.Mods.one unmodifiedField=false independentField=@Independent
+Z.Mods.two unmodifiedField=false independentField=@Independent
+Z.Mods.add(String) nonModifyingMethod=false independentMethod=@Independent
+Z.Mods.add(String):0:s unmodifiedParameter=true independentParameter=@Independent
+Z.Two immutableType=@Mutable independentType=@Independent
+Z.Two.a unmodifiedField=true independentField=@Independent
+Z.Two.b unmodifiedField=true independentField=@Independent
+Z.Two.bumpA() nonModifyingMethod=false independentMethod=@Independent
+Z.Two.setB(int) nonModifyingMethod=false independentMethod=@Independent
+Z.Two.setB(int):0:b unmodifiedParameter=true independentParameter=-
 == analyzer TestTypeNullBreaking 720b045b
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.Holder immutableType=@FinalFields independentType=@Dependent
@@ -1848,6 +2361,22 @@ C.makeMessage(java.net.URI,Object,String,Throwable):0:uri unmodifiedParameter=tr
 C.makeMessage(java.net.URI,Object,String,Throwable):1:where unmodifiedParameter=true independentParameter=@Independent
 C.makeMessage(java.net.URI,Object,String,Throwable):2:msg unmodifiedParameter=true independentParameter=@Independent
 C.makeMessage(java.net.URI,Object,String,Throwable):3:throwable unmodifiedParameter=true independentParameter=@Independent
+== link TestAssignToField 67cadc7f
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.method1(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+X.method1(Object,Object):0:in1 unmodifiedParameter=true independentParameter=@Independent
+X.method1(Object,Object):1:in2 unmodifiedParameter=true independentParameter=@Independent
+X.A immutableType=@FinalFields independentType=@Dependent
+X.A.list1 unmodifiedField=false independentField=@Dependent
+X.A.list2 unmodifiedField=false independentField=@Dependent
+X.A.<init>(java.util.List,java.util.List):0:list1 unmodifiedParameter=false independentParameter=@Dependent
+X.A.<init>(java.util.List,java.util.List):1:list2 unmodifiedParameter=false independentParameter=@Dependent
+X.A.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.A.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.A.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.A.list1() nonModifyingMethod=true independentMethod=@Dependent
+X.A.list2() nonModifyingMethod=true independentMethod=@Dependent
+X.A.toString() nonModifyingMethod=true independentMethod=@Independent
 == link TestAssignToField 800c99e4
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.method1(String,String) nonModifyingMethod=true independentMethod=@Independent
@@ -1864,6 +2393,51 @@ X.A.hashCode() nonModifyingMethod=true independentMethod=@Independent
 X.A.list1() nonModifyingMethod=true independentMethod=@Dependent
 X.A.list2() nonModifyingMethod=true independentMethod=@Dependent
 X.A.toString() nonModifyingMethod=true independentMethod=@Independent
+== link TestAssignmentIdentityMethod 047ed78b
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.method(Object) nonModifyingMethod=true independentMethod=@Independent
+X.method(Object):0:t unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+X.notNull(Object) nonModifyingMethod=true independentMethod=@Independent
+X.notNull(Object):0:t unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+== link TestBoundTypeParameter 12b2661b
+X immutableType=@FinalFields independentType=@Dependent
+X.list unmodifiedField=true independentField=@Dependent
+X.<init>(java.util.List):0:in unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.getList() nonModifyingMethod=true independentMethod=@Dependent
+== link TestBoundTypeParameter 5373dec9
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.listAdd(java.util.List,Comparable) nonModifyingMethod=true independentMethod=@Independent
+X.listAdd(java.util.List,Comparable):0:list unmodifiedParameter=false independentParameter=@Independent
+X.listAdd(java.util.List,Comparable):1:t unmodifiedParameter=true independentParameter=@Independent
+== link TestBoundTypeParameter 79c7f3c7
+X immutableType=@Mutable independentType=@Dependent
+X.list unmodifiedField=false independentField=@Dependent
+X.listAdd(Comparable) nonModifyingMethod=false independentMethod=@Independent
+X.listAdd(Comparable):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+== link TestBoundTypeParameter 7ce2e176
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.callOne(Comparable) nonModifyingMethod=true independentMethod=@Independent
+X.callOne(Comparable):0:k unmodifiedParameter=true independentParameter=@Independent
+X.callOne2(Comparable) nonModifyingMethod=true independentMethod=@Independent
+X.callOne2(Comparable):0:l unmodifiedParameter=true independentParameter=@Independent
+X.one(Comparable) nonModifyingMethod=true independentMethod=@Independent
+X.one(Comparable):0:t unmodifiedParameter=true independentParameter=@Independent
+== link TestBoundTypeParameter 864d345c
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.add(Comparable,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.add(Comparable,java.util.List):0:k unmodifiedParameter=true independentParameter=@Independent
+X.add(Comparable,java.util.List):1:in unmodifiedParameter=false independentParameter=@Independent
+X.add2(Comparable,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.add2(Comparable,java.util.List):0:l unmodifiedParameter=true independentParameter=@Independent
+X.add2(Comparable,java.util.List):1:in unmodifiedParameter=false independentParameter=@Independent
+X.listAdd(java.util.List,Comparable) nonModifyingMethod=true independentMethod=@Independent
+X.listAdd(java.util.List,Comparable):0:list unmodifiedParameter=false independentParameter=@Independent
+X.listAdd(java.util.List,Comparable):1:t unmodifiedParameter=true independentParameter=@Independent
+== link TestBoundTypeParameter f5660dd3
+X immutableType=@FinalFields independentType=@Dependent
+X.list unmodifiedField=true independentField=@Dependent
+X.<init>(java.util.List):0:in unmodifiedParameter=true independentParameter=@Dependent
+X.getList() nonModifyingMethod=true independentMethod=@Dependent
 == link TestCallResultElementOfReceiver 33ade4c0
 Ctx immutableType=@FinalFields independentType=@Dependent
 Ctx.classes unmodifiedField=false independentField=@Dependent
@@ -1939,6 +2513,26 @@ X.Tok.runtimeType unmodifiedField=true independentField=@Independent(hc=true)
 X.Tok.owner unmodifiedField=true independentField=@Independent(hc=true)
 X.Tok.names unmodifiedField=true independentField=@Dependent
 X.Tok.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+== link TestDependent 31e18cfb
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.extract1(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.extract1(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent
+X.extract2(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.extract2(java.util.List):0:list unmodifiedParameter=false independentParameter=@Independent
+X.extract3(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.extract3(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent
+X.extract4(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.extract4(java.util.List):0:list unmodifiedParameter=false independentParameter=@Independent
+X.extract5(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.extract5(java.util.List):0:list unmodifiedParameter=false independentParameter=@Independent
+== link TestDependent 48bc5202
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.method(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.method(java.util.List):0:list unmodifiedParameter=false independentParameter=@Independent
+== link TestDependent 9ae245f0
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.method(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.method(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent
 == link TestGapOwnFieldModification 386fc788
 C2 immutableType=@Mutable independentType=@Independent
 C2.i unmodifiedField=true independentField=@Independent
@@ -2057,10 +2651,22 @@ X.setVia(StringBuilder,X):0:s unmodifiedParameter=false independentParameter=@In
 X.setVia(StringBuilder,X):1:x unmodifiedParameter=false independentParameter=@Independent
 X.sub(int) nonModifyingMethod=true independentMethod=@Dependent
 X.sub(int):0:n unmodifiedParameter=true independentParameter=@Independent
+== link TestLanguageConstructs 30573bfc
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.m(Object) nonModifyingMethod=true independentMethod=@Independent
+C.m(Object):0:a unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+== link TestLanguageConstructs 3c21587d
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.m(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.m(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent
 == link TestLanguageConstructs 83819a86
 C immutableType=@Immutable(hc=true) independentType=@Independent
 C.m(int) nonModifyingMethod=true independentMethod=@Independent
 C.m(int):0:a unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+== link TestLanguageConstructs a26c890c
+C immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+C.f unmodifiedField=true independentField=@Independent(hc=true)
+C.<init>(Object):0:in unmodifiedParameter=true independentParameter=@Independent(hc=true)
 == link TestLanguageConstructs a2a5c8e1
 Plain immutableType=@Immutable(hc=true) independentType=@Independent
 Plain.m(Plain.Res) nonModifyingMethod=true independentMethod=@Independent
@@ -2068,6 +2674,47 @@ Plain.m(Plain.Res):0:r unmodifiedParameter=false independentParameter=@Independe
 Plain.Res immutableType=- independentType=@Independent
 Plain.Res.close() nonModifyingMethod=- independentMethod=@Independent
 Plain.Res.modify() nonModifyingMethod=- independentMethod=@Independent
+== link TestLanguageConstructs e95f4d49
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.m(Object,Object,boolean) nonModifyingMethod=true independentMethod=@Independent
+C.m(Object,Object,boolean):0:a unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+C.m(Object,Object,boolean):1:b unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+C.m(Object,Object,boolean):2:c unmodifiedParameter=true independentParameter=@Independent
+== link TestLanguageConstructs f2baa76c
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.m(Object,Object,Object,int) nonModifyingMethod=true independentMethod=@Independent
+C.m(Object,Object,Object,int):0:a unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+C.m(Object,Object,Object,int):1:b unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+C.m(Object,Object,Object,int):2:c unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+C.m(Object,Object,Object,int):3:s unmodifiedParameter=true independentParameter=@Independent
+== link TestLanguageConstructs f2dfee3d
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.m(java.util.List,Object) nonModifyingMethod=true independentMethod=@Independent
+C.m(java.util.List,Object):0:list unmodifiedParameter=false independentParameter=@Independent
+C.m(java.util.List,Object):1:x unmodifiedParameter=true independentParameter=@Independent
+== link TestLanguageConstructs f4ce10cd
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.m(Comparable,Comparable,boolean) nonModifyingMethod=true independentMethod=@Independent
+C.m(Comparable,Comparable,boolean):0:a unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+C.m(Comparable,Comparable,boolean):1:b unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+C.m(Comparable,Comparable,boolean):2:c unmodifiedParameter=true independentParameter=@Independent
+== link TestLinkModificationArea 1987c7d1
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.getA(X.R) nonModifyingMethod=true independentMethod=@Independent
+X.getA(X.R):0:r unmodifiedParameter=true independentParameter=@Independent
+X.getT(X.R) nonModifyingMethod=true independentMethod=@Independent
+X.getT(X.R):0:r unmodifiedParameter=true independentParameter=@Independent
+X.M immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.M.t unmodifiedField=true independentField=@Independent(hc=true)
+X.M.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.R immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.R.a unmodifiedField=true independentField=@Independent(hc=true)
+X.R.<init>(X.M):0:a unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.R.a() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.R.toString() nonModifyingMethod=true independentMethod=@Independent
 == link TestLinkModificationArea 2980364c
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.getA(X.R) nonModifyingMethod=true independentMethod=@Independent
@@ -2184,6 +2831,126 @@ X immutableType=@Mutable independentType=@Independent
 X.i unmodifiedField=true independentField=@Independent
 X.add() nonModifyingMethod=false independentMethod=@Independent
 X.remove() nonModifyingMethod=false independentMethod=@Independent
+== link TestLinkTypeParameters 43a3433c
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.bothNotNull1(X.Pair) nonModifyingMethod=true independentMethod=@Independent
+X.bothNotNull1(X.Pair):0:pair unmodifiedParameter=true independentParameter=@Independent
+X.bothNotNull2(X.R) nonModifyingMethod=true independentMethod=@Independent
+X.bothNotNull2(X.R):0:r unmodifiedParameter=true independentParameter=@Independent
+X.bothNotNull3(X.R) nonModifyingMethod=true independentMethod=@Independent
+X.bothNotNull3(X.R):0:r unmodifiedParameter=true independentParameter=@Independent
+X.copy(X.Pair) nonModifyingMethod=true independentMethod=@Independent
+X.copy(X.Pair):0:pair unmodifiedParameter=true independentParameter=@Independent
+X.copy2(X.Pair) nonModifyingMethod=true independentMethod=@Independent
+X.copy2(X.Pair):0:pair unmodifiedParameter=true independentParameter=@Independent
+X.copy3(X.Pair) nonModifyingMethod=true independentMethod=@Independent
+X.copy3(X.Pair):0:pair unmodifiedParameter=true independentParameter=@Independent
+X.copy4(X.Pair) nonModifyingMethod=true independentMethod=@Independent
+X.copy4(X.Pair):0:pair unmodifiedParameter=true independentParameter=@Independent
+X.reverse(X.Pair) nonModifyingMethod=true independentMethod=@Independent
+X.reverse(X.Pair):0:pair unmodifiedParameter=true independentParameter=@Independent
+X.reverse10(X.R,X.R) nonModifyingMethod=true independentMethod=@Independent
+X.reverse10(X.R,X.R):0:r1 unmodifiedParameter=true independentParameter=@Independent
+X.reverse10(X.R,X.R):1:r2 unmodifiedParameter=true independentParameter=@Independent
+X.reverse2(X.Pair) nonModifyingMethod=true independentMethod=@Independent
+X.reverse2(X.Pair):0:pair unmodifiedParameter=true independentParameter=@Independent
+X.reverse3(X.R) nonModifyingMethod=true independentMethod=@Independent
+X.reverse3(X.R):0:r unmodifiedParameter=true independentParameter=@Independent
+X.reverse4(X.R) nonModifyingMethod=true independentMethod=@Independent
+X.reverse4(X.R):0:r unmodifiedParameter=true independentParameter=@Independent
+X.reverse5(X.R) nonModifyingMethod=true independentMethod=@Independent
+X.reverse5(X.R):0:r unmodifiedParameter=true independentParameter=@Independent
+X.reverse6(X.R) nonModifyingMethod=true independentMethod=@Independent
+X.reverse6(X.R):0:r unmodifiedParameter=true independentParameter=@Independent
+X.reverse7(X.R) nonModifyingMethod=true independentMethod=@Independent
+X.reverse7(X.R):0:r unmodifiedParameter=true independentParameter=@Independent
+X.reverse8(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+X.reverse8(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+X.reverse8(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+X.reverse9(X.R,X.R) nonModifyingMethod=true independentMethod=@Independent
+X.reverse9(X.R,X.R):0:r1 unmodifiedParameter=true independentParameter=@Independent
+X.reverse9(X.R,X.R):1:r2 unmodifiedParameter=true independentParameter=@Independent
+X.Pair immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.Pair.f unmodifiedField=true independentField=@Independent(hc=true)
+X.Pair.g unmodifiedField=true independentField=@Independent(hc=true)
+X.Pair.<init>(Object,Object):0:f unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Pair.<init>(Object,Object):1:g unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Pair.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.Pair.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.Pair.f() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Pair.g() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Pair.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.Pair.toString() nonModifyingMethod=true independentMethod=@Independent
+X.R immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.R.pair unmodifiedField=true independentField=@Independent(hc=true)
+X.R.<init>(X.Pair):0:pair unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.R.pair() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.R.toString() nonModifyingMethod=true independentMethod=@Independent
+X.R1 immutableType=@FinalFields independentType=@Dependent
+X.R1.setOncePair unmodifiedField=true independentField=@Dependent
+X.R1.<init>(io.codelaser.maddi.support.SetOnce):0:setOncePair unmodifiedParameter=true independentParameter=@Dependent
+X.R1.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R1.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.R1.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.R1.setOncePair() nonModifyingMethod=true independentMethod=@Dependent
+X.R1.toString() nonModifyingMethod=true independentMethod=@Independent
+== link TestLinkTypeParameters f159fa17
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.create0(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+X.create0(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+X.create0(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+X.create1(Object,X.M) nonModifyingMethod=true independentMethod=@Independent
+X.create1(Object,X.M):0:x unmodifiedParameter=true independentParameter=@Independent
+X.create1(Object,X.M):1:m unmodifiedParameter=true independentParameter=@Independent
+X.create2(Object,X.M) nonModifyingMethod=true independentMethod=@Independent
+X.create2(Object,X.M):0:x unmodifiedParameter=true independentParameter=@Independent
+X.create2(Object,X.M):1:m unmodifiedParameter=true independentParameter=@Independent
+X.create3(X.N,X.M) nonModifyingMethod=true independentMethod=@Independent
+X.create3(X.N,X.M):0:n unmodifiedParameter=true independentParameter=@Independent
+X.create3(X.N,X.M):1:m unmodifiedParameter=true independentParameter=@Independent
+X.create4(Integer,X.M) nonModifyingMethod=true independentMethod=@Independent
+X.create4(Integer,X.M):0:i unmodifiedParameter=true independentParameter=@Independent
+X.create4(Integer,X.M):1:m unmodifiedParameter=true independentParameter=@Independent
+X.M immutableType=@Mutable independentType=@Independent
+X.M.i unmodifiedField=true independentField=@Independent
+X.M.getI() nonModifyingMethod=true independentMethod=@Independent
+X.M.setI(int) nonModifyingMethod=false independentMethod=@Independent
+X.M.setI(int):0:i unmodifiedParameter=true independentParameter=-
+X.N immutableType=@Mutable independentType=@Independent
+X.N.i unmodifiedField=true independentField=@Independent
+X.N.getI() nonModifyingMethod=true independentMethod=@Independent
+X.N.setI(int) nonModifyingMethod=false independentMethod=@Independent
+X.N.setI(int):0:i unmodifiedParameter=true independentParameter=-
+X.Pair immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.Pair.f unmodifiedField=true independentField=@Independent(hc=true)
+X.Pair.g unmodifiedField=true independentField=@Independent(hc=true)
+X.Pair.<init>(Object,Object):0:f unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Pair.<init>(Object,Object):1:g unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.Pair.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.Pair.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.Pair.f() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Pair.g() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Pair.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.Pair.toString() nonModifyingMethod=true independentMethod=@Independent
+X.R immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.R.pair unmodifiedField=true independentField=@Independent(hc=true)
+X.R.<init>(X.Pair):0:pair unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.R.pair() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.R.toString() nonModifyingMethod=true independentMethod=@Independent
+X.R1 immutableType=@FinalFields independentType=@Dependent
+X.R1.setOncePair unmodifiedField=true independentField=@Dependent
+X.R1.<init>(io.codelaser.maddi.support.SetOnce):0:setOncePair unmodifiedParameter=true independentParameter=@Dependent
+X.R1.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R1.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.R1.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.R1.setOncePair() nonModifyingMethod=true independentMethod=@Dependent
+X.R1.toString() nonModifyingMethod=true independentMethod=@Independent
 == link TestLinkUnpreppedCallee 9beb562b
 Callee immutableType=@Immutable(hc=true) independentType=@Independent
 Callee.sep() nonModifyingMethod=true independentMethod=@Independent
@@ -2200,12 +2967,92 @@ X.m(Object,Object,Object) nonModifyingMethod=true independentMethod=@Independent
 X.m(Object,Object,Object):0:a unmodifiedParameter=true independentParameter=@Independent
 X.m(Object,Object,Object):1:b unmodifiedParameter=true independentParameter=@Independent
 X.m(Object,Object,Object):2:c unmodifiedParameter=true independentParameter=@Independent
+== link TestList 17c37009
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.callOne(Object) nonModifyingMethod=true independentMethod=@Independent
+X.callOne(Object):0:k unmodifiedParameter=true independentParameter=@Independent
+X.callOne2(Object) nonModifyingMethod=true independentMethod=@Independent
+X.callOne2(Object):0:l unmodifiedParameter=true independentParameter=@Independent
+X.one(Object) nonModifyingMethod=true independentMethod=@Independent
+X.one(Object):0:t unmodifiedParameter=true independentParameter=@Independent
+== link TestList 3c25add2
+X immutableType=@Mutable independentType=@Dependent
+X.list unmodifiedField=false independentField=@Dependent
+X.listAdd(Object) nonModifyingMethod=false independentMethod=@Independent
+X.listAdd(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+== link TestList 78a4e2ae
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.listAdd(java.util.List,Object) nonModifyingMethod=true independentMethod=@Independent
+X.listAdd(java.util.List,Object):0:list unmodifiedParameter=false independentParameter=@Independent
+X.listAdd(java.util.List,Object):1:t unmodifiedParameter=true independentParameter=@Independent
 == link TestList 8c4f2aec
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.method1(java.util.List) nonModifyingMethod=true independentMethod=@Independent
 X.method1(java.util.List):0:in unmodifiedParameter=true independentParameter=@Independent
 X.method2(java.util.List) nonModifyingMethod=true independentMethod=@Independent
 X.method2(java.util.List):0:in unmodifiedParameter=true independentParameter=@Independent
+== link TestList ac5d1bd6
+X immutableType=@FinalFields independentType=@Dependent
+X.list unmodifiedField=true independentField=@Dependent
+X.<init>(java.util.List):0:in unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.getList() nonModifyingMethod=true independentMethod=@Dependent
+== link TestList cd6b1f64
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.add(Object,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.add(Object,java.util.List):0:k unmodifiedParameter=true independentParameter=@Independent
+X.add(Object,java.util.List):1:in unmodifiedParameter=false independentParameter=@Independent
+X.add2(Object,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.add2(Object,java.util.List):0:l unmodifiedParameter=true independentParameter=@Independent
+X.add2(Object,java.util.List):1:in unmodifiedParameter=false independentParameter=@Independent
+X.listAdd(java.util.List,Object) nonModifyingMethod=true independentMethod=@Independent
+X.listAdd(java.util.List,Object):0:list unmodifiedParameter=false independentParameter=@Independent
+X.listAdd(java.util.List,Object):1:t unmodifiedParameter=true independentParameter=@Independent
+== link TestList e71bead1
+X immutableType=@FinalFields independentType=@Dependent
+X.list unmodifiedField=true independentField=@Dependent
+X.<init>(java.util.List):0:in unmodifiedParameter=true independentParameter=@Dependent
+X.getList() nonModifyingMethod=true independentMethod=@Dependent
+== link TestMap 5b66f874
+C immutableType=@Mutable independentType=@Dependent
+C.map unmodifiedField=false independentField=@Dependent
+C.get(Object) nonModifyingMethod=true independentMethod=@Independent(hc=true)
+C.get(Object):0:k unmodifiedParameter=true independentParameter=@Independent
+C.keySet() nonModifyingMethod=true independentMethod=@Dependent
+C.put(Object,Object) nonModifyingMethod=false independentMethod=@Independent(hc=true)
+C.put(Object,Object):0:k unmodifiedParameter=true independentParameter=@Independent(hc=true)
+C.put(Object,Object):1:v unmodifiedParameter=true independentParameter=@Independent(hc=true)
+C.staticGet(Object,C) nonModifyingMethod=true independentMethod=@Independent
+C.staticGet(Object,C):0:x unmodifiedParameter=true independentParameter=@Independent
+C.staticGet(Object,C):1:c unmodifiedParameter=true independentParameter=@Independent
+C.staticPut(Object,Object,C) nonModifyingMethod=true independentMethod=@Independent
+C.staticPut(Object,Object,C):0:x unmodifiedParameter=true independentParameter=@Independent
+C.staticPut(Object,Object,C):1:y unmodifiedParameter=true independentParameter=@Independent
+C.staticPut(Object,Object,C):2:c unmodifiedParameter=false independentParameter=@Independent
+C.staticPut2(C,Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.staticPut2(C,Object,Object):0:c unmodifiedParameter=false independentParameter=@Independent
+C.staticPut2(C,Object,Object):1:x unmodifiedParameter=true independentParameter=@Independent
+C.staticPut2(C,Object,Object):2:y unmodifiedParameter=true independentParameter=@Independent
+C.values() nonModifyingMethod=true independentMethod=@Dependent
+== link TestMap b494bf3a
+X immutableType=@Mutable independentType=@Dependent
+X.map unmodifiedField=true independentField=@Dependent
+X.getWithDefault(Object,Object) nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.getWithDefault(Object,Object):0:key unmodifiedParameter=true independentParameter=@Independent
+X.getWithDefault(Object,Object):1:defaultValue unmodifiedParameter=true independentParameter=@Independent(hc=true, dependentReturnValue=true)
+X.getWithDefault2(Object,Object) nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.getWithDefault2(Object,Object):0:key unmodifiedParameter=true independentParameter=@Independent
+X.getWithDefault2(Object,Object):1:defaultValue unmodifiedParameter=true independentParameter=@Independent(hc=true, dependentReturnValue=true)
+X.keySet() nonModifyingMethod=true independentMethod=@Dependent
+== link TestMapManual 6a7f6cba
+X immutableType=@Mutable independentType=@Dependent
+X.map unmodifiedField=true independentField=@Dependent
+X.entrySet() nonModifyingMethod=true independentMethod=@Dependent
+X.get(Object) nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.get(Object):0:key unmodifiedParameter=true independentParameter=@Independent
+X.getOrDefault(Object,Object) nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.getOrDefault(Object,Object):0:key unmodifiedParameter=true independentParameter=@Independent
+X.getOrDefault(Object,Object):1:defaultValue unmodifiedParameter=true independentParameter=@Independent(hc=true, dependentReturnValue=true)
+X.keySet() nonModifyingMethod=true independentMethod=@Dependent
 == link TestMarkerAcrossSourceSets cc9c56e0
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.withBreak(boolean) nonModifyingMethod=true independentMethod=@Independent
@@ -2226,6 +3073,18 @@ C3.m(C3.II,String):1:s unmodifiedParameter=true independentParameter=@Independen
 C3.II immutableType=- independentType=@Independent
 C3.II.method1(String) nonModifyingMethod=- independentMethod=@Independent
 C3.II.method1(String):0:s unmodifiedParameter=true independentParameter=@Independent
+== link TestNullFlowProbe 3a220740
+N5 immutableType=@Immutable(hc=true) independentType=@Independent
+N5.make() nonModifyingMethod=true independentMethod=@Independent
+N5.read() nonModifyingMethod=true independentMethod=@Independent
+N5.reset(N5.Box) nonModifyingMethod=true independentMethod=@Independent
+N5.reset(N5.Box):0:box unmodifiedParameter=false independentParameter=@Independent
+N5.Box immutableType=@Mutable independentType=@Independent(hc=true)
+N5.Box.t unmodifiedField=true independentField=@Independent(hc=true)
+N5.Box.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+N5.Box.get() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+N5.Box.set(Object) nonModifyingMethod=false independentMethod=@Independent
+N5.Box.set(Object):0:t unmodifiedParameter=true independentParameter=-
 == link TestNullFlowProbe 4ea9884d
 N6 immutableType=@Mutable independentType=@Independent
 N6.f unmodifiedField=true independentField=@Independent
@@ -2234,6 +3093,21 @@ N6.guarded(String):0:s unmodifiedParameter=true independentParameter=@Independen
 N6.m(boolean,String) nonModifyingMethod=false independentMethod=@Independent
 N6.m(boolean,String):0:b unmodifiedParameter=true independentParameter=@Independent
 N6.m(boolean,String):1:s unmodifiedParameter=true independentParameter=@Independent
+== link TestNullFlowProbe 5384de2f
+N7 immutableType=@Immutable(hc=true) independentType=@Independent
+N7.direct() nonModifyingMethod=true independentMethod=@Independent
+N7.emptyString() nonModifyingMethod=true independentMethod=@Independent
+N7.listOfNull() nonModifyingMethod=true independentMethod=@Independent
+N7.make() nonModifyingMethod=true independentMethod=@Independent
+N7.read() nonModifyingMethod=true independentMethod=@Independent
+N7.ternary(boolean,String) nonModifyingMethod=true independentMethod=@Independent
+N7.ternary(boolean,String):0:b unmodifiedParameter=true independentParameter=@Independent
+N7.ternary(boolean,String):1:s unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+N7.viaCall() nonModifyingMethod=true independentMethod=@Independent
+N7.Box immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+N7.Box.t unmodifiedField=true independentField=@Independent(hc=true)
+N7.Box.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+N7.Box.get() nonModifyingMethod=true independentMethod=@Independent(hc=true)
 == link TestNullFlowProbe 9666f7ea
 N1 immutableType=@Immutable(hc=true) independentType=@Independent
 N1.direct() nonModifyingMethod=true independentMethod=@Independent
@@ -2264,14 +3138,66 @@ N2.set(String):0:s unmodifiedParameter=true independentParameter=-
 Holder immutableType=@Mutable independentType=@Independent(hc=true)
 Holder.value unmodifiedField=true independentField=@Independent(hc=true)
 Holder.<init>(Object):0:v unmodifiedParameter=true independentParameter=@Independent(hc=true)
+== link TestPrefix 15bb175a
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.oneInstance(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.oneInstance(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.oneInstance(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+C.oneStatic(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.oneStatic(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.oneStatic(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+== link TestPrefix 47e3cf39
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.one(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.one(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.one(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+== link TestPrefix d2f91660
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.one(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.one(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.one(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+== link TestPrefix d9d261d7
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.oneInstance(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.oneInstance(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.oneInstance(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+C.oneStatic(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.oneStatic(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.oneStatic(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
 == link TestPrimitiveAlternativesEdgeOrder 30ecf495
 C immutableType=@Immutable(hc=true) independentType=@Independent
 C.pick(boolean) nonModifyingMethod=true independentMethod=@Independent
 C.pick(boolean):0:c unmodifiedParameter=true independentParameter=@Independent
+== link TestRecord b31bf5dd
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.wrap(Object) nonModifyingMethod=true independentMethod=@Independent
+C.wrap(Object):0:y unmodifiedParameter=true independentParameter=@Independent
+C.wrap1(Object) nonModifyingMethod=true independentMethod=@Independent
+C.wrap1(Object):0:y unmodifiedParameter=true independentParameter=@Independent
+C.R immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+C.R.v unmodifiedField=true independentField=@Independent(hc=true)
+C.R.<init>(Object):0:v unmodifiedParameter=true independentParameter=@Independent(hc=true)
+C.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+C.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+C.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+C.R.toString() nonModifyingMethod=true independentMethod=@Independent
+C.R.v() nonModifyingMethod=true independentMethod=@Independent(hc=true)
 == link TestRedundantModificationLinks 2399d4a6
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.method(java.util.List) nonModifyingMethod=true independentMethod=@Independent
 X.method(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent
+== link TestShallow 095a03f6
+C immutableType=- independentType=@Independent(hc=true)
+C.method(java.util.List) nonModifyingMethod=- independentMethod=@Independent(hc=true)
+C.method(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent(hc=true, hcReturnValue=true)
+C.R immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+C.R.v unmodifiedField=true independentField=@Independent(hc=true)
+C.R.<init>(Object):0:v unmodifiedParameter=true independentParameter=@Independent(hc=true)
+C.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+C.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+C.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+C.R.toString() nonModifyingMethod=true independentMethod=@Independent
+C.R.v() nonModifyingMethod=true independentMethod=@Independent(hc=true)
 == link TestShallow 48d60e65
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.arrayCopy(Object[],int,Object[],int,int) nonModifyingMethod=true independentMethod=@Independent
@@ -2280,6 +3206,62 @@ X.arrayCopy(Object[],int,Object[],int,int):1:from unmodifiedParameter=true indep
 X.arrayCopy(Object[],int,Object[],int,int):2:out unmodifiedParameter=true independentParameter=@Independent
 X.arrayCopy(Object[],int,Object[],int,int):3:to unmodifiedParameter=true independentParameter=@Independent
 X.arrayCopy(Object[],int,Object[],int,int):4:len unmodifiedParameter=true independentParameter=@Independent
+== link TestShallow 59ee22ef
+X immutableType=- independentType=@Independent(hc=true, hcParameters={1})
+X.add(java.util.Collection,Object) nonModifyingMethod=- independentMethod=@Independent
+X.add(java.util.Collection,Object):0:c unmodifiedParameter=true independentParameter=@Independent(hc=true, hcParameters={1})
+X.add(java.util.Collection,Object):1:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.test() nonModifyingMethod=- independentMethod=@Independent
+== link TestShallow 68b58cac
+C immutableType=- independentType=@Independent(hc=true)
+C.method(java.util.List) nonModifyingMethod=- independentMethod=@Independent(hc=true)
+C.method(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent(hc=true)
+C.R immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+C.R.v unmodifiedField=true independentField=@Independent(hc=true)
+C.R.<init>(Object):0:v unmodifiedParameter=true independentParameter=@Independent(hc=true)
+C.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+C.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+C.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+C.R.toString() nonModifyingMethod=true independentMethod=@Independent
+C.R.v() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+== link TestShallow 71b7bfdf
+X immutableType=- independentType=@Independent(hc=true)
+X.get() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.label(int) nonModifyingMethod=- independentMethod=@Independent
+X.label(int):0:k unmodifiedParameter=true independentParameter=@Independent
+X.set(Object) nonModifyingMethod=- independentMethod=@Independent
+X.set(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+== link TestShallow ad775a8f
+EdgePrinter immutableType=@FinalFields independentType=@Independent
+EdgePrinter.print(java.util.Map) nonModifyingMethod=- independentMethod=@Independent
+EdgePrinter.print(java.util.Map):0:edges unmodifiedParameter=true independentParameter=@Independent
+EdgePrinter.V immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+EdgePrinter.V.t unmodifiedField=true independentField=@Independent(hc=true)
+EdgePrinter.V.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+EdgePrinter.V.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+EdgePrinter.V.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+EdgePrinter.V.hashCode() nonModifyingMethod=true independentMethod=@Independent
+EdgePrinter.V.t() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+EdgePrinter.V.toString() nonModifyingMethod=true independentMethod=@Independent
+== link TestShallow f98b3747
+X immutableType=- independentType=@Independent(hc=true)
+X.get() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.label(int) nonModifyingMethod=- independentMethod=@Independent
+X.label(int):0:k unmodifiedParameter=true independentParameter=@Independent
+X.set(Comparable) nonModifyingMethod=- independentMethod=@Independent
+X.set(Comparable):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+== link TestShallowArray ea2263f7
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.method1(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.method1(java.util.List):0:x unmodifiedParameter=true independentParameter=@Independent
+C.method2(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.method2(java.util.List):0:x unmodifiedParameter=true independentParameter=@Independent
+C.method3(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.method3(java.util.List):0:x unmodifiedParameter=true independentParameter=@Independent
+C.method4(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.method4(java.util.List):0:x unmodifiedParameter=true independentParameter=@Independent
+C.method5(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.method5(java.util.List):0:x unmodifiedParameter=true independentParameter=@Independent
 == link TestShallowFunctional a33cd52c
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.Invalidated immutableType=- independentType=@Independent(hc=true)
@@ -2288,6 +3270,34 @@ X.ParseOptionsBuilder.setDetailedSources(boolean) nonModifyingMethod=- independe
 X.ParseOptionsBuilder.setDetailedSources(boolean):0:detailedSources unmodifiedParameter=true independentParameter=@Independent
 X.ParseOptionsBuilder.setInvalidated(X.Invalidated) nonModifyingMethod=- independentMethod=@Independent
 X.ParseOptionsBuilder.setInvalidated(X.Invalidated):0:invalidated unmodifiedParameter=true independentParameter=@Independent
+== link TestShallowPrefix 9cb8701a
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.oneInstance(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.oneInstance(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.oneInstance(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+C.oneStatic(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.oneStatic(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.oneStatic(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+== link TestShallowPrefix d9d261d7
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.oneInstance(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.oneInstance(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.oneInstance(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+C.oneStatic(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.oneStatic(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.oneStatic(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+== link TestShallowPrefix ef04b62c
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.oneInstance(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.oneInstance(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.oneInstance(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+C.oneStatic(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.oneStatic(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.oneStatic(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+== link TestShallowSamTwin a5de83d1
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.F immutableType=- independentType=@Independent(hc=true)
+X.F.get() nonModifyingMethod=- independentMethod=@Independent(hc=true)
 == link TestSharedVariable 38278695
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.method(X.R,String) nonModifyingMethod=true independentMethod=@Independent
@@ -2327,6 +3337,25 @@ X.S.hashCode() nonModifyingMethod=true independentMethod=@Independent
 X.S.s1() nonModifyingMethod=true independentMethod=@Independent
 X.S.s2() nonModifyingMethod=true independentMethod=@Independent
 X.S.toString() nonModifyingMethod=true independentMethod=@Independent
+== link TestSiblingSubsets fe36a585
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.clearThenCopy(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.clearThenCopy(java.util.List):0:b unmodifiedParameter=false independentParameter=@Independent
+X.copies(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.copies(java.util.List):0:b unmodifiedParameter=true independentParameter=@Independent
+X.copyOnly(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.copyOnly(java.util.List):0:b unmodifiedParameter=true independentParameter=@Independent
+X.copyViaLocal(java.util.List,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.copyViaLocal(java.util.List,java.util.List):0:a unmodifiedParameter=true independentParameter=@Independent
+X.copyViaLocal(java.util.List,java.util.List):1:b unmodifiedParameter=false independentParameter=@Independent
+X.fedThenCopied(java.util.List,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.fedThenCopied(java.util.List,java.util.List):0:a unmodifiedParameter=true independentParameter=@Independent
+X.fedThenCopied(java.util.List,java.util.List):1:b unmodifiedParameter=false independentParameter=@Independent
+X.returned(java.util.List,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.returned(java.util.List,java.util.List):0:a unmodifiedParameter=true independentParameter=@Independent
+X.returned(java.util.List,java.util.List):1:b unmodifiedParameter=false independentParameter=@Independent
+X.views(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.views(java.util.List):0:b unmodifiedParameter=true independentParameter=@Independent
 == link TestSimpleSharedVariable 323f09e7
 X immutableType=@Mutable independentType=@Independent
 X.field unmodifiedField=true independentField=@Independent
@@ -2462,6 +3491,48 @@ X.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
 X.R.n() nonModifyingMethod=true independentMethod=@Independent
 X.R.set() nonModifyingMethod=true independentMethod=@Dependent
 X.R.toString() nonModifyingMethod=true independentMethod=@Independent
+== link TestStaticValuesRecord 378f422f
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.method(java.util.Set) nonModifyingMethod=true independentMethod=@Independent
+X.method(java.util.Set):0:in unmodifiedParameter=true independentParameter=@Independent
+X.R immutableType=@FinalFields independentType=@Dependent
+X.R.set unmodifiedField=true independentField=@Dependent
+X.R.n unmodifiedField=true independentField=@Independent
+X.R.<init>(java.util.Set,int):0:set unmodifiedParameter=true independentParameter=@Dependent
+X.R.<init>(java.util.Set,int):1:n unmodifiedParameter=true independentParameter=@Independent
+X.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.R.n() nonModifyingMethod=true independentMethod=@Independent
+X.R.set() nonModifyingMethod=true independentMethod=@Dependent
+X.R.toString() nonModifyingMethod=true independentMethod=@Independent
+== link TestStaticValuesRecord 42f8587a
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.method(Object) nonModifyingMethod=true independentMethod=@Independent
+X.method(Object):0:t unmodifiedParameter=true independentParameter=@Independent
+X.R immutableType=@FinalFields independentType=@Dependent
+X.R.s unmodifiedField=false independentField=@Dependent
+X.R.l unmodifiedField=true independentField=@Dependent
+X.R.<init>(java.util.Set,java.util.List):0:s unmodifiedParameter=false independentParameter=@Dependent
+X.R.<init>(java.util.Set,java.util.List):1:l unmodifiedParameter=true independentParameter=@Dependent
+X.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.R.l() nonModifyingMethod=true independentMethod=@Dependent
+X.R.s() nonModifyingMethod=true independentMethod=@Dependent
+X.R.toString() nonModifyingMethod=true independentMethod=@Independent
+== link TestStaticValuesRecord 5cdde734
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.method(java.util.Set) nonModifyingMethod=true independentMethod=@Independent
+X.method(java.util.Set):0:in unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true)
+X.R immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.R.t unmodifiedField=true independentField=@Independent(hc=true)
+X.R.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true)
+X.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.R.t() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.R.toString() nonModifyingMethod=true independentMethod=@Independent
 == link TestStaticValuesRecord 7a199088
 X immutableType=@FinalFields independentType=@Dependent
 X.set unmodifiedField=true independentField=@Dependent
@@ -2519,11 +3590,60 @@ X.R.i() nonModifyingMethod=true independentMethod=@Independent
 X.R.list() nonModifyingMethod=true independentMethod=@Dependent
 X.R.set() nonModifyingMethod=true independentMethod=@Dependent
 X.R.toString() nonModifyingMethod=true independentMethod=@Independent
+== link TestStaticValuesRecord b4b3d958
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.method(java.util.Set,java.util.List,Object) nonModifyingMethod=true independentMethod=@Independent
+X.method(java.util.Set,java.util.List,Object):0:set unmodifiedParameter=false independentParameter=@Independent
+X.method(java.util.Set,java.util.List,Object):1:list unmodifiedParameter=true independentParameter=@Independent
+X.method(java.util.Set,java.util.List,Object):2:t unmodifiedParameter=true independentParameter=@Independent
+X.R immutableType=@FinalFields independentType=@Dependent
+X.R.s unmodifiedField=false independentField=@Dependent
+X.R.l unmodifiedField=true independentField=@Dependent
+X.R.<init>(java.util.Set,java.util.List):0:s unmodifiedParameter=false independentParameter=@Dependent
+X.R.<init>(java.util.Set,java.util.List):1:l unmodifiedParameter=true independentParameter=@Dependent
+X.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+X.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+X.R.l() nonModifyingMethod=true independentMethod=@Dependent
+X.R.s() nonModifyingMethod=true independentMethod=@Dependent
+X.R.toString() nonModifyingMethod=true independentMethod=@Independent
+== link TestStaticValuesRecord c566edf8
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.method(java.util.Set,X.R) nonModifyingMethod=true independentMethod=@Independent
+X.method(java.util.Set,X.R):0:in unmodifiedParameter=true independentParameter=@Independent
+X.method(java.util.Set,X.R):1:rr unmodifiedParameter=true independentParameter=@Independent
+X.R immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.R.embed(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R.embed(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true, hcReturnValue=true)
+X.R.t() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+== link TestStreamBasics e001bb0c
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.method(java.util.Set) nonModifyingMethod=true independentMethod=@Independent
+C.method(java.util.Set):0:in unmodifiedParameter=true independentParameter=@Independent
+C.method1(java.util.Set) nonModifyingMethod=true independentMethod=@Independent
+C.method1(java.util.Set):0:in unmodifiedParameter=true independentParameter=@Independent
+== link TestStringBuilder 9652e3a8
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.method(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.method(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent
 == link TestSubBlocks d7e32ab2
 X immutableType=@Mutable independentType=@Dependent
 X.list unmodifiedField=false independentField=@Dependent
 X.method(boolean) nonModifyingMethod=false independentMethod=@Independent
 X.method(boolean):0:b unmodifiedParameter=true independentParameter=@Independent
+== link TestToArrayFaceLink 47da012c
+X immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+X.delegate unmodifiedField=true independentField=@Independent(hc=true)
+X.concrete(java.util.List,String[]) nonModifyingMethod=true independentMethod=@Independent
+X.concrete(java.util.List,String[]):0:l unmodifiedParameter=true independentParameter=@Independent
+X.concrete(java.util.List,String[]):1:a unmodifiedParameter=false independentParameter=@Independent
+X.generic(Object[]) nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.generic(Object[]):0:a unmodifiedParameter=false independentParameter=@Independent
+X.genericParam(java.util.List,Object[]) nonModifyingMethod=true independentMethod=@Independent
+X.genericParam(java.util.List,Object[]):0:l unmodifiedParameter=true independentParameter=@Independent
+X.genericParam(java.util.List,Object[]):1:a unmodifiedParameter=false independentParameter=@Independent
+X.sync(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+X.sync(java.util.List):0:l unmodifiedParameter=true independentParameter=@Independent
 == link TestVariableTranslationMap c8248445
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.method(X.R) nonModifyingMethod=true independentMethod=@Independent
@@ -2562,13 +3682,57 @@ X.S.equals(Object) nonModifyingMethod=true independentMethod=@Independent
 X.S.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
 X.S.hashCode() nonModifyingMethod=true independentMethod=@Independent
 X.S.toString() nonModifyingMethod=true independentMethod=@Independent
+== link TestVirtualFieldComputer 69df6f84
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.oneInstance(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.oneInstance(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.oneInstance(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
+== link TestVirtualFieldComputer d04a13d0
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.method(Iterable) nonModifyingMethod=true independentMethod=@Independent
+C.method(Iterable):0:iterable unmodifiedParameter=true independentParameter=@Independent
+== link TestVirtualFieldComputer e3e36579
+C immutableType=@FinalFields independentType=@Independent(hc=true)
+C.method(java.util.List) nonModifyingMethod=- independentMethod=@Independent(hc=true)
+C.method(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent
+C.R immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+C.R.v unmodifiedField=true independentField=@Independent(hc=true)
+C.R.<init>(Object):0:v unmodifiedParameter=true independentParameter=@Independent(hc=true)
+C.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent
+C.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent
+C.R.hashCode() nonModifyingMethod=true independentMethod=@Independent
+C.R.toString() nonModifyingMethod=true independentMethod=@Independent
+C.R.v() nonModifyingMethod=true independentMethod=@Independent(hc=true)
 == link TestVirtualFieldComputer2 52a2e7b9
 B immutableType=@Immutable(hc=true) independentType=@Independent
 B.map unmodifiedField=true independentField=@Independent
+== link TestVirtualFieldComputer2 e6c2f563
+B immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
+B.set unmodifiedField=true independentField=@Independent(hc=true)
+B.<init>(java.util.Set):0:set unmodifiedParameter=true independentParameter=@Independent(hc=true)
 == link TestVirtualFieldComputer3 ac923562
 W immutableType=@Immutable(hc=true) independentType=@Independent
 W.m(java.util.List) nonModifyingMethod=true independentMethod=@Independent
 W.m(java.util.List):0:w unmodifiedParameter=true independentParameter=@Independent
+== link TestVirtualFieldTable 8e159856
+Table immutableType=- independentType=@Independent(hc=true)
+Table.column(Object) nonModifyingMethod=true independentMethod=@Independent(hc=true)
+Table.column(Object):0:c unmodifiedParameter=true independentParameter=@Independent
+Table.get(Object,Object) nonModifyingMethod=true independentMethod=@Independent(hc=true)
+Table.get(Object,Object):0:r unmodifiedParameter=true independentParameter=@Independent
+Table.get(Object,Object):1:c unmodifiedParameter=true independentParameter=@Independent
+Table.put(Object,Object,Object) nonModifyingMethod=- independentMethod=@Independent(hc=true)
+Table.put(Object,Object,Object):0:r unmodifiedParameter=true independentParameter=@Independent(hc=true)
+Table.put(Object,Object,Object):1:c unmodifiedParameter=true independentParameter=@Independent(hc=true)
+Table.put(Object,Object,Object):2:v unmodifiedParameter=true independentParameter=@Independent(hc=true)
+Table.row(Object) nonModifyingMethod=true independentMethod=@Independent(hc=true)
+Table.row(Object):0:r unmodifiedParameter=true independentParameter=@Independent
+Table.rowKeySet() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+Table.rowMap() nonModifyingMethod=true independentMethod=@Independent(hc=true)
+== link TestVirtualFieldTranslationMap ab24a642
+D immutableType=@Immutable(hc=true) independentType=@Independent
+D.One immutableType=- independentType=-
+D.SS immutableType=- independentType=-
 == link TestWriteAnalysis2 2e211f2e
 C immutableType=@FinalFields independentType=@Dependent
 C.a unmodifiedField=false independentField=@Dependent
@@ -2629,6 +3793,11 @@ X.R.i() nonModifyingMethod=true independentMethod=@Independent
 X.R.list() nonModifyingMethod=true independentMethod=@Dependent
 X.R.set() nonModifyingMethod=true independentMethod=@Dependent
 X.R.toString() nonModifyingMethod=true independentMethod=@Independent
+== link TestWriteAnalysis2 8f58a52f
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.oneInstance(Object,Object) nonModifyingMethod=true independentMethod=@Independent
+C.oneInstance(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent
+C.oneInstance(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent
 == link TestWriteAnalysisAssigned 549d7001
 Y immutableType=@Mutable independentType=@Independent
 Y.i unmodifiedField=true independentField=@Independent
