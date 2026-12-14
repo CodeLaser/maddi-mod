@@ -1522,9 +1522,8 @@ public class Graph {
          holds the argument. Both facts hold, each for one return; composed through the result they made a link
          between the argument and EMPTY ('0:elements.§$s ≺ X.EMPTY', '0:elements.§m ≡ X.EMPTY.array.§m'), which no
          execution makes. The caller keeps them side by side, in four places:
-         1. the recipient takes the source as one of several values (a plain edge, no group), and so do its parts
-            that take a value from elsewhere; a part assigned from the source's own part keeps the old behaviour.
-            (A source made in this statement, a new object or a call result, is the object the parts belong to.)
+         1. the recipient takes its whole sources as plain edges (no group), and so do its parts, when a part takes
+            a value that is not part of any source.
          2. the ends of the statement's facts about the recipient are recorded (batchEnds), until the recipient is
             assigned again. No fact between two ends is composed through the recipient or a part of it
             (composesBetweenBatchEnds, the engine's composite filter), and the computed overlap does not go through
@@ -1535,16 +1534,24 @@ public class Graph {
             (VirtualModificationIdenticals.addPair): 'r.array.§m ≡ X.EMPTY.array.§m' and 'r.array.§m ≡ 0:e.§m' both
             hold, 'e.§m ≡ X.EMPTY.array.§m' does not.
          What stays: 'r.array ← X.EMPTY.array' (the mirror; a read of r.array may be EMPTY's array) and a store into
-         'r.array[0]' reaches both EMPTY's array and the argument. TestAlternativeResultFields,
-         TestAlternativeResultWriteThrough. Gate NOPARTIALALT.
+         'r.array[0]' reaches both EMPTY's array and the argument. Not covered: a recipient with a value made in the
+         same statement ('r = c ? EMPTY : new Reg(e)', a constructor or call result among the sources), and a part
+         also linked to the source's own part ('return box' after 'box.t = x' is one object). TestAlternativeResultFields,
+         TestAlternativeResultWriteThrough. Gate NOPARTIALALT; PATRACE prints where it applies.
          */
         if (!NO_PARTIAL_ALT) {
             sources.forEach((recipient, set) -> {
                 if (!recipient.equals(Util.primary(recipient))) return;
                 batchEnds.remove(recipient);
-                boolean alternatives = multiValued.contains(recipient);
-                Variable source = set.size() == 1 ? set.iterator().next() : null;
-                if (!alternatives && (source == null || source instanceof IntermediateVariable)) return;
+                // A single created object is the object its parts are assigned in ('s = new Sorter(new ArrayList<>())':
+                // 's ← oc:15-20, s.keys ← oc:15-31'); among several sources (a callee's 'return EMPTY' and
+                // 'return new Regular(e)', 'r ← X.EMPTY, r ← oc:13-20, r.array ← 0:e') it is one of the values.
+                if (set.size() == 1 && set.iterator().next() instanceof ObjectCreationVariable) return;
+                // nor with a value made in this statement (a constructor or call result): its parts are the ones
+                // assigned ('newEntry = c ? (ImmutableEntry) entry : new ImmutableEntry(element, count)' gives
+                // 'newEntry.element ← element'; TestNullGraph countedFillGuava)
+                if (set.stream().anyMatch(v -> v instanceof IntermediateVariable)) return;
+                Set<Variable> sourcesOf = set;
                 List<Variable> parts = new ArrayList<>();
                 boolean fromElsewhere = false;
                 Set<Variable> ends = new HashSet<>();
@@ -1559,10 +1566,31 @@ public class Graph {
                     if (!from.equals(recipient) && link.linkNature().isAssignedFrom()
                         && !Util.virtual(from) && !Util.virtual(to)) {
                         parts.add(from);
-                        if (source == null || !Util.isPartOf(source, to)) fromElsewhere = true;
+                        if (sourcesOf.stream().noneMatch(src -> Util.isPartOf(src, to))) fromElsewhere = true;
                     }
                 }
                 if (!fromElsewhere) return;
+                // a part linked to the source's own part as well is the source's: 'return box' after 'box.t = x'
+                // gives 'rv ← 0:box, rv.t ← 1:x, rv.t ← 0:box.t', one object (TestLinkMethodCall writeReturn)
+                {
+                    for (Variable part : parts) {
+                        boolean linkedToSourcePart = false;
+                        for (Link link : statementLinks) {
+                            if (link.from().equals(part) && !sourcesOf.contains(link.to())
+                                && sourcesOf.stream().anyMatch(src -> Util.isPartOf(src, link.to()))) {
+                                linkedToSourcePart = true;
+                                break;
+                            }
+                        }
+                        if (linkedToSourcePart) return;
+                    }
+                }
+                if (Gate.isSet("PATRACE")) {
+                    var inMethod = io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
+                    System.out.println("PATRACE " + (inMethod == null ? "?" : inMethod.fullyQualifiedName()) + " "
+                                       + recipient + " <- " + set + " parts " + parts + " ends " + ends
+                                       + " mv " + multiValued.contains(recipient));
+                }
                 multiValued.add(recipient);
                 multiValued.addAll(parts);
                 batchEnds.put(recipient, ends);

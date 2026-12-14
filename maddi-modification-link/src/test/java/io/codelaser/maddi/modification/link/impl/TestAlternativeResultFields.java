@@ -175,8 +175,10 @@ public class TestAlternativeResultFields extends CommonTest {
                 "read [-, -] --> read←X.EMPTYR.array,read←0:e,read.§m≡X.EMPTYR.array.§m,read.§m≡0:e.§m  MOD[]", lines);
         check("writeLocal", "writeLocal [0:a*.array∋3:x,0:a*≈1:b*, 1:b*.array∋3:x,1:b*≈0:a*, -, 3:x∈0:a*.array,3:x∈1:b*.array,3:x≤0:a*,3:x≤1:b*] --> -  MOD[a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):0:a, a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):1:b]",
                 "writeLocal [0:a*.array∋3:x,0:a*≈1:b*, 1:b*.array∋3:x,1:b*≈0:a*, -, 3:x∈0:a*.array,3:x∈1:b*.array,3:x≤0:a*,3:x≤1:b*] --> -  MOD[a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):0:a, a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):1:b]", lines);
+        // a conditional in the method itself ('r = c ? EMPTYR : new Reg(e)') is not covered: a value made in the
+        // statement exempts the recipient (TestNullGraph countedFillGuava reads the group), so both arms agree
         check("writeLocalNew", "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]",
-                "writeLocalNew [0:e*∋2:x, -, 2:x∈X.EMPTYR*.array,2:x∈0:e*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]", lines);
+                "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]", lines);
         check("read2", "read2 [0:e→X.EMPTYR.array, -] --> read2≺X.EMPTYR,read2←X.pick(e,c)@33-16.array  MOD[]",
                 "read2 [-, -] --> read2←X.pick(e,c)@33-16.array  MOD[]", lines);
         check("asList1/1", "asList1 [0:elements.§$s≺X.EMPTY1] --> asList1.array←0:elements,asList1.array∋asList1.element,asList1.array[0]←0:elements[0],asList1.array[0]→asList1.element,asList1←X.EMPTY1,asList1.element∈0:elements,asList1.element←0:elements[0],asList1.array.§$s←0:elements.§$s,asList1.array.§m≡0:elements.§m  MOD[]",

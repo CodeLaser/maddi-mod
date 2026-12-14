@@ -109,7 +109,7 @@ public class TestAlternativeResultWriteThrough extends CommonTest {
                 EMPTY field M
                 OTHER field M
                 """ : """
-                pick [-, -] --> pick←X.EMPTY,pick.array←0:e,pick←oc:13-20,pick.array.§m≡0:e.§m,pick.array≤oc:13-20 e:M @Independent
+                pick [-, -] --> pick←X.EMPTY,pick.array←0:e,pick←oc:13-20,pick.array.§m≡0:e.§m e:M @Independent
                 write [0:e*∋2:x, -, 2:x∈X.EMPTY.array,2:x∈0:e*] --> - e:M @Independent
                 read [-, -] --> read←X.EMPTY.array,read←0:e,read.§m≡X.EMPTY.array.§m,read.§m≡0:e.§m e:M @Independent(dependentReturnValue=true)
                 noCall [-, 1:x∈X.OTHER.array*,1:x→X.OTHER.array*[0]] --> - e:U @Independent
