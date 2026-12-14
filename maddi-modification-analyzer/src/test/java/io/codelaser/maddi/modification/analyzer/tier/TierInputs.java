@@ -19,21 +19,27 @@ package io.codelaser.maddi.modification.analyzer.tier;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
  * The Java inputs of the link and analyzer test suites, read from the test sources: every text block that declares a
- * package and a type. Each input is moved to a package of its own, 'tier.&lt;class&gt;_&lt;n&gt;.&lt;package&gt;', so that one
- * inspector can hold several, and the names stay the same from run to run.
+ * package and a type. Each input is moved to a package of its own, 'tier.&lt;class&gt;_&lt;id&gt;.&lt;package&gt;', so that one
+ * inspector can hold several. The id is a hash of the input's text: it stays when other inputs are added or removed.
  */
 public final class TierInputs {
-    public record Input(String module, String testClass, int index, String text, String fqn) {
+    public record Input(String module, String testClass, String id, String text, String fqn) {
         public String key() {
-            return module + "\t" + testClass + "\t" + index;
+            return module + "\t" + testClass + "\t" + id;
         }
     }
 
@@ -69,10 +75,20 @@ public final class TierInputs {
         return inputs;
     }
 
+    // the first 8 hex digits of the input's SHA-256: stable when other inputs come and go; an edited input is another
+    static String id(String text) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(d, 0, 4);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     static List<Input> inputsOf(String module, String cls, String source) {
         List<Input> list = new ArrayList<>();
         Matcher m = TEXT_BLOCK.matcher(source);
-        int k = 0;
+        Set<String> ids = new HashSet<>();
         while (m.find()) {
             String text;
             try {
@@ -83,12 +99,13 @@ public final class TierInputs {
             Matcher pm = PACKAGE.matcher(text);
             Matcher tm = TYPE.matcher(text);
             if (!pm.find() || !tm.find() || !text.contains(";")) continue;
-            k++;
+            String id = id(text);
+            if (!ids.add(id)) continue; // the same input twice in one test class
             String pkg = pm.group(1);
-            String fresh = "tier." + cls.toLowerCase() + "_" + k + "." + pkg;
+            String fresh = "tier." + cls.toLowerCase() + "_" + id + "." + pkg;
             String renamed = text.replace("package " + pkg + ";", "package " + fresh + ";")
                     .replace(pkg + ".", fresh + ".");
-            list.add(new Input(module, cls, k, renamed, fresh + "." + tm.group(2)));
+            list.add(new Input(module, cls, id, renamed, fresh + "." + tm.group(2)));
         }
         return list;
     }

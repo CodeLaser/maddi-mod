@@ -55,10 +55,12 @@ public final class TierFeatures {
 
     boolean isOwn(TypeInfo t) { return t != null && t.fullyQualifiedName().startsWith(pkg + "."); }
 
-    public void scan(TypeInfo primary) {
-        primary.recursiveSubTypeStream().forEach(own::add);
-        for (TypeInfo t : own) {
-            if (t != primary && t.compilationUnitOrEnclosingType().isRight()) add(t.isStatic() ? "nested-static-type" : "inner-class");
+    /** Scans every type of the input: all top-level types of its compilation unit, and their nested types. */
+    public void scan(TypeInfo anyPrimary) {
+        anyPrimary.compilationUnit().types().forEach(p -> p.recursiveSubTypeStream().forEach(own::add));
+        // a snapshot: anonymous classes join 'own' during the scan (their methods are scanned where they are found)
+        for (TypeInfo t : List.copyOf(own)) {
+            if (t.compilationUnitOrEnclosingType().isRight()) add(t.isStatic() ? "nested-static-type" : "inner-class");
             if (!t.typeParameters().isEmpty()) add("generic-type");
             if (t.isInterface()) add("interface");
             ParameterizedType parent = t.parentClass();
