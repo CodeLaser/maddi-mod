@@ -552,6 +552,7 @@ analyzer	TestEntrySetValueArgument	92eec45e	2	for-each,nested-static-type,recurs
 analyzer	TestEntryValueModification	26ad6402	5	anonymous-class,array-access,array-field,for-each,loop,nested-static-type,library-calls	
 analyzer	TestEntryValueModification	391cfd00	3	for-each,generic-type,lambda,library-functional,nested-static-type,library-calls	
 analyzer	TestEnumKeyUndecided	07d2e5a0	5	array,conditional-expression,for-each,lambda,library-functional,nested-static-type,recursive-type,library-calls	
+analyzer	TestEnumSyntheticIndependence	a3c0a419	1	recursive-type	
 analyzer	TestFieldOfElementInLoop	29c7f485	2	array-access,loop,nested-static-type,library-calls	
 analyzer	TestGenericCarrierImmutability	137ae62e	basic	generic-method,generic-type,interface,nested-static-type,library-calls	
 analyzer	TestHiddenAliasesAccessible	c02b98ed	3	for-each,loop,nested-static-type,recursive-type,library-calls	
@@ -572,6 +573,7 @@ analyzer	TestInheritedFieldHiddenContent	c179ab2a	4	cast,conditional-expression,
 analyzer	TestInheritedModification	f6bddc45	2	library-functional,method-reference,library-calls	
 analyzer	TestInnerClassOuterInstance	3cbaa1e3	1	inner-class,nested-static-type	
 analyzer	TestInstanceOf	b5ade9f3	2	instanceof,interface,nested-static-type,own-hierarchy,library-calls	
+analyzer	TestInterfaceWithoutImplementation	fcc52be6	basic	interface	
 analyzer	TestJacksonCommonsIo	cdc8a747	unparsed	UnsupportedOperationException	
 analyzer	TestJdkHintsAtomicLong	dc6d4315	1	cast,library-calls	
 analyzer	TestJdkHintsCalendarArguments	30e649af	basic	library-calls	

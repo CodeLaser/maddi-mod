@@ -63,6 +63,8 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
         this.contractResolution = contractResolution;
     }
 
+    private static final boolean IMPLLESS_FIRST_PASS_ONLY = System.getenv("NOIMPLLESSEVERYPASS") != null;
+
     @Override
     public void go(boolean firstIteration, List<MethodInfo> abstractMethods) {
         for (MethodInfo methodInfo : abstractMethods) {
@@ -79,7 +81,11 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 methodStructurallyNonModifying(List.of(), methodInfo);
             }
             if (implementations.isEmpty()) {
-                if (firstIteration) doMethodWithoutImplementation(methodInfo);
+                // every pass, not only the first: it writes only what is absent, and the reachability pass's
+                // re-derivation (IteratingAnalyzerImpl.clearDerivedFamily) clears the independence family after the
+                // first pass; written once, an abstract method without implementations, and its interface, stayed
+                // undecided in production (the tier ratchet's direction check). Gate NOIMPLLESSEVERYPASS.
+                if (firstIteration || !IMPLLESS_FIRST_PASS_ONLY) doMethodWithoutImplementation(methodInfo);
             } else if (!methodInfo.isAbstract()) {
                 // a throw-only placeholder (Util.isThrowOnlyPlaceholder): MODIFICATION is the union here; its
                 // independence is folded where its body's is written (TypeModIndyAnalyzerImpl.foldsIndependence);

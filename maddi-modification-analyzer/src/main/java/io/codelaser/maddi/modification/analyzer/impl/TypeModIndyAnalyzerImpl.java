@@ -122,6 +122,10 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
         } else if (methodInfo.explicitlyEmptyMethod()) {
             handleExplicitlyEmptyMethod(methodInfo);
             accessorOrEmptyFluent(methodInfo, false);
+        } else if (!NO_ENUM_SYNTHETIC_INDEPENDENCE && methodInfo.isSynthetic()
+                   && methodInfo.typeInfo().typeNature().isEnum() && methodInfo.methodBody().isEmpty()) {
+            enumSyntheticIndependence(methodInfo);
+            accessorOrEmptyFluent(methodInfo, false);
         } else if (!methodInfo.methodBody().isEmpty()) {
             handleNormalMethod(cycleBreakingActive, methodInfo);
         } else {
@@ -688,6 +692,30 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
      the pessimistic finish's @Dependent against production's nothing). Gate NOSETTERPARAMINDEPENDENCE.
      */
     private static final boolean NO_SETTER_PARAMETER_INDEPENDENCE = System.getenv("NOSETTERPARAMINDEPENDENCE") != null;
+
+    /*
+     An enum's compiler-made methods (maddi's EnumSynthetics: values(), valueOf(String), name()) have no body to
+     analyse, and nothing decided their independence, in any configuration (the tier ratchet's direction check). Each
+     call of values() makes a new array, so it hands out no more than the constants it holds: graded by the element
+     type; valueOf and name() by what they return; a parameter by its own type. Gate NOENUMSYNTHETICINDEPENDENCE.
+     */
+    private static final boolean NO_ENUM_SYNTHETIC_INDEPENDENCE = System.getenv("NOENUMSYNTHETICINDEPENDENCE") != null;
+
+    private void enumSyntheticIndependence(MethodInfo methodInfo) {
+        if (methodInfo.hasReturnValue()) {
+            ParameterizedType returned = methodInfo.returnType();
+            if (returned.arrays() > 0) returned = returned.copyWithOneFewerArrays();
+            Independent independent = analysisHelper.typeIndependentFromImmutableOrNull(returned);
+            if (independent == null) {
+                UNDECIDED.debug("MI: Independent of enum method {} undecided", methodInfo);
+            } else if (TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), INDEPENDENT_METHOD,
+                    independent, methodInfo)) {
+                DECIDE.debug("MI: Decide independent of enum method {} = {}", methodInfo, independent);
+                propertyChanges.incrementAndGet();
+            }
+        }
+        setterParameterIndependence(methodInfo);
+    }
 
     private void setterParameterIndependence(MethodInfo methodInfo) {
         for (ParameterInfo pi : methodInfo.parameters()) {

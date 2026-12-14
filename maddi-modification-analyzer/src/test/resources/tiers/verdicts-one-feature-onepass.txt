@@ -2105,6 +2105,13 @@ X.Planet.gravity() nonModifyingMethod=false independentMethod=@Dependent
 X.Planet.valueOf(String) nonModifyingMethod=false independentMethod=@Dependent
 X.Planet.valueOf(String):0:name unmodifiedParameter=false independentParameter=@Dependent
 X.Planet.values() nonModifyingMethod=false independentMethod=@Dependent
+== recursive-type analyzer TestEnumSyntheticIndependence a3c0a419
+Color immutableType=@Mutable independentType=@Dependent
+Color.RED unmodifiedField=false independentField=@Dependent
+Color.GREEN unmodifiedField=false independentField=@Dependent
+Color.valueOf(String) nonModifyingMethod=false independentMethod=@Dependent
+Color.valueOf(String):0:name unmodifiedParameter=false independentParameter=@Dependent
+Color.values() nonModifyingMethod=false independentMethod=@Dependent
 == recursive-type analyzer TestFieldAnalyzerFieldOfCallResult d8f4445f
 L immutableType=@Mutable independentType=@Dependent
 L.tail unmodifiedField=false independentField=@Dependent

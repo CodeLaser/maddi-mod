@@ -1166,6 +1166,13 @@ X.Item.equals(Object):0:o unmodifiedParameter=false independentParameter=@Depend
 X.Item.hashCode() nonModifyingMethod=false independentMethod=@Dependent
 X.Item.name() nonModifyingMethod=false independentMethod=@Dependent
 X.Item.toString() nonModifyingMethod=false independentMethod=@Dependent
+== analyzer TestInterfaceWithoutImplementation fcc52be6
+X immutableType=@Mutable independentType=@Dependent
+X.get(int) nonModifyingMethod=false independentMethod=@Dependent
+X.get(int):0:index unmodifiedParameter=false independentParameter=@Dependent
+X.set(int,String) nonModifyingMethod=false independentMethod=@Dependent
+X.set(int,String):0:i unmodifiedParameter=false independentParameter=@Dependent
+X.set(int,String):1:s unmodifiedParameter=false independentParameter=@Dependent
 == analyzer TestIteration ccdab183
 X immutableType=@Mutable independentType=@Dependent
 X.A immutableType=@Mutable independentType=@Dependent
