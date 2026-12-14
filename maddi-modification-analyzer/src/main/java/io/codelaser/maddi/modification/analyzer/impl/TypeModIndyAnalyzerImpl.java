@@ -614,6 +614,7 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
             DECIDE.debug("MI: Decide independent of setter {} = independent", methodInfo);
             propertyChanges.incrementAndGet();
         }
+        if (fieldValue.setter() && !NO_SETTER_PARAMETER_INDEPENDENCE) setterParameterIndependence(methodInfo);
         ParameterizedType type;
         boolean wholeField;
         ParameterizedType listElement;
@@ -674,6 +675,28 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
             }
             if (TolerantWrite.setAllowControlledOverwrite(pi.analysis(), INDEPENDENT_PARAMETER, dispatchUnion(pi, INDEPENDENT), pi)) {
                 DECIDE.debug("MI: Decide @Independent of getter parameter: {} = true", pi);
+                propertyChanges.incrementAndGet();
+            }
+        }
+    }
+
+    /*
+     A setter stores its value in a field, so it hands the object whatever its argument's type lets through: nothing
+     for an int or a String, the hidden content for a type parameter, everything for a List. An index is an int.
+     Each parameter is graded by its own type. Setters never reached doIndependent, and no other writer decided their
+     parameters: the value stayed undecided in every configuration (the tier ratchet's direction check found it, as
+     the pessimistic finish's @Dependent against production's nothing). Gate NOSETTERPARAMINDEPENDENCE.
+     */
+    private static final boolean NO_SETTER_PARAMETER_INDEPENDENCE = System.getenv("NOSETTERPARAMINDEPENDENCE") != null;
+
+    private void setterParameterIndependence(MethodInfo methodInfo) {
+        for (ParameterInfo pi : methodInfo.parameters()) {
+            Independent independent = analysisHelper.typeIndependentFromImmutableOrNull(pi.parameterizedType());
+            if (independent == null) {
+                UNDECIDED.debug("MI: Independent of setter parameter {} undecided", pi);
+            } else if (TolerantWrite.setAllowControlledOverwrite(pi.analysis(), INDEPENDENT_PARAMETER,
+                    dispatchUnion(pi, independent), pi)) {
+                DECIDE.debug("MI: Decide independent of setter parameter {} = {}", pi, independent);
                 propertyChanges.incrementAndGet();
             }
         }

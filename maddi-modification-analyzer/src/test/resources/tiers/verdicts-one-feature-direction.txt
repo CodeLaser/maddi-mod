@@ -1,5 +1,3 @@
-== anonymous-class analyzer TestNullGraph f91de37b
-DB.setClientVersion(String):0:v independentParameter @Dependent -> - (lost)
 == array-field link TestStaticValuesGetSet 71fac4a8
 X independentType @Dependent -> - (lost)
 X.get(int) independentMethod @Dependent -> - (lost)
@@ -29,10 +27,6 @@ X.setS(String) independentMethod @Dependent -> - (lost)
 X.setS(String):0:s independentParameter @Dependent -> - (lost)
 X.setS2(String) independentMethod @Dependent -> - (lost)
 X.setS2(String):0:s independentParameter @Dependent -> - (lost)
-== cast analyzer TestBuilderFieldAssignment 2a2d1e6f
-R2.Accumulator.into(java.util.List):0:target independentParameter @Dependent -> - (lost)
-R2.Schema.Builder.anyOf(java.util.List):0:anyOf independentParameter @Dependent -> - (lost)
-R2.Schema.Builder.description(String):0:description independentParameter @Dependent -> - (lost)
 == cast link TestMediatedLinks 66fd9f1a
 C4.II independentType @Dependent -> - (lost)
 C4.II.method1(String) independentMethod @Dependent -> - (lost)
@@ -54,10 +48,6 @@ C1.II.method1(String) independentMethod @Dependent -> - (lost)
 C1.II.method1(String):0:s independentParameter @Dependent -> - (lost)
 C1.II.method2(int) independentMethod @Dependent -> - (lost)
 C1.II.method2(int):0:i independentParameter @Dependent -> - (lost)
-== for-each analyzer TestKotlinAnalyzerFunctions 710d538c
-Logged.setCount(int):0:c independentParameter @Dependent -> - (lost)
-== for-each analyzer TestNullGraph c2c8e200
-G.Box.set(Object):0:t independentParameter @Dependent -> - (lost)
 == for-each analyzer TestStructuralModificationContract 8b972ca2
 Use.Bag independentType @Dependent -> - (lost)
 Use.Bag.addAll(java.util.List) independentMethod @Dependent -> - (lost)
@@ -66,16 +56,8 @@ Use.Bag.shake() independentMethod @Independent -> - (lost)
 Use.Bag.shuffle() independentMethod @Independent -> - (lost)
 Use.Bag.touchAll(java.util.List) independentMethod @Dependent -> - (lost)
 Use.Bag.touchAll(java.util.List):0:list independentParameter @Independent -> - (lost)
-== if-else-alternatives analyzer TestFieldAnalyzerReadInCondition 477412a0
-S.set(java.util.List):0:o independentParameter @Dependent -> - (lost)
-== if-else-alternatives analyzer TestFluent 99bf1634
-B.setI(int):0:i independentParameter @Dependent -> - (lost)
-== if-else-alternatives link TestGetSet 99bf1634
-B.setI(int):0:i independentParameter @Dependent -> - (lost)
 == inner-class link TestInnerOfGenericClass 3ff3e537
 X.Execution.job() independentMethod @Dependent -> - (lost)
-== instanceof link TestInstanceOf 1c1deeba
-X.M.setI(int):0:i independentParameter @Dependent -> - (lost)
 == instanceof link TestMediatedLinks 082e3ad4
 C1.II independentType @Dependent -> - (lost)
 C1.II.method1(String) independentMethod @Dependent -> - (lost)
@@ -129,16 +111,6 @@ NC.Fluent.toResponse() independentMethod @Dependent -> - (lost)
 NC.Handler.onComplete(NC.Response) independentMethod @Dependent -> - (lost)
 NC.Handler.onComplete(NC.Response):0:response independentParameter @Dependent -> - (lost)
 NC.Lenient.get() independentMethod @Dependent -> - (lost)
-== method-reference analyzer TestVerdicts 9f26e3d9
-RA.Builder.executor(java.util.concurrent.Executor):0:executor independentParameter @Dependent -> - (lost)
-RA.Builder.label(String):0:label independentParameter @Dependent -> - (lost)
-== mutable-static-field analyzer TestIndependentNonPrivateField 7efbb492
-X.AddNewClass.setI(int):0:i independentParameter @Dependent -> - (lost)
-X.Named.setCount(int):0:count independentParameter @Dependent -> - (lost)
-== own-hierarchy analyzer TestDelegatingConstructorLink 5c78eeff
-X.Proc.set(int):0:v independentParameter @Dependent -> - (lost)
-== own-hierarchy analyzer TestKotlinAnalyzerDelegatingConstructor d9913740
-Proc.set(int):0:v independentParameter @Dependent -> - (lost)
 == own-hierarchy link Test1 c0e866f8
 C.CMParSeq independentType @Dependent -> - (lost)
 C.CMParSeq.size() independentMethod @Dependent -> - (lost)
@@ -168,10 +140,6 @@ EV.Status.valueOf(String) independentMethod @Dependent -> - (lost)
 EV.Status.valueOf(String):0:name independentParameter @Dependent -> - (lost)
 EV.Status.values() independentMethod @Dependent -> - (lost)
 == recursive-type analyzer TestSetterArgumentNotModified 42cb88c3
-X.Command.setKind(X.Kind):0:kind independentParameter @Dependent -> - (lost)
-X.Instance.setKind(X.Kind):0:kind independentParameter @Dependent -> - (lost)
-X.Instance.setName(String):0:name independentParameter @Dependent -> - (lost)
-X.Instance.setTags(java.util.List):0:tags independentParameter @Dependent -> - (lost)
 X.Kind.valueOf(String) independentMethod @Dependent -> - (lost)
 X.Kind.valueOf(String):0:name independentParameter @Dependent -> - (lost)
 X.Kind.values() independentMethod @Dependent -> - (lost)
@@ -181,13 +149,6 @@ E.valueOf(String):0:name independentParameter @Dependent -> - (lost)
 E.values() independentMethod @Dependent -> - (lost)
 == switch analyzer TestKotlinAnalyzerLabelledRun 09ad970f
 Stk independentType @Dependent -> - (lost)
-== throw analyzer TestNullGraph 260b303f
-PT.Builder.items(java.util.List):0:items independentParameter @Dependent -> - (lost)
-PT.Builder.names(java.util.List):0:names independentParameter @Dependent -> - (lost)
-== throw analyzer TestOutsideCallers 19ce0a4e
-W.store(String):0:s independentParameter @Dependent -> - (lost)
-== throw link TestLinkModificationArea f1bc5a2a
-X.M.set(int):0:i independentParameter @Dependent -> - (lost)
 == try link TestLanguageConstructs 48b194d4
 Try.Res.close() independentMethod @Dependent -> - (lost)
 Try.Res.modify() independentMethod @Dependent -> - (lost)

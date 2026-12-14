@@ -681,6 +681,8 @@ analyzer	TestReturnedArgumentModified	c992321c	4	cast,instanceof,loop,throw,libr
 analyzer	TestSaltedSetOrder	fa7aa8be	5	if-else-alternatives,instanceof,lambda,nested-static-type,own-hierarchy,recursive-type,library-calls	
 analyzer	TestServerSideHints	7bd60ca4	unparsed	UnsupportedOperationException	
 analyzer	TestSetterArgumentNotModified	42cb88c3	1	nested-static-type,recursive-type	
+analyzer	TestSetterParameterIndependence	79683b26	basic		
+analyzer	TestSetterParameterIndependence	7619bf4d	2	array-access,array-field,generic-type	
 analyzer	TestSiblingCapsThroughHierarchy	cb327c08	3	conditional-expression,generic-type,interface,nested-static-type,own-hierarchy,own-override,throw,library-calls	
 analyzer	TestSourceMethodContracts	f9774d0a	basic	library-calls	
 analyzer	TestSourceMethodContracts	6eb43c63	basic	library-calls	

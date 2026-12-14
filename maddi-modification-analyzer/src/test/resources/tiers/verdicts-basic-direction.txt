@@ -1,55 +1,21 @@
-== analyzer TestAllOwnershipReasons 9e0c5098
-X.Many.set(java.util.List):0:l independentParameter @Dependent -> - (lost)
-== analyzer TestAnalysisFingerprint bd4800f3
-X.setX(int):0:x independentParameter @Dependent -> - (lost)
-== analyzer TestAnalysisTimeBudget c82a65e6
-X.set(int):0:i independentParameter @Dependent -> - (lost)
-== analyzer TestAnalysisValueFeed c82a65e6
-X.set(int):0:i independentParameter @Dependent -> - (lost)
-== analyzer TestClearBeforeRecomputeHook 60da0ed6
-X.set(int):0:j independentParameter @Dependent -> - (lost)
-== analyzer TestContainer 18c96640
-X.Keeper.keep(X.M):0:m independentParameter @Dependent -> - (lost)
-X.M.set(int):0:v independentParameter @Dependent -> - (lost)
-== analyzer TestContainer 1d2c276c
-X.ErrorMessage.setMessage(String):0:message independentParameter @Dependent -> - (lost)
-== analyzer TestContainer 8fdc95e2
-X.Box.put(X.M):0:m independentParameter @Dependent -> - (lost)
-X.M.set(int):0:i independentParameter @Dependent -> - (lost)
 == analyzer TestContracts 6487a1a5
 JD.Fwd.delegate() independentMethod @Dependent -> - (lost)
 == analyzer TestContracts bdedcbac
 TO.Function.apply(Object) independentMethod @Dependent -> - (lost)
 TO.Function.apply(Object):0:input independentParameter @Dependent -> - (lost)
 == analyzer TestCopyModification ed9880c2
-X.Box.set(java.util.List):0:x independentParameter @Dependent -> - (lost)
-X.Open.set(java.util.List):0:x independentParameter @Dependent -> - (lost)
 X.Sink independentType @Dependent -> - (lost)
 X.Sink.take(X.Box) independentMethod @Dependent -> - (lost)
 X.Sink.take(X.Box):0:b independentParameter @Dependent -> - (lost)
-== analyzer TestFieldAnalyzerFinalField 544ee808
-B.M.setI(int):0:i independentParameter @Dependent -> - (lost)
-== analyzer TestFieldAnalyzerFinalField 6726cfa4
-X.M.setI(int):0:i independentParameter @Dependent -> - (lost)
 == analyzer TestFieldAnalyzerOwnerImmutability 65c1d91d
 B independentType @Dependent -> - (lost)
 B.run() independentMethod @Dependent -> - (lost)
-== analyzer TestFieldModification 6461fcd2
-X.M.set(int):0:i independentParameter @Dependent -> - (lost)
-== analyzer TestFinalFields 958c21d6
-X.B.setI(int):0:i independentParameter @Dependent -> - (lost)
-== analyzer TestGuardIndependentType c05ea1e8
-X.GetterSetter.setI(int):0:i independentParameter @Dependent -> - (lost)
 == analyzer TestIdentity 4d2a1e06
 C1.II independentType @Dependent -> - (lost)
 C1.II.method1(String) independentMethod @Dependent -> - (lost)
 C1.II.method1(String):0:s independentParameter @Dependent -> - (lost)
 C1.II.method2(int) independentMethod @Dependent -> - (lost)
 C1.II.method2(int):0:i independentParameter @Dependent -> - (lost)
-== analyzer TestImmutable 753cfdbd
-X.M.setI(int):0:i independentParameter @Dependent -> - (lost)
-== analyzer TestImmutableViaModification 5fec5f73
-X.MutablePoint.setX(int):0:x independentParameter @Dependent -> - (lost)
 == analyzer TestImplLessModified 52ad6c93
 X.Contracted independentType @Dependent -> - (lost)
 X.Contracted.add(java.util.List) independentMethod @Dependent -> - (lost)
@@ -67,66 +33,17 @@ X.Open independentType @Dependent -> - (lost)
 X.Open.add(java.util.List) independentMethod @Dependent -> - (lost)
 X.Open.add(java.util.List):0:list independentParameter @Dependent -> - (lost)
 X.Open.increment() independentMethod @Dependent -> - (lost)
-== analyzer TestIndependent 3709432c
-X.M.set(int):0:i independentParameter @Dependent -> - (lost)
-== analyzer TestIteration ccdab183
-X.A.set(int):0:v independentParameter @Dependent -> - (lost)
-== analyzer TestMethodModification a1b7d005
-X.M.set(int):0:i independentParameter @Dependent -> - (lost)
-== analyzer TestMethodModification d92e550a
-X.Counter.set(int):0:c independentParameter @Dependent -> - (lost)
-== analyzer TestModificationBasics 0b68bf59
-X.M.setI(int):0:i independentParameter @Dependent -> - (lost)
-== analyzer TestModificationParameter 6726cfa4
-X.M.setI(int):0:i independentParameter @Dependent -> - (lost)
-== analyzer TestNearMissType 15d40622
-P.setC(int):0:c independentParameter @Dependent -> - (lost)
-== analyzer TestNearMissType 4d704d6c
-P.setB(int):0:b independentParameter @Dependent -> - (lost)
-P.setC(int):0:c independentParameter @Dependent -> - (lost)
-== analyzer TestNearMissType e9ac1ff6
-R.setCount(int):0:c independentParameter @Dependent -> - (lost)
 == analyzer TestNullGraph 79e1c63d
 TR.Mapper independentType @Dependent -> - (lost)
 TR.Mapper.read(String,TR.TypeRef) independentMethod @Dependent -> - (lost)
 TR.Mapper.read(String,TR.TypeRef):0:json independentParameter @Dependent -> - (lost)
 TR.Mapper.read(String,TR.TypeRef):1:type independentParameter @Dependent -> - (lost)
-== analyzer TestNullGraph f3c00948
-Q.Holder.set(Object):0:t independentParameter @Dependent -> - (lost)
-== analyzer TestNullabilityAnnotations eee69222
-L.setName(String):0:name independentParameter @Dependent -> - (lost)
 == analyzer TestOverrideWeakensContract 9b7055df
 X.MyString independentType @Dependent -> - (lost)
-== analyzer TestOwnershipContracts d538d3a9
-X.Wrong.keep(java.util.List):0:l independentParameter @Dependent -> - (lost)
-== analyzer TestParameterModification 04194cef
-X.M.set(int):0:v independentParameter @Dependent -> - (lost)
-== analyzer TestSeededIncrementalAnalysis c82a65e6
-X.set(int):0:i independentParameter @Dependent -> - (lost)
-== analyzer TestSeeds 0f0ef167
-P.take(String):0:s independentParameter @Dependent -> - (lost)
-== analyzer TestSeeds 4590e5aa
-F.setFromParam(String):0:s independentParameter @Dependent -> - (lost)
-== analyzer TestSeeds fb28e248
-FI.Context.reset(Object):0:connection independentParameter @Dependent -> - (lost)
-== analyzer TestSeeds fdb32e7f
-JM.Unit.setManifest(java.util.jar.Manifest):0:manifest independentParameter @Dependent -> - (lost)
-== analyzer TestStaticValuesAssignment 3d736fdf
-X.Builder.setJ(int):0:jp independentParameter @Dependent -> - (lost)
-X.Builder.setK(int):0:kp independentParameter @Dependent -> - (lost)
-== analyzer TestTypeCulprit ff78a6f8
-Z.Two.setB(int):0:b independentParameter @Dependent -> - (lost)
 == analyzer TestTypeNullBreaking 720b045b
 X.I independentType @Dependent -> - (lost)
 X.I.m(java.util.List) independentMethod @Dependent -> - (lost)
 X.I.m(java.util.List):0:in independentParameter @Dependent -> - (lost)
-== analyzer TestUnreachablePrivateMethod 8a18c6e6
-X.Person.setAge(int):0:age independentParameter @Dependent -> - (lost)
-X.Person.setName(String):0:name independentParameter @Dependent -> - (lost)
-X.PersonControl.setName(String):0:name independentParameter @Dependent -> - (lost)
-X.PersonCtor.setName(String):0:name independentParameter @Dependent -> - (lost)
-== link TestGapOwnFieldModification 38d02057
-C3.m(String):0:in independentParameter @Dependent -> - (lost)
 == link TestImmutable 7fa3ff88
 X independentType @Dependent -> - (lost)
 X.get(int) independentMethod @Dependent -> - (lost)
@@ -134,24 +51,9 @@ X.get(int):0:index independentParameter @Dependent -> - (lost)
 X.set(int,X.R) independentMethod @Dependent -> - (lost)
 X.set(int,X.R):0:i independentParameter @Dependent -> - (lost)
 X.set(int,X.R):1:r independentParameter @Dependent -> - (lost)
-== link TestKotlinLinkFields f7159591
-X.setSb(StringBuilder):0:sb independentParameter @Dependent -> - (lost)
 == link TestLanguageConstructs a2a5c8e1
 Plain.Res.close() independentMethod @Dependent -> - (lost)
 Plain.Res.modify() independentMethod @Dependent -> - (lost)
-== link TestLinkModificationArea 2980364c
-X.M.set(int):0:i independentParameter @Dependent -> - (lost)
-== link TestLinkModificationArea 4fab603f
-X.M.set(int):0:i independentParameter @Dependent -> - (lost)
-== link TestLinkModificationArea bc2ef326
-X.M.set(int):0:i independentParameter @Dependent -> - (lost)
-== link TestLinkModificationArea c3356de8
-X.M.set(int):0:i independentParameter @Dependent -> - (lost)
-== link TestLinkModificationArea c89d1753
-X.M.set(int):0:i independentParameter @Dependent -> - (lost)
-== link TestLinkTypeParameters f159fa17
-X.M.setI(int):0:i independentParameter @Dependent -> - (lost)
-X.N.setI(int):0:i independentParameter @Dependent -> - (lost)
 == link TestMediatedLinks 18f1b8e7
 C5.II independentType @Dependent -> - (lost)
 C5.II.method1(String) independentMethod @Dependent -> - (lost)
@@ -161,12 +63,6 @@ C5.II.method2() independentMethod @Dependent -> - (lost)
 C3.II independentType @Dependent -> - (lost)
 C3.II.method1(String) independentMethod @Dependent -> - (lost)
 C3.II.method1(String):0:s independentParameter @Dependent -> - (lost)
-== link TestNullFlowProbe 3a220740
-N5.Box.set(Object):0:t independentParameter @Dependent -> - (lost)
-== link TestNullFlowProbe b530e512
-N3.set(String):0:s independentParameter @Dependent -> - (lost)
-== link TestNullFlowProbe ceb636ef
-N2.set(String):0:s independentParameter @Dependent -> - (lost)
 == link TestShallow 095a03f6
 C independentType @Dependent -> - (lost)
 C.method(java.util.List):0:list independentParameter @Independent(hc=true, -> - (lost)
@@ -203,12 +99,6 @@ X.ParseOptionsBuilder.setInvalidated(X.Invalidated):0:invalidated independentPar
 == link TestShallowSamTwin a5de83d1
 X.F independentType @Dependent -> - (lost)
 X.F.get() independentMethod @Dependent -> - (lost)
-== link TestStaticValues1 1e211dad
-X.setJ(int):0:jp independentParameter @Dependent -> - (lost)
-== link TestStaticValuesRecord a2a0c860
-X.Builder.setIntList(java.util.List):0:list independentParameter @Dependent -> - (lost)
-X.Builder.setJ(int):0:k independentParameter @Dependent -> - (lost)
-X.Builder.setStringSet(java.util.Set):0:set independentParameter @Dependent -> - (lost)
 == link TestVirtualFieldComputer e3e36579
 C independentType @Dependent -> - (lost)
 C.method(java.util.List):0:list independentParameter @Dependent -> - (lost)

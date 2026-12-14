@@ -2142,6 +2142,19 @@ JM.Unit immutableType=@Mutable independentType=@Dependent
 JM.Unit.manifest unmodifiedField=false independentField=@Dependent
 JM.Unit.setManifest(java.util.jar.Manifest) nonModifyingMethod=false independentMethod=@Dependent
 JM.Unit.setManifest(java.util.jar.Manifest):0:manifest unmodifiedParameter=false independentParameter=@Dependent
+== analyzer TestSetterParameterIndependence 79683b26
+X immutableType=@Mutable independentType=@Dependent
+X.i unmodifiedField=false independentField=@Dependent
+X.s unmodifiedField=false independentField=@Dependent
+X.list unmodifiedField=false independentField=@Dependent
+X.setI(int) nonModifyingMethod=false independentMethod=@Dependent
+X.setI(int):0:i unmodifiedParameter=false independentParameter=@Dependent
+X.setList(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.setList(java.util.List):0:list unmodifiedParameter=false independentParameter=@Dependent
+X.setS(String) nonModifyingMethod=false independentMethod=@Dependent
+X.setS(String):0:s unmodifiedParameter=false independentParameter=@Dependent
+X.withI(int) nonModifyingMethod=false independentMethod=@Dependent
+X.withI(int):0:i unmodifiedParameter=false independentParameter=@Dependent
 == analyzer TestShadowModificationPass 29f0c9e0
 X immutableType=@Mutable independentType=@Dependent
 X.FC1 immutableType=@Mutable independentType=@Dependent
