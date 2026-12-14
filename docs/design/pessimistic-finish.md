@@ -29,11 +29,12 @@ verdicts stay byte-identical.
 
 When a run was cut at least once, before the eventual contraction, the fingerprint and the guard:
 
-1. **Unsettled elements.** At every cut, the elements whose summary changed in the last pass (the worklist's
-   would-be seeds), or every element when the pass ran without a worklist, are added to the unsettled set. At a
-   round cut, the elements the last round changed. The set is closed over the readers in the dependency graph
-   (who calls, reads or overrides what changed), and every member brings in its owning type, that type's fields
-   and its own parameters: their verdicts read its summary.
+1. **Unsettled elements.** At an iteration cut, every element. (A first version took the readers' closure of what
+   the last pass changed; on guava that closure already held 75-100% of the elements and still missed a reader of
+   a field, `MoreFilesTest.root()`, which came out stronger than the full run.) At a round cut, the elements the
+   last round changed, closed over their readers: the dependency graph's edge sources (who calls or reads what
+   changed), the methods an unsettled method overrides, the owning type with its fields, and a field's owner's
+   methods and constructors (their summaries read the field's verdict without a graph edge).
 2. **Weak values.** Every unsettled element, unless its value is contracted (`contracted(..)`, a declared contract
    is not the analyzer's to weaken), gets the weak end of each verdict: `NON_MODIFYING_METHOD`,
    `STRUCTURALLY_NON_MODIFYING_METHOD`, `UNMODIFIED_PARAMETER` / `_FIELD` (and their structural variants) false;

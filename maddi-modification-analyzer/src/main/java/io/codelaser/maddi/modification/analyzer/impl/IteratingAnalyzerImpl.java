@@ -1124,19 +1124,11 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             }
             if (iterations == maxIterations || done || plateau) {
                 if (!done && !plateau) {
-                    // cut by the iteration cap: what the last pass changed has not reached its readers
+                    // cut by the iteration cap: every element counts as unsettled. On guava the readers' closure of
+                    // what the last pass changed already reached 75-100% of the elements, and still missed a reader
+                    // of a field (MoreFilesTest.root(), 2026-12-14): the remainder is not worth a wrong verdict.
                     cutShort = true;
-                    Set<Info> changedNow = singleIterationAnalyzer.summaryChangedInfos();
-                    if (dependersOf == null || dirty == null && changedNow.isEmpty() && propertiesChanged > 0) {
-                        unsettledAll = true;
-                    } else {
-                        for (Info c : changedNow) {
-                            Info mc = mapToOrderElement(c, orderSet);
-                            unsettledSeeds.add(mc == null ? c : mc);
-                        }
-                        // element-internal changes are not in the summary set: a worklist pass's elements count
-                        if (dirty != null && propertiesChanged > 0) unsettledSeeds.addAll(subset);
-                    }
+                    unsettledAll = true;
                 }
                 // clean iff we terminate via a genuine certification (not plateau / maxIterations) with no frozen
                 // optimistic values; re-evaluated on each terminal pass, so a MODREACH re-derivation that continues

@@ -118,6 +118,10 @@ final class PessimisticFinish {
                 todo.add(owner);
                 todo.addAll(owner.fields());
             }
+            // a field's readers are its owner's methods: their summaries read its verdict, not a graph edge
+            if (info instanceof FieldInfo fi && fi.owner() != null) {
+                fi.owner().constructorAndMethodStream().forEach(todo::add);
+            }
         }
         return result;
     }
