@@ -49,9 +49,11 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * diff goes to review. Link strings are not part of it: they are the engine's internal spelling.
  * <p>
  * Each tier is analysed twice: with production's configuration ({@link TierInputs#productionConfiguration()}, the
- * file named above) and with the bare default, one provisional pass ({@code verdicts-<tier>-onepass.txt}). From the
- * first pass to the end of a production run a verdict may only get stronger: modified to unmodified, dependent to
- * independent, up the immutability order, or undecided to decided. Every verdict that went the other way, or that
+ * file named above) and with one pass finished pessimistically ({@code verdicts-<tier>-onepass.txt}): every value not
+ * settled after the first pass at its weak end. That is a lower bound: by monotonicity, more passes may only make a
+ * verdict stronger (modified to unmodified, dependent to independent, up the immutability order). The plain first
+ * pass is no bound: its unsettled values are optimistic (a field reads unmodified until the method writing it has
+ * been seen; 31 such lines when this was tried). Every verdict that went the other way, or that
  * production leaves undecided where the first pass decided, is listed in {@code verdicts-<tier>-direction.txt}, under
  * the same ratchet: each line there is a monotonicity question to answer, and the list may only shrink.
  * <p>
@@ -95,7 +97,7 @@ public class TestTierVerdicts extends CommonTest {
      */
     private void check(String tier, Function<String[], String> group) throws IOException {
         SortedMap<String, String> production = sections(group, TierInputs.productionConfiguration());
-        SortedMap<String, String> onePass = sections(group, new IteratingAnalyzerImpl.ConfigurationBuilder().build());
+        SortedMap<String, String> onePass = sections(group, new IteratingAnalyzerImpl.ConfigurationBuilder().setFinishPessimistically(true).build());
         List<String> failures = new ArrayList<>();
         compare(tier, text(production), failures);
         compare(tier + "-onepass", text(onePass), failures);
