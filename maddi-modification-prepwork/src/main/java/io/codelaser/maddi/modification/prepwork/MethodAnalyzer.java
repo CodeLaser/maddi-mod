@@ -1496,15 +1496,25 @@ public class MethodAnalyzer {
             return stored;
         }
 
+        /*
+         The locals a lambda or class created here may read: those known before this statement, and those the method
+         being analysed may read from ITS enclosing method, when it is itself a lambda or an anonymous class. A lambda
+         nested in a lambda's body has no statement before it in that body, so without the enclosing closure it knew
+         no local at all, and its read of one was dropped (TestLambda.nestedLambdaReadsTheEnclosingMethodsLocal).
+         */
         private Set<String> allKnownLocalVariableNames() {
+            Set<String> names = new HashSet<>();
             if (previousVariableData != null) {
-                return previousVariableData.variableInfoContainerStream()
+                previousVariableData.variableInfoContainerStream()
                         .map(VariableInfoContainer::bestCurrentlyComputed)
                         .filter(vi -> vi != null && !localComponents(vi.variable()).isEmpty())
                         .map(vi -> vi.variable().fullyQualifiedName())
-                        .collect(Collectors.toUnmodifiableSet());
+                        .forEach(names::add);
             }
-            return Set.of();
+            if (internalVariables != null && internalVariables.closure != null) {
+                names.addAll(internalVariables.closure.variableNames());
+            }
+            return Set.copyOf(names);
         }
 
         private void copyReadsFromAnonymousMethod(MethodInfo methodInfo,
