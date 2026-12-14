@@ -16,6 +16,8 @@
  */
 package io.codelaser.maddi.modification.analyzer.tier;
 
+import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
+import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -86,6 +88,20 @@ public final class TierInputs {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * The analyzer configuration production runs with (the CLI and the IDE daemon, maddi-dist WarmAnalysisService):
+     * 30 passes, modification via reachability, a capped run finishing on the weak side. The tiers pin what a user
+     * sees. The bare default builder is one provisional pass without reachability: no production run computes its
+     * verdicts.
+     */
+    static IteratingAnalyzer.Configuration productionConfiguration() {
+        return new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(30)
+                .setModificationViaReachability(!"0".equals(System.getenv("MODREACH")))
+                .setFinishPessimistically(true)
+                .build();
     }
 
     /*

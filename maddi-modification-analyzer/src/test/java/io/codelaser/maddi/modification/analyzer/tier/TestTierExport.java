@@ -75,7 +75,7 @@ public class TestTierExport extends CommonTest {
             try {
                 t = javaInspector.parse(input.fqn(), input.text());
                 List<Info> order = prepAnalyzer.doPrimaryTypes(Set.copyOf(t.compilationUnit().types()));
-                new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().build()).analyze(order);
+                new IteratingAnalyzerImpl(javaInspector, TierInputs.productionConfiguration()).analyze(order);
             } catch (RuntimeException | AssertionError e) {
                 CommonTest.AnalyzerBundle b = buildAnalyzerBundle();
                 javaInspector = b.javaInspector();

@@ -127,7 +127,7 @@ public class TestTierVerdicts extends CommonTest {
             t = javaInspector.parse(input.fqn(), input.text());
             // every top-level type of the input, not only the one named: a helper class beside it is part of it
             List<Info> order = prepAnalyzer.doPrimaryTypes(Set.copyOf(t.compilationUnit().types()));
-            new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().build())
+            new IteratingAnalyzerImpl(javaInspector, TierInputs.productionConfiguration())
                     .analyze(order);
         } catch (RuntimeException | AssertionError e) {
             // a crash is a verdict too; the inspector may be half-way, so the next input gets a fresh one
