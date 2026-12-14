@@ -24,6 +24,7 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.statement.ExpressionAsStatement;
 import io.codelaser.maddi.cst.api.statement.LocalVariableCreation;
+import io.codelaser.maddi.cst.api.statement.Block;
 import io.codelaser.maddi.cst.api.statement.SwitchEntry;
 import io.codelaser.maddi.cst.api.translate.TranslationMap;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
@@ -417,6 +418,56 @@ public record ExpressionVisitor(Runtime runtime,
         return EMPTY;
     }
 
+    /*
+     A switch binds its patterns as a pattern-matching instanceof does: 'case B b' makes b the selector, 'case
+     Point(Coord x, Coord y)' makes x and y components of it, and the pattern's type is a downcast of the selector.
+     Nothing tied a case's binding to the selector, so 'switch (o) { case StringBuilder sb -> sb.append(1); }' left
+     o unmodified and without a recorded downcast (TestSwitchPatternModification). Called for a switch expression
+     and for both forms of the switch statement; 'r' is the selector's result. Gate NOSWITCHPATTERNBINDING.
+     */
+    private static final boolean NO_SWITCH_PATTERN_BINDING = Gate.isSet("NOSWITCHPATTERNBINDING");
+
+    // the tested object: a variable, or what an expression evaluates to, as an assignment links it
+    private static Variable testedVariable(Result r) {
+        return r.getEvaluated() instanceof VariableExpression ve ? ve.variable()
+                : r.links() != null ? r.links().primary() : null;
+    }
+
+    Result bindSwitchPatterns(Result r, List<RecordPattern> patterns) {
+        if (NO_SWITCH_PATTERN_BINDING || patterns.isEmpty()) return r;
+        Variable tested = testedVariable(r);
+        if (tested == null) return r;
+        Links.Builder linksBuilder = new LinksImpl.Builder(tested);
+        for (RecordPattern pattern : patterns) bindPattern(linksBuilder, tested, pattern, r);
+        Links links = linksBuilder.build();
+        // the selector's own links stay, as extra: a binding of 'switch (pairs.get(0))' reaches pairs through them
+        return links.isEmpty() ? r : r.moveLinksToExtra().with(links).moveLinksToExtra().setEvaluated(r.getEvaluated());
+    }
+
+    // the links of one pattern into the builder, whose primary is the tested variable; its downcast into r, if any
+    private void bindPattern(Links.Builder linksBuilder, Variable tested, RecordPattern pattern, Result r) {
+        if (pattern == null || pattern.unnamedPattern()) return;
+        LocalVariable lv = pattern.localVariable();
+        ParameterizedType type = lv != null ? lv.parameterizedType() : pattern.recordType();
+        if (r != null && type != null && type.typeInfo() != null && !type.isPrimitiveExcludingVoid()) {
+            r.addCast(tested, type.typeInfo());
+        }
+        if (lv != null) {
+            if (!lv.isUnnamed()) {
+                // MEDIATED, as the binding of an instanceof
+                ((LinksImpl.Builder) linksBuilder).add(LinkNatureImpl.IS_ASSIGNED_TO, lv, true);
+                sourceMethodComputer.followGraph.graph().markPatternBindingAlias(tested, lv);
+            }
+        } else if (pattern.recordType() != null) {
+            Links.Builder components = new LinksImpl.Builder(tested);
+            recursivelyAddToBuilder(components, pattern);
+            for (Link link : components.linkSet()) {
+                sourceMethodComputer.followGraph.graph().markPatternBinding(link.from(), link.to());
+                linksBuilder.add(link.linkNature(), link.to());
+            }
+        }
+    }
+
     private void recursivelyAddToBuilder(Links.Builder linksBuilder, RecordPattern recordPattern) {
         if (recordPattern.patterns() != null) {
             for (RecordPattern rp : recordPattern.patterns()) {
@@ -587,13 +638,16 @@ public record ExpressionVisitor(Runtime runtime,
 
     // this part of the switchExpression code is very similar to inlineConditional
     private @NotNull Result switchExpression(SwitchExpression se, VariableData variableData, Stage stage) {
-        Result rc = visit(se.selector(), variableData, stage);
+        Result rs = visit(se.selector(), variableData, stage);
+        Variable selector = testedVariable(rs);
+        Result rc = bindSwitchPatterns(rs, se.entries().stream()
+                .map(SwitchEntry::patternVariable).filter(Objects::nonNull).toList());
         Links newLinks = null;
         Result merge = rc;
         Variable primary = IntermediateVariable.returnValue(javaInspector.runtime(),
                 variableCounter.getAndIncrement(), se.parameterizedType());
         for (SwitchEntry entry : se.entries()) {
-            ResultVd resultVd = evaluateSwitchEntry(entry, variableData, stage, primary);
+            ResultVd resultVd = evaluateSwitchEntry(entry, variableData, stage, primary, selector);
             if (newLinks == null) newLinks = resultVd.result.links();
             else newLinks = newLinks.merge(resultVd.result.links());
             merge = merge.merge(resultVd.result);
@@ -607,7 +661,8 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     // this part of the switchExpression code copies from instanceof and ...
-    private ResultVd evaluateSwitchEntry(SwitchEntry entry, VariableData variableData, Stage stage, Variable primary) {
+    private ResultVd evaluateSwitchEntry(SwitchEntry entry, VariableData variableData, Stage stage, Variable primary,
+                                         Variable selector) {
         Result rc = Stream.concat(entry.conditions().stream(), Stream.ofNullable(entry.whenExpression()))
                 .map(e -> visit(e, variableData, stage))
                 .reduce(EMPTY, Result::merge);
@@ -624,15 +679,49 @@ public record ExpressionVisitor(Runtime runtime,
             // SELECTOR's evaluated expression, and an arm's must not displace it.
             return new ResultVd(r.with(linksBuilder.build()).merge(rc).setEvaluated(null), null);
         }
+        // The block is linked now, during the evaluation, so before the statement's links are in the graph: the
+        // binding of this arm goes in first, as a switch statement's is there before its blocks. Without it the
+        // block's own variable data has the binding linked to nothing, and that is what the reachability pass reads.
+        Block block = entry.statementAsBlock();
+        if (!NO_SWITCH_PATTERN_BINDING && selector != null && entry.patternVariable() != null && !block.isEmpty()) {
+            Links.Builder binding = new LinksImpl.Builder(selector);
+            bindPattern(binding, selector, entry.patternVariable(), null);
+            sourceMethodComputer.linkGraph.addBeforeBlock(block.statements().getFirst().source().index(),
+                    binding.build());
+        }
         sourceMethodComputer.startSwitchExpression(primary);
-        VariableData vd = sourceMethodComputer.doBlock(entry.statementAsBlock(), variableData);
+        VariableData vd = sourceMethodComputer.doBlock(block, variableData);
         Links yieldResult = sourceMethodComputer.endSwitchExpression();
         D d = copyLinksFromSwitchExpressionBlock(variableData, vd);
+        bindingModifications(entry.patternVariable(), false, selector, vd, d);
 
         return new ResultVd(new Result(yieldResult, new LinkedVariablesImpl(d.map))
                 .merge(rc)
                 .addModified(d.modified, d.deepOnly, own())
                 .addCasts(d.casts), vd);
+    }
+
+    /*
+     The binding is local to the block of its arm, and the selector need not be known in there: what the block
+     modifies through the binding is carried over to the selector here. A component of a record pattern counts as
+     the selector too: the stronger reading.
+     */
+    private void bindingModifications(RecordPattern pattern, boolean component, Variable selector, VariableData vd,
+                                      D d) {
+        if (NO_SWITCH_PATTERN_BINDING || pattern == null || selector == null || vd == null) return;
+        LocalVariable lv = pattern.localVariable();
+        if (lv != null && !lv.isUnnamed() && vd.isKnown(lv.fullyQualifiedName())) {
+            VariableInfo vi = vd.variableInfo(lv);
+            if (vi.isModified()) {
+                boolean structuralAlready = d.modified.contains(selector) && !d.deepOnly.contains(selector);
+                d.modified.add(selector);
+                if (!component && vi.isStructurallyUnmodified() && !structuralAlready) d.deepOnly.add(selector);
+                else d.deepOnly.remove(selector);
+            }
+        }
+        if (pattern.patterns() != null) {
+            for (RecordPattern sub : pattern.patterns()) bindingModifications(sub, true, selector, vd, d);
+        }
     }
 
     private record D(Map<Variable, Links> map, Set<Variable> modified, Set<Variable> deepOnly,

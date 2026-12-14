@@ -3113,26 +3113,99 @@ two created objects) no longer carries the structural link to `this.unfiltered`.
 created objects still protects something that per-call markers do not replace: 12 lines on langchain4j were
 false positives it prevented, 14 here are dependences it keeps. The other order was not run for this arm.
 
-**Correction, same day: the 13 lines are not dependences the exception keeps.** Looked at on Guava's main source
-set alone (the maddi CLI with the input configuration cut to the source set `guava/9`; 3 minutes an arm, 5.5 GB,
-the same 13 methods differ, so this is the short loop for the question), in the written results:
+**Checked further, same day; the paragraph above stands, and an intermediate "correction" of it was wrong.** The
+tool: the maddi CLI on Guava's main source set alone (input configuration cut to source set `guava/9`): 3 minutes
+an arm, 5.5 GB, runs on the Mac, and the same 13 methods differ, on laser3 in two runs of each arm. It prints each
+summary in a warning, because the results writer has no encoding for object-creation variables (`oc:…`) and
+skips every summary that holds one (5,526 on this source set: a problem of its own for seeded and incremental
+runs, and the reason the results files seemed to say these methods had no summary).
 
-- `Sets.FilteredNavigableSet.descendingSet()` has no stored summary (`methodLinks`) in either arm. With the
-  exception its independence is not written at all, and the verdict dump prints the default for a missing value,
-  `@Dependent`. Without the exception it is written, as independent up to hidden content. So one arm leaves the
-  13 methods undecided and the other decides them; neither derives a dependence.
-- `Sets.filter(NavigableSet, Predicate)`, which they all return, has no stored summary either, in both arms, and
-  is `@Independent` with an `@Independent` parameter `unfiltered` in both arms. That is wrong in both: the result
-  is a view that holds `unfiltered`. The corpus trace does show links at its return statement
-  (`return filter.unfiltered` to `0:unfiltered`), so they are lost between the statement and the stored summary.
-- Two hand reductions of the shape (own classes; then the view class implementing `NavigableSet` and returned as
-  that interface, `checkNotNull` as a source method) keep the summary and are `@Dependent` in both arms, with
-  cleaner links without the exception. The class isolate of `Sets` does not compile for Guava (the printed
-  verbatim files lose imports and wildcards, the stubs name private nested types).
+The summaries, `CALLSITEOC` in both arms:
 
-So the open question on Guava is why `Sets.filter` exports no summary, not the exception. Until that is known the
-14 lines say nothing for or against removing it. The same 13 methods (plus one field or type line that varies)
-differ in every Guava comparison run so far: one thread with and without `CALLSITEOC`, default threads, and the
-main source set alone.
+- `Sets.filter(NavigableSet, Predicate)` with the exception: `filter.unfiltered.§m≡0:unfiltered.§m`,
+  `filter.unfiltered←0:unfiltered`, `filter←oc:1283-14`, `filter←oc:1286-12`, `filter≡?oc:1286-12`.
+  Without it: `filter≈0:unfiltered`, `filter~oc:1283-14`, `filter~oc:1286-12`, `filter.unfiltered←0:unfiltered`
+  still, and no `§m` link.
+- `descendingSet()` with the exception: `descendingSet.unfiltered.§m≡this.unfiltered.§m` next to
+  `descendingSet.unfiltered.§es⊆this.unfiltered.§es`. Without it only the `§es` link: independent up to hidden
+  content. (`@Dependent` is the default and is not written to the results, which made that arm look undecided.)
 
-Next: on the main source set, find where `Sets.filter`'s return links are dropped. Fernflower's ceiling after.
+So what is lost is the modification link between the returned object's field and the argument, in a method whose
+result is one of two created objects, one of them built from a field of the downcast argument
+(`new FilteredNavigableSet<>((NavigableSet<E>) filtered.unfiltered, combinedPredicate)`). Two hand reductions of
+that shape keep the link without the exception, so something of Guava's is still missing from them
+(`Predicate<? super E>`, `Preconditions.checkNotNull`, the `FilteredCollection`/`FilteredSet` classes in two
+files). The class isolate of `Sets` does not compile for Guava (the printed verbatim files lose imports and
+wildcards, the stubs name private nested types).
+
+The same 13 methods (plus one field or type line that varies) differ in every Guava comparison so far: one thread
+with and without `CALLSITEOC`, default threads, the main source set alone.
+
+**Cause found, same day.** The modification identity of a field (`rv.f.§m ≡ 0:p.§m`) is made as the companion of
+an assignment edge, in two places with different guards. The write-out, for an edge reconstructed inside a group,
+skips a whole return value only, so a real field of the return gets it. The follow step
+(`FollowGraph`), for an edge read from the graph, skipped every edge whose owner is a return value, its real
+fields too. With the exception the two creations and the result are one group and `filter.unfiltered ←
+0:unfiltered` takes the first path; without it there is no group, the edge takes the second, and no companion is
+made: the write-out trace (`RVTRACE`) shows the result's face identical to the two creations' faces only.
+
+Fix, gate `NORETURNFIELDFACE` (opt-out): the follow step uses the write-out's guard. Measured on the main source
+set (laser3, `7d0644360`): markers without the exception now give `filter.unfiltered.§m≡0:unfiltered.§m` and
+`descendingSet.unfiltered.§m≡this.unfiltered.§m`, and the number of methods with a written independence equals
+the arm with the exception (9,869; 9,882 with the fix off). As a side effect `filter≈0:unfiltered` is gone from
+that summary. Default settings: 9,866 with the fix on and off. Link suite passes.
+
+No small test: five shapes (one of two creations, through a caller, as a view of a receiver field, with the
+downcast, with and without markers) keep the companion with the fix off, so they do not reach the follow-step
+path. The recipe above is the regression check until a reduction exists.
+
+Found on the way, filed as CodeLaser/maddi-mod#243: `new V(in).list.add("x")` and `one(in).list.add("x")` leave
+`in` unmodified in the engine (through a local it is modified); the reachability pass covers it in the verdicts.
+
+Verdict comparisons with the fix (laser3, default threads, `FPDUMP_PARAMS`, all arms rc 0, 0 undecided, 0
+abandoned):
+
+- default settings, fix on vs `NORETURNFIELDFACE` (`7d0644360`): langchain4j 10,368 lines, 0 differ; Guava 73,189
+  lines, 1 differs, the type `SortedIterable`'s independence.
+- Guava with `CALLSITEOC`, exception on vs `NOALTFRESH` (`e915101a2`): 1 line differs, again `SortedIterable`.
+  Before the fix this comparison gave 14.
+
+`SortedIterable` is not an effect of either: two pairs of identical default Guava runs at `eeb6c5855` gave it
+`@Independent` three times and `@Dependent` once, and the default arm of an A/B there `@Dependent`. A type's
+independence that differs between identical runs is an open fixpoint item.
+
+So on Guava and langchain4j, with markers, the exception for created objects decides no verdict any more.
+What it was introduced for is fernflower's work ceiling (`StructClass.create`): that is the remaining check
+before proposing its removal.
+
+Fernflower, `CALLSITEOC`, exception on vs `NOALTFRESH` (laser3, `2fe5d6524`, default threads, both rc 0, 8,016
+lines, 0 undecided, 0 abandoned; the second of two runs, the first gave the same verdict line and times):
+
+| | with the exception | without |
+|---|---|---|
+| time | 8m30 | 10m25 |
+| methods at the work ceiling | 15 | 21 |
+| of which recomputed without alternatives | 5 | 11 |
+| of which shallow fallback | 10 | 10 |
+
+The six more are `IfHelper.collapseElse`, `MergeHelper.matchWhile`, `FlattenStatementsHelper.flattenStatement`,
+`Statement.collapseNodesToStatement`, `SwitchPatternHelper.JavacReferenceFinder.tryToFindNestedSwitch` and
+`SwitchPatternHelper.SwitchOnReferenceCandidate.remapWithPatterns`. None goes to the shallow fallback: each is
+computed again without alternatives, which is what the exception gave them in the first place.
+
+One verdict line: `SwitchStatement.mapEdgeIndicesToEdges(..):2:caseEdges` is `@Dependent` with the exception and
+`@Independent` without. By the code `@Dependent` is right: `caseEdges.add(edges)`, and `edges` holds elements of
+`first.getSuccessorEdges(..)`. It is stable (four runs without the exception, three with, on laser3 and the Mac).
+
+It is not the exception's doing. Reduced, in default settings (CodeLaser/maddi-mod#244):
+`if (c) { List<E> fs = first.get(1); out.add(fs); }` gives the summary `[-, -, -]` and `out` `@Independent`; the
+same two statements without the block give `2:out*.§ess∩this.first.map.§<$$>s` and `@Dependent`. In a `for`,
+`while` or for-each body as in the `if`. At the block's end the local is removed, its face `fs.§es` stays with
+`out.§ess ≥ fs.§es` and `fs.§es ∩ this.first.map.§<$$>s[-1]`, and nothing connects the two survivors: the pair
+was never in the closure (the write-out reached the field through `fs`), so the witness materialisation has
+nothing to keep. With the exception, the call result on fernflower is a shared-variable group, which is not removed
+with the local: the link survives there by accident.
+
+So, with `CALLSITEOC`, the exception for created objects now decides no verdict on langchain4j and Guava, and on
+fernflower one, which is #244 showing. What removing it costs on fernflower: six more methods recomputed without
+alternatives, two minutes on eight. Vavr not measured. Removing it is Bart's decision; #244 first.

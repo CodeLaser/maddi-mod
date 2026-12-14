@@ -2177,6 +2177,15 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 if (expression != null && !expression.isEmpty()) {
                     Expression e = javaInspector.runtime().sortAndSimplify(true, expression);
                     Result u = expressionVisitor.visit(e, previousVd, stageOfPrevious);
+                    // a switch statement binds its patterns to the selector, as a switch expression does
+                    if (statement instanceof SwitchStatementNewStyle sn) {
+                        u = expressionVisitor.bindSwitchPatterns(u, sn.entries().stream()
+                                .map(SwitchEntry::patternVariable).filter(Objects::nonNull).toList());
+                    } else if (statement instanceof SwitchStatementOldStyle so) {
+                        u = expressionVisitor.bindSwitchPatterns(u, so.switchLabels().stream()
+                                .map(SwitchStatementOldStyle.SwitchLabel::patternVariable)
+                                .filter(Objects::nonNull).toList());
+                    }
                     r = r == null ? u : r.merge(u);
                 }
                 if (ECI_LINKS && statement instanceof ExplicitConstructorInvocation eci && !eci.isSynthetic()) {
@@ -2628,6 +2637,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         VariableData subVd = doBlock(block, vd);
                         if (subVd != null) vds.add(subVd);
                     }
+                    if (!NO_SWITCH_RUN_ENDS && statement instanceof SwitchStatementOldStyle ss) addRunEnds(ss, vds);
                 }
             } finally {
                 varied.forEach(variedInOpenLoops::remove);
@@ -2795,6 +2805,37 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          */
         private static final boolean NO_SWITCH_FORK = !Gate.isSet("SWITCHFORK");
 
+        /*
+         The body of a colon-form switch is one block, and the variable data of a statement at a label does not
+         continue from the statement before it (prepwork's doOldStyleSwitchBlock starts again from the switch at
+         every label, and after a break or return). So the block's last statement knows nothing of the cases before
+         it, and the merge of the switch read that one only: 'switch (i) { case 1: f = o; break; default: break; }'
+         lost 'f ← o' and the modification of 'this', 'case 1: o.add(1); break; default: ..' the modification of o
+         (CodeLaser/maddi-mod#245). The merge now reads the end of every run, as prepwork's own merge does
+         (lastOfEachSubBlock). Gate NOSWITCHRUNENDS.
+         */
+        private static final boolean NO_SWITCH_RUN_ENDS = Gate.isSet("NOSWITCHRUNENDS");
+
+        private static void addRunEnds(SwitchStatementOldStyle ss, List<VariableData> vds) {
+            List<Statement> statements = ss.block().statements();
+            Set<Integer> ends = new TreeSet<>();
+            ss.switchLabels().forEach(l -> ends.add(l.startFromPosition() - 1));
+            for (int i = 0; i < statements.size() - 1; i++) {
+                Statement st = statements.get(i);
+                if (st instanceof BreakStatement || st instanceof ReturnStatement) ends.add(i);
+            }
+            List<VariableData> runEnds = new ArrayList<>();
+            for (int end : ends) {
+                if (end < 0 || end >= statements.size() - 1) continue;
+                VariableData runEnd = VariableDataImpl.of(statements.get(end));
+                if (runEnd != null && vds.stream().noneMatch(v -> v == runEnd)) runEnds.add(runEnd);
+            }
+            // after the block's last statement, which was the only one read: a summary keeps the order of its links
+            // from before, and a caller's result still depends on that order (TestReassignedLocalFaces
+            // .ofThenConstruct gains '0:elements[0] ∩ 1:other' when construct's return links come element first)
+            vds.addAll(runEnds);
+        }
+
         private static boolean hasDefault(SwitchStatementOldStyle ss) {
             return ss.switchLabels().stream().anyMatch(l -> l.literal().isEmpty() && l.patternVariable() == null);
         }
@@ -2927,6 +2968,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                             Links subTlv = subVi.linkedVariables();
                             if (subTlv != null && subTlv.primary() != null) {
                                 collect.addAllDistinct(subTlv);
+                                if (!NO_SCOPE_HOPS) throughLeavingLocals(subTlv, subVd, vd, collect);
                             }
                             if (subVi.isModified()) unmodified.set(false);
                             if (!subVi.isStructurallyUnmodified()) structurallyUnmodified.set(false);
@@ -2965,6 +3007,67 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     toRemove.add(vic.variable());
                 }
             });
+        }
+
+        /*
+         The links written for a statement keep the nearest hop and drop what follows from it (RedundantLinks):
+         'out.§ess ≥ fs.§es' stays, 'out.§ess ∩ this.first.map.§$$s' goes, because 'fs.§es ∩ this.first.map.§$$s' was
+         written for fs. When fs is a local of the block, the hop leaves with the block, and the merge, which reads
+         the written links, had nothing left between the two survivors: 'if (c) { List<E> fs = first.get(1);
+         out.add(fs); }' exported nothing about the receiver (CodeLaser/maddi-mod#244). So a link to a local that
+         leaves scope is followed through that local's own links here, composed, until it reaches a variable that
+         stays. Gate NOSCOPEHOPS.
+         */
+        private static final boolean NO_SCOPE_HOPS = Gate.isSet("NOSCOPEHOPS");
+
+        private static void throughLeavingLocals(Links links, VariableData subVd, VariableData vd,
+                                                 Links.Builder collect) {
+            Variable self = links.primary();
+            record Hop(Variable from, LinkNature nature, Variable via) {
+            }
+            Deque<Hop> todo = new ArrayDeque<>();
+            Set<Hop> seen = new HashSet<>();
+            for (Link link : links) {
+                if (leavingLocal(link.to(), subVd, vd) != null) {
+                    Hop hop = new Hop(link.from(), link.linkNature(), link.to());
+                    if (seen.add(hop)) todo.add(hop);
+                }
+            }
+            if (todo.isEmpty()) return;
+            // a pair that has a link already keeps it: what is composed here is never the stronger of the two
+            record Pair(Variable from, Variable to) {
+            }
+            Set<Pair> linked = new HashSet<>();
+            for (Link link : collect.linkSet()) linked.add(new Pair(link.from(), link.to()));
+            while (!todo.isEmpty()) {
+                Hop hop = todo.poll();
+                VariableInfoContainer vic = subVd.variableInfoContainerOrNull(
+                        leavingLocal(hop.via, subVd, vd).fullyQualifiedName());
+                Links ofLocal = vic == null ? null : vic.best().linkedVariables();
+                if (ofLocal == null || ofLocal.primary() == null) continue;
+                for (Link next : ofLocal) {
+                    if (!next.from().equals(hop.via)) continue;
+                    Variable to = next.to();
+                    if (to.equals(hop.from) || Util.isPartOf(self, to)) continue;
+                    LinkNature nature = hop.nature.combine(next.linkNature());
+                    if (nature == null || !nature.valid()) continue;
+                    if (leavingLocal(to, subVd, vd) != null) {
+                        Hop further = new Hop(hop.from, nature, to);
+                        if (seen.add(further)) todo.add(further);
+                    } else if (linked.add(new Pair(hop.from, to))) {
+                        collect.add(hop.from, nature, to);
+                    }
+                }
+            }
+        }
+
+        // the local the variable belongs to, when the sub-block knows it and the statement around it does not
+        private static Variable leavingLocal(Variable v, VariableData subVd, VariableData vd) {
+            Variable primary = Util.primary(v);
+            if (!(primary instanceof LocalVariable) || primary instanceof MarkerVariable
+                || primary instanceof IntermediateVariable) return null;
+            String fqn = primary.fullyQualifiedName();
+            return subVd.isKnown(fqn) && vd.variableInfoContainerOrNull(fqn) == null ? primary : null;
         }
 
         private void copyEvalIntoVariableData(Map<Variable, Links> expanded, VariableData vd) {
