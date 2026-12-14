@@ -827,6 +827,10 @@ public class MethodAnalyzer {
         }
         if (indexOfFirstStatement != null) {
             lastOfEachSubBlock.put(indexOfFirstStatement, previous);
+            // the last run falls through into it as well: 'case 1: f = o; default: g = p;' without a final break
+            if (!NO_FALL_THROUGH_ONLY && !fallThrough.isEmpty()) {
+                fallThroughRecord.put(indexOfFirstStatement, List.copyOf(fallThrough));
+            }
         }
         // noBreakStatementsInside irrelevant for switch
         addMerge(index, oss, vdOfParent, false, lastOfEachSubBlock, iv, fallThroughRecord);
@@ -851,6 +855,47 @@ public class MethodAnalyzer {
 
     Some variables already exist, but are not referenced in any of the blocks at all.
      */
+    /*
+     A variable that only a run falling through touches: 'switch (i) { case 1: f = o; default: break; }'. The run at
+     'default' starts again from the switch (doOldStyleSwitchBlock), so the end of no run knows 'this.f', and the merge
+     had no entry for it; the fall-through assignments (computeFallThrough) are only added to a variable that has one.
+     The link engine then had nothing to write 'f ← o' to (maddi-bug's TestColonSwitchCases.fallThrough,
+     CodeLaser/maddi-mod#245). The variable enters the merge under the run it falls into, with what the falling run
+     knows of it. Gate NOFALLTHROUGHONLY.
+     */
+    private static final boolean NO_FALL_THROUGH_ONLY = System.getenv("NOFALLTHROUGHONLY") != null;
+
+    private void addFallThroughOnly(String index,
+                                    VariableDataImpl.Builder vdStatement,
+                                    Map<String, VariableData> lastOfEachSubBlock,
+                                    InternalVariables iv,
+                                    Map<String, List<VariableData>> fallThroughRecord,
+                                    Map<Variable, Map<String, VariableInfo>> map) {
+        fallThroughRecord.forEach((subIndex, vds) -> {
+            if (!lastOfEachSubBlock.containsKey(subIndex)) return;
+            for (VariableData vd : vds) {
+                vd.variableInfoStream().forEach(vi -> {
+                    Map<String, VariableInfo> perBlock = map.get(vi.variable());
+                    if (perBlock != null && perBlock.containsKey(subIndex)) return;
+                    VariableInfoContainer vic = vdStatement.variableInfoContainerOrNull(
+                            vi.variable().fullyQualifiedName());
+                    if (vic != null && vic.variable() != vi.variable()) return;
+                    if ((vic == null || vic.hasMerge())
+                        && copyToMerge(index, vi.variable(), vd, iv.closure)
+                        && iv.acceptLimitedScope(vd, vi.variable(), vi.assignments().indexOfDefinition(), index)) {
+                        // the run it falls into does not assign it itself: not yet assigned there, so that the merge
+                        // is not complete (the direct path to the label skips the assignment); the falling run's
+                        // assignments arrive through computeFallThrough, its reads with it
+                        Assignments notAssignedHere = new Assignments(vi.assignments().indexOfDefinition());
+                        VariableInfoImpl inRun = new VariableInfoImpl(vi.variable(), notAssignedHere, vi.reads(),
+                                iv.closure.get(vi.variable().fullyQualifiedName()) != null);
+                        map.computeIfAbsent(vi.variable(), v -> new TreeMap<>()).put(subIndex, inRun);
+                    }
+                });
+            }
+        });
+    }
+
     private void addMerge(String index,
                           Statement statement,
                           VariableDataImpl.Builder vdStatement,
@@ -881,6 +926,7 @@ public class MethodAnalyzer {
                 }
             });
         }
+        if (!NO_FALL_THROUGH_ONLY) addFallThroughOnly(index, vdStatement, lastOfEachSubBlock, iv, fallThroughRecord, map);
         if (map.isEmpty()) {
             // copy best(EVAL) into merge, if a merge is present
             vdStatement.variableInfoContainerStream().forEach(vic -> {
