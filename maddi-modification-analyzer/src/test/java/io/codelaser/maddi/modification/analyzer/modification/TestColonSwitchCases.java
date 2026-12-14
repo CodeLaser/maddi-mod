@@ -41,7 +41,9 @@ import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
  * lost in both modes ({@code o} read {@code @Independent}), and in default mode the modification too. A switch with
  * one label ({@code oneLabel}) and the arrow form ({@code arrow}) never had the problem. Gate NOSWITCHRUNENDS.
  * <p>
- * Still wrong: {@code fallThrough}, a case without {@code break} whose field no later case touches.
+ * {@code fallThrough}, a case without {@code break} whose field no later case touches, needed prepwork too: the merge
+ * of the switch had no entry for a variable that only the falling run touches (MethodAnalyzer.addFallThroughOnly,
+ * gate NOFALLTHROUGHONLY).
  */
 public class TestColonSwitchCases extends CommonTest {
 
@@ -93,7 +95,10 @@ public class TestColonSwitchCases extends CommonTest {
         boolean off = System.getenv("NOSWITCHRUNENDS") != null;
         // the method's own modification is repaired by the reachability pass, the links are not
         String m = modificationViaReachability ? "M" : "U";
-        // fallThrough is still wrong: a field that only a run falling through assigns has no merge at the switch
+        // fallThrough: without prepwork's merge entry for a field only the falling run assigns, nothing to link to
+        String fallThrough = System.getenv("NOFALLTHROUGHONLY") != null
+                ? "fallThrough [-, -] --> - @Independent method " + m + " o U"
+                : "fallThrough [0:o→this*.f, -] --> - @Independent(hc=true) method M o U";
         String expected = off ? """
                 breakDefault [-, -] --> - @Independent method %s o U
                 oneLabel [0:o→this*.f, -] --> - @Independent(hc=true) method M o U
@@ -108,11 +113,11 @@ public class TestColonSwitchCases extends CommonTest {
                 oneLabel [0:o→this*.f, -] --> - @Independent(hc=true) method M o U
                 defaultAssigns [0:o→this*.f, -] --> - @Independent(hc=true) method M o U
                 twoCases [0:o→this*.f, -] --> - @Independent(hc=true) method M o U
-                fallThrough [-, -] --> - @Independent method %s o U
+                %s
                 arrow [0:o→this*.f, -] --> - @Independent(hc=true) method M o U
                 add [0:o*.§es∋$_ce0, -] --> - @Independent method U o M
                 returns [0:o*.§es∋$_ce0, -] --> - @Independent method U o M
-                """.formatted(m);
+                """.formatted(fallThrough);
         assertEquals(expected, sb.toString(), "per method: its summary, the independence of o, the method modifying or"
                                         + " not, o modified or not; modReach=" + modificationViaReachability);
     }
