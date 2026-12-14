@@ -3033,6 +3033,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     if (seen.add(hop)) todo.add(hop);
                 }
             }
+            if (todo.isEmpty()) return;
+            // a pair that has a link already keeps it: what is composed here is never the stronger of the two
+            record Pair(Variable from, Variable to) {
+            }
+            Set<Pair> linked = new HashSet<>();
+            for (Link link : collect.linkSet()) linked.add(new Pair(link.from(), link.to()));
             while (!todo.isEmpty()) {
                 Hop hop = todo.poll();
                 VariableInfoContainer vic = subVd.variableInfoContainerOrNull(
@@ -3048,7 +3054,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     if (leavingLocal(to, subVd, vd) != null) {
                         Hop further = new Hop(hop.from, nature, to);
                         if (seen.add(further)) todo.add(further);
-                    } else {
+                    } else if (linked.add(new Pair(hop.from, to))) {
                         collect.add(hop.from, nature, to);
                     }
                 }

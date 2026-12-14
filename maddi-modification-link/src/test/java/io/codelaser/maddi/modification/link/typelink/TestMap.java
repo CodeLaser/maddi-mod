@@ -195,7 +195,12 @@ public class TestMap extends CommonTest {
         assertEquals("0:keys.§es∋key,0:keys.§es∩1:values.§es,0:keys.§es~this.map.§<$$>s[-1],0:keys.§es∩this.map.§<$$>s[-2],0:keys.§es∩value", keys1.linkedVariables().toString());
 
         VariableInfo values1 = vd1.variableInfo(values);
-        assertEquals("1:values.§es∩0:keys.§es,1:values.§es~this.map.§<$$>s[-2],1:values.§es∩key,1:values.§es∋value", values1.linkedVariables().toString());
+        // the keys have '∩ this.map.§<$$>s[-2]', written at the put; the values' '∩ this.map.§<$$>s[-1]' follows from
+        // 'values.§es ∩ key' and 'key ∈ this.map.§<$$>s[-1]' and was dropped as redundant by the hop over the local,
+        // which the merge of the loop now follows (CodeLaser/maddi-mod#244, gate NOSCOPEHOPS)
+        String hop = System.getenv("NOSCOPEHOPS") != null ? "" : ",1:values.§es∩this.map.§<$$>s[-1]";
+        assertEquals("1:values.§es∩0:keys.§es,1:values.§es~this.map.§<$$>s[-2],1:values.§es∩key,1:values.§es∋value"
+                     + hop, values1.linkedVariables().toString());
 
         VariableInfo map1 = vd1.variableInfo("a.b.C.map");
         assertEquals("""
@@ -203,7 +208,8 @@ public class TestMap extends CommonTest {
                 """, map1.linkedVariables().toString());
 
         assertEquals("[0:keys.§es∩1:values.§es,0:keys.§es~this.map*.§<$$>s[-1],0:keys.§es∩this.map*.§<$$>s[-2]," +
-                     " 1:values.§es∩0:keys.§es,1:values.§es~this.map*.§<$$>s[-2]] --> -",
+                     " 1:values.§es∩0:keys.§es,1:values.§es~this.map*.§<$$>s[-2]" + hop.replace("map.", "map*.")
+                     + "] --> -",
                 mlv.toString());
     }
 
