@@ -153,4 +153,33 @@ public class TestAssignmentsSwitchOldStyle extends CommonTest {
         assertEquals("D:0, A:[1.0.0, 1.0.2, 1.0.4, 1=M]", r.assignments().toString());
         assertTrue(r.hasBeenDefined("2"));
     }
+
+    @Language("java") private static final String FALL_THROUGH_ONLY = """
+            package a.b;
+            class X {
+                Object f;
+                void m(Object o, int i) {
+                    switch (i) {
+                        case 1: f = o;
+                        default: break;
+                    }
+                }
+            }""";
+
+    /*
+     A field that only the falling run assigns: the run at 'default' starts again from the switch, so the merge of the
+     switch had no entry for 'this.f', and the link engine nothing to write 'f <- o' to (maddi-bug's
+     TestColonSwitchCases.fallThrough, CodeLaser/maddi-mod#245). Gate NOFALLTHROUGHONLY.
+     */
+    @DisplayName("fall-through only: a field assigned in a case that falls through is in the switch's merge")
+    @Test
+    public void testFallThroughOnly() {
+        VariableData vd = analyse(FALL_THROUGH_ONLY, 2);
+        boolean present = vd.variableInfoStream().anyMatch(x -> x.variable().simpleName().equals("f"));
+        assertEquals(System.getenv("NOFALLTHROUGHONLY") == null, present);
+        if (present) {
+            // assigned on one of the paths only: no complete merge
+            assertEquals("D:-, A:[0.0.0]", v(vd, "f").assignments().toString());
+        }
+    }
 }
