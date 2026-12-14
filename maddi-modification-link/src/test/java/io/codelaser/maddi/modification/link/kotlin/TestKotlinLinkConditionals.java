@@ -124,6 +124,9 @@ public class TestKotlinLinkConditionals extends CommonKotlinLinkTest {
     public void varargs() {
         p.assertSameAsJava("varargs");
         p.assertSameAsJava("ownVararg");
-        assertEquals("[-] --> ownVararg∈0:a,ownVararg←0:a[0]", p.kotlinLinks("ownVararg"));
+        // 'pick(a)' passes a as the varargs array's slot 0, and pick returns that slot: the result is a, not a slot
+        // of a (NOVARARGSWHOLE restores 'ownVararg∈0:a,ownVararg←0:a[0]')
+        assertEquals(System.getenv("NOVARARGSWHOLE") != null ? "[-] --> ownVararg∈0:a,ownVararg←0:a[0]"
+                : "[-] --> ownVararg←0:a", p.kotlinLinks("ownVararg"));
     }
 }
