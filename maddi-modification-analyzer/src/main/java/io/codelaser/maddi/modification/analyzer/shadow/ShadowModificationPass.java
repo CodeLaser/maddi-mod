@@ -2041,7 +2041,28 @@ public class ShadowModificationPass {
         ParameterizedType toType = to.parameterizedType();
         ParameterizedType fromType = from.parameterizedType();
         return toType != null && fromType != null && toType.isJavaLangObject() && toType.arrays() == 0
-               && (!fromType.isJavaLangObject() || !NO_OBJECT_SOURCE_CUT);
+               && (!fromType.isJavaLangObject() || !NO_OBJECT_SOURCE_CUT && writtenDowncast(from));
+    }
+
+    /*
+     Only a downcast written in the source counts for an Object source (Bart 2026-12-14): an Object parameter the
+     method itself casts or pattern-matches (DOWNCAST_PARAMETER, getDoneValue's 'obj instanceof Failure'). The implicit
+     downcast of generic substitution -- an Object argument that reaches an implementation's Supplier parameter through
+     Function.apply(F) and the compiler's bridge -- is technically the same, but semantically too weak to cut on
+     (LocalCache.invalidateAll's 'for (Object key : keys) remove(key)'). Gate OBJECTSOURCECUTANY restores that.
+     */
+    private static final boolean OBJECT_SOURCE_CUT_ANY = Gate.isSet("OBJECTSOURCECUTANY");
+
+    private static boolean writtenDowncast(Variable from) {
+        if (OBJECT_SOURCE_CUT_ANY) return true;
+        if (!(from instanceof ParameterInfo pi)) return false;
+        Value.VariableToTypeInfoSet casts = pi.analysis().getOrNull(PropertyImpl.DOWNCAST_PARAMETER,
+                ValueImpl.VariableToTypeInfoSetImpl.class);
+        if (casts == null) return false;
+        for (Map.Entry<Variable, Set<TypeInfo>> e : casts.variableToTypeInfoSet().entrySet()) {
+            if (e.getKey() instanceof ParameterInfo p && p.equals(pi) && !e.getValue().isEmpty()) return true;
+        }
+        return false;
     }
 
     /*
