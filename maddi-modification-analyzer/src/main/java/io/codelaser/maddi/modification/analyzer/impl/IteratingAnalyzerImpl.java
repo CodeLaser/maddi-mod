@@ -1481,8 +1481,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         boolean all = configuration.ownership() || configuration.nullability();
                         PessimisticFinish.go(analysisOrder, all, settledTracker, contracted(singleIterationAnalyzer),
                                 configuration.modificationViaReachability() ? () -> new ShadowModificationPass(
-                                        configuration.closedWorld(), configuration.implLessModified()) : null,
-                                onceFalse(modReachHistory));
+                                        configuration.closedWorld(), configuration.implLessModified()) : null);
                     }
                     logVerdictFingerprint(analysisOrder);
                     if (configuration.guardContracts() || configuration.warnNearMisses()
@@ -1765,15 +1764,6 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
      * Map an element to its analysis-order element: an anonymous-class or lambda method (and its members)
      * is not itself an order element — walk up through the enclosing methods until one is.
      */
-    // the elements whose main modification value was FALSE after some MODREACH round
-    private static Set<Info> onceFalse(Map<Info, List<Boolean>> modReachHistory) {
-        Set<Info> result = new HashSet<>();
-        modReachHistory.forEach((info, history) -> {
-            if (history.contains(Boolean.FALSE)) result.add(info);
-        });
-        return result;
-    }
-
     private static void closeSettledTracker() {
         SettledTracker t = SettledTracker.ACTIVE;
         SettledTracker.ACTIVE = null;

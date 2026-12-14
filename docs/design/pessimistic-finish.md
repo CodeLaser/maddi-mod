@@ -96,14 +96,6 @@ directly. The reach from the pass's own seeds plus these, over the current graph
 edges between settled nodes), holds every node any completion of the run can reach. A settled node inside it that
 is not yet modified goes to modified, which makes its consumers unsettled; the loop repeats until nothing moves.
 
-Two of the pass's outcomes are not functions of the graph but of the run's history, and a capped run does not share
-its history with the full one: a node with an incomplete frontier (tainted) keeps the value the fixpoint had when
-the first round froze the three properties, and a node that oscillated over the rounds settles at FALSE (#137).
-Guava, `MAXITER=3` and `1`, first version of this clock: `ChecksumMethodHandles.updateByteBuffer` (a
-`MethodHandle.invokeExact` call without argument links, so tainted) kept a TRUE frozen from a provisional pass. So
-at a cut a settled node with an incomplete frontier, or whose main value was FALSE after any round, goes to
-modified as well.
-
 ## What it costs
 
 Precision only where the run did not settle: the weaker counts per level are the price, measured on guava
