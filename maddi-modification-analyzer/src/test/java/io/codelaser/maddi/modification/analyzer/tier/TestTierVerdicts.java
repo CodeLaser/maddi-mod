@@ -36,6 +36,7 @@ import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
+import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 
 /**
@@ -46,6 +47,13 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code tiers/verdicts-one-feature.txt}, grouped by the feature. A change there is a change of behaviour
  * on the simplest code the engine sees, and needs a decision: {@code RATCHET_UPDATE=1} rewrites the file, and the
  * diff goes to review. Link strings are not part of it: they are the engine's internal spelling.
+ * <p>
+ * Each tier is analysed twice: with production's configuration ({@link TierInputs#productionConfiguration()}, the
+ * file named above) and with the bare default, one provisional pass ({@code verdicts-<tier>-onepass.txt}). From the
+ * first pass to the end of a production run a verdict may only get stronger: modified to unmodified, dependent to
+ * independent, up the immutability order, or undecided to decided. Every verdict that went the other way, or that
+ * production leaves undecided where the first pass decided, is listed in {@code verdicts-<tier>-direction.txt}, under
+ * the same ratchet: each line there is a monotonicity question to answer, and the list may only shrink.
  */
 public class TestTierVerdicts extends CommonTest {
 
@@ -81,6 +89,23 @@ public class TestTierVerdicts extends CommonTest {
      *              header), or null when the tier does not take it
      */
     private void check(String tier, Function<String[], String> group) throws IOException {
+        SortedMap<String, String> production = sections(group, TierInputs.productionConfiguration());
+        SortedMap<String, String> onePass = sections(group, new IteratingAnalyzerImpl.ConfigurationBuilder().build());
+        List<String> failures = new ArrayList<>();
+        compare(tier, text(production), failures);
+        compare(tier + "-onepass", text(onePass), failures);
+        compare(tier + "-direction", direction(onePass, production), failures);
+        if (!failures.isEmpty()) fail(String.join("\n", failures));
+    }
+
+    private static String text(SortedMap<String, String> sections) {
+        StringBuilder sb = new StringBuilder();
+        sections.forEach((h, v) -> sb.append(h).append('\n').append(v));
+        return sb.toString();
+    }
+
+    private SortedMap<String, String> sections(Function<String[], String> group, IteratingAnalyzer.Configuration configuration)
+            throws IOException {
         Map<String, String> groups = new HashMap<>();
         for (String line : Files.readAllLines(Path.of(TestTierMap.MAP))) {
             if (line.startsWith("#")) continue;
@@ -100,35 +125,103 @@ public class TestTierVerdicts extends CommonTest {
                 javaInspector = b.javaInspector();
                 prepAnalyzer = b.prepAnalyzer();
             }
-            sections.put("== " + g + input.module() + " " + input.testClass() + " " + input.id(), verdicts(input));
+            sections.put("== " + g + input.module() + " " + input.testClass() + " " + input.id(),
+                    verdicts(input, configuration));
         }
-        StringBuilder sb = new StringBuilder();
-        sections.forEach((h, v) -> sb.append(h).append('\n').append(v));
-        Path file = Path.of("src/test/resources/tiers/verdicts-" + tier + ".txt");
+        return sections;
+    }
+
+    private static void compare(String name, String actual, List<String> failures) throws IOException {
+        Path file = Path.of("src/test/resources/tiers/verdicts-" + name + ".txt");
         if (System.getenv("RATCHET_UPDATE") != null) {
-            Files.writeString(file, sb.toString());
+            Files.writeString(file, actual);
             return;
         }
-        String expected = Files.readString(file);
-        String actual = sb.toString();
+        String expected = Files.exists(file) ? Files.readString(file) : "";
         if (!expected.equals(actual)) {
-            Path written = Path.of("build/tiers/verdicts-" + tier + ".actual.txt");
+            Path written = Path.of("build/tiers/verdicts-" + name + ".actual.txt");
             Files.createDirectories(written.getParent());
             Files.writeString(written, actual);
-            fail("the verdicts on the " + tier + " tier changed (all of them in " + written.toAbsolutePath()
-                 + "); review, then RATCHET_UPDATE=1\n" + changes(expected, actual));
+            failures.add("verdicts-" + name + " changed (all of it in " + written.toAbsolutePath()
+                         + "); review, then RATCHET_UPDATE=1\n" + changes(expected, actual));
         }
     }
 
-    private String verdicts(TierInputs.Input input) throws IOException {
+    /*
+     The verdicts that go the wrong way from the first pass to production: per element and property, the first pass's
+     value, '->', production's. Undecided to decided is fine; decided to undecided is listed ('lost').
+     */
+    static String direction(SortedMap<String, String> onePass, SortedMap<String, String> production) {
+        StringBuilder sb = new StringBuilder();
+        production.forEach((section, text) -> {
+            String before = onePass.get(section);
+            if (before == null || text.startsWith("CRASH") || before.startsWith("CRASH")) return;
+            Map<String, Map<String, String>> first = values(before), last = values(text);
+            List<String> lines = new ArrayList<>();
+            last.forEach((element, properties) -> properties.forEach((property, value) -> {
+                String old = first.getOrDefault(element, Map.of()).get(property);
+                if (old == null) return;
+                Integer o = rank(property, old), n = rank(property, value);
+                if (o == null) return;
+                if (n == null) lines.add(element + " " + property + " " + old + " -> - (lost)");
+                else if (n < o) lines.add(element + " " + property + " " + old + " -> " + value);
+            }));
+            if (!lines.isEmpty()) {
+                sb.append(section).append('\n');
+                lines.forEach(l -> sb.append(l).append('\n'));
+            }
+        });
+        return sb.toString();
+    }
+
+    // element -> property -> value, from 'name key=value key=value'; a value may hold spaces, a key starts a word
+    private static Map<String, Map<String, String>> values(String text) {
+        Map<String, Map<String, String>> map = new LinkedHashMap<>();
+        for (String line : text.split("\n")) {
+            if (line.isEmpty()) continue;
+            int space = line.indexOf(' ');
+            if (space < 0) continue;
+            String element = line.substring(0, space);
+            Map<String, String> properties = new LinkedHashMap<>();
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile(" ([a-zA-Z]+)=(.*?)(?= [a-zA-Z]+=|$)").matcher(line.substring(space));
+            while (m.find()) properties.put(m.group(1), m.group(2));
+            map.put(element, properties);
+        }
+        return map;
+    }
+
+    // the strength of a value, higher is stronger; null for undecided ('-') or a value not ranked
+    static Integer rank(String property, String value) {
+        if ("-".equals(value)) return null;
+        if (property.startsWith("independent")) {
+            if (value.startsWith("@Dependent")) return 0;
+            if (value.startsWith("@Independent(hc=true")) return 1;
+            if (value.startsWith("@Independent")) return 2;
+            return null;
+        }
+        if (property.equals("immutableType")) {
+            if (value.startsWith("@Mutable")) return 0;
+            if (value.startsWith("@FinalFields")) return 1;
+            if (value.startsWith("@Immutable(hc=true")) return 2;
+            if (value.startsWith("@Immutable")) return 3;
+            return null;
+        }
+        return switch (value) {
+            case "false" -> 0;
+            case "true" -> 1;
+            default -> null;
+        };
+    }
+
+    private String verdicts(TierInputs.Input input, IteratingAnalyzer.Configuration configuration) throws IOException {
         StringBuilder sb = new StringBuilder();
         TypeInfo t;
         try {
             t = javaInspector.parse(input.fqn(), input.text());
             // every top-level type of the input, not only the one named: a helper class beside it is part of it
             List<Info> order = prepAnalyzer.doPrimaryTypes(Set.copyOf(t.compilationUnit().types()));
-            new IteratingAnalyzerImpl(javaInspector, TierInputs.productionConfiguration())
-                    .analyze(order);
+            new IteratingAnalyzerImpl(javaInspector, configuration).analyze(order);
         } catch (RuntimeException | AssertionError e) {
             // a crash is a verdict too; the inspector may be half-way, so the next input gets a fresh one
             CommonTest.AnalyzerBundle b = buildAnalyzerBundle();
