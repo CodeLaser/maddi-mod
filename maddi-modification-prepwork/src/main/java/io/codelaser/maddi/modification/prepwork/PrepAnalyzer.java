@@ -159,6 +159,13 @@ public class PrepAnalyzer {
 
     // the primary types doType skipped because they arrived prepped, in this run; see doPrimaryTypesReturnComputeCallGraph
     private final Set<TypeInfo> skipped = ConcurrentHashMap.newKeySet();
+    // Options.testImplementationsCount false: test implementations of main methods, held back until every type is
+    // prepped (MethodAnalyzer.registerImplementation / releaseHeldTestImplementations)
+    private final Map<MethodInfo, Set<MethodInfo>> heldTestImplementations = new ConcurrentHashMap<>();
+
+    Map<MethodInfo, Set<MethodInfo>> heldTestImplementations() {
+        return options.testImplementationsCount() ? null : heldTestImplementations;
+    }
     // of the last doPrimaryTypesReturnComputeCallGraph; see typesPrepped()
     private int typesPrepped;
     private int typesCarried;
@@ -200,7 +207,8 @@ public class PrepAnalyzer {
      *                                 methods it overrides, so a test class that modifies makes their union modifying.
      *                                 False: a main method's union is over main implementations only (guava's
      *                                 FunctionsTest.CountingSupplier made Supplier.get() modifying, and through it
-     *                                 Function.apply's input). Like the closed-world option, a choice of what the
+     *                                 Function.apply's input). A main method with test implementations only keeps those
+     *                                 (Bart 2026-12-14): it is not treated as having none. Like the closed-world option, a choice of what the
      *                                 analysed world is.
      */
     public record Options(boolean doNotRecurseIntoAnonymous, boolean trackObjectCreations, boolean parallel,
@@ -328,6 +336,7 @@ public class PrepAnalyzer {
         typesPrepped = total - typesCarried;
         typesReprepped = 0;
         reprepWhereGetSetChanged(primaryTypes);
+        MethodAnalyzer.releaseHeldTestImplementations(heldTestImplementations);
         LOGGER.info("Prep: {} primary type(s) prepped, {} arrived prepped, {} of those prepped again", typesPrepped,
                 typesCarried, typesReprepped);
 
@@ -525,7 +534,7 @@ public class PrepAnalyzer {
             if (typeInfo.isPrimaryType()) skipped.add(typeInfo);
             // kept, or rewired with its prep data carried: only the side effect on other types is repeated, for
             // every method doMethod would have registered, the anonymous, lambda and local types' included
-            forEachMethod(typeInfo, m -> MethodAnalyzer.registerImplementation(m, options.testImplementationsCount()));
+            forEachMethod(typeInfo, m -> MethodAnalyzer.registerImplementation(m, heldTestImplementations()));
             return;
         }
         boolean collecting = methodAnalyzer.startGetSetAssumptions();
