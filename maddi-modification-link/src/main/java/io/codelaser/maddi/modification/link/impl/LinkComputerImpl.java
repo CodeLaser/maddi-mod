@@ -2830,7 +2830,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 VariableData runEnd = VariableDataImpl.of(statements.get(end));
                 if (runEnd != null && vds.stream().noneMatch(v -> v == runEnd)) runEnds.add(runEnd);
             }
-            vds.addAll(0, runEnds);
+            // after the block's last statement, which was the only one read: a summary keeps the order of its links
+            // from before, and a caller's result still depends on that order (TestReassignedLocalFaces
+            // .ofThenConstruct gains '0:elements[0] ∩ 1:other' when construct's return links come element first)
+            vds.addAll(runEnds);
         }
 
         private static boolean hasDefault(SwitchStatementOldStyle ss) {
