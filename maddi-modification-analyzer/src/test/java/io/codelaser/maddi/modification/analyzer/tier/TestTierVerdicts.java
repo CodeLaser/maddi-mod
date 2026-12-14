@@ -54,6 +54,11 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * independent, up the immutability order, or undecided to decided. Every verdict that went the other way, or that
  * production leaves undecided where the first pass decided, is listed in {@code verdicts-<tier>-direction.txt}, under
  * the same ratchet: each line there is a monotonicity question to answer, and the list may only shrink.
+ * <p>
+ * Production's configuration includes the nullability pass, as the IDE daemon runs it: the production files carry
+ * nullabilityMethod/Parameter/Field (N not null, Q nullable, U unknown; type arguments in parentheses). The pass
+ * changes no modification or independence verdict on these inputs (measured when it was added). The one-pass files
+ * have no such column.
  */
 public class TestTierVerdicts extends CommonTest {
 
@@ -61,10 +66,10 @@ public class TestTierVerdicts extends CommonTest {
 
     private static final List<Property> TYPE = List.of(PropertyImpl.IMMUTABLE_TYPE, PropertyImpl.INDEPENDENT_TYPE);
     private static final List<Property> METHOD = List.of(PropertyImpl.NON_MODIFYING_METHOD,
-            PropertyImpl.INDEPENDENT_METHOD);
+            PropertyImpl.INDEPENDENT_METHOD, PropertyImpl.NULLABILITY_METHOD);
     private static final List<Property> PARAMETER = List.of(PropertyImpl.UNMODIFIED_PARAMETER,
-            PropertyImpl.INDEPENDENT_PARAMETER);
-    private static final List<Property> FIELD = List.of(PropertyImpl.UNMODIFIED_FIELD, PropertyImpl.INDEPENDENT_FIELD);
+            PropertyImpl.INDEPENDENT_PARAMETER, PropertyImpl.NULLABILITY_PARAMETER);
+    private static final List<Property> FIELD = List.of(PropertyImpl.UNMODIFIED_FIELD, PropertyImpl.INDEPENDENT_FIELD, PropertyImpl.NULLABILITY_FIELD);
 
     @Test
     public void basic() throws IOException {
@@ -230,16 +235,20 @@ public class TestTierVerdicts extends CommonTest {
             return "CRASH " + e.getClass().getSimpleName() + "\n";
         }
         String prefix = input.fqn().substring(0, input.fqn().lastIndexOf('.') + 1);
+        // the nullability columns only where the configuration computes them (production's, as the IDE daemon runs it)
+        boolean nullability = configuration.nullability();
+        Function<List<Property>, List<Property>> shown = ps -> nullability ? ps
+                : ps.stream().filter(p -> !p.key().startsWith("nullability")).toList();
         t.compilationUnit().types().stream().flatMap(TypeInfo::recursiveSubTypeStream)
                 .sorted(Comparator.comparing(TypeInfo::fullyQualifiedName)).forEach(ti -> {
-            line(sb, prefix, ti.fullyQualifiedName(), ti, TYPE);
-            for (FieldInfo fi : ti.fields()) line(sb, prefix, fi.fullyQualifiedName(), fi, FIELD);
+            line(sb, prefix, ti.fullyQualifiedName(), ti, shown.apply(TYPE));
+            for (FieldInfo fi : ti.fields()) line(sb, prefix, fi.fullyQualifiedName(), fi, shown.apply(FIELD));
             ti.constructorAndMethodStream().sorted(Comparator.comparing(MethodInfo::fullyQualifiedName))
                     .forEach(mi -> {
-                        if (!mi.isConstructor()) line(sb, prefix, mi.fullyQualifiedName(), mi, METHOD);
+                        if (!mi.isConstructor()) line(sb, prefix, mi.fullyQualifiedName(), mi, shown.apply(METHOD));
                         for (ParameterInfo pi : mi.parameters()) {
                             line(sb, prefix, mi.fullyQualifiedName() + ":" + pi.index() + ":" + pi.name(), pi,
-                                    PARAMETER);
+                                    shown.apply(PARAMETER));
                         }
                     });
         });

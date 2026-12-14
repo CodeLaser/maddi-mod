@@ -92,8 +92,8 @@ public final class TierInputs {
 
     /**
      * The analyzer configuration production runs with (the CLI and the IDE daemon, maddi-dist WarmAnalysisService):
-     * 30 passes, modification via reachability, a capped run finishing on the weak side. The tiers pin what a user
-     * sees. The bare default builder is one provisional pass without reachability: no production run computes its
+     * 30 passes, modification via reachability, a capped run finishing on the weak side, and the nullability pass
+     * (the daemon runs it always, the CLI for a translation). The tiers pin what a user sees. The bare default builder is one provisional pass without reachability: no production run computes its
      * verdicts.
      */
     static IteratingAnalyzer.Configuration productionConfiguration() {
@@ -101,6 +101,7 @@ public final class TierInputs {
                 .setMaxIterations(30)
                 .setModificationViaReachability(!"0".equals(System.getenv("MODREACH")))
                 .setFinishPessimistically(true)
+                .setNullability(true)
                 .build();
     }
 
