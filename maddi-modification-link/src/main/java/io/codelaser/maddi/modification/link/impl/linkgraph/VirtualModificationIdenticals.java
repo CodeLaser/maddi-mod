@@ -49,7 +49,14 @@ public class VirtualModificationIdenticals {
 
     // the join of two alternatives: every group of the other joined in here (overlapping groups merge)
     public void unionWith(VirtualModificationIdenticals other) {
-        other.groups.values().forEach(g -> {
+        other.pairIds.forEach(id -> {
+            Group g = other.groups.get(id);
+            if (g == null || g.members().size() != 2) return;
+            Iterator<Variable> it = g.members().iterator();
+            addPair(it.next(), g.linkNature(), it.next());
+        });
+        other.groups.forEach((id, g) -> {
+            if (other.pairIds.contains(id)) return;
             Iterator<Variable> it = g.members().iterator();
             if (!it.hasNext()) return;
             Variable first = it.next();
@@ -63,6 +70,7 @@ public class VirtualModificationIdenticals {
         groups.forEach((id, g) -> copy.groups.put(id, new Group(g.linkNature(), new LinkedHashSet<>(g.members()))));
         memberToGroup.forEach((v, ids) -> copy.memberToGroup.put(v, new LinkedHashSet<>(ids)));
         membersByPrefix.forEach((v, ms) -> copy.membersByPrefix.put(v, new LinkedHashSet<>(ms)));
+        copy.pairIds.addAll(pairIds);
         return copy;
     }
     private final Map<Integer, Group> groups = new HashMap<>();
@@ -160,8 +168,35 @@ public class VirtualModificationIdenticals {
         return a.pass().equals(b.pass());
     }
 
+    /*
+     CodeLaser/maddi-mod#246: a pair of one of several values. 'r ← X.EMPTY' and 'r.array ← 0:e' (the callee returns
+     EMPTY, or a new object holding e) give 'r.array.§m ≡ X.EMPTY.array.§m' by the mirror and 'r.array.§m ≡ 0:e.§m'
+     by the summary. Both hold; in one group they made 'e.§m ≡ X.EMPTY.array.§m', which no execution does. Such a
+     pair is a group of its own, of two, which no other group merges with: what asks for r.array's groups sees both
+     pairs, what asks for e's sees only its own. Graph.mergeEdgeBi decides (PARTIALALT).
+     */
+    private final Set<Integer> pairIds = new java.util.HashSet<>();
+
+    public boolean addPair(Variable v1, LinkNature linkNature, Variable v2) {
+        for (Integer g : memberToGroup.getOrDefault(v1, Set.of())) {
+            if (!pairIds.contains(g)) continue;
+            Group group = groups.get(g);
+            if (group != null && group.members().contains(v2) && sameNature(group.linkNature, linkNature)) return false;
+        }
+        int newGroupId = groupIdProvider.incrementAndGet();
+        Set<Variable> set = new LinkedHashSet<>();
+        set.add(v1);
+        set.add(v2);
+        groups.put(newGroupId, new Group(linkNature, set));
+        pairIds.add(newGroupId);
+        join(v1, newGroupId);
+        join(v2, newGroupId);
+        return true;
+    }
+
     private Integer groupWithNature(Variable v, LinkNature linkNature) {
         for (Integer g : memberToGroup.getOrDefault(v, Set.of())) {
+            if (pairIds.contains(g)) continue;
             Group group = groups.get(g);
             if (group != null && sameNature(group.linkNature, linkNature)) return g;
         }

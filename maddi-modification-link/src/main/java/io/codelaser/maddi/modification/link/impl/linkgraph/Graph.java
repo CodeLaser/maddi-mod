@@ -16,6 +16,7 @@ import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.This;
+import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
@@ -1287,6 +1288,9 @@ public class Graph {
     private static final boolean ALT_CENSUS = Gate.isSet("ALTCENSUS");
     private static final boolean ALT_CHAIN = Gate.isSet("ALTCHAIN");
     private static final boolean IMPORT_NO_GROUP = Gate.isSet("IMPORTNOGROUP");
+    // opt-in since 2026-12-14: on guava it turned 22 parameters modified and 21 methods modifying, took 2.4x the time,
+    // and gave back 1 of the 60 #245 lines it was for (A/B ab15, laser3)
+    private static final boolean NO_PARTIAL_ALT = !Gate.isSet("PARTIALALT");
 
     // a whole variable (not a call result), or a path from 'this' or a static field
     private static boolean anchoredSource(Variable v) {
@@ -1301,6 +1305,85 @@ public class Graph {
         return w instanceof FieldReference fr && fr.fieldInfo().isStatic();
     }
     private final Set<Variable> multiValued = new HashSet<>();
+    // #246: per recipient of values with parts, the primaries at the other end of that statement's facts
+    private final Map<Variable, Set<Variable>> batchEnds = new HashMap<>();
+
+    public static boolean partialAlternatives() {
+        return !NO_PARTIAL_ALT;
+    }
+
+    // the recipients of this statement that are in batchEnds: the assignments the expansion derives for their parts
+    // ('asList1.array[0] ← 0:elements[0]' from 'asList1.array ← 0:elements') are plain edges too
+    private final Set<Variable> batchRecipients = new HashSet<>();
+
+    private boolean takesValuesAsAlternatives(Variable from) {
+        if (multiValued.contains(from)) return true;
+        if (batchRecipients.isEmpty()) return false;
+        Variable primary = Util.primary(from);
+        return primary != null && batchRecipients.contains(primary);
+    }
+
+    // and in the statements after: an assignment between a recipient of alternatives (or a part of it) and one of the
+    // ends of its facts stays a plain edge. The expansion of 'return r.array' mirrors 'r.array ← X.EMPTY.array' again,
+    // and as a group it made 'r.array' the same as both EMPTY's array and the argument.
+    private boolean takesValuesAsAlternatives(Variable from, Variable to) {
+        return takesValuesAsAlternatives(from) || !batchEnds.isEmpty() && isAlternativePair(from, to);
+    }
+
+    // a fact between two ends of one statement's facts about a recipient, composed through that recipient: see
+    // markMultiValuedRecipients
+    public boolean composesBetweenBatchEnds(Variable a, Variable c, Variable middle) {
+        if (batchEnds.isEmpty()) return false;
+        Set<Variable> ends = null;
+        for (Variable primary : primaries(middle)) {
+            ends = batchEnds.get(primary);
+            if (ends != null) break;
+        }
+        if (ends == null) return false;
+        return primaries(a).stream().anyMatch(ends::contains) && primaries(c).stream().anyMatch(ends::contains);
+    }
+
+    // the computed overlap ('x ∩ y': both reach a common vertex) does not go through a recipient of alternatives,
+    // nor through a part of one: 'asList1.element ≺ asList1' and 'X.EMPTY → asList1' made the element overlap with
+    // EMPTY; '0:elements[0] → asList1.element ∈ X.EMPTY.array' (the mirror) the argument's element with EMPTY's
+    public boolean isAlternativesRecipient(Variable v) {
+        if (batchEnds.isEmpty()) return false;
+        return primaries(v).stream().anyMatch(batchEnds::containsKey);
+    }
+
+    // #246: two §m faces, one rooted at a recipient of alternatives, the other at an end of that recipient's facts:
+    // a pair of one of several values, kept out of the §m groups (VirtualModificationIdenticals.addPair)
+    private boolean isAlternativePair(Variable a, Variable b) {
+        if (batchEnds.isEmpty()) return false;
+        Collection<Variable> pa = primaries(Util.firstRealVariable(a));
+        Collection<Variable> pb = primaries(Util.firstRealVariable(b));
+        for (Variable r : pa) {
+            Set<Variable> ends = batchEnds.get(r);
+            if (ends != null && !pb.contains(r) && pb.stream().anyMatch(ends::contains)) return true;
+        }
+        for (Variable r : pb) {
+            Set<Variable> ends = batchEnds.get(r);
+            if (ends != null && !pa.contains(r) && pa.stream().anyMatch(ends::contains)) return true;
+        }
+        return false;
+    }
+
+    // the primary of a variable; of a group, or a path on one, the primaries of its members
+    // (a member of a group stands for the group: 'r ← $rv' grouped the local with the call result that took the
+    // alternatives)
+    private Collection<Variable> primaries(Variable v) {
+        Variable p = Util.primary(v);
+        if (p == null) return List.of();
+        Variable rep = p instanceof SharedVariable ? p : sharedVariables.translateForward(p);
+        if (!(rep instanceof SharedVariable sv)) return List.of(p);
+        Set<Variable> set = new HashSet<>();
+        set.add(p);
+        for (Variable m : sv.variables()) {
+            Variable q = Util.primary(m);
+            if (q != null) set.add(q);
+        }
+        return set;
+    }
 
     /*
     Plain edges cost more than a group, and some shapes cost more than the work ceiling allows (guava's
@@ -1339,6 +1422,7 @@ public class Graph {
 
     void markMultiValuedRecipients(List<Link> statementLinks, Set<Variable> assigned) {
         multiValued.clear();
+        batchRecipients.clear();
         if (NO_ALT_SOURCES || ALT_SOURCES_OFF.get()) return;
         // the whole-object sources of each recipient in this statement, as the collapse sees them. A source that is
         // part of the recipient ('node ← node.parent', a loop's updater) is the chain's next value, not an
@@ -1435,6 +1519,87 @@ public class Graph {
             if (values.stream().allMatch(v -> uses.get(v) == 1)) multiValued.add(recipient);
         });
         /*
+         CodeLaser/maddi-mod#246: a recipient that takes parts along with its values. 'return asList2(elements, n)' with
+         the summary 'asList2 ← X.EMPTY, asList2.array ← 0:elements': the callee returns EMPTY, or a new object that
+         holds the argument. Both facts hold, each for one return; composed through the result they made a link
+         between the argument and EMPTY ('0:elements.§$s ≺ X.EMPTY', '0:elements.§m ≡ X.EMPTY.array.§m'), which no
+         execution makes. The caller keeps them side by side, in four places:
+         1. the recipient takes its whole sources as plain edges (no group), and so do its parts, when a part takes
+            a value that is not part of any source.
+         2. the ends of the statement's facts about the recipient are recorded (batchEnds), until the recipient is
+            assigned again. No fact between two ends is composed through the recipient or a part of it
+            (composesBetweenBatchEnds, the engine's composite filter), and the computed overlap does not go through
+            them (isAlternativesRecipient).
+         3. in later statements an assignment between the recipient (or a part) and an end stays a plain edge: the
+            expansion of 'return r.array' mirrors 'r.array ← X.EMPTY.array' again (takesValuesAsAlternatives(from, to)).
+         4. a §m identity between the two is a pair of its own, not merged into the §m groups
+            (VirtualModificationIdenticals.addPair): 'r.array.§m ≡ X.EMPTY.array.§m' and 'r.array.§m ≡ 0:e.§m' both
+            hold, 'e.§m ≡ X.EMPTY.array.§m' does not.
+         What stays: 'r.array ← X.EMPTY.array' (the mirror; a read of r.array may be EMPTY's array) and a store into
+         'r.array[0]' reaches both EMPTY's array and the argument. Not covered: a recipient with a value made in the
+         same statement ('r = c ? EMPTY : new Reg(e)', a constructor or call result among the sources), and a part
+         also linked to the source's own part ('return box' after 'box.t = x' is one object). TestAlternativeResultFields,
+         TestAlternativeResultWriteThrough. Opt-in gate PARTIALALT; PATRACE prints where it applies.
+         */
+        if (!NO_PARTIAL_ALT) {
+            sources.forEach((recipient, set) -> {
+                if (!recipient.equals(Util.primary(recipient))) return;
+                batchEnds.remove(recipient);
+                // A single created object is the object its parts are assigned in ('s = new Sorter(new ArrayList<>())':
+                // 's ← oc:15-20, s.keys ← oc:15-31'); among several sources (a callee's 'return EMPTY' and
+                // 'return new Regular(e)', 'r ← X.EMPTY, r ← oc:13-20, r.array ← 0:e') it is one of the values.
+                if (set.size() == 1 && set.iterator().next() instanceof ObjectCreationVariable) return;
+                // nor with a value made in this statement (a constructor or call result): its parts are the ones
+                // assigned ('newEntry = c ? (ImmutableEntry) entry : new ImmutableEntry(element, count)' gives
+                // 'newEntry.element ← element'; TestNullGraph countedFillGuava)
+                if (set.stream().anyMatch(v -> v instanceof IntermediateVariable)) return;
+                Set<Variable> sourcesOf = set;
+                List<Variable> parts = new ArrayList<>();
+                boolean fromElsewhere = false;
+                Set<Variable> ends = new HashSet<>();
+                for (Link link : statementLinks) {
+                    Variable from = link.from();
+                    Variable to = link.to();
+                    if (to instanceof MarkerVariable || !Util.isPartOf(recipient, Util.primary(from) == null ? from
+                            : Util.primary(from)) || !recipient.equals(Util.primary(from))) continue;
+                    Variable toPrimary = Util.primary(to);
+                    if (toPrimary == null || recipient.equals(toPrimary)) continue;
+                    ends.add(toPrimary);
+                    if (!from.equals(recipient) && link.linkNature().isAssignedFrom()
+                        && !Util.virtual(from) && !Util.virtual(to)) {
+                        parts.add(from);
+                        if (sourcesOf.stream().noneMatch(src -> Util.isPartOf(src, to))) fromElsewhere = true;
+                    }
+                }
+                if (!fromElsewhere) return;
+                // a part linked to the source's own part as well is the source's: 'return box' after 'box.t = x'
+                // gives 'rv ← 0:box, rv.t ← 1:x, rv.t ← 0:box.t', one object (TestLinkMethodCall writeReturn)
+                {
+                    for (Variable part : parts) {
+                        boolean linkedToSourcePart = false;
+                        for (Link link : statementLinks) {
+                            if (link.from().equals(part) && !sourcesOf.contains(link.to())
+                                && sourcesOf.stream().anyMatch(src -> Util.isPartOf(src, link.to()))) {
+                                linkedToSourcePart = true;
+                                break;
+                            }
+                        }
+                        if (linkedToSourcePart) return;
+                    }
+                }
+                if (Gate.isSet("PATRACE")) {
+                    var inMethod = io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
+                    System.out.println("PATRACE " + (inMethod == null ? "?" : inMethod.fullyQualifiedName()) + " "
+                                       + recipient + " <- " + set + " parts " + parts + " ends " + ends
+                                       + " mv " + multiValued.contains(recipient));
+                }
+                multiValued.add(recipient);
+                multiValued.addAll(parts);
+                batchEnds.put(recipient, ends);
+                batchRecipients.add(recipient);
+            });
+        }
+        /*
          Experiment IMPORTNOGROUP (#158): a callee summary's '←' says what MAY be assigned, the union over the callee's
          branches; an alias group says what MUST be the same object. A recipient the statement does not assign itself
          (a call result '$rv', a path from it, or a field the statement's code does not write -- 'a.delegate' after
@@ -1520,14 +1685,31 @@ public class Graph {
      Public for TestAlternativeSources.
      */
     public static boolean aliasingIsMoot(Variable recipient, Set<Variable> sources) {
-        if (!NO_ALT_PRIMITIVE && recipient.parameterizedType() != null
-            && recipient.parameterizedType().isPrimitiveStringClass()) {
-            return true;
-        }
+        if (!NO_ALT_PRIMITIVE && !PRIMITIVE_LEAF && isValueWithoutIdentity(recipient)) return true;
         return !NO_ALT_FRESH && sources.stream().allMatch(v -> v instanceof ObjectCreationVariable);
     }
 
     private static final boolean NO_ALT_PRIMITIVE = Gate.isSet("NOALTPRIMITIVE");
+
+    /*
+     Experiment PRIMITIVELEAF: a value without identity (a primitive, a String, a Class) is never the middle of a
+     composition, and in exchange the first exception of aliasingIsMoot goes: 'int k = c ? index : from' is two plain
+     edges, as for any other type. The group the exception kept depends on which of the two assignments is entered
+     first (TestPrimitiveAlternativesEdgeOrder, from fernflower's MethodDescriptor.parseDescriptor), and it claims
+     'k ≡ from'. Plain edges alone are order independent but compose: every constant and every local that reached
+     'index' or 'from' reaches 'k' (4 pairs become 18). With the value as a leaf the closure stays the edges that
+     were written: 'k ← index' holds, 'k ← $_ce1' through 'index' is not derived.
+     PRIMITIVELEAF=primitive restricts the rule to true primitives.
+     */
+    public static final boolean PRIMITIVE_LEAF = Gate.isSet("PRIMITIVELEAF");
+    private static final boolean PRIMITIVE_LEAF_STRICT = "primitive".equals(Gate.get("PRIMITIVELEAF"));
+
+    public static boolean isValueWithoutIdentity(Variable v) {
+        ParameterizedType pt = v.parameterizedType();
+        if (pt == null) return false;
+        if (PRIMITIVE_LEAF_STRICT) return pt.isPrimitiveExcludingVoid();
+        return pt.isPrimitiveStringClass();
+    }
     private static final boolean NO_ALT_FRESH = Gate.isSet("NOALTFRESH");
 
     /*
@@ -1661,7 +1843,9 @@ public class Graph {
             return false;
         }
         if (linkNature.isIdenticalTo() && Util.isVirtualModification(from)) {
-            boolean change = virtualModificationIdenticals.add(from, linkNature, to);
+            boolean change = isAlternativePair(from, to)
+                    ? virtualModificationIdenticals.addPair(from, linkNature, to)
+                    : virtualModificationIdenticals.add(from, linkNature, to);
             // a VMI change never touches the engine, so record it here; the merged group's members all
             // gain each other's §m knowledge
             touchVariable(from);
@@ -1738,7 +1922,7 @@ public class Graph {
                 if (tFromR.equals(tToR)) return engine.addVertex(tFromR);
                 return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
             }
-            if (multiValued.contains(from)) {
+            if (takesValuesAsAlternatives(from, to)) {
                 svTrace("multi-valued: plain edge", from, to);
                 // one of several values assigned in this statement: a plain edge onto the source's rep, no group
                 // (see markMultiValuedRecipients)
@@ -2144,7 +2328,7 @@ public class Graph {
     // the test of mergeEdgeBi for an assignment that may collapse into a group, without the state of the groups
     boolean formsGroup(Variable from, LinkNature linkNature, Variable to) {
         return !NOSV && linkNature.isAssignedFrom() && !(to instanceof MarkerVariable)
-               && !Util.virtual(from) && !Util.virtual(to) && !multiValued.contains(from)
+               && !Util.virtual(from) && !Util.virtual(to) && !takesValuesAsAlternatives(from, to)
                && !(CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to)));
     }
 

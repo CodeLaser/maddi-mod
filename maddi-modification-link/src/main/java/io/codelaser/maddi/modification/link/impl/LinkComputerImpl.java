@@ -1135,6 +1135,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             Predicate<LinkNature> valid = options.objectGraphLinks() ? LinkNature::valid
                     : ln -> ln.valid() && ln != LinkNatureImpl.OBJECT_GRAPH_OVERLAPS
                             && ln != LinkNatureImpl.IS_IN_OBJECT_GRAPH && ln != LinkNatureImpl.OBJECT_GRAPH_CONTAINS;
+            // the composite filter asks the graph, which is made from the engine
+            Graph[] graphHolder = new Graph[1];
             IncrementalFixpointEngine<Variable, LinkNature> engine = new IncrementalFixpointEngine<>(LinkNature::combine,
                     LinkNatureImpl.COMBO_LABELS ? LinkNatureImpl::join : LinkNature::best, valid, LinkNature::score,
                     LinkNature::reverse,
@@ -1171,6 +1173,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     // two values that are returned are not each other's ('a → rv' + 'rv ← b')
                     (fact, middle) -> !(middle instanceof MarkerVariable mv && mv.isConstant())
                             && !(Graph.RV_PLAIN && middle instanceof ReturnVariable)
+                            // #246: nor a recipient between two ends of the facts it took in one statement
+                            && (graphHolder[0] == null || !graphHolder[0].composesBetweenBatchEnds(fact.source(),
+                            fact.target(), middle))
+                            // PRIMITIVELEAF: nor a value without identity, see Graph.PRIMITIVE_LEAF
+                            && !(Graph.PRIMITIVE_LEAF && Graph.isValueWithoutIdentity(middle))
                             && (!nullTerminal || nullOnlyAssigned(fact))
                             && sharesAtElementDepth(fact, middle)
                             && (Util.notOwnFieldPath(fact.source(), fact.target())
@@ -1186,11 +1193,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // under nullConstantReturns a null constant is an endpoint only of an assignment
                 engine.setImplicitLabel(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS,
                         v -> !(v instanceof MarkerVariable mv && mv.isConstant())
-                             && !(Graph.RV_PLAIN && v instanceof ReturnVariable),
+                             && !(Graph.RV_PLAIN && v instanceof ReturnVariable)
+                             && (graphHolder[0] == null || !graphHolder[0].isAlternativesRecipient(v)),
                         (a, b) -> !nullTerminal || !isNullConstant(a) && !isNullConstant(b));
             }
             if ((REACH_CHECK || Gate.isSet("REACHIMPLICIT")) && options.objectGraphLinks()) engine.setReachCheck(LinkNatureImpl.OBJECT_GRAPH_CONTAINS);
             Graph graph = new Graph(javaInspector.runtime(), engine);
+            graphHolder[0] = graph;
             this.followGraph = new FollowGraph(graph);
             MakeGraph makeGraph = new MakeGraph(javaInspector, javaInspector.runtime(), graph);
             this.linkGraph = new LinkGraph(javaInspector.runtime(), options.checkDuplicateNames(), graph, makeGraph);

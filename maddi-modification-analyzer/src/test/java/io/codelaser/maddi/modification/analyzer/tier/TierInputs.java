@@ -1,0 +1,95 @@
+/*
+ * maddi: a modification analyzer for duplication detection and immutability.
+ * Copyright 2020-2026, CodeLaser BV, https://github.com/CodeLaser/maddi
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.codelaser.maddi.modification.analyzer.tier;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+/**
+ * The Java inputs of the link and analyzer test suites, read from the test sources: every text block that declares a
+ * package and a type. Each input is moved to a package of its own, 'tier.&lt;class&gt;_&lt;n&gt;.&lt;package&gt;', so that one
+ * inspector can hold several, and the names stay the same from run to run.
+ */
+public final class TierInputs {
+    public record Input(String module, String testClass, int index, String text, String fqn) {
+        public String key() {
+            return module + "\t" + testClass + "\t" + index;
+        }
+    }
+
+    private static final Pattern TEXT_BLOCK = Pattern.compile("\"\"\"[ \\t]*\\n(.*?)\"\"\"", Pattern.DOTALL);
+    private static final Pattern PACKAGE = Pattern.compile("^\\s*package\\s+([\\w.]+)\\s*;", Pattern.MULTILINE);
+    private static final Pattern TYPE = Pattern.compile(
+            "^(?:public\\s+|final\\s+|abstract\\s+|sealed\\s+|static\\s+)*(class|interface|record|enum)\\s+(\\w+)",
+            Pattern.MULTILINE);
+
+    private TierInputs() {
+    }
+
+    /** The root of maddi-mod, from the analyzer module's working directory. */
+    public static Path repositoryRoot() {
+        return Path.of(System.getProperty("user.dir")).getParent();
+    }
+
+    public static List<Input> all() throws IOException {
+        Path root = repositoryRoot();
+        List<Input> inputs = new ArrayList<>();
+        for (String m : List.of("maddi-modification-link", "maddi-modification-analyzer")) {
+            List<Path> files;
+            try (Stream<Path> s = Files.walk(root.resolve(m).resolve("src/test/java"))) {
+                files = s.filter(p -> p.getFileName().toString().startsWith("Test")
+                                      && p.toString().endsWith(".java")).sorted().toList();
+            }
+            String module = m.substring("maddi-modification-".length());
+            for (Path f : files) {
+                String cls = f.getFileName().toString().replace(".java", "");
+                inputs.addAll(inputsOf(module, cls, Files.readString(f)));
+            }
+        }
+        return inputs;
+    }
+
+    static List<Input> inputsOf(String module, String cls, String source) {
+        List<Input> list = new ArrayList<>();
+        Matcher m = TEXT_BLOCK.matcher(source);
+        int k = 0;
+        while (m.find()) {
+            String text;
+            try {
+                text = m.group(1).stripIndent().translateEscapes();
+            } catch (RuntimeException e) {
+                continue;
+            }
+            Matcher pm = PACKAGE.matcher(text);
+            Matcher tm = TYPE.matcher(text);
+            if (!pm.find() || !tm.find() || !text.contains(";")) continue;
+            k++;
+            String pkg = pm.group(1);
+            String fresh = "tier." + cls.toLowerCase() + "_" + k + "." + pkg;
+            String renamed = text.replace("package " + pkg + ";", "package " + fresh + ";")
+                    .replace(pkg + ".", fresh + ".");
+            list.add(new Input(module, cls, k, renamed, fresh + "." + tm.group(2)));
+        }
+        return list;
+    }
+}
