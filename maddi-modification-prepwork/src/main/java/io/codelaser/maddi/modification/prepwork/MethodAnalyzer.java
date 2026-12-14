@@ -414,7 +414,7 @@ public class MethodAnalyzer {
             LOGGER.error("Caught exception in method {}", methodInfo);
             throw t;
         }
-        registerImplementation(methodInfo);
+        registerImplementation(methodInfo, prepAnalyzer.heldTestImplementations());
     }
 
     /**
@@ -423,16 +423,48 @@ public class MethodAnalyzer {
      * which re-points an upstream method's set at the rewired copy ({@code SetOfMethodInfo.add} replaces an equal
      * entry) and changes nothing for a kept type.
      */
-    static void registerImplementation(MethodInfo methodInfo) {
+    static void registerImplementation(MethodInfo methodInfo,
+                                       Map<MethodInfo, Set<MethodInfo>> heldTestImplementations) {
         if (!methodInfo.isAbstract()) {
+            // PrepAnalyzer.Options.testImplementationsCount false (heldTestImplementations not null): a test
+            // implementation of a main method is held back; PrepAnalyzer releases it into the main method's set
+            // only when no main implementation entered it (Bart 2026-12-14)
+            boolean testImplementation = heldTestImplementations != null && inTestSources(methodInfo);
             // a concrete method of the sources collects its overrides too, the bodies a call through it may
             // dispatch to (CodeLaser/maddi-mod#84); only an abstract method or a placeholder takes their union
             // (Util.unionOverImplementations), so a reader that folds checks that first
             methodInfo.overrides().stream()
                     .filter(override -> override.isAbstract() || Util.isThrowOnlyPlaceholder(override)
                                         || !override.typeInfo().compilationUnit().externalLibrary())
-                    .forEach(override -> addImplementation(override, methodInfo));
+                    .forEach(override -> {
+                        if (testImplementation && !inTestSources(override)) {
+                            heldTestImplementations.computeIfAbsent(override,
+                                    k -> java.util.concurrent.ConcurrentHashMap.newKeySet()).add(methodInfo);
+                        } else {
+                            addImplementation(override, methodInfo);
+                        }
+                    });
         }
+    }
+
+    /**
+     * The other half of {@link #registerImplementation}: once every type is prepped, a main method whose set
+     * stayed empty takes the test implementations that were held back, so that it is not left without any.
+     */
+    static void releaseHeldTestImplementations(Map<MethodInfo, Set<MethodInfo>> heldTestImplementations) {
+        heldTestImplementations.forEach((override, implementations) -> {
+            boolean external = override.typeInfo().compilationUnit().externalLibrary();
+            Value.SetOfMethodInfo set = override.analysis().getOrDefault(
+                    external ? PropertyImpl.EXTERNAL_IMPLEMENTATIONS : PropertyImpl.IMPLEMENTATIONS,
+                    ValueImpl.SetOfMethodInfoImpl.EMPTY);
+            if (set.isEmpty()) implementations.forEach(implementation -> addImplementation(override, implementation));
+        });
+        heldTestImplementations.clear();
+    }
+
+    private static boolean inTestSources(MethodInfo methodInfo) {
+        var sourceSet = methodInfo.typeInfo().compilationUnit().sourceSet();
+        return sourceSet != null && sourceSet.test();
     }
 
     private static void addImplementation(MethodInfo override, MethodInfo implementation) {

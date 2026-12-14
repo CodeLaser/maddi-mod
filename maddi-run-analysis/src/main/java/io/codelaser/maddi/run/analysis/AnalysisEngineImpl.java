@@ -110,10 +110,16 @@ public class AnalysisEngineImpl implements AnalysisEngine {
 
     @Override
     public PrepOutcome prep(PrepRequest request) {
-        PrepAnalyzer prepAnalyzer = request.faultTolerant() == null
+        // a main method's union over main implementations only (PrepAnalyzer.Options.testImplementationsCount; the
+        // default counts test code as main code): --no-test-implementations / test-implementations=false, which the
+        // runners put on the request; TESTIMPLEMENTATIONS=0 as the environment fallback
+        boolean testImplementationsCount = !Boolean.FALSE.equals(request.testImplementationsCount())
+                                           && !"0".equals(System.getenv("TESTIMPLEMENTATIONS"));
+        PrepAnalyzer prepAnalyzer = request.faultTolerant() == null && testImplementationsCount
                 ? new PrepAnalyzer(request.runtime())
-                : new PrepAnalyzer(request.runtime(),
-                new PrepAnalyzer.Options.Builder().setFaultTolerant(request.faultTolerant()).build());
+                : new PrepAnalyzer(request.runtime(), new PrepAnalyzer.Options.Builder()
+                        .setFaultTolerant(Boolean.TRUE.equals(request.faultTolerant()))
+                        .setTestImplementationsCount(testImplementationsCount).build());
         ComputeCallGraph ccg = prepAnalyzer.doPrimaryTypesReturnComputeCallGraph(request.primaryTypes(),
                 request.moduleInfos(), request.externalsToAccept(), request.parallel(), List.of(), null,
                 request.callGraphContributions());
