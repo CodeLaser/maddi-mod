@@ -583,6 +583,7 @@ analyzer	TestLazyCacheField	9f9e1fc8	3	instanceof,interface,nested-static-type,o
 analyzer	TestLazyCacheField	072f4ef9	2	for-each,generic-type,inner-class,nested-static-type,library-calls	
 analyzer	TestLazyStageElementModification	db387dc0	2	interface,lambda,library-functional,nested-static-type,library-calls	
 analyzer	TestLibraryObjectParameterModified	002f39c6	unparsed	UnsupportedOperationException	
+analyzer	TestLibrarySuperIndependence	58525698	basic	generic-type,nested-static-type,library-calls	
 analyzer	TestLoggerModification	1b7546c2	1	varargs-call,library-calls	java.util.logging.Logger.log,java.util.logging.Logger.setLevel
 analyzer	TestLoopTransformDivergence	3c1936b0	5	array,array-access,array-field,for-each,loop	
 analyzer	TestLoopTransformDivergence	19f31601	5	array,array-access,array-field,for-each,loop,library-calls	

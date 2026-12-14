@@ -1,2 +1,0 @@
-== analyzer TestOverrideWeakensContract 9b7055df
-X.MyString independentType @Dependent -> - (lost)

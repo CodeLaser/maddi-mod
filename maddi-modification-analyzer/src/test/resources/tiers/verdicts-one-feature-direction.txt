@@ -1,2 +1,0 @@
-== switch analyzer TestKotlinAnalyzerLabelledRun 09ad970f
-Stk independentType @Dependent -> - (lost)

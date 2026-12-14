@@ -1262,6 +1262,19 @@ X.a unmodifiedField=false independentField=@Dependent
 X.h unmodifiedField=false independentField=@Dependent
 X.<init>(int):0:a unmodifiedParameter=false independentParameter=@Dependent
 X.cached() nonModifyingMethod=false independentMethod=@Dependent
+== analyzer TestLibrarySuperIndependence 58525698
+X immutableType=@Mutable independentType=@Dependent
+X.Fixed immutableType=@Mutable independentType=@Dependent
+X.Fixed.get(int) nonModifyingMethod=false independentMethod=@Dependent
+X.Fixed.get(int):0:i unmodifiedParameter=false independentParameter=@Dependent
+X.Fixed.size() nonModifyingMethod=false independentMethod=@Dependent
+X.Plain immutableType=@Mutable independentType=@Dependent
+X.Plain.n unmodifiedField=false independentField=@Dependent
+X.Plain.next() nonModifyingMethod=false independentMethod=@Dependent
+X.Stk immutableType=@Mutable independentType=@Dependent
+X.Stk.pointer unmodifiedField=false independentField=@Dependent
+X.Stk.push(Object) nonModifyingMethod=false independentMethod=@Dependent
+X.Stk.push(Object):0:item unmodifiedParameter=false independentParameter=@Dependent
 == analyzer TestLinkFacts b4aa69c8
 X immutableType=@Mutable independentType=@Dependent
 X.list unmodifiedField=false independentField=@Dependent

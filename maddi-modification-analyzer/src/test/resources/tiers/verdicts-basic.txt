@@ -1262,6 +1262,19 @@ X.a unmodifiedField=true independentField=@Independent nullabilityField=N
 X.h unmodifiedField=true independentField=@Independent nullabilityField=N
 X.<init>(int):0:a unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.cached() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
+== analyzer TestLibrarySuperIndependence 58525698
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.Fixed immutableType=@FinalFields independentType=@Dependent
+X.Fixed.get(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
+X.Fixed.get(int):0:i unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.Fixed.size() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
+X.Plain immutableType=@Mutable independentType=@Independent
+X.Plain.n unmodifiedField=true independentField=@Independent nullabilityField=N
+X.Plain.next() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+X.Stk immutableType=@Mutable independentType=@Dependent
+X.Stk.pointer unmodifiedField=true independentField=@Independent nullabilityField=N
+X.Stk.push(Object) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
+X.Stk.push(Object):0:item unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=U
 == analyzer TestLinkFacts b4aa69c8
 X immutableType=@FinalFields independentType=@Dependent
 X.list unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
@@ -1888,7 +1901,7 @@ Maybe.viaFind(int) nonModifyingMethod=true independentMethod=@Independent nullab
 Maybe.viaFind(int):0:k unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 == analyzer TestOverrideWeakensContract 9b7055df
 X immutableType=@Immutable(hc=true) independentType=@Independent
-X.MyString immutableType=@Mutable independentType=-
+X.MyString immutableType=@Mutable independentType=@Dependent
 X.MyString.string unmodifiedField=true independentField=@Independent nullabilityField=N
 X.MyString.add(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.MyString.add(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N

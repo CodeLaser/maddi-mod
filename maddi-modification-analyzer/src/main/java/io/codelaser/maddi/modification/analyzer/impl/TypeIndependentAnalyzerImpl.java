@@ -307,6 +307,8 @@ public class TypeIndependentAnalyzerImpl extends CommonAnalyzerImpl implements T
         }
     }
 
+    private static final boolean NO_LIB_SUPER_DEPENDENT = System.getenv("NOLIBSUPERDEPENDENT") != null;
+
     private Independent independentSuper(TypeInfo member, TypeInfo superTypeInfo,
                                          TypeImmutableAnalyzer.AfterMark afterMark) {
         if (!afterMark.isNone()) {
@@ -334,7 +336,15 @@ public class TypeIndependentAnalyzerImpl extends CommonAnalyzerImpl implements T
             }
         }
         Independent ofType = superTypeInfo.analysis().getOrNull(INDEPENDENT_TYPE, ValueImpl.IndependentImpl.class);
-        if (ofType != null || !superTypeInfo.isAbstract()) return ofType;
+        if (ofType != null) return ofType;
+        /*
+         A library supertype without a verdict will not get one in this run: neither the hints nor this analysis give
+         it. Waiting for it left the subtype undecided in every configuration (a class extending ArrayList or
+         AbstractList; the tier ratchet's direction check). Read it as @Dependent, as nothing is known about what it
+         shares (Bart, 2026-12-14). Gate NOLIBSUPERDEPENDENT.
+         */
+        boolean library = superTypeInfo.compilationUnit().externalLibrary();
+        if (!superTypeInfo.isAbstract()) return library && !NO_LIB_SUPER_DEPENDENT ? DEPENDENT : null;
         // a source supertype gets a verdict of its own in this run: wait for it. The shortcut below sees only the
         // concrete methods, not the fields, abstract methods or supertypes, so it can say @Independent where the
         // type's own verdict says @Dependent; and type independence is never revisited once @Independent. Which
@@ -346,7 +356,7 @@ public class TypeIndependentAnalyzerImpl extends CommonAnalyzerImpl implements T
             if (!methodInfo.isAbstract()) {
                 Independent ofMethod = methodInfo.analysis().getOrNull(INDEPENDENT_METHOD,
                         ValueImpl.IndependentImpl.class);
-                if (ofMethod == null) return null;
+                if (ofMethod == null) return library && !NO_LIB_SUPER_DEPENDENT ? DEPENDENT : null;
                 if (ofMethod.isDependent()) return DEPENDENT;
                 ofMethods = ofMethods.min(ofMethod);
             }

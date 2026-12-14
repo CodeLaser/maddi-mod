@@ -2401,7 +2401,7 @@ Pel immutableType=@FinalFields independentType=@Dependent
 Pel.stack unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
 Pel.<init>(Stk):0:stack unmodifiedParameter=false independentParameter=@Dependent nullabilityParameter=N(N)
 Pel.getStack() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(N)
-Stk immutableType=@Mutable independentType=-
+Stk immutableType=@Mutable independentType=@Dependent
 Stk.pointer unmodifiedField=true independentField=@Independent nullabilityField=N
 Stk.push(Object) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 Stk.push(Object):0:item unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=U
