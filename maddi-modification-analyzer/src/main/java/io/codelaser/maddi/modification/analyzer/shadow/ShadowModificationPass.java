@@ -1272,7 +1272,8 @@ public class ShadowModificationPass {
                         }
                     } else if (cpi.index() < argumentExpressions.size()) {
                         Expression arg = argumentExpressions.get(cpi.index());
-                        if (arg instanceof VariableExpression ve && Util.isHiddenContentField(ve.variable())) continue;
+                        if (arg instanceof VariableExpression ve && Util.isHiddenContentField(ve.variable())
+                            && !MethodModification.modifiedThroughDowncast(cpi)) continue;
                         for (Object node : projectReceiverChain(mi, vd, arg, null)) {
                             addEdge(cpi, node);
                         }
@@ -1286,8 +1287,9 @@ public class ShadowModificationPass {
             Links links = list.list().get(pi.index());
             Set<Object> targets = new LinkedHashSet<>();
             // engine mirror (MethodModification.handleModifiedParameter): a hidden-content field handed to a
-            // @Modified parameter is not modified by it, nor is its holder
-            if (Util.isHiddenContentField(links.primary())) continue;
+            // @Modified parameter is not modified by it, nor is its holder; unless the callee modifies it through a
+            // downcast (MethodModification.modifiedThroughDowncast, gate NODOWNCASTHIDDEN)
+            if (Util.isHiddenContentField(links.primary()) && !MethodModification.modifiedThroughDowncast(pi)) continue;
             // the callee modifies an Object parameter only through its downcasts (@Modified(downcastTo)): an argument
             // that cannot be one of those types is not modified by it
             if (downcastExcludes(pi, argumentExpressions)) continue;

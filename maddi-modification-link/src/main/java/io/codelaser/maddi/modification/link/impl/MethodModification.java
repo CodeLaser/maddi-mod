@@ -308,7 +308,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                     Set<ParameterInfo> elementOf = functionalReceiver == null || throughPassedFunction == null
                             ? Set.of() : PassedFunction.elementOf(rp.links(), variableData, stage, currentMethod);
                     if (elementOf.isEmpty()) {
-                        if (handleModifiedParameter(argument, rp, modified, structural)) {
+                        if (handleModifiedParameter(argument, rp, modified, structural, modifiedThroughDowncast(pi))) {
                             markedArguments.put(pi, rp.links().primary());
                         }
                     } else {
@@ -554,8 +554,34 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     }
 
     private boolean handleModifiedParameter(Expression argument, Result rp, Collector modified, boolean structural) {
+        return handleModifiedParameter(argument, rp, modified, structural, false);
+    }
+
+    /*
+     A hidden-content field handed to a modifying parameter does not modify its holder (road 080, 773d25778): the
+     holder knows nothing of a T, so it cannot be the one modifying it. Not when the callee modifies the parameter only
+     after a downcast (DOWNCAST_PARAMETER: 'if (o instanceof Disposable d) d.dispose()'): through the cast the code
+     knows the object, and the modification is real. 'tryDispose(outcome.result())' left 'this.outcome' unmodified,
+     while 'T r = outcome.result(); tryDispose(r)' modified it (Polly, TaskExecution.Outcome). Gate NODOWNCASTHIDDEN.
+     */
+    private static final boolean NO_DOWNCAST_HIDDEN = Gate.isSet("NODOWNCASTHIDDEN");
+
+    public static boolean modifiedThroughDowncast(ParameterInfo pi) {
+        if (NO_DOWNCAST_HIDDEN) return false;
+        Value.VariableToTypeInfoSet casts = pi.analysis().getOrNull(PropertyImpl.DOWNCAST_PARAMETER,
+                ValueImpl.VariableToTypeInfoSetImpl.class);
+        if (casts == null) return false;
+        for (Map.Entry<Variable, Set<TypeInfo>> e : casts.variableToTypeInfoSet().entrySet()) {
+            if (e.getKey() instanceof ParameterInfo p && p.equals(pi) && !e.getValue().isEmpty()) return true;
+        }
+        return false;
+    }
+
+    private boolean handleModifiedParameter(Expression argument, Result rp, Collector modified, boolean structural,
+                                            boolean throughDowncast) {
         boolean marked = false;
-        if (rp.links() != null && rp.links().primary() != null && !Util.isHiddenContentField(rp.links().primary())) {
+        if (rp.links() != null && rp.links().primary() != null
+            && (throughDowncast || !Util.isHiddenContentField(rp.links().primary()))) {
             if (ReceiverLevel.enabled()
                 && ReceiverLevel.immutableObject(rp.links().primary(), argument == null ? null : argument.parameterizedType())) {
                 LOGGER.debug("Argument primary {} of {} is immutable: not modified", rp.links().primary(), mc.methodInfo());
