@@ -38,8 +38,9 @@ public class TestObjectFieldModifiedThroughDowncast extends CommonTest {
             public class X {
               static final class Failure {
                 final Throwable exception;
+                int uses;
                 Failure(Throwable e) { exception = e; }
-                ExecutionException newEx() { return new ExecutionException(exception); }
+                ExecutionException newEx() { uses++; return new ExecutionException(exception); }
               }
               static final class Counter { int n; void inc() { n++; } }
               static class Fut {
@@ -71,6 +72,9 @@ public class TestObjectFieldModifiedThroughDowncast extends CommonTest {
      directly (get2) or through a local (get), stays unmodified, and so does the parameter stored into it (set). A
      field declared with the type that is modified (counter) is modified. Guava's AbstractFutureState.valueField in
      blockingGet(). Gate NOOBJECTFIELDCUT.
+     'uses++': since maddi 3c9caf357's JDK hints, 'new ExecutionException(cause)' does not modify the cause, so
+     newEx() needs a modification of its own for 'done' to modify its parameter through the downcast (in guava
+     itself, Failure.newExecutionException() is no longer modifying).
      */
     @Test
     public void test() {
@@ -79,12 +83,14 @@ public class TestObjectFieldModifiedThroughDowncast extends CommonTest {
 
     /*
      The reachability pass's half: ShadowModificationPass.downcastCut, the Object-to-Object step included (gates
-     NODOWNCASTCUT, NOOBJECTSOURCECUT) and the field seed (NOOBJECTFIELDSEED).
+     NODOWNCASTCUT, NOOBJECTSOURCECUT). The pass keeps the engine's verdict on a field it does not reach, so the
+     engine's cut counts too (NOOBJECTFIELDCUT). The field seed (NOOBJECTFIELDSEED) is no longer needed here: the
+     engine's summary does not carry 'this.valueField' any more, so nothing seeds it.
      */
     @Test
     public void reachability() {
         run(true, System.getenv("NODOWNCASTCUT") == null && System.getenv("NOOBJECTSOURCECUT") == null
-                  && System.getenv("NOOBJECTFIELDSEED") == null);
+                  && System.getenv("NOOBJECTFIELDCUT") == null);
     }
 
     private void run(boolean reachability, boolean cut) {
