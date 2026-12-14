@@ -2965,6 +2965,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                             Links subTlv = subVi.linkedVariables();
                             if (subTlv != null && subTlv.primary() != null) {
                                 collect.addAllDistinct(subTlv);
+                                if (!NO_SCOPE_HOPS) throughLeavingLocals(subTlv, subVd, vd, collect);
                             }
                             if (subVi.isModified()) unmodified.set(false);
                             if (!subVi.isStructurallyUnmodified()) structurallyUnmodified.set(false);
@@ -3003,6 +3004,61 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     toRemove.add(vic.variable());
                 }
             });
+        }
+
+        /*
+         The links written for a statement keep the nearest hop and drop what follows from it (RedundantLinks):
+         'out.§ess ≥ fs.§es' stays, 'out.§ess ∩ this.first.map.§$$s' goes, because 'fs.§es ∩ this.first.map.§$$s' was
+         written for fs. When fs is a local of the block, the hop leaves with the block, and the merge, which reads
+         the written links, had nothing left between the two survivors: 'if (c) { List<E> fs = first.get(1);
+         out.add(fs); }' exported nothing about the receiver (CodeLaser/maddi-mod#244). So a link to a local that
+         leaves scope is followed through that local's own links here, composed, until it reaches a variable that
+         stays. Gate NOSCOPEHOPS.
+         */
+        private static final boolean NO_SCOPE_HOPS = Gate.isSet("NOSCOPEHOPS");
+
+        private static void throughLeavingLocals(Links links, VariableData subVd, VariableData vd,
+                                                 Links.Builder collect) {
+            Variable self = links.primary();
+            record Hop(Variable from, LinkNature nature, Variable via) {
+            }
+            Deque<Hop> todo = new ArrayDeque<>();
+            Set<Hop> seen = new HashSet<>();
+            for (Link link : links) {
+                if (leavingLocal(link.to(), subVd, vd) != null) {
+                    Hop hop = new Hop(link.from(), link.linkNature(), link.to());
+                    if (seen.add(hop)) todo.add(hop);
+                }
+            }
+            while (!todo.isEmpty()) {
+                Hop hop = todo.poll();
+                VariableInfoContainer vic = subVd.variableInfoContainerOrNull(
+                        leavingLocal(hop.via, subVd, vd).fullyQualifiedName());
+                Links ofLocal = vic == null ? null : vic.best().linkedVariables();
+                if (ofLocal == null || ofLocal.primary() == null) continue;
+                for (Link next : ofLocal) {
+                    if (!next.from().equals(hop.via)) continue;
+                    Variable to = next.to();
+                    if (to.equals(hop.from) || Util.isPartOf(self, to)) continue;
+                    LinkNature nature = hop.nature.combine(next.linkNature());
+                    if (nature == null || !nature.valid()) continue;
+                    if (leavingLocal(to, subVd, vd) != null) {
+                        Hop further = new Hop(hop.from, nature, to);
+                        if (seen.add(further)) todo.add(further);
+                    } else {
+                        collect.add(hop.from, nature, to);
+                    }
+                }
+            }
+        }
+
+        // the local the variable belongs to, when the sub-block knows it and the statement around it does not
+        private static Variable leavingLocal(Variable v, VariableData subVd, VariableData vd) {
+            Variable primary = Util.primary(v);
+            if (!(primary instanceof LocalVariable) || primary instanceof MarkerVariable
+                || primary instanceof IntermediateVariable) return null;
+            String fqn = primary.fullyQualifiedName();
+            return subVd.isKnown(fqn) && vd.variableInfoContainerOrNull(fqn) == null ? primary : null;
         }
 
         private void copyEvalIntoVariableData(Map<Variable, Links> expanded, VariableData vd) {
