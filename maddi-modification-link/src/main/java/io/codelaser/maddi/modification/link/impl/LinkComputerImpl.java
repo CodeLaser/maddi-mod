@@ -1193,7 +1193,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // under nullConstantReturns a null constant is an endpoint only of an assignment
                 engine.setImplicitLabel(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS,
                         v -> !(v instanceof MarkerVariable mv && mv.isConstant())
-                             && !(Graph.RV_PLAIN && v instanceof ReturnVariable),
+                             && !(Graph.RV_PLAIN && v instanceof ReturnVariable)
+                             && (graphHolder[0] == null || !graphHolder[0].isAlternativesRecipient(v)),
                         (a, b) -> !nullTerminal || !isNullConstant(a) && !isNullConstant(b));
             }
             if ((REACH_CHECK || Gate.isSet("REACHIMPLICIT")) && options.objectGraphLinks()) engine.setReachCheck(LinkNatureImpl.OBJECT_GRAPH_CONTAINS);

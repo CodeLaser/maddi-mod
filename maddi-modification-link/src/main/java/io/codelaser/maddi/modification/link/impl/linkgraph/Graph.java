@@ -1288,9 +1288,7 @@ public class Graph {
     private static final boolean ALT_CENSUS = Gate.isSet("ALTCENSUS");
     private static final boolean ALT_CHAIN = Gate.isSet("ALTCHAIN");
     private static final boolean IMPORT_NO_GROUP = Gate.isSet("IMPORTNOGROUP");
-    // opt-in while it is incomplete: the computed overlap and the modification companions of the write-out still
-    // connect the two ends (see the comment in markMultiValuedRecipients)
-    private static final boolean NO_PARTIAL_ALT = !Gate.isSet("PARTIALALT");
+    private static final boolean NO_PARTIAL_ALT = Gate.isSet("NOPARTIALALT");
 
     // a whole variable (not a call result), or a path from 'this' or a static field
     private static boolean anchoredSource(Variable v) {
@@ -1308,6 +1306,10 @@ public class Graph {
     // #246: per recipient of values with parts, the primaries at the other end of that statement's facts
     private final Map<Variable, Set<Variable>> batchEnds = new HashMap<>();
 
+    public static boolean partialAlternatives() {
+        return !NO_PARTIAL_ALT;
+    }
+
     // the recipients of this statement that are in batchEnds: the assignments the expansion derives for their parts
     // ('asList1.array[0] ← 0:elements[0]' from 'asList1.array ← 0:elements') are plain edges too
     private final Set<Variable> batchRecipients = new HashSet<>();
@@ -1317,6 +1319,13 @@ public class Graph {
         if (batchRecipients.isEmpty()) return false;
         Variable primary = Util.primary(from);
         return primary != null && batchRecipients.contains(primary);
+    }
+
+    // and in the statements after: an assignment between a recipient of alternatives (or a part of it) and one of the
+    // ends of its facts stays a plain edge. The expansion of 'return r.array' mirrors 'r.array ← X.EMPTY.array' again,
+    // and as a group it made 'r.array' the same as both EMPTY's array and the argument.
+    private boolean takesValuesAsAlternatives(Variable from, Variable to) {
+        return takesValuesAsAlternatives(from) || !batchEnds.isEmpty() && isAlternativePair(from, to);
     }
 
     // a fact between two ends of one statement's facts about a recipient, composed through that recipient: see
@@ -1332,12 +1341,41 @@ public class Graph {
         return primaries(a).stream().anyMatch(ends::contains) && primaries(c).stream().anyMatch(ends::contains);
     }
 
+    // the computed overlap ('x ∩ y': both reach a common vertex) does not go through a recipient of alternatives,
+    // nor through a part of one: 'asList1.element ≺ asList1' and 'X.EMPTY → asList1' made the element overlap with
+    // EMPTY; '0:elements[0] → asList1.element ∈ X.EMPTY.array' (the mirror) the argument's element with EMPTY's
+    public boolean isAlternativesRecipient(Variable v) {
+        if (batchEnds.isEmpty()) return false;
+        return primaries(v).stream().anyMatch(batchEnds::containsKey);
+    }
+
+    // #246: two §m faces, one rooted at a recipient of alternatives, the other at an end of that recipient's facts:
+    // a pair of one of several values, kept out of the §m groups (VirtualModificationIdenticals.addPair)
+    private boolean isAlternativePair(Variable a, Variable b) {
+        if (batchEnds.isEmpty()) return false;
+        Collection<Variable> pa = primaries(Util.firstRealVariable(a));
+        Collection<Variable> pb = primaries(Util.firstRealVariable(b));
+        for (Variable r : pa) {
+            Set<Variable> ends = batchEnds.get(r);
+            if (ends != null && !pb.contains(r) && pb.stream().anyMatch(ends::contains)) return true;
+        }
+        for (Variable r : pb) {
+            Set<Variable> ends = batchEnds.get(r);
+            if (ends != null && !pa.contains(r) && pa.stream().anyMatch(ends::contains)) return true;
+        }
+        return false;
+    }
+
     // the primary of a variable; of a group, or a path on one, the primaries of its members
-    private static Collection<Variable> primaries(Variable v) {
+    // (a member of a group stands for the group: 'r ← $rv' grouped the local with the call result that took the
+    // alternatives)
+    private Collection<Variable> primaries(Variable v) {
         Variable p = Util.primary(v);
         if (p == null) return List.of();
-        if (!(p instanceof SharedVariable sv)) return List.of(p);
+        Variable rep = p instanceof SharedVariable ? p : sharedVariables.translateForward(p);
+        if (!(rep instanceof SharedVariable sv)) return List.of(p);
         Set<Variable> set = new HashSet<>();
+        set.add(p);
         for (Variable m : sv.variables()) {
             Variable q = Util.primary(m);
             if (q != null) set.add(q);
@@ -1481,22 +1519,24 @@ public class Graph {
         /*
          CodeLaser/maddi-mod#246: a recipient that takes parts along with its values. 'return asList2(elements, n)' with
          the summary 'asList2 ← X.EMPTY, asList2.array ← 0:elements': the callee returns EMPTY, or a new object that
-         holds the argument. Two things went wrong in the caller.
-         1. The new object has no variable, so the recipient had one source and formed a group with it;
-            'asList1.array', grouped with 'elements', was then a field of EMPTY: '0:elements.§$s ≺ X.EMPTY'. A part
-            assigned from something that is not the source's own part says the recipient is not always that source:
-            it takes the source as one of several values, a plain edge. (A source made in this statement, a new
-            object or a call result, is the object the parts are assigned to: that group stays.)
-         2. As plain edges the same facts compose: 'asList1.array ≺ asList1' with 'asList1 ← EMPTY', then with
-            'asList1.array ← elements'. The facts of one statement about one recipient are the callee's summary, the
-            union over its returns; what holds between the things the callee can see, it has said itself. So the ends
-            of those facts are recorded (batchEnds), and no fact between two of them is composed through the
-            recipient or a part of it (composesBetweenBatchEnds, asked by the engine's composite filter). The parts
-            take their sources as plain edges too, or the group would be the composition.
-         Not complete, so opt-in (gate PARTIALALT): when the callee also returns an object with one element
-         ('return of(only)'), '0:elements[0] ∩ X.EMPTY.array' and '0:elements.§m ≡ X.EMPTY.array.§m' still come out.
-         They are not composites: the first is the computed overlap (both contain 'asList1.element', through the
-         mirror 'asList1.array ← X.EMPTY.array'), the second the companions of the write-out.
+         holds the argument. Both facts hold, each for one return; composed through the result they made a link
+         between the argument and EMPTY ('0:elements.§$s ≺ X.EMPTY', '0:elements.§m ≡ X.EMPTY.array.§m'), which no
+         execution makes. The caller keeps them side by side, in four places:
+         1. the recipient takes the source as one of several values (a plain edge, no group), and so do its parts
+            that take a value from elsewhere; a part assigned from the source's own part keeps the old behaviour.
+            (A source made in this statement, a new object or a call result, is the object the parts belong to.)
+         2. the ends of the statement's facts about the recipient are recorded (batchEnds), until the recipient is
+            assigned again. No fact between two ends is composed through the recipient or a part of it
+            (composesBetweenBatchEnds, the engine's composite filter), and the computed overlap does not go through
+            them (isAlternativesRecipient).
+         3. in later statements an assignment between the recipient (or a part) and an end stays a plain edge: the
+            expansion of 'return r.array' mirrors 'r.array ← X.EMPTY.array' again (takesValuesAsAlternatives(from, to)).
+         4. a §m identity between the two is a pair of its own, not merged into the §m groups
+            (VirtualModificationIdenticals.addPair): 'r.array.§m ≡ X.EMPTY.array.§m' and 'r.array.§m ≡ 0:e.§m' both
+            hold, 'e.§m ≡ X.EMPTY.array.§m' does not.
+         What stays: 'r.array ← X.EMPTY.array' (the mirror; a read of r.array may be EMPTY's array) and a store into
+         'r.array[0]' reaches both EMPTY's array and the argument. TestAlternativeResultFields,
+         TestAlternativeResultWriteThrough. Gate NOPARTIALALT.
          */
         if (!NO_PARTIAL_ALT) {
             sources.forEach((recipient, set) -> {
@@ -1773,7 +1813,9 @@ public class Graph {
             return false;
         }
         if (linkNature.isIdenticalTo() && Util.isVirtualModification(from)) {
-            boolean change = virtualModificationIdenticals.add(from, linkNature, to);
+            boolean change = isAlternativePair(from, to)
+                    ? virtualModificationIdenticals.addPair(from, linkNature, to)
+                    : virtualModificationIdenticals.add(from, linkNature, to);
             // a VMI change never touches the engine, so record it here; the merged group's members all
             // gain each other's §m knowledge
             touchVariable(from);
@@ -1850,7 +1892,7 @@ public class Graph {
                 if (tFromR.equals(tToR)) return engine.addVertex(tFromR);
                 return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
             }
-            if (takesValuesAsAlternatives(from)) {
+            if (takesValuesAsAlternatives(from, to)) {
                 svTrace("multi-valued: plain edge", from, to);
                 // one of several values assigned in this statement: a plain edge onto the source's rep, no group
                 // (see markMultiValuedRecipients)
@@ -2256,7 +2298,7 @@ public class Graph {
     // the test of mergeEdgeBi for an assignment that may collapse into a group, without the state of the groups
     boolean formsGroup(Variable from, LinkNature linkNature, Variable to) {
         return !NOSV && linkNature.isAssignedFrom() && !(to instanceof MarkerVariable)
-               && !Util.virtual(from) && !Util.virtual(to) && !takesValuesAsAlternatives(from)
+               && !Util.virtual(from) && !Util.virtual(to) && !takesValuesAsAlternatives(from, to)
                && !(CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to)));
     }
 
