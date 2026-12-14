@@ -78,7 +78,7 @@ final class PessimisticFinish {
      * @param shadowPass a fresh reachability pass, when modification is decided by reachability; else null
      */
     static Result go(List<Info> analysisOrder, boolean all, SettledTracker tracker, Predicate<Info> contracted,
-                     Supplier<ShadowModificationPass> shadowPass) {
+                     Supplier<ShadowModificationPass> shadowPass, Set<Info> onceFalse) {
         Set<Info> order = new HashSet<>(analysisOrder);
         Set<Info> unsettled;
         if (all || tracker == null) {
@@ -101,7 +101,7 @@ final class PessimisticFinish {
             while (true) {
                 rounds++;
                 ShadowModificationPass pass = shadowPass.get();
-                pass.go(analysisOrder);
+                Set<Object> frontierIncomplete = pass.go(analysisOrder).frontierIncomplete();
                 Set<Object> extra = extraSeeds(unsettled, tracker == null ? Map.of() : tracker.inputs, order);
                 Set<Object> reached = pass.reachedWith(extra, false);
                 Set<Object> reachedStructural = pass.reachedWith(extra, true);
@@ -111,8 +111,15 @@ final class PessimisticFinish {
                     ownNodes(info, node -> {
                         if (contracted.test(node)) return;
                         int n = 0;
-                        if (reached.contains(node)) n += force(node.analysis(), deep(node), FALSE);
-                        if (reachedStructural.contains(node)) n += force(node.analysis(), structural(node), FALSE);
+                        /*
+                         Not every value of the three is the pass's function of the graph. A node with an incomplete
+                         frontier keeps what the fixpoint had when the first round froze it, and a node that oscillated
+                         over the rounds settles at FALSE (#137): both depend on the run's history, which a capped run
+                         does not share with the full one. Their TRUE goes.
+                         */
+                        boolean historic = frontierIncomplete.contains(node) || onceFalse.contains(node);
+                        if (reached.contains(node) || historic) n += force(node.analysis(), deep(node), FALSE);
+                        if (reachedStructural.contains(node) || historic) n += force(node.analysis(), structural(node), FALSE);
                         if (n > 0) {
                             weakened[0] += n;
                             moved.add(info);
