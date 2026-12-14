@@ -1268,7 +1268,7 @@ X.Cond.getText() nonModifyingMethod=true independentMethod=@Independent
 X.D immutableType=@FinalFields independentType=@Dependent
 X.D.c unmodifiedField=false independentField=@Dependent
 X.D.<init>(java.util.List):0:c unmodifiedParameter=false independentParameter=@Dependent
-X.D.t(java.util.concurrent.atomic.AtomicReference) nonModifyingMethod=true independentMethod=@Independent
+X.D.t(java.util.concurrent.atomic.AtomicReference) nonModifyingMethod=false independentMethod=@Independent
 X.D.t(java.util.concurrent.atomic.AtomicReference):0:d unmodifiedParameter=false independentParameter=@Dependent
 X.IEnumerator_1 immutableType=@FinalFields independentType=-
 X.IEnumerator_1.MoveNext() nonModifyingMethod=false independentMethod=-

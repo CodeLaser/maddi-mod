@@ -1586,6 +1586,55 @@ public class ShadowModificationPass {
         }
     }
 
+    /*
+     A call hands out an object of its container's content ('d.get()', 'list.get(0)': the result is this.§v, an element
+     of this.§es; elementOfContainers). That object may be one the statement's links put into another variable's
+     content too: after 'd.set(c.get(0))', '0:d.§v ∈ 1:c.§es'; after 'd.add(c.get(0))', '0:d.§es ~ 1:c.§es'. Modifying
+     it then modifies that variable's content, as modifying 'c.get(0)' directly does. Only links on the face the
+     result comes from (sliceOf: a map's keys are not its values), and only the object handed out: a write to 'd'
+     itself (its own slot) does not reach 'c'. The ⊆ owners (#233) and the ∩ ones (#139) have their own rules. The
+     engine counted c modified, this pass did not ('refDeep', TestHolderIsNotElement), so production, where the pass
+     is the single writer, read c unmodified. Gate NOCONTENTSHARERS.
+     */
+    private static final boolean NO_CONTENT_SHARERS = Gate.isSet("NOCONTENTSHARERS");
+
+    // face: the slice of the container the result comes from (sliceOf: "" the whole, "[-2]" a map's values)
+    private Set<Object> contentSharers(MethodInfo mi, VariableData vd, Expression object, String face) {
+        if (NO_CONTENT_SHARERS || vd == null || face == null
+            || !(unwrap(object) instanceof VariableExpression ve)) return Set.of();
+        Variable holder = ve.variable();
+        VariableInfoContainer vic = vd.variableInfoContainerOrNull(holder.fullyQualifiedName());
+        Links links = vic == null ? null : vic.best().linkedVariables();
+        if (links == null) return Set.of();
+        Set<Object> out = new LinkedHashSet<>();
+        links.stream().filter(l -> sharesContent(l.linkNature())
+                                   && Util.virtual(l.from()) && !Util.isVirtualModification(l.from())
+                                   && holder.equals(Util.firstRealVariable(l.from()))
+                                   && face.equals(sliceOf(l.from()))
+                                   && Util.virtual(l.to()) && !Util.isVirtualModification(l.to()))
+                .forEach(l -> {
+                    Variable other = Util.firstRealVariable(l.to());
+                                if (other != null && !other.fullyQualifiedName().equals(holder.fullyQualifiedName())) {
+                        out.addAll(project(mi, vd, other));
+                    }
+                });
+        return out;
+    }
+
+    // the slice a virtual face selects, read off its own text: "[-1]" a map's keys, "[-2]" its values, "" the whole.
+    // (faceSlice compares the face's text with its root's, which for a parameter is the fully qualified name)
+    private static String sliceOf(Variable face) {
+        String f = face.toString();
+        int b = f.lastIndexOf('[');
+        return b >= 0 && f.endsWith("]") && f.startsWith("[-", b) ? f.substring(b) : "";
+    }
+
+    private static boolean sharesContent(LinkNature nature) {
+        // ⊆ is #233's (elementOwnersTransitively), ∩ #139's (overlappingOwners)
+        return nature == LinkNatureImpl.IS_ELEMENT_OF || nature == LinkNatureImpl.SHARES_ELEMENTS
+               || nature == LinkNatureImpl.IS_SUPERSET_OF || nature.isIdenticalToOrAssignedFromTo();
+    }
+
     /**
      * Project a caller-side variable onto graph nodes: parameters of the current method, fields
      * (plus containing fields and the receiver for this-scoped references — E4/E5), the receiver for
@@ -2246,6 +2295,12 @@ public class ShadowModificationPass {
                         project(mi, vd, owner).forEach(node ->
                                 out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
                     }
+                }
+                // the container's face is linked to another variable's ('0:d.§v ∈ 1:c.§es' after d.set(c.get(0))):
+                // the result is in that variable's content too. See contentSharers
+                        if (container instanceof VariableExpression) {
+                    contentSharers(mi, vd, container, sliceOf(link.to())).forEach(node ->
+                            out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
                 }
                 /*
                  CodeLaser/maddi-mod#154: the result may be any element the container was given ('l.§$s ∋ 0:b',

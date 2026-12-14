@@ -527,6 +527,7 @@ analyzer	TestColonSwitchCases	051a4964	1	switch,library-calls
 analyzer	TestCommonsCollections4	7d6c3ee9	unparsed	UnsupportedOperationException	
 analyzer	TestCommonsConfigurationHints	db786ca9	unparsed	UnsupportedOperationException	
 analyzer	TestContainerArgumentElements	b778579d	3	array,array-access,for-each,nested-static-type,library-calls	
+analyzer	TestContentSharers	c7c610ee	basic	library-calls	
 analyzer	TestCopiedListElementsShared	110d8a5a	1	for-each,nested-static-type,library-calls	
 analyzer	TestCopiedMutableElements	1f56f7f1	1	conditional-expression,for-each,nested-static-type,library-calls	
 analyzer	TestCopyConstructorIndependence	0bde1646	basic	library-calls	

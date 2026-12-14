@@ -292,6 +292,31 @@ X.M.set(int):0:i unmodifiedParameter=true independentParameter=-
 X.Mutator immutableType=@Immutable(hc=true) independentType=@Independent
 X.Mutator.bump(X.M) nonModifyingMethod=true independentMethod=@Independent
 X.Mutator.bump(X.M):0:m unmodifiedParameter=false independentParameter=@Independent
+== analyzer TestContentSharers c7c610ee
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.clearHolder(java.util.List,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.clearHolder(java.util.List,java.util.List):0:d unmodifiedParameter=false independentParameter=@Independent
+C.clearHolder(java.util.List,java.util.List):1:c unmodifiedParameter=true independentParameter=@Independent
+C.holderOnly(java.util.concurrent.atomic.AtomicReference,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.holderOnly(java.util.concurrent.atomic.AtomicReference,java.util.List):0:d unmodifiedParameter=false independentParameter=@Independent
+C.holderOnly(java.util.concurrent.atomic.AtomicReference,java.util.List):1:c unmodifiedParameter=true independentParameter=@Independent
+C.keysShared(java.util.Map,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.keysShared(java.util.Map,java.util.List):0:m unmodifiedParameter=false independentParameter=@Independent
+C.keysShared(java.util.Map,java.util.List):1:c unmodifiedParameter=true independentParameter=@Independent
+C.localDeep(java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.localDeep(java.util.List):0:c unmodifiedParameter=false independentParameter=@Independent
+C.readOnly(java.util.concurrent.atomic.AtomicReference,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.readOnly(java.util.concurrent.atomic.AtomicReference,java.util.List):0:d unmodifiedParameter=false independentParameter=@Independent
+C.readOnly(java.util.concurrent.atomic.AtomicReference,java.util.List):1:c unmodifiedParameter=true independentParameter=@Independent
+C.refDeep(java.util.concurrent.atomic.AtomicReference,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.refDeep(java.util.concurrent.atomic.AtomicReference,java.util.List):0:d unmodifiedParameter=false independentParameter=@Independent
+C.refDeep(java.util.concurrent.atomic.AtomicReference,java.util.List):1:c unmodifiedParameter=false independentParameter=@Independent
+C.valuesShared(java.util.Map,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.valuesShared(java.util.Map,java.util.List):0:m unmodifiedParameter=false independentParameter=@Independent
+C.valuesShared(java.util.Map,java.util.List):1:c unmodifiedParameter=false independentParameter=@Independent
+C.viaList(java.util.List,java.util.List) nonModifyingMethod=true independentMethod=@Independent
+C.viaList(java.util.List,java.util.List):0:d unmodifiedParameter=false independentParameter=@Independent
+C.viaList(java.util.List,java.util.List):1:c unmodifiedParameter=false independentParameter=@Independent
 == analyzer TestContracts 11efc7bb
 CL immutableType=@Mutable independentType=@Dependent
 CL.deque unmodifiedField=true independentField=@Dependent
@@ -2614,7 +2639,7 @@ C.ref(java.util.concurrent.atomic.AtomicReference,java.util.List):0:d unmodified
 C.ref(java.util.concurrent.atomic.AtomicReference,java.util.List):1:c unmodifiedParameter=true independentParameter=@Independent
 C.refDeep(java.util.concurrent.atomic.AtomicReference,java.util.List) nonModifyingMethod=true independentMethod=@Independent
 C.refDeep(java.util.concurrent.atomic.AtomicReference,java.util.List):0:d unmodifiedParameter=false independentParameter=@Independent
-C.refDeep(java.util.concurrent.atomic.AtomicReference,java.util.List):1:c unmodifiedParameter=true independentParameter=@Independent
+C.refDeep(java.util.concurrent.atomic.AtomicReference,java.util.List):1:c unmodifiedParameter=false independentParameter=@Independent
 C.refField(java.util.concurrent.atomic.AtomicReference,java.util.concurrent.atomic.AtomicReference) nonModifyingMethod=true independentMethod=@Independent
 C.refField(java.util.concurrent.atomic.AtomicReference,java.util.concurrent.atomic.AtomicReference):0:d unmodifiedParameter=false independentParameter=@Independent
 C.refField(java.util.concurrent.atomic.AtomicReference,java.util.concurrent.atomic.AtomicReference):1:c unmodifiedParameter=true independentParameter=@Independent
