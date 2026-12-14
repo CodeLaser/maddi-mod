@@ -9,6 +9,8 @@ import java.util.stream.Stream;
 
 import org.jetbrains.annotations.NotNull;
 
+import io.codelaser.maddi.cst.api.variable.DependentVariable;
+import io.codelaser.maddi.cst.api.expression.IntConstant;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
@@ -520,6 +522,11 @@ public record LinkMethodCall(JavaInspector javaInspector,
                     expandedVarargs, varargElements, builder)) {
                 continue;
             }
+            if (expandedVarargs != null && !NO_VARARGS_WHOLE && varargArrayToReturnValue(tm, link,
+                    ofReturnValue.primary(), newPrimary, expandedVarargs, varargElements, builder,
+                    ofReturnValue.linkSet())) {
+                continue;
+            }
             // decoration links (functional-interface '↗/↖' markers) are handled by the FI machinery, not here
             if (!link.linkNature().isDecoration())
                 if (link.from().equals(ofReturnValue.primary())) {
@@ -574,6 +581,63 @@ public record LinkMethodCall(JavaInspector javaInspector,
             if (Util.acceptModificationLink(from, element)) {
                 builder.add(from, LinkNatureImpl.CONTAINS_AS_MEMBER, element);
             }
+        }
+        return true;
+    }
+
+    /*
+     LEAF — the return value relates to the varargs ARRAY itself or to one of its slots, at a call that passes the
+     elements one by one. The array is made at the call; it is none of the arguments. 'Object[] id(Object... a)
+     { return a; }' at 'id(x, y)' returns an array holding x and y: 'rv ∋ x, rv ∋ y'; 'a[0]' is x; a slot at an
+     index that is not a constant, or a member of the array, is one of the arguments. The parameter used to be
+     translated to the LAST argument ('rv ← y', 'rv ← y[0]'), so guava's 'ImmutableList.of(e1, e2)', whose array is
+     the list's own, took e2 for its array and e2 was modified with it. Deeper parts of a slot keep the old
+     translation. Gate NOVARARGSWHOLE.
+     */
+    private static final boolean NO_VARARGS_WHOLE = Gate.isSet("NOVARARGSWHOLE");
+
+    private static boolean slotKnown(Iterable<Link> allLinks, Variable from, ParameterInfo varargs) {
+        for (Link l : allLinks) {
+            if (l.from().equals(from) && l.linkNature().isIdenticalToOrAssignedFromTo()
+                && l.to() instanceof DependentVariable dv && varargs.equals(dv.arrayVariable())
+                && dv.indexExpression() instanceof IntConstant) return true;
+        }
+        return false;
+    }
+
+    private boolean varargArrayToReturnValue(TranslationMap tm, Link link, Variable rvPrimary, Variable newPrimary,
+                                             ParameterInfo varargs, List<Variable> elements, Links.Builder builder,
+                                             Iterable<Link> allLinks) {
+        if (varargs.parameterizedType().arrays() != 1 || link.linkNature().isDecoration()) return false;
+        Variable to = link.to();
+        List<Variable> targets;
+        LinkNature nature = link.linkNature();
+        if (varargs.equals(to)) {
+            if (nature.isIdenticalToOrAssignedFromTo()) {
+                nature = LinkNatureImpl.CONTAINS_AS_MEMBER;
+                targets = elements;
+            } else if (nature == LinkNatureImpl.IS_ELEMENT_OF) {
+                // 'first ∈ 0:a' beside 'first ← 0:a[0]': the slot says which argument
+                if (slotKnown(allLinks, link.from(), varargs)) return true;
+                nature = LinkNatureImpl.IS_ASSIGNED_FROM;
+                targets = elements;
+            } else {
+                return true; // any other relation with the array: it is fresh, and relates to no argument as a whole
+            }
+        } else if (to instanceof DependentVariable dv && varargs.equals(dv.arrayVariable())) {
+            if (dv.indexExpression() instanceof IntConstant ic) {
+                int k = ic.constant();
+                if (k < 0 || k >= elements.size()) return true; // a slot no argument fills
+                targets = List.of(elements.get(k));
+            } else {
+                targets = elements;
+            }
+        } else {
+            return false;
+        }
+        Variable from = link.from().equals(rvPrimary) ? newPrimary : tm.translateVariableRecursively(link.from());
+        for (Variable element : targets) {
+            if (Util.acceptModificationLink(from, element)) builder.add(from, nature, element);
         }
         return true;
     }
