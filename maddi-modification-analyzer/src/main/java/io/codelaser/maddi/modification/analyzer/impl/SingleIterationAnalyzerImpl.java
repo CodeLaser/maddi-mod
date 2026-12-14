@@ -133,9 +133,15 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             for (int round = 0; changed && round < CYCLE_RESTART_ROUNDS; round++) {
                 changed = false;
                 for (MethodInfo m : members) {
-                    MethodLinkedVariables mlv = linkComputer.doMethod(m);
-                    recomputed++;
-                    if (TolerantWrite.setLatestWins(m.analysis(), METHOD_LINKS, mlv, m)) changed = true;
+                    SettledTracker.begin(m);
+                    MethodLinkedVariables mlv;
+                    try {
+                        mlv = linkComputer.doMethod(m);
+                        recomputed++;
+                        if (TolerantWrite.setLatestWins(m.analysis(), METHOD_LINKS, mlv, m)) changed = true;
+                    } finally {
+                        SettledTracker.end(m);
+                    }
                     changedInfos.add(m);
                     summaryChangedInfos.add(m);
                 }
@@ -358,7 +364,12 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         List<MethodInfo> methods = toSettle.stream()
                 .sorted(java.util.Comparator.comparing(MethodInfo::fullyQualifiedName)).toList();
         for (MethodInfo methodInfo : methods) {
-            linkComputer.settleShallow(methodInfo);
+            SettledTracker.begin(methodInfo);
+            try {
+                linkComputer.settleShallow(methodInfo);
+            } finally {
+                SettledTracker.end(methodInfo);
+            }
             linkRecordings.remove(methodInfo);
             summaryHistory.remove(methodInfo);
             firstCaught.remove(methodInfo);
@@ -674,6 +685,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 for (Info info : analysisOrder) {
                     if (!(info instanceof FieldInfo fieldInfo) || faultTolerant && failed.contains(info)) continue;
                     int changesBefore = propertiesChanged.get();
+                    SettledTracker.begin(fieldInfo);
                     try {
                         if (fieldAnalyzer.go(fieldInfo, true, waitForContentType)) ++waiting;
                     } catch (RuntimeException | AssertionError | StackOverflowError e) {
@@ -682,6 +694,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                         failed.add(fieldInfo);
                         messages.add(crashFinding(fieldInfo, e));
                     } finally {
+                        SettledTracker.end(fieldInfo);
                         if (propertiesChanged.get() > changesBefore) changedInfos.add(fieldInfo);
                     }
                 }
@@ -693,6 +706,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             for (TypeInfo typeInfo : typesInOrder) {
                 if (faultTolerant && failed.contains(typeInfo)) continue;
                 int changesBefore2 = propertiesChanged.get();
+                SettledTracker.begin(typeInfo);
                 try {
                     runTypeAnalyzers(typeCycleBreaking, typeInfo);
                 } catch (RuntimeException | AssertionError | StackOverflowError e) {
@@ -701,6 +715,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                     failed.add(typeInfo);
                     messages.add(crashFinding(typeInfo, e));
                 } finally {
+                    SettledTracker.end(typeInfo);
                     if (propertiesChanged.get() > changesBefore2) changedInfos.add(typeInfo);
                 }
             }
@@ -955,6 +970,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         int changesBefore = propertiesChanged.get();
         // task #35 Phase A: attribute all analysis() touches during this element to it (CONSEDGES gate)
         ConsumptionEdgeRecorder.setCurrent(info);
+        SettledTracker.begin(info);
         try {
             if (info instanceof MethodInfo methodInfo) {
                 sourceContractMaterializer.materialize(methodInfo);
@@ -1054,6 +1070,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             }
             messages.add(crashFinding(info, e));
         } finally {
+            SettledTracker.end(info);
             ConsumptionEdgeRecorder.clearCurrent();
             // under PARALLEL the delta can over-attribute (another thread's change lands in the window);
             // a superset of changed elements is safe for the worklist

@@ -16,14 +16,13 @@
  */
 package io.codelaser.maddi.modification.analyzer.impl;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,14 +35,22 @@ import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.api.statement.Block;
+import io.codelaser.maddi.cst.api.statement.Statement;
+import io.codelaser.maddi.cst.api.variable.FieldReference;
+import io.codelaser.maddi.cst.api.variable.Variable;
+import io.codelaser.maddi.cst.impl.analysis.ConsumptionEdgeRecorder;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
-import io.codelaser.maddi.graph.G;
+import io.codelaser.maddi.modification.analyzer.shadow.ShadowModificationPass;
+import io.codelaser.maddi.modification.prepwork.variable.VariableData;
+import io.codelaser.maddi.modification.prepwork.variable.VariableInfo;
+import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
 
 /**
  * The finishing step of a run cut short by a cap (docs/design/pessimistic-finish.md): the verdicts of the elements
- * that had not settled go to their weak end, and so does every verdict still undecided. A coarser analysis may give
- * weaker verdicts, never a wrong unmodified. Gate {@code NOPESSIMISTICFINISH}.
+ * that are not provably final go to their weak end, and so does every verdict still undecided. A coarser analysis
+ * may give weaker verdicts, never a wrong unmodified. Gate {@code NOPESSIMISTICFINISH}.
  */
 final class PessimisticFinish {
     private static final Logger LOGGER = LoggerFactory.getLogger(PessimisticFinish.class);
@@ -61,86 +68,166 @@ final class PessimisticFinish {
     private PessimisticFinish() {
     }
 
-    record Result(int unsettled, int weakened, int undecided) {
+    record Result(int unsettled, int reachabilityRounds, int weakened, int undecided) {
     }
 
     /**
-     * @param all        every element is unsettled (a cut pass that ran without a worklist)
-     * @param seeds      the elements that had not settled at a cut
+     * @param all        every element is unsettled (a pass the clock does not cover: ownership, nullability)
+     * @param tracker    the clock of the run; null with {@code all}
      * @param contracted a declared contract decides this element's value: not the analyzer's to weaken
+     * @param shadowPass a fresh reachability pass, when modification is decided by reachability; else null
      */
-    static Result go(List<Info> analysisOrder, G<Info> dependencyGraph, boolean all, Set<Info> seeds,
-                     Predicate<Info> contracted) {
-        Set<Info> unsettled = all ? new HashSet<>(analysisOrder) : close(analysisOrder, dependencyGraph, seeds);
+    static Result go(List<Info> analysisOrder, boolean all, SettledTracker tracker, Predicate<Info> contracted,
+                     Supplier<ShadowModificationPass> shadowPass) {
+        Set<Info> order = new HashSet<>(analysisOrder);
+        Set<Info> unsettled;
+        if (all || tracker == null) {
+            unsettled = order;
+        } else {
+            tracker.baseline(analysisOrder);
+            unsettled = tracker.unsettled(analysisOrder, ConsumptionEdgeRecorder.edgesSnapshot());
+        }
         int[] weakened = {0};
-        for (Info info : unsettled) {
-            forEachMember(info, member -> {
-                if (!contracted.test(member)) weakened[0] += weaken(member);
-            });
+        weakenAll(unsettled, contracted, weakened);
+        int rounds = 0;
+        if (shadowPass != null && unsettled.size() < order.size()) {
+            /*
+             The reachability pass decides the three modification properties from every method's links: a global
+             function, so no consumer edge stands for it. On the current state, with every unsettled element's own
+             nodes and every field it can come to name as extra seeds, its reach holds every node any completion of
+             the run can reach; a settled node inside it that is not yet modified is weakened, and what consumed it is
+             unsettled in turn. Repeat until a round weakens nothing.
+             */
+            while (true) {
+                rounds++;
+                ShadowModificationPass pass = shadowPass.get();
+                pass.go(analysisOrder);
+                Set<Object> extra = extraSeeds(unsettled, tracker == null ? Map.of() : tracker.inputs, order);
+                Set<Object> reached = pass.reachedWith(extra, false);
+                Set<Object> reachedStructural = pass.reachedWith(extra, true);
+                Set<Info> moved = new HashSet<>();
+                for (Info info : analysisOrder) {
+                    if (unsettled.contains(info)) continue;
+                    ownNodes(info, node -> {
+                        if (contracted.test(node)) return;
+                        int n = 0;
+                        if (reached.contains(node)) n += force(node.analysis(), deep(node), FALSE);
+                        if (reachedStructural.contains(node)) n += force(node.analysis(), structural(node), FALSE);
+                        if (n > 0) {
+                            weakened[0] += n;
+                            moved.add(info);
+                        }
+                    });
+                }
+                if (moved.isEmpty()) break;
+                Set<Info> more = SettledTracker.closeOverConsumers(moved,
+                        tracker == null ? Map.of() : tracker.consumers, order);
+                more.addAll(moved);
+                more.removeAll(unsettled);
+                weakenAll(more, contracted, weakened);
+                unsettled = new HashSet<>(unsettled);
+                unsettled.addAll(more);
+            }
         }
         int[] undecided = {0};
         for (Info info : analysisOrder) {
-            forEachMember(info, member -> {
+            ownNodes(info, member -> {
                 if (!contracted.test(member)) undecided[0] += decideUndecided(member);
             });
         }
-        Result result = new Result(unsettled.size(), weakened[0], undecided[0]);
-        LOGGER.info("Pessimistic finish: {} unsettled element(s) of {}, {} value(s) weakened, {} undecided value(s) "
-                    + "decided weak", result.unsettled(), analysisOrder.size(), result.weakened(), result.undecided());
+        Result result = new Result(unsettled.size(), rounds, weakened[0], undecided[0]);
+        LOGGER.info("Pessimistic finish: {} unsettled element(s) of {}, {} reachability round(s), {} value(s) "
+                    + "weakened, {} undecided value(s) decided weak", result.unsettled(), analysisOrder.size(),
+                result.reachabilityRounds(), result.weakened(), result.undecided());
         return result;
+    }
+
+    private static void weakenAll(Set<Info> elements, Predicate<Info> contracted, int[] weakened) {
+        for (Info info : elements) {
+            ownNodes(info, member -> {
+                if (!contracted.test(member)) weakened[0] += weaken(member);
+            });
+        }
+    }
+
+    // an element and the infos whose values are its own: a method's parameters
+    private static void ownNodes(Info info, Consumer<Info> consumer) {
+        consumer.accept(info);
+        if (info instanceof MethodInfo mi) mi.parameters().forEach(consumer);
+    }
+
+    private static Property deep(Info info) {
+        return switch (info) {
+            case MethodInfo _ -> PropertyImpl.NON_MODIFYING_METHOD;
+            case ParameterInfo _ -> PropertyImpl.UNMODIFIED_PARAMETER;
+            case FieldInfo _ -> PropertyImpl.UNMODIFIED_FIELD;
+            default -> null;
+        };
+    }
+
+    private static Property structural(Info info) {
+        return switch (info) {
+            case MethodInfo _ -> PropertyImpl.STRUCTURALLY_NON_MODIFYING_METHOD;
+            case ParameterInfo _ -> PropertyImpl.STRUCTURALLY_UNMODIFIED_PARAMETER;
+            case FieldInfo _ -> PropertyImpl.STRUCTURALLY_UNMODIFIED_FIELD;
+            default -> null;
+        };
     }
 
     /*
-     The readers of what did not settle, transitively: the sources of the dependency graph's edges into an element
-     (who calls or reads it), the methods an unsettled method overrides (their verdict is the union over their
-     implementations), and the type owning an element with that type's fields (they read its methods).
+     What an unsettled element can come to modify: its own nodes, and every field its links can come to name. A
+     method's links name the variables of its body and those of the summaries it reads; a settled method's summary is
+     final and names only variables of its own statements, so the fields of the statements of the method itself and of
+     every method it consumed bound them. Fields it consumed directly count too.
      */
-    private static Set<Info> close(List<Info> analysisOrder, G<Info> dependencyGraph, Set<Info> seeds) {
-        Map<Info, Set<Info>> readers = new HashMap<>();
-        if (dependencyGraph != null) {
-            dependencyGraph.edgeStream().forEach(e ->
-                    readers.computeIfAbsent(e.to().t(), _ -> new HashSet<>()).add(e.from().t()));
-        }
-        Set<Info> result = new HashSet<>();
-        Deque<Info> todo = new ArrayDeque<>(seeds);
-        while (!todo.isEmpty()) {
-            Info info = todo.removeFirst();
-            if (info == null || !result.add(info)) continue;
-            todo.addAll(readers.getOrDefault(info, Set.of()));
-            if (info instanceof MethodInfo mi) {
-                todo.addAll(mi.overrides());
-            }
-            if (info instanceof ParameterInfo pi) {
-                todo.add(pi.methodInfo());
-            }
-            TypeInfo owner = info instanceof TypeInfo ti ? ti : ownerOf(info);
-            if (owner != null) {
-                todo.add(owner);
-                todo.addAll(owner.fields());
-            }
-            // a field's readers are its owner's methods: their summaries read its verdict, not a graph edge
-            if (info instanceof FieldInfo fi && fi.owner() != null) {
-                fi.owner().constructorAndMethodStream().forEach(todo::add);
+    private static Set<Object> extraSeeds(Set<Info> unsettled, Map<Info, Set<Info>> inputs, Set<Info> order) {
+        Set<Object> extra = new HashSet<>();
+        Set<MethodInfo> scanned = new HashSet<>();
+        for (Info info : unsettled) {
+            ownNodes(info, extra::add);
+            if (info instanceof MethodInfo mi) fieldsOf(mi, scanned, extra);
+            for (Info input : inputs.getOrDefault(info, Set.of())) {
+                Info in = SettledTracker.normalize(input);
+                if (in instanceof FieldInfo fi) extra.add(fi);
+                else if (in instanceof MethodInfo m) fieldsOf(m, scanned, extra);
             }
         }
-        return result;
+        extra.removeIf(o -> o instanceof FieldInfo fi && !order.contains(fi));
+        return extra;
     }
 
-    private static TypeInfo ownerOf(Info info) {
-        try {
-            return info.typeInfo();
-        } catch (UnsupportedOperationException e) {
-            return null; // a module descriptor
+    private static void fieldsOf(MethodInfo mi, Set<MethodInfo> scanned, Set<Object> out) {
+        if (!scanned.add(mi)) return;
+        Block body = mi.methodBody();
+        if (body != null) fieldsOf(body, out);
+        // an abstract method's summary is the union over its implementations'
+        Value.SetOfMethodInfo implementations = mi.analysis().getOrDefault(PropertyImpl.IMPLEMENTATIONS,
+                ValueImpl.SetOfMethodInfoImpl.EMPTY);
+        for (MethodInfo implementation : implementations.methodInfoSet()) fieldsOf(implementation, scanned, out);
+    }
+
+    private static void fieldsOf(Block block, Set<Object> out) {
+        for (Statement statement : block.statements()) {
+            statement.subBlockStream().forEach(sb -> fieldsOf(sb, out));
+            VariableData vd = VariableDataImpl.of(statement);
+            if (vd == null) continue;
+            for (String name : vd.knownVariableNames()) {
+                VariableInfo vi = vd.variableInfo(name);
+                if (vi == null) continue;
+                fields(vi.variable(), out);
+                vi.linkedVariablesOrEmpty().stream().forEach(link -> {
+                    fields(link.from(), out);
+                    fields(link.to(), out);
+                });
+            }
         }
     }
 
-    private static void forEachMember(Info info, java.util.function.Consumer<Info> consumer) {
-        consumer.accept(info);
-        if (info instanceof MethodInfo mi) {
-            mi.parameters().forEach(consumer);
-        } else if (info instanceof TypeInfo ti) {
-            ti.fields().forEach(consumer);
-        }
+    private static void fields(Variable variable, Set<Object> out) {
+        if (variable == null) return;
+        variable.variableStreamDescendIntoScope().forEach(v -> {
+            if (v instanceof FieldReference fr) out.add(fr.fieldInfo());
+        });
     }
 
     private static int weaken(Info info) {
@@ -195,6 +282,7 @@ final class PessimisticFinish {
 
     // remove, then set: past the controlled overwrite (which only strengthens) and the MODREACH freeze
     private static int force(PropertyValueMap map, Property property, Value weak) {
+        if (property == null) return 0;
         Value now = map.getOrNull(property, Value.class);
         if (weak.equals(now)) return 0;
         map.removeIf(p -> p.key().equals(property.key()));

@@ -66,6 +66,18 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
     @Override
     public void go(boolean firstIteration, List<MethodInfo> abstractMethods) {
         for (MethodInfo methodInfo : abstractMethods) {
+            // docs/design/pessimistic-finish.md: the abstract method's reads and changes, on its own clock
+            SettledTracker.begin(methodInfo);
+            try {
+                goOne(firstIteration, methodInfo);
+            } finally {
+                SettledTracker.end(methodInfo);
+            }
+        }
+    }
+
+    private void goOne(boolean firstIteration, MethodInfo methodInfo) {
+        {
             Value.SetOfMethodInfo implementations = methodInfo.analysis().getOrDefault(IMPLEMENTATIONS,
                     ValueImpl.SetOfMethodInfoImpl.EMPTY);
             boolean queryByContract = isObjectQueryRedeclaration(methodInfo);

@@ -640,6 +640,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                 lastSingleIterationAnalyzer.linkRecheck(analysisOrder);
             }
         } finally {
+            closeSettledTracker();
             TolerantWrite.insideAnalyze(false);
             if (System.getenv("MODWRITETRACE") != null) {
                 LOGGER.info("MODWRITETRACE analyze() of {} element(s), seeded: {}; frozen on entry: {}, at iterate's "
@@ -752,10 +753,9 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         int modReachRounds = 0; // P2.5: pass <-> re-derivation to joint fixpoint, bounded
         int reachabilityRounds = configuration.maxReachabilityRounds() > 0 ? configuration.maxReachabilityRounds()
                 : MODREACH_MAX_ROUNDS;
-        // docs/design/pessimistic-finish.md: was the run cut short by a cap, and what had not settled then
+        // docs/design/pessimistic-finish.md: was the run cut short by a cap; the clock (SettledTracker) tells what
+        // is final
         boolean cutShort = false;
-        boolean unsettledAll = false;
-        Set<Info> unsettledSeeds = new HashSet<>();
         // #137: per element, the main modification value after each round that changed it; an element that went
         // FALSE, TRUE, FALSE is oscillating (its links depend on its own verdict) and is settled at FALSE
         Map<Info, List<Boolean>> modReachHistory = new HashMap<>();
@@ -770,6 +770,11 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         modReachFailures = 0;
         int eventualDeferralRounds = 0; // terminal-phase re-derivation of the eventual family, once
         SingleIterationAnalyzer singleIterationAnalyzer = new SingleIterationAnalyzerImpl(javaInspector, configuration);
+        // docs/design/pessimistic-finish.md: the clock that tells, at a cut, which elements are provably final
+        closeSettledTracker();
+        SettledTracker settledTracker = configuration.finishPessimistically() && !PessimisticFinish.DISABLED
+                ? new SettledTracker() : null;
+        SettledTracker.ACTIVE = settledTracker;
         if (dependencyGraph != null && singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl sia) {
             sia.setCallCycles(CallCycles.of(dependencyGraph));
         }
@@ -943,6 +948,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             if (scoped != null && dirty != null && !verifying) scoped.beforePass(subset);
             if (singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl s) s.setFullPass(dirty == null || verifying);
             Instant start = Instant.now();
+            if (settledTracker != null) settledTracker.baseline(analysisOrder);
             singleIterationAnalyzer.go(subset, cycleBreakingActive, iterations == 1,
                     iterations == 1 ? firstIterationWaves : null);
             Instant end = Instant.now();
@@ -1124,11 +1130,8 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             }
             if (iterations == maxIterations || done || plateau) {
                 if (!done && !plateau) {
-                    // cut by the iteration cap: every element counts as unsettled. On guava the readers' closure of
-                    // what the last pass changed already reached 75-100% of the elements, and still missed a reader
-                    // of a field (MoreFilesTest.root(), 2026-12-14): the remainder is not worth a wrong verdict.
+                    // cut by the iteration cap
                     cutShort = true;
-                    unsettledAll = true;
                 }
                 // clean iff we terminate via a genuine certification (not plateau / maxIterations) with no frozen
                 // optimistic values; re-evaluated on each terminal pass, so a MODREACH re-derivation that continues
@@ -1222,11 +1225,6 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         if (modReachRounds == reachabilityRounds && !counts.changed().isEmpty()) {
                             // cut by the round cap: no round checks the re-derivation that follows
                             cutShort = true;
-                            for (Info c : counts.changed()) {
-                                Info owner = c instanceof ParameterInfo pi ? pi.methodInfo() : c;
-                                Info mc = mapToOrderElement(owner, orderSet);
-                                unsettledSeeds.add(mc == null ? owner : mc);
-                            }
                             // the re-derivation below runs, but no round checks it: a frozen verdict may now
                             // disagree with the summary it re-derives (#133)
                             LOGGER.warn("MODREACH: round {} still wrote {} change(s); bound reached, the modification "
@@ -1477,10 +1475,13 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         && singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl sia) {
                         EventualClusterContraction.retract(analysisOrder, sia.eventualCluster());
                     }
-                    if (cutShort && configuration.finishPessimistically() && !PessimisticFinish.DISABLED) {
+                    if (cutShort && settledTracker != null) {
                         feed(f -> f.stage("pessimistic finish"));
-                        PessimisticFinish.go(analysisOrder, dependencyGraph, unsettledAll, unsettledSeeds,
-                                contracted(singleIterationAnalyzer));
+                        // the clock covers the per-element analyses; the ownership and nullability passes it does not
+                        boolean all = configuration.ownership() || configuration.nullability();
+                        PessimisticFinish.go(analysisOrder, all, settledTracker, contracted(singleIterationAnalyzer),
+                                configuration.modificationViaReachability() ? () -> new ShadowModificationPass(
+                                        configuration.closedWorld(), configuration.implLessModified()) : null);
                     }
                     logVerdictFingerprint(analysisOrder);
                     if (configuration.guardContracts() || configuration.warnNearMisses()
@@ -1763,6 +1764,12 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
      * Map an element to its analysis-order element: an anonymous-class or lambda method (and its members)
      * is not itself an order element — walk up through the enclosing methods until one is.
      */
+    private static void closeSettledTracker() {
+        SettledTracker t = SettledTracker.ACTIVE;
+        SettledTracker.ACTIVE = null;
+        if (t != null) t.close();
+    }
+
     private static Info mapToOrderElement(Info info, Set<Info> orderSet) {
         Info c = info;
         int guard = 0;

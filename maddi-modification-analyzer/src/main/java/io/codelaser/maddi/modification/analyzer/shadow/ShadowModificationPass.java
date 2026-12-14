@@ -3069,6 +3069,16 @@ public class ShadowModificationPass {
      * @param cause      the BFS predecessor of each reached node, for explanations; null to record none
      * @param structural skip the deep-only edges (#25)
      */
+    /**
+     * After {@link #go}: the nodes reached from this pass's seeds plus {@code extra} (docs/design/pessimistic-finish.md:
+     * what a run cut short may still come to modify).
+     */
+    public Set<Object> reachedWith(Set<Object> extra, boolean structural) {
+        Set<Object> from = new HashSet<>(structural ? structuralSeeds : seeds);
+        from.addAll(extra);
+        return closure(from, null, structural);
+    }
+
     private Set<Object> closure(Set<Object> from, Map<Object, Object> cause, boolean structural) {
         Set<Object> reached = new HashSet<>(from);
         Deque<Object> todo = new ArrayDeque<>(from);

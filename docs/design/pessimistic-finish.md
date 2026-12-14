@@ -1,6 +1,7 @@
 # Finishing a cut-short analysis pessimistically
 
-Status: design, 2026-12-14 (Bart's approval via test-manager). Code in `IteratingAnalyzerImpl`.
+Status: built, 2026-12-14 (Bart's approval via test-manager). Code: `IteratingAnalyzerImpl`, `PessimisticFinish`,
+`SettledTracker`; test `TestPessimisticFinish`.
 
 ## Problem
 
@@ -29,21 +30,71 @@ verdicts stay byte-identical.
 
 When a run was cut at least once, before the eventual contraction, the fingerprint and the guard:
 
-1. **Unsettled elements.** At an iteration cut, every element. (A first version took the readers' closure of what
-   the last pass changed; on guava that closure already held 75-100% of the elements and still missed a reader of
-   a field, `MoreFilesTest.root()`, which came out stronger than the full run.) At a round cut, the elements the
-   last round changed, closed over their readers: the dependency graph's edge sources (who calls or reads what
-   changed), the methods an unsettled method overrides, the owning type with its fields, and a field's owner's
-   methods and constructors (their summaries read the field's verdict without a graph edge).
+1. **Unsettled elements**: the elements not provably final (next section).
 2. **Weak values.** Every unsettled element, unless its value is contracted (`contracted(..)`, a declared contract
    is not the analyzer's to weaken), gets the weak end of each verdict: `NON_MODIFYING_METHOD`,
    `STRUCTURALLY_NON_MODIFYING_METHOD`, `UNMODIFIED_PARAMETER` / `_FIELD` (and their structural variants) false;
-   `INDEPENDENT_*` dependent; `IMMUTABLE_*` mutable; `CONTAINER_*` false; the eventual family removed (not
-   eventual). Written by remove-then-set, past the controlled overwrite and the MODREACH freeze.
-3. **Undecided values.** Every element of the analysis order, its parameters and fields included, whose
-   modification, independence or immutability is still undecided gets the same weak value.
+   `INDEPENDENT_*` dependent; `IMMUTABLE_*` mutable; the eventual family removed (not eventual). A method's
+   parameters go with the method; a type's fields are elements of their own. Written by remove-then-set, past the
+   controlled overwrite and the MODREACH freeze.
+3. **Reachability.** With modification decided by reachability (MODREACH), a fresh pass over the current state
+   with extra seeds; settled nodes it reaches go to modified, and their consumers become unsettled; repeated until
+   a round weakens nothing (next section).
+4. **Undecided values.** Every element whose modification, independence or immutability is still undecided gets
+   the same weak value.
 
-Gate `NOPESSIMISTICFINISH` switches the step off, for A/Bs.
+Gate `NOPESSIMISTICFINISH` switches the step off, for A/Bs; it also switches the clock off.
+
+## Which elements are settled, and why the set is complete
+
+History: the first version weakened the readers' closure of what the last pass changed, over the dependency graph
+plus a list of edge kinds. On guava (`MAXITER=3`) it missed `MoreFilesTest.root()`, which reads the static field
+`FS`: a list of edge kinds can always miss one. The second version weakened everything at an iteration cut: safe,
+but a capped one-pass run of an acyclic project then said nothing positive (`Point.x()` modifying).
+
+The present version does not list edge kinds; it observes them. `SettledTracker` keeps a clock:
+
+- **Reads.** Every element's analysis (`processElement`, the abstract-method fold, the field sweep, the type pass,
+  the cycle restart, the shallow settling) runs with the element as `ConsumptionEdgeRecorder`'s current element, and
+  every `Info.analysis()` call made meanwhile records an edge from it to the element whose map was touched. That
+  hook sits in `InfoImpl.analysis()` and `ParameterInfoImpl.analysis()`, the only way to an element's analysis
+  map: there is no reader the recorder does not see. Parameters count as their method.
+- **Starts and changes.** Per element, the clock time its last analysis started; and the last time its map (or a
+  parameter's) changed: at the end of its own analysis, compared with a snapshot, or by anyone else, seen by
+  comparing every map with its snapshot before each pass and at the finish (cross-element writes, MODREACH's
+  writes, the clearing of the derived family).
+- **Stale.** An element is stale when it was never analyzed, when its own map was changed by someone else after
+  its analysis started, or when an element it touched changed after its analysis started.
+- **Unsettled** = the stale elements closed over their consumers (the reverse edges), plus a bond in both
+  directions between a local or anonymous type's members and their enclosing method (the one place where one
+  method's statement-level maps, which the recorder does not hook, are read by another).
+
+Why an element outside that set is final: the next pass recomputes an element from its own map and what it reads.
+Nothing a settled element read changed after it read it; so, by induction over the following passes, the elements
+that change in pass k+1 are consumers of elements that changed in pass k, and the unsettled set is closed under
+consumers. The argument rests on four properties, stated so they can be checked:
+
+1. Every cross-element read goes through `Info.analysis()` (true by construction: it is the only accessor), apart
+   from statement-level maps, covered by the enclosing-method bond.
+2. An element's analysis, rerun on the same inputs, writes nothing (its own change does not make it stale): the
+   acyclic test checks one pass in dependency order leaves nothing stale and gives the full run's verdicts.
+3. The analysis is monotone: an element computed from inputs that are weaker than the final ones is not stronger
+   than its final value. This is what lets a settled element keep a value computed from an input the finish later
+   keeps weak.
+4. One analysis at a time per JVM: the recorder and the clock are static (as they already were for the recorder).
+
+Passes the clock does not cover, ownership and nullability, make every element unsettled when they are on.
+
+**Reachability.** The MODREACH pass decides the three modification properties as reachability over a graph built
+from every method's links: a global function, not an element reading elements. Settled methods' links are final,
+so their edges and seeds are; unknown are only what unsettled methods' links will become. A method's links can
+modify only its own nodes (receiver, parameters) and fields its links name; those links name variables of its
+body and of the summaries it reads, and a settled summary names only variables of its own method's statements. So
+the extra seeds are: every unsettled element's own nodes, every field in the statement-level links of an unsettled
+method and of every method it consumed (an abstract method: its implementations), and every field it consumed
+directly. The reach from the pass's own seeds plus these, over the current graph (a superset of the final graph's
+edges between settled nodes), holds every node any completion of the run can reach. A settled node inside it that
+is not yet modified goes to modified, which makes its consumers unsettled; the loop repeats until nothing moves.
 
 ## What it costs
 

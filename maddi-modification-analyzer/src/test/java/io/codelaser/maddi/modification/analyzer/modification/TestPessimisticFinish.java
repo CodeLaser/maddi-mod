@@ -72,6 +72,33 @@ public class TestPessimisticFinish extends CommonTest {
             }
             """;
 
+    // acyclic: one pass in dependency order decides every element, and the clock can tell
+    @Language("java")
+    private static final String ACYCLIC = """
+            package PKG;
+            public class X {
+                record Point(int x, int y) { }
+                static final class Box {
+                    private final Point p;
+                    Box(Point p) { this.p = p; }
+                    Point p() { return p; }
+                    int sum() { return p.x() + p.y(); }
+                }
+                static final class Counter { private int n; void inc() { n++; } int get() { return n; } }
+                static int read(Box b) { return b.sum(); }
+                static void bump(Counter c) { c.inc(); }
+            }
+            """;
+
+    @Test
+    public void acyclicOnePassIsFinal() {
+        Map<String, Integer> full = run("b.full", ACYCLIC, 30, 0, true);
+        Map<String, Integer> capped = run("b.cap1", ACYCLIC, 1, 0, true);
+        assertEquals(full, capped);
+        assertEquals(1, full.get("X.Point.x/0 nonModifying"));
+        assertEquals(0, full.get("X.Counter.inc/0 nonModifying"));
+    }
+
     @Test
     public void capsGiveNoStrongerAndNoUndecided() {
         Map<String, Integer> certified = run("a.full", 30, 0, true);
@@ -97,7 +124,12 @@ public class TestPessimisticFinish extends CommonTest {
 
     // per verdict: its strength, higher is stronger; null when undecided
     private Map<String, Integer> run(String pkg, int maxIterations, int reachabilityRounds, boolean finish) {
-        TypeInfo X = javaInspector.parse(pkg + ".X", INPUT.replace("PKG", pkg));
+        return run(pkg, INPUT, maxIterations, reachabilityRounds, finish);
+    }
+
+    private Map<String, Integer> run(String pkg, String input, int maxIterations, int reachabilityRounds,
+                                     boolean finish) {
+        TypeInfo X = javaInspector.parse(pkg + ".X", input.replace("PKG", pkg));
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
                 .setMaxIterations(maxIterations).setMaxReachabilityRounds(reachabilityRounds)
