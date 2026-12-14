@@ -194,10 +194,17 @@ public class AnalysisEngineImpl implements AnalysisEngine {
 
         IteratingAnalyzerImpl.ConfigurationBuilder builder = new IteratingAnalyzerImpl.ConfigurationBuilder();
         if (o.maxIterations() != null) builder.setMaxIterations(o.maxIterations());
+        if (o.maxReachabilityRounds() != null) builder.setMaxReachabilityRounds(o.maxReachabilityRounds());
         // DIAGNOSTIC (#158): MAXITER=<n> replaces the pass budget of the first round; every later round (a MODREACH
         // re-derivation) adds the same budget again (convergence-in-call-cycles.adoc, open question 3)
         String maxIter = System.getenv("MAXITER");
         if (maxIter != null) builder.setMaxIterations(Integer.parseInt(maxIter.trim()));
+        // DIAGNOSTIC, as MAXITER: MAXREACHROUNDS=<n> overrides ModificationOptions.maxReachabilityRounds, the cap on
+        // the MODREACH pass / re-derivation rounds (docs/design/pessimistic-finish.md)
+        String maxReachRounds = System.getenv("MAXREACHROUNDS");
+        if (maxReachRounds != null) builder.setMaxReachabilityRounds(Integer.parseInt(maxReachRounds.trim()));
+        // a run cut short by either cap finishes on the weak side: a cap may weaken verdicts, never strengthen them
+        builder.setFinishPessimistically(true);
         if (o.stopWhenCycleDetectedAndNoImprovements() != null) {
             builder.setStopWhenCycleDetectedAndNoImprovements(o.stopWhenCycleDetectedAndNoImprovements());
         }
