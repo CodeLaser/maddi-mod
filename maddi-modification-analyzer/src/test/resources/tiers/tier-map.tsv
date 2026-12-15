@@ -554,6 +554,7 @@ analyzer	TestEntryValueModification	26ad6402	4	anonymous-class,array-access,arra
 analyzer	TestEntryValueModification	391cfd00	2	for-each,generic-type,lambda,library-functional,nested-static-type,library-calls	
 analyzer	TestEnumKeyUndecided	07d2e5a0	4	array,conditional-expression,for-each,lambda,library-functional,nested-static-type,recursive-type,library-calls	
 analyzer	TestEnumSyntheticIndependence	a3c0a419	1	recursive-type	
+analyzer	TestFieldOfCallResultModified	eadc3407	basic	nested-static-type,library-calls	
 analyzer	TestFieldOfElementInLoop	29c7f485	2	array-access,loop,nested-static-type,library-calls	
 analyzer	TestGenericCarrierImmutability	137ae62e	basic	generic-method,generic-type,interface,nested-static-type,library-calls	
 analyzer	TestHiddenAliasesAccessible	c02b98ed	3	for-each,loop,nested-static-type,recursive-type,library-calls	

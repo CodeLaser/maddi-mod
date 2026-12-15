@@ -152,7 +152,7 @@ X.ArrayCache.cache unmodifiedField=true independentField=@Independent nullabilit
 X.ArrayCache.lookup(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.ArrayCache.lookup(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.ArrayCache.year(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-X.ArrayCache.year(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.ArrayCache.year(int):0:y unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.Info immutableType=@Immutable independentType=@Independent
 X.Info.year unmodifiedField=true independentField=@Independent nullabilityField=N
 X.Info.<init>(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
@@ -165,13 +165,13 @@ X.MethodAnnotated.cache unmodifiedField=true independentField=@Independent nulla
 X.MethodAnnotated.lookup(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.MethodAnnotated.lookup(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.MethodAnnotated.year(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-X.MethodAnnotated.year(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.MethodAnnotated.year(int):0:y unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.PlainArray immutableType=@Immutable(hc=true) independentType=@Independent
 X.PlainArray.cache unmodifiedField=true independentField=@Independent nullabilityField=N(Q)
 X.PlainArray.lookup(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.PlainArray.lookup(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.PlainArray.year(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
-X.PlainArray.year(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.PlainArray.year(int):0:y unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.ScalarCache immutableType=@Mutable independentType=@Independent
 X.ScalarCache.hash unmodifiedField=true independentField=@Independent nullabilityField=N
 X.ScalarCache.hash(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
