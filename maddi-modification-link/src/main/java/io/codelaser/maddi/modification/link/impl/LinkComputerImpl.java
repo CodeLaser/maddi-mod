@@ -922,9 +922,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      CodeLaser/maddi-mod#212: a field of a call's result inside the method ('n.kids.get(0)@18-39.kids') is no
      variable a caller can name, as a face of a created object is not (maddi#91): 'kid2∈n.kids.get(0)@18-39.kids.§es'
      besides 'kid2≤0:n.kids.§es', and one more such variable, with its links to the parameter, per level of the
-     chain. The links that name one leave the summary; the modified set keeps them. Gate KEEPCALLRESULTFACES.
+     chain. The links that name one leave the summary; the modified set keeps them. Opt-in DROPCALLRESULTFACES: such a
+     face can be the only spelling of where a value went. 'current.get().collector = c' (TestThreadLocalContext
+     startDirect) has no other link for c, and dropping it made c unmodified and independent. That face has to be
+     spelled through what the call returns ('X.current.§t.collector', as startTL gets) before it can go.
      */
-    private static final boolean KEEP_CALL_RESULT_FACES = Gate.isSet("KEEPCALLRESULTFACES");
+    private static final boolean KEEP_CALL_RESULT_FACES = !Gate.isSet("DROPCALLRESULTFACES");
 
     static boolean isFaceOfCallResult(Variable v) {
         return v instanceof FieldReference fr && fr.scopeVariable() == null && !fr.isStatic()

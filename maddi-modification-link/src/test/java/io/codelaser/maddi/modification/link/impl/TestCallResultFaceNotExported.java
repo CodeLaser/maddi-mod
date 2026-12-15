@@ -16,7 +16,7 @@ import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 /**
  * CodeLaser/maddi-mod#212: a field of a call's result inside the method ('n.kids.get(0)@18-39.kids') is no variable a
  * caller can name. The summary speaks of the parameter and the return value only, the same shape at every depth of
- * the chain. Gate KEEPCALLRESULTFACES.
+ * the chain. Opt-in DROPCALLRESULTFACES: TestThreadLocalContext's startDirect has such a face as its only link.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public class TestCallResultFaceNotExported extends CommonTest {
@@ -50,7 +50,7 @@ public class TestCallResultFaceNotExported extends CommonTest {
 
     @Test
     public void test() {
-        boolean keep = System.getenv("KEEPCALLRESULTFACES") != null;
+        boolean keep = System.getenv("DROPCALLRESULTFACES") == null;
         assertEquals("[-] --> kid1∈0:n.kids.§es", mlv("kid1"));
         assertEquals(keep ? "[0:n≥n.kids.get(0)@6-39.kids,0:n.kids.§es≥n.kids.get(0)@6-39.kids.§es] --> "
                             + "kid2≤0:n.kids.§es,kid2∈n.kids.get(0)@6-39.kids.§es"
