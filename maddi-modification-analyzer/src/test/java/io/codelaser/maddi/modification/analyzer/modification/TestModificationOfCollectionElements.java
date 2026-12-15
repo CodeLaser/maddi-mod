@@ -36,8 +36,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * them, which writes the element. Writing an element of a collection parameter makes the parameter modified, as the
  * for-each loops show.
  * <p>
- * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
- * modification reachability): the analysis computes {@code es} as unmodified when the element is
+ Fixed (#233, 9477b277c; they failed in both modes, with and without modification reachability): the analysis
+ * computed {@code es} as unmodified when the element is
  * taken out with an explicit iterator ({@code iteratorDirect}, {@code iteratorHelper}), with {@code List.get}
  * ({@code getHelper}), or in a constructor that walks the collection with an iterator ({@code viaConstructor}). The
  * controls, the for-each loops ({@code forEachDirect}, {@code forEachHelper}), are computed as modified.
@@ -48,7 +48,7 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  *
  * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
  * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
- * 2b5666086 the analysis computes, with modification reachability on: iteratorDirect, iteratorHelper, getHelper and
+ * 2b5666086 the analysis computed, with modification reachability on: iteratorDirect, iteratorHelper, getHelper and
  * viaConstructor unmodified, the bug; off: only viaConstructor unmodified, the bug.
  */
 public class TestModificationOfCollectionElements extends CommonTest {

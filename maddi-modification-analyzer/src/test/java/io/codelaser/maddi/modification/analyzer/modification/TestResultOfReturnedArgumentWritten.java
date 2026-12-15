@@ -32,8 +32,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * A method returns its argument, or a list holding a part of it; the caller writes into what it got back.
  * All methods are in source, no hints are involved.
  * <p>
- * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
- * modification reachability): {@code array} and {@code part} come out unmodified. The controls
+ Fixed (#236, c73e5fc67 and e1d2abcb5; they failed in both modes, with and without modification reachability):
+ * {@code array} and {@code part} came out unmodified. The controls
  * {@code list} (the same shape with a {@code List} written by {@code add}) and {@code date} come out modified.
  * <p>
  * Found in commons-configuration 1.4: {@code DataConfiguration.getIntArray(key, defaultValue)} returns
@@ -43,7 +43,7 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  *
  * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
  * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
- * 2b5666086 the analysis computes, with modification reachability on: array and part unmodified, the bug; off: only
+ * 2b5666086 the analysis computed, with modification reachability on: array and part unmodified, the bug; off: only
  * array unmodified, the bug.
  */
 public class TestResultOfReturnedArgumentWritten extends CommonTest {
