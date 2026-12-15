@@ -54,6 +54,11 @@ public class LinkGraph {
         return runtime;
     }
 
+    // for a tap that mirrors the graph and makes the fields this graph makes (CanonicalVirtuals, VirtualFieldComputer)
+    public MakeGraph makeGraph() {
+        return makeGraph;
+    }
+
     public Graph graph() {
         return graph;
     }
