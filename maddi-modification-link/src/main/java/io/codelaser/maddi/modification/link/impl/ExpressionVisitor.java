@@ -250,10 +250,17 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private static final boolean NO_INITIALIZER_ELEMENT = Gate.isSet("NOINITIALIZERELEMENT");
+    private static final boolean NO_INITIALIZER_LINKS = Gate.isSet("NOINITIALIZERLINKS");
 
     Result arrayInitializer(VariableData variableData, Stage stage, ArrayInitializer ai) {
+        // #218 plan (a): an element's own links ('$__c0.lines ← 0:a' of '{ new Box(a) }') describe its object; the
+        // array's links replace the merged result's below ('with'), so they go to the extra links first, as a call's
+        // argument's do. Without it 'Box[] arr = { new Box(a) }; arr[0].add(..)' left a unmodified. Gate
+        // NOINITIALIZERLINKS.
         List<Result> rs = ai.expressions().stream()
-                .map(e -> visit(e, variableData, stage)).toList();
+                .map(e -> visit(e, variableData, stage))
+                .map(r -> NO_INITIALIZER_LINKS || r.links().primary() == null ? r : r.copyLinksToExtra())
+                .toList();
         // make new object of the correct array type; this will become the primary
         // then assignments per index
         int i = 0;

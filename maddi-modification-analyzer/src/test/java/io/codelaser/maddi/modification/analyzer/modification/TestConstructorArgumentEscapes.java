@@ -26,7 +26,7 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * constructor parameter from its field, so the links are the only route, and they lose the object in 11 drivers:
  * <ul>
  *     <li>an element of a container, modified after a read from it: localList, localMap, array, singleton, viaOut
- *     (a modification of an element read from a container does not reach its known elements, #26);</li>
+ *     (a modification of an element read from a container does not reach its known elements, #26; fixed);</li>
  *     <li>a holder in a holder, modified by the outer one's method or through its getter: outerField, outerGetter
  *     (fixed: the new object's temporary and the group's other members are spelled alike, NORESPELLTEMP);</li>
  *     <li>captured by a lambda or an anonymous class, or handed to one: lambda, anonymous, consumer, viaTask (#43).</li>
@@ -109,15 +109,16 @@ public class TestConstructorArgumentEscapes extends CommonTest {
                                 + " viaReturn=M viaOut=M viaTask=M toShared=M viaHolder=M readLocal=U readOuter=U"
                                 + " readList=U";
 
-    // the holder in a holder: WriteLinksAndModification.respellTemporaries / modifiedAsGroupSibling (NORESPELLTEMP)
-    private static final String HOLDER = System.getenv("NORESPELLTEMP") != null
-            ? "outerField=U outerGetter=U outerLocal=U outerDirect=U"
-            : "outerField=M outerGetter=M outerLocal=M outerDirect=M";
-
-    private static final String ONE_PASS = "local=M inline=M localList=U localMap=U array=U singleton=U optional=M "
-                                           + HOLDER + " lambda=U anonymous=U consumer=U viaReturn=M"
-                                           + " viaOut=U viaTask=U toShared=M viaHolder=M readLocal=U readOuter=U"
-                                           + " readList=U";
+    /*
+     Since 2026-12-15 (WriteLinksAndModification, ExpressionVisitor): the holder in a holder (respellTemporaries,
+     modifiedAsGroupSibling: NORESPELLTEMP), a field of a co-element and the object graph of a container's elements
+     (modifiedElementFields: NOCOELEMENTFIELD), an array initializer's elements (NOINITIALIZERLINKS). Left: the
+     captures (#43).
+     */
+    private static final String ONE_PASS = "local=M inline=M localList=M localMap=M array=M singleton=M optional=M"
+                                           + " outerField=M outerGetter=M outerLocal=M outerDirect=M lambda=U"
+                                           + " anonymous=U consumer=U viaReturn=M viaOut=M viaTask=U toShared=M"
+                                           + " viaHolder=M readLocal=U readOuter=U readList=U";
 
     private static final String PRODUCTION = "local=M inline=M localList=M localMap=M array=M singleton=M optional=M"
                                              + " outerField=M outerGetter=M outerLocal=M outerDirect=M lambda=M"
