@@ -38,10 +38,12 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * {@code C.handleDirectly()} calls it directly; {@code C.load(r)} registers it with a SAX parser, which calls it back
  * while parsing. Both modify the {@code C}.
  * <p>
- * KNOWN BUG, the tests are disabled until it is fixed (they fail in both modes, with and without
- * modification reachability): the analysis computes {@code c} as unmodified in both: when the
- * handler is called directly ({@code direct}), and when the JDK's parser calls it ({@code viaParser}). The write
- * {@code n++} inside the inner class is not counted as a modification of the enclosing object.
+ The direct call is pinned in both modes ({@code direct*}); on 2026-12-15 it comes out modified in both.
+ * <p>
+ * KNOWN BUG (#231), the whole-input tests are disabled until it is fixed (they fail in both modes, with and without
+ * modification reachability): the analysis computes {@code c} as unmodified when the JDK's parser calls the handler
+ * back ({@code viaParser}). Until 2026-12 also when the handler was called directly with modification reachability
+ * on.
  * <p>
  * Found in commons-configuration 1.4: {@code XMLPropertiesConfiguration.load(Reader)} and
  * {@code XMLPropertyListConfiguration.load(Reader)} parse with an inner-class handler that calls {@code setProperty}
@@ -91,19 +93,33 @@ public class TestModificationByInnerClassMethod extends CommonTest {
         run(true);
     }
 
+    @Test
+    public void directDefaultMode() {
+        run(false, List.of("direct"), "direct=M ");
+    }
+
+    @Test
+    public void directModificationReachability() {
+        run(true, List.of("direct"), "direct=M ");
+    }
+
     private void run(boolean modificationViaReachability) {
+        run(modificationViaReachability, List.of("viaParser", "direct"), "viaParser=MM direct=M ");
+    }
+
+    private void run(boolean modificationViaReachability, List<String> names, String expected) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
                 .setMaxIterations(10).setModificationViaReachability(modificationViaReachability).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
-        for (String name : List.of("viaParser", "direct")) {
+        for (String name : names) {
             MethodInfo m = X.methods().stream().filter(mi -> mi.name().equals(name)).findFirst().orElseThrow();
             sb.append(name).append('=').append(m.parameters().stream().map(p -> p.isUnmodified() ? "U" : "M")
                     .collect(Collectors.joining())).append(' ');
         }
         // what the source does
-        assertEquals("viaParser=MM direct=M ", sb.toString(),
+        assertEquals(expected, sb.toString(),
                 "per method, each parameter U unmodified or M modified. Expected: what the source code does. "
                 + "Actual: what the analysis computes, modification reachability "
                 + (modificationViaReachability ? "on" : "off"));
