@@ -905,6 +905,22 @@ public class Util {
                 : scope + "@" + fr.scope().source().compact();
     }
 
+    /*
+     CodeLaser/maddi-mod#214: '((A) element).description' and '((B) element).description' are two variables (the field is
+     part of the name, FieldReferenceImpl.computeFqn) that printed alike, 'element.description'; a summary held both,
+     and anything that reads a summary as text took them for one. A real field that the scope's own type does not
+     have is reached through a cast, and prints with that cast. Gate NOCASTPRINT.
+     */
+    private static final boolean NO_CAST_PRINT = System.getenv("NOCASTPRINT") != null;
+
+    private static boolean throughCast(FieldReference fr) {
+        if (NO_CAST_PRINT || fr.isStatic() || virtual(fr.fieldInfo())) return false;
+        TypeInfo scopeType = fr.scopeVariable().parameterizedType().bestTypeInfo();
+        if (scopeType == null || fr.scopeVariable().parameterizedType().arrays() > 0) return false;
+        TypeInfo owner = fr.fieldInfo().owner();
+        return scopeType.meAndMyRecursiveSuperTypeStream().noneMatch(owner::equals);
+    }
+
     public static String simpleName(Variable variable, Set<Variable> modified) {
         assert modified != null;
         assert variable != null;
@@ -916,6 +932,9 @@ public class Util {
                 String scope = fr.scopeVariable() != null
                         ? simpleName(fr.scopeVariable(), frModified ? Set.of() : modified)
                         : nonVariableScope(fr);
+                if (fr.scopeVariable() != null && throughCast(fr)) {
+                    scope = "((" + fr.fieldInfo().owner().simpleName() + ")" + scope + ")";
+                }
                 yield scope + "." + fr.fieldInfo().variableName() + (frModified ? "*" : "");
             }
             case DependentVariable dv -> {
