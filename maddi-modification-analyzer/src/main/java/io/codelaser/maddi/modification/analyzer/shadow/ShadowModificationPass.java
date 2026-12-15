@@ -1561,10 +1561,8 @@ public class ShadowModificationPass {
                 for (ParameterInfo pi : ctor.parameters()) {
                     if (pi.index() >= mlv.ofParameters().size()
                         || pi.index() >= cc.parameterExpressions().size()) break;
-                    boolean captured = mlv.ofParameters().get(pi.index()).stream()
-                            .anyMatch(link -> link.to().variableStreamDescend()
-                                    .anyMatch(v -> v instanceof FieldReference fr && fr.scopeIsRecursivelyThis()));
-                    if (captured) {
+                    Capture capture = capture(mlv, pi);
+                    if (capture == Capture.WHOLE) {
                         out.addAll(projectReceiverChain(mi, vd, cc.parameterExpressions().get(pi.index()), null));
                     }
                 }
@@ -2318,6 +2316,20 @@ public class ShadowModificationPass {
                                 out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
                     }
                 }
+                // a fresh copy's elements are its argument's ('new ArrayList<>(b).get(0).touch()'), see capture
+                if (unwrap(container) instanceof ConstructorCall cc && cc.callsConstructorOfCreatedType()) {
+                    MethodLinkedVariables ctorLinks = cc.constructor().analysis().getOrNull(
+                            MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class);
+                    if (ctorLinks != null) {
+                        for (ParameterInfo pi : cc.constructor().parameters()) {
+                            if (pi.index() >= ctorLinks.ofParameters().size()
+                                || pi.index() >= cc.parameterExpressions().size()) break;
+                            if (capture(ctorLinks, pi) != Capture.CONTENT) continue;
+                            projectReceiverChain(mi, vd, cc.parameterExpressions().get(pi.index()), null)
+                                    .forEach(node -> out.add(deepOnly(node)));
+                        }
+                    }
+                }
                 // the container's face is linked to another variable's ('0:d.§v ∈ 1:c.§es' after d.set(c.get(0))):
                 // the result is in that variable's content too. See contentSharers
                         if (container instanceof VariableExpression) {
@@ -2643,6 +2655,37 @@ public class ShadowModificationPass {
                                    && l.from().fullyQualifiedName().equals(face)
                                    && !Util.virtual(l.to()))
                 .forEach(l -> out.add(l.to()));
+    }
+
+    /*
+     What a constructor keeps of its argument: nothing, the argument's content only ('new ArrayList<>(b)': '0:c.§es ⊆
+     this.§es', the elements, not b), or more (b itself or a part of it in a field of this: 'new V(in)', 'this.list ←
+     0:list'). A copy's own modification ('new ArrayList<>(b).add(t)', '.clear()') does not reach b, as it does not
+     for a local copy ('c = new ArrayList<>(b); c.add(..)'); an element taken from it is one of b's
+     (elementOfContainers). The receiver chain took every argument linked into a field of this as captured, so
+     production read b modified where the engine had it unmodified. Gate NOCONTENTCAPTURE.
+     */
+    private static final boolean NO_CONTENT_CAPTURE = Gate.isSet("NOCONTENTCAPTURE");
+
+    private enum Capture {NONE, CONTENT, WHOLE}
+
+    private static Capture capture(MethodLinkedVariables mlv, ParameterInfo pi) {
+        boolean any = false;
+        boolean contentOnly = true;
+        for (Link link : mlv.ofParameters().get(pi.index())) {
+            if (link.to().variableStreamDescend()
+                    .noneMatch(v -> v instanceof FieldReference fr && fr.scopeIsRecursivelyThis())) continue;
+            any = true;
+            Variable from = link.from();
+            Variable to = link.to();
+            boolean contentToContent = Util.virtual(from) && !Util.isVirtualModification(from)
+                                       && pi.equals(Util.firstRealVariable(from))
+                                       && Util.virtual(to) && !Util.isVirtualModification(to)
+                                       && to instanceof FieldReference frTo && frTo.scopeVariable() instanceof This;
+            if (!contentToContent) contentOnly = false;
+        }
+        if (!any) return Capture.NONE;
+        return contentOnly && !NO_CONTENT_CAPTURE ? Capture.CONTENT : Capture.WHOLE;
     }
 
     /**
