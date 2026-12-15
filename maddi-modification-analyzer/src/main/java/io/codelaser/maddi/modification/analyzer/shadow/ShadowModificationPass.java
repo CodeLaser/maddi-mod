@@ -525,7 +525,7 @@ public class ShadowModificationPass {
                     }
                 }
             } else {
-                seedWithOrigin(to, mi, "statement-level unmodified FALSE on parameter " + pi.name());
+                seedWithOrigin(to, mi, "statement-level unmodified FALSE on parameter " + pi.name() + " causes=" + causes);
             }
         }
     }
