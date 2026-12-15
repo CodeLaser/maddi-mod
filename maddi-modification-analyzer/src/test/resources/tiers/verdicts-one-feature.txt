@@ -1227,7 +1227,7 @@ LP.Helper.writeTo(StringBuilder):0:sb unmodifiedParameter=false independentParam
 CC immutableType=@Mutable independentType=@Dependent
 CC.plugins unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
 CC.add() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
-CC.deprecated() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N(N,N)
+CC.deprecated() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(N,N)
 CC.Plugin immutableType=@Mutable independentType=@Independent
 CC.Plugin.url unmodifiedField=true independentField=@Independent nullabilityField=Q
 CC.Plugin.<init>(String):0:url unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
@@ -1693,6 +1693,21 @@ X.run(String,X.Op):1:op unmodifiedParameter=false independentParameter=@Independ
 X.Op immutableType=@FinalFields independentType=@Independent
 X.Op.apply(String) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.Op.apply(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+== functional analyzer TestStreamCollectAccumulator 9286fd87
+CC immutableType=@FinalFields independentType=@Dependent
+CC.plugins unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
+CC.names unmodifiedField=false independentField=@Independent nullabilityField=N(N)
+CC.add() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
+CC.deprecated() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(N,N)
+CC.list() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(N)
+CC.methodReferences() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(N)
+CC.noop() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(N)
+CC.strings() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
+CC.touchAll() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
+CC.Plugin immutableType=@Mutable independentType=@Independent
+CC.Plugin.url unmodifiedField=true independentField=@Independent nullabilityField=Q
+CC.Plugin.<init>(String):0:url unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
+CC.Plugin.touch() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 == functional analyzer TestVerdicts 9f26e3d9
 RA immutableType=@FinalFields independentType=@Dependent
 RA.executor unmodifiedField=true independentField=@Dependent nullabilityField=Q

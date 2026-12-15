@@ -699,6 +699,7 @@ analyzer	TestStaticSideEffects	91ab9e8e	unparsed	CompilationProblems
 analyzer	TestStaticSideEffects	68210237	1	mutable-static-field,library-calls	
 analyzer	TestStaticSideEffects	5ee4262d	3	for-each,mutable-static-field,recursion,library-calls	
 analyzer	TestStoredHolder	41440f31	1	array,array-access,array-field,nested-static-type	
+analyzer	TestStreamCollectAccumulator	9286fd87	1	lambda,library-functional,method-reference,nested-static-type,library-calls	
 analyzer	TestStreamElementStructural	de3c91ca	2	for-each,lambda,library-functional,nested-static-type,library-calls	
 analyzer	TestStreamMappedElements	279a35c4	2	for-each,lambda,library-functional,method-reference,nested-static-type,library-calls	
 analyzer	TestStringBuilderQueries	11f022cd	basic	library-calls	

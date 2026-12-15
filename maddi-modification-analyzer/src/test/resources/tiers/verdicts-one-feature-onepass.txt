@@ -1693,6 +1693,21 @@ X.run(String,X.Op):1:op unmodifiedParameter=false independentParameter=@Dependen
 X.Op immutableType=@Mutable independentType=@Dependent
 X.Op.apply(String) nonModifyingMethod=false independentMethod=@Dependent
 X.Op.apply(String):0:s unmodifiedParameter=false independentParameter=@Dependent
+== functional analyzer TestStreamCollectAccumulator 9286fd87
+CC immutableType=@Mutable independentType=@Dependent
+CC.plugins unmodifiedField=false independentField=@Dependent
+CC.names unmodifiedField=false independentField=@Dependent
+CC.add() nonModifyingMethod=false independentMethod=@Dependent
+CC.deprecated() nonModifyingMethod=false independentMethod=@Dependent
+CC.list() nonModifyingMethod=false independentMethod=@Dependent
+CC.methodReferences() nonModifyingMethod=false independentMethod=@Dependent
+CC.noop() nonModifyingMethod=false independentMethod=@Dependent
+CC.strings() nonModifyingMethod=false independentMethod=@Dependent
+CC.touchAll() nonModifyingMethod=false independentMethod=@Dependent
+CC.Plugin immutableType=@Mutable independentType=@Dependent
+CC.Plugin.url unmodifiedField=false independentField=@Dependent
+CC.Plugin.<init>(String):0:url unmodifiedParameter=false independentParameter=@Dependent
+CC.Plugin.touch() nonModifyingMethod=false independentMethod=@Dependent
 == functional analyzer TestVerdicts 9f26e3d9
 RA immutableType=@Mutable independentType=@Dependent
 RA.executor unmodifiedField=false independentField=@Dependent
