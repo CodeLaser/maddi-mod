@@ -66,7 +66,10 @@ public class TestImpossibleFieldPaths extends CommonTest {
         LinkComputer tlc = new LinkComputerImpl(javaInspector, LinkComputer.Options.PRODUCTION);
         tlc.doPrimaryType(T);
         // the callee's own path is possible: a Ty may be a ParamTy
-        assertTrue(summary(T, "rawOf").contains("0:t.raw"), summary(T, "rawOf"));
+        // a field read through the cast prints with it (#214, gate NOCASTPRINT)
+        String raw = System.getenv("NOCASTPRINT") != null ? "0:t.raw" : "((ParamTy)0:t).raw";
+        assertTrue(summary(T, "rawOf").contains(raw), summary(T, "rawOf"));
+        // translated into the caller, the field is re-owned onto the scope's type, which does not declare it: no cast
         assertTrue(summary(T, "viaInterface").contains("0:t.raw"), summary(T, "viaInterface"));
         assertTrue(summary(T, "viaHolder").contains("0:h.held.owner"), summary(T, "viaHolder"));
         // a non-final class may have a subclass declaring the field

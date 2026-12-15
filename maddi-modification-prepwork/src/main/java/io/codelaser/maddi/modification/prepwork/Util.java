@@ -918,7 +918,9 @@ public class Util {
         TypeInfo scopeType = fr.scopeVariable().parameterizedType().bestTypeInfo();
         if (scopeType == null || fr.scopeVariable().parameterizedType().arrays() > 0) return false;
         TypeInfo owner = fr.fieldInfo().owner();
-        return scopeType.meAndMyRecursiveSuperTypeStream().noneMatch(owner::equals);
+        // a field its owner does not declare is made by the analysis (a manual virtual field), not read through a cast
+        return owner.fields().contains(fr.fieldInfo())
+               && scopeType.meAndMyRecursiveSuperTypeStream().noneMatch(owner::equals);
     }
 
     public static String simpleName(Variable variable, Set<Variable> modified) {
