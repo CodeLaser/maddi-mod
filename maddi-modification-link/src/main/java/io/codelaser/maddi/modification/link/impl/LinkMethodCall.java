@@ -187,6 +187,11 @@ public record LinkMethodCall(JavaInspector javaInspector,
             extraModified = new HashSet<>();
             extraDeepOnly = new HashSet<>();
         }
+        // an accumulator ('collect(supplier, (r, t) -> .., combiner)'): the result may hold the object's elements
+        if (!NO_ACCUMULATOR_RESULT && objectPrimary != null && accumulatorShaped(methodInfo)) {
+            Links acc = accumulatorReturnValue(concreteReturnValue, concreteReturnType, objectPrimary);
+            if (acc != null) concreteReturnValue = acc;
+        }
         // Independently: how do the ARGUMENTS relate to the OBJECT (or, for a static call, to each other)?
         if (objectPrimary != null) {
             Links newObjectLinks = parametersToObject(methodInfo, object, params, mlv, extraModified, extraDeepOnly,
@@ -377,6 +382,59 @@ public record LinkMethodCall(JavaInspector javaInspector,
     // 'result.§ ⊆ object.§'. 'in.stream().collect(Collectors.toList())' -> 'result.§xs ⊆ stream.§xs' (List<X> and
     // Stream<X> both carry X, resolved to 'in' by the graph); 'Collectors.joining()' (R=String, no hidden content)
     // adds nothing. See TestCollectorSpec.
+    /*
+     Stream.collect(Supplier<R>, BiConsumer<R, ? super T>, BiConsumer<R, R>): the summary links the result to the
+     supplier only ('collect ← Λ0:supplier'), which makes a fresh container, and nothing says the accumulator puts the
+     elements into it. 'plugins.stream().collect(LinkedHashMap::new, (m, p) -> m.put(p, p.url), Map::putAll)' read
+     independent of 'plugins', though it hands out its mutable elements (the dynamic check's 2h, TestCallResults'
+     CC.deprecated). An accumulator: a library method returning its own type parameter R with a functional parameter
+     whose SAM takes both an R and one of the object's elements. Its result may hold elements of the object, as a
+     whole object or deeper: 'result ∩ object.§ts', the sound reading; a precise one lifts the accumulator's own
+     links (the collector's Tier 2). Gate NOACCUMULATORRESULT.
+     */
+    private static final boolean NO_ACCUMULATOR_RESULT = Gate.isSet("NOACCUMULATORRESULT");
+
+    private static boolean accumulatorShaped(MethodInfo methodInfo) {
+        if (!methodInfo.typeInfo().compilationUnit().externalLibrary() || methodInfo.isStatic()) return false;
+        TypeParameter r = methodInfo.returnType().typeParameter();
+        if (r == null || !r.isMethodTypeParameter() || methodInfo.returnType().arrays() > 0) return false;
+        for (ParameterInfo pi : methodInfo.parameters()) {
+            ParameterizedType fi = pi.parameterizedType();
+            if (fi.typeInfo() == null || !fi.isFunctionalInterface()) continue;
+            MethodInfo sam = fi.typeInfo().singleAbstractMethod();
+            if (sam == null) continue;
+            boolean element = false, result = false;
+            for (int j = 0; j < sam.parameters().size(); j++) {
+                ParameterizedType formal = sam.parameters().get(j).parameterizedType();
+                if (formal.typeParameter() == null || formal.typeParameter().isMethodTypeParameter()) continue;
+                int index = formal.typeParameter().getIndex();
+                if (index >= fi.parameters().size()) continue;
+                ParameterizedType arg = fi.parameters().get(index);
+                if (r.equals(arg.typeParameter())) result = true;
+                else if (MethodModification.receivesElement(fi, sam, j)) element = true;
+            }
+            if (element && result) return true;
+        }
+        return false;
+    }
+
+    private Links accumulatorReturnValue(Links returnValue, ParameterizedType concreteReturnType,
+                                         Variable objectPrimary) {
+        VirtualFields vfObj = virtualFieldComputer.compute(objectPrimary.parameterizedType(), false).virtualFields();
+        FieldInfo hcObj = vfObj.hiddenContent();
+        if (hcObj == null) return null;
+        Variable primary = returnValue.primary() != null ? returnValue.primary()
+                : IntermediateVariable.returnValue(runtime, variableCounter.getAndIncrement(), concreteReturnType);
+        Variable objHc = runtime.newFieldReference(hcObj, runtime.newVariableExpression(objectPrimary), hcObj.type());
+        // face to face, as the collector's 'result.§xs ⊆ object.§xs': the result's hidden content (a map's entries,
+        // a list's elements) overlaps the object's; a result without hidden content overlaps as a whole
+        FieldInfo hcRet = virtualFieldComputer.compute(concreteReturnType, false).virtualFields().hiddenContent();
+        Variable from = hcRet == null ? primary
+                : runtime.newFieldReference(hcRet, runtime.newVariableExpression(primary), hcRet.type());
+        Links overlap = new LinksImpl.Builder(primary).add(from, LinkNatureImpl.OBJECT_GRAPH_OVERLAPS, objHc).build();
+        return returnValue.primary() == null ? overlap : returnValue.merge(overlap);
+    }
+
     private Links collectorReturnValue(MethodInfo methodInfo, ParameterizedType concreteReturnType,
                                        Variable objectPrimary) {
         if (objectPrimary == null || methodInfo.isVoid()) return null;

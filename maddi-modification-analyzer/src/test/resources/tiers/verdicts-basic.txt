@@ -701,6 +701,35 @@ X.M immutableType=@Mutable independentType=@Independent
 X.M.i unmodifiedField=true independentField=@Independent nullabilityField=N
 X.M.set(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 X.M.set(int):0:i unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+== analyzer TestFieldOfCallResultModified eadc3407
+C immutableType=@Immutable(hc=true) independentType=@Independent
+C.either(boolean,java.util.List,C.V) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
+C.either(boolean,java.util.List,C.V):0:c unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+C.either(boolean,java.util.List,C.V):1:in unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+C.either(boolean,java.util.List,C.V):2:other unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+C.one(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
+C.one(java.util.List):0:in unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+C.readNew(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
+C.readNew(java.util.List):0:in unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
+C.readOne(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
+C.readOne(java.util.List):0:in unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
+C.viaEither(java.util.List,C.V) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
+C.viaEither(java.util.List,C.V):0:in unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+C.viaEither(java.util.List,C.V):1:other unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
+C.viaNew(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
+C.viaNew(java.util.List):0:in unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+C.viaOne(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
+C.viaOne(java.util.List):0:in unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+C.viaOneLocal(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
+C.viaOneLocal(java.util.List):0:in unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+C.wrap(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
+C.wrap(java.util.List):0:in unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
+C.V immutableType=@FinalFields independentType=@Dependent
+C.V.list unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
+C.V.<init>(java.util.List):0:list unmodifiedParameter=false independentParameter=@Dependent nullabilityParameter=N(N)
+C.W immutableType=@FinalFields independentType=@Dependent
+C.W.list unmodifiedField=true independentField=@Dependent nullabilityField=N(N)
+C.W.<init>(java.util.List):0:list unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N(N)
 == analyzer TestFinalFields 958c21d6
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.A immutableType=@Immutable(hc=true) independentType=@Independent
@@ -1614,11 +1643,11 @@ X.F.arith(int):0:y unmodifiedParameter=true independentParameter=@Independent nu
 X.F.callOnly(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.F.callOnly(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.F.fieldOfCall(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
-X.F.fieldOfCall(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.F.fieldOfCall(int):0:y unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.F.localCall(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.F.localCall(int):0:y unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.F.localThenField(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
-X.F.localThenField(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.F.localThenField(int):0:y unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.F.lookup(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.F.lookup(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.F.methodOfCall(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
@@ -1785,7 +1814,7 @@ C.all unmodifiedField=false independentField=@Independent nullabilityField=N(Q)
 C.source unmodifiedField=false independentField=@Independent nullabilityField=N(N,Q)
 C.target unmodifiedField=false independentField=@Independent nullabilityField=N(N,Q)
 C.head unmodifiedField=true independentField=@Independent nullabilityField=Q
-C.nested unmodifiedField=true independentField=@Independent nullabilityField=N(N,N(N,N(Q)))
+C.nested unmodifiedField=false independentField=@Independent nullabilityField=N(N,N(N,N(Q)))
 C.copy() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 C.fill() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 C.find(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
@@ -1793,7 +1822,7 @@ C.find(int):0:i unmodifiedParameter=true independentParameter=@Independent nulla
 C.fresh() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(Q)
 C.getHoles() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(Q)
 C.loop() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
-C.nestedNull(String,String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
+C.nestedNull(String,String) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 C.nestedNull(String,String):0:a unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 C.nestedNull(String,String):1:b unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 C.pass() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-

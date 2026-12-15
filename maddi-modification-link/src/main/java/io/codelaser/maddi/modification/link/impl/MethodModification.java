@@ -621,6 +621,26 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      the same through MODIFIED_THROUGH_PASSED_FUNCTION (#67), which a library callee has no body for. Only a lambda or
      a method reference: an opaque function argument is handled where the callee's parameter is modified.
      */
+    /*
+     Whether the SAM's parameter j is handed one of the receiver's elements: its formal type is a type parameter of the
+     functional interface whose argument is one of the receiver's ('BiConsumer<R, ? super T>' in Stream.collect: the
+     second parameter is the element, the first the result container the supplier made). A formal type that is no
+     plain type parameter of the interface is taken as receiving an element, as before. Without it, collect's
+     accumulator '(map, p) -> map.put(p, ..)' modifying its container read as modifying the stream's elements, and the
+     owner of the stream's source (CC.deprecated, the dynamic check's 2h). Gate NOSAMELEMENTPARAM.
+     */
+    private static final boolean NO_SAM_ELEMENT_PARAM = Gate.isSet("NOSAMELEMENTPARAM");
+
+    static boolean receivesElement(ParameterizedType functionalType, MethodInfo sam, int j) {
+        if (NO_SAM_ELEMENT_PARAM) return true;
+        ParameterizedType formal = sam.parameters().get(j).parameterizedType();
+        if (formal.typeParameter() == null || formal.typeParameter().isMethodTypeParameter()
+            || formal.typeParameter().getOwner().getLeft() != functionalType.typeInfo()) return true;
+        int index = formal.typeParameter().getIndex();
+        if (index >= functionalType.parameters().size()) return true;
+        return ownerTypeParameter(functionalType.parameters().get(index));
+    }
+
     private static boolean ownerTypeParameter(ParameterizedType typeArgument) {
         return typeArgument.typeParameter() != null && !typeArgument.typeParameter().isMethodTypeParameter();
     }
@@ -677,6 +697,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             if (sam == null || !sam.returnType().isVoid()) continue;
             Expression function = arguments.get(pi.index());
             for (int j = 0; j < sam.parameters().size(); j++) {
+                if (!receivesElement(pi.parameterizedType(), sam, j)) continue;
                 if (structurallyModifiesArgument(function, j)) return true;
             }
         }
@@ -706,6 +727,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             if (sam == null || sam.returnType().isVoid()) continue; // void: #99, handsElementsToModifyingFunction
             if (!(arguments.get(pi.index()) instanceof Lambda lambda)) continue;
             for (int j = 0; j < sam.parameters().size(); j++) {
+                if (!receivesElement(pi.parameterizedType(), sam, j)) continue;
                 if (structurallyModifiesArgument(lambda, j)) result.add(lambda.methodInfo().parameters().get(j));
             }
         }

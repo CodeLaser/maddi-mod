@@ -179,8 +179,11 @@ public class TestAlternativeResultFields extends CommonTest {
         // statement exempts the recipient (TestNullGraph countedFillGuava reads the group), so both arms agree
         check("writeLocalNew", "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]",
                 "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]", lines);
-        check("read2", "read2 [0:e→X.EMPTYR.array, -] --> read2≺X.EMPTYR,read2←X.pick(e,c)@33-16.array  MOD[]",
-                "read2 [-, -] --> read2←X.pick(e,c)@33-16.array  MOD[]", lines);
+        // since #243 (ExpressionVisitor, NOEXPRSCOPEPART) 'pick(e, c).array' is the call result's field that pick's
+        // summary links, as 'r.array' after 'Reg r = pick(e, c)': read's summary, no longer 'X.pick(e,c)@33-16.array'
+        // (#212). With PARTIALALT the alternative still reads '≺X.EMPTYR' where read has '←X.EMPTYR.array'.
+        check("read2", "read2 [0:e→X.EMPTYR.array, -] --> read2←X.EMPTYR.array,read2←0:e,read2.§m≡0:e.§m  MOD[]",
+                "read2 [-, -] --> read2≺X.EMPTYR,read2←0:e,read2.§m≡0:e.§m  MOD[]", lines);
         check("asList1/1", "asList1 [0:elements.§$s≺X.EMPTY1] --> asList1.array←0:elements,asList1.array∋asList1.element,asList1.array[0]←0:elements[0],asList1.array[0]→asList1.element,asList1←X.EMPTY1,asList1.element∈0:elements,asList1.element←0:elements[0],asList1.array.§$s←0:elements.§$s,asList1.array.§m≡0:elements.§m  MOD[]",
                 "asList1 [-] --> asList1.array←0:elements,asList1.array∋0:elements[0],asList1.array∋asList1.element,asList1.array←X.EMPTY1.array,asList1.array∋X.EMPTY1.array[0],asList1.array[0]∈asList1.array,asList1.array[0]∈0:elements,asList1.array[0]←0:elements[0],asList1.array[0]≡asList1.element,asList1.array[0]∈X.EMPTY1.array,asList1.array[0]←X.EMPTY1.array[0],asList1←X.EMPTY1,asList1.element∈0:elements,asList1.element←0:elements[0],asList1.element∈X.EMPTY1.array,asList1.element←X.EMPTY1.array[0],asList1.array.§$s←0:elements.§$s,asList1.array.§$s←X.EMPTY1.array.§$s,asList1.array.§m≡0:elements.§m,asList1.array.§m≡X.EMPTY1.array.§m  MOD[]", lines);
         check("asList1/2", "asList1 [0:elements.§$s≺X.EMPTY2] --> asList1.array←0:elements,asList1←X.EMPTY2,asList1.array.§$s←0:elements.§$s,asList1.array.§m≡0:elements.§m  MOD[]",

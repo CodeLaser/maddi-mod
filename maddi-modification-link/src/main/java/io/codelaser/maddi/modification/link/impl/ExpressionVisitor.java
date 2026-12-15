@@ -828,6 +828,15 @@ public record ExpressionVisitor(Runtime runtime,
             if (r.getEvaluated() != fr.scope()) {
                 newVE = runtime.newVariableExpression(runtime.newFieldReference(fr.fieldInfo(), r.getEvaluated(),
                         fr.parameterizedType()));
+            } else if (!NO_EXPRESSION_SCOPE_PART && expressionScopePrimary != null
+                       && linksField(r.links(), expressionScopePrimary, fr.fieldInfo())) {
+                // the scope's links speak about this very field of what it evaluates to ('new V(in).list',
+                // 'one(in).list': 'result.list ← 0:in, result.list.§m ≡ 0:in.§m'): the field reference is that
+                // variable, as 'v.list' is after 'V v = one(in)'. Named after the expression, it was a variable of its
+                // own, only held by the result, and '.add("x")' did not reach 'in' (CodeLaser/maddi-mod#243).
+                // Gate NOEXPRSCOPEPART.
+                newVE = runtime.newVariableExpression(runtime.newFieldReference(fr.fieldInfo(),
+                        runtime.newVariableExpression(expressionScopePrimary), fr.parameterizedType()));
             } else {
                 newVE = ve;
             }
@@ -1331,6 +1340,13 @@ public record ExpressionVisitor(Runtime runtime,
      everywhere turned 'd.get().append(x)' on an AtomicReference into a call on its hidden content, and the
      modification no longer reached what 'd' held (TestHolderIsNotElement.refFieldDeep). Gate NOCALLRESULTEVAL.
      */
+    private static final boolean NO_EXPRESSION_SCOPE_PART = Gate.isSet("NOEXPRSCOPEPART");
+
+    private static boolean linksField(Links links, Variable primary, FieldInfo fieldInfo) {
+        return links.stream().anyMatch(l -> l.from() instanceof FieldReference f && fieldInfo.equals(f.fieldInfo())
+                                            && primary.equals(f.scopeVariable()));
+    }
+
     private Result callResultEvaluated(Result r, MethodCall mc) {
         if (NO_CALL_RESULT_EVAL || !(r.getEvaluated() == null || r.getEvaluated() == mc)) return r;
         if (mc.methodInfo().isIdentity() && !mc.parameterExpressions().isEmpty()

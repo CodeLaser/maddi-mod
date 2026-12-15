@@ -2408,6 +2408,7 @@ public class Graph {
     // experiment STRINGSPINEOFF (off; #189): a String field as a primitive one. It solves #189 at the source, and
     // loses links the suite asserts ('forIdx∩0:in.§es', an array of copies sharing the input's strings): not adopted
     private static final boolean STRING_SPINE_OFF = Gate.isSet("STRINGSPINEOFF");
+    private static final boolean NO_SLICE_SPINE = Gate.isSet("NOSLICESPINE");
 
     private static boolean primitiveField(Variable v) {
         return !NO_PRIMITIVE_SPINE && v instanceof FieldReference fr && !Util.virtual(fr.fieldInfo())
@@ -2419,6 +2420,18 @@ public class Graph {
     boolean addField(Variable from, Variable primary, String statementIndex) {
         if (primary == null) return false; // defensive: 'f()[i]' is its own primary since #197
         if (primitiveField(from)) return false;
+        // a slice of an own face ('inner.§<$$>s[-2]', a map's values): the face it is a slice of gets its spine,
+        // 'inner ≻ inner.§<$$>s', as a list's face 'inner.§es' does. Without it, '1:v ∈ inner.§<$$>s[-2]' with
+        // 'inner ∈ this.me.§<$$>s[-2]' never reached this.me: a value put into a map inside a map, or a list of maps,
+        // kept no link to the field holding it, and the parameter read @Independent. Only a face directly on the
+        // owner: one at the end of a chain of real fields ('method.varproc.names.§$$s[-1]') would join the owner to
+        // the deep face past those fields, and the owner's own link to where it lives was lost to the face's
+        // (TestCallResultElementModification). Gate NOSLICESPINE
+        if (!NO_SLICE_SPINE && from instanceof DependentVariable dv && Util.isSlice(dv)
+            && dv.arrayVariable() instanceof FieldReference face && Util.virtual(face.fieldInfo())
+            && primary.equals(face.scopeVariable())) {
+            return addField(face, primary, statementIndex);
+        }
         if (!from.equals(primary) && !(primary instanceof This)
             && from instanceof FieldReference fr && primary.equals(fieldScopeRoot(from))) {
             // intermediate spine (gate NOSPINEI): a DEEP face 'entry.§xy.§x' also materializes the mid-level

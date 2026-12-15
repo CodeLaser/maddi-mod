@@ -1196,6 +1196,7 @@ public class ShadowModificationPass {
         }
     }
     private static final boolean NO_ARRAY_SLOT_ELEMENT = Gate.isSet("NOARRAYSLOTELEMENT");
+    private static final boolean NO_SLOT_OVERLAP = Gate.isSet("NOSLOTOVERLAP");
 
     // the real variables put into an array variable, by the statement's links of it
     private static List<Variable> arrayElementsOf(VariableData vd, Variable array) {
@@ -1803,6 +1804,27 @@ public class ShadowModificationPass {
                     // #238: the slot's object is one that was put into the array ('Conn[] a = {c}; a[0].set()')
                     if (!NO_ARRAY_SLOT_ELEMENT && dv.arrayVariable() != null) {
                         for (Variable element : arrayElementsOf(vd, dv.arrayVariable())) pushT(todo, v, parents, element);
+                    }
+                    // a slot of a copy of an array ('c = a.clone(); c[0].append()', 'c[0] ∩ 0:a.§$s'): the slot's
+                    // object may be one of a's, so a's content, as the engine's WriteLinksAndModification does.
+                    // Gate NOSLOTOVERLAP
+                    if (!NO_SLOT_OVERLAP) {
+                        VariableInfoContainer vic = vd.variableInfoContainerOrNull(v.fullyQualifiedName());
+                        Links links = vic == null ? null : vic.best().linkedVariables();
+                        if (links != null) {
+                            links.stream().filter(l -> l.linkNature() == LinkNatureImpl.OBJECT_GRAPH_OVERLAPS
+                                                       && Util.virtual(l.to())
+                                                       && !Util.isVirtualModification(l.to())
+                                                       && l.from().fullyQualifiedName().equals(v.fullyQualifiedName())
+                                                       && Util.isElementTypeOf(v.parameterizedType(),
+                                                               l.to().parameterizedType()))
+                                    .map(l -> Util.firstRealVariable(l.to()))
+                                    .filter(c -> c != null && !c.equals(v) && !c.equals(dv.arrayVariable()))
+                                    .forEach(c -> {
+                                        containers.add(c);
+                                        arrayContent(mi, c, out);
+                                    });
+                        }
                     }
                 }
                 default -> {

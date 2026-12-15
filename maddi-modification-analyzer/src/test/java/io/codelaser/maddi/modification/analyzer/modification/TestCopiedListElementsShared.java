@@ -35,9 +35,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * argument's. The receiver and the argument then share those elements, so the parameter is not independent of the
  * receiver: {@code touchAll()} modifies elements of the caller's list.
  * <p>
- * KNOWN BUG with modification reachability, that test is disabled until it is fixed (without it, the test runs
- * and passes): for {@code putCopy}, which puts the copy into a map held by the
- * receiver, the analysis computes the parameter as fully independent. The controls {@code setCopy} (the copy assigned
+ Fixed (#228, c52245bde): with modification reachability, {@code putCopy}, which puts the copy into a map held
+ * by the receiver, came out fully independent. The controls {@code setCopy} (the copy assigned
  * to a field) and {@code addAll} (the elements added to a list held by the receiver) come out dependent.
  * <p>
  * Found in jetty-webapp 7.3.0: {@code MetaData.addDiscoveredAnnotations(Resource, List)} does
@@ -45,7 +44,7 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  *
  * <p>Runs in two modes, with and without modification reachability. maddi's library analysis runs with it on
  * ({@code AnalysisEngineImpl}, unless {@code MODREACH=0}), so the hints are made in that mode. On maddi-mod devel
- * 2b5666086 the analysis computes, with modification reachability on: putCopy independent, the bug; setCopy and addAll
+ * 2b5666086 the analysis computed, with modification reachability on: putCopy independent, the bug; setCopy and addAll
  * share; off: all three share, correct.
  */
 public class TestCopiedListElementsShared extends CommonTest {

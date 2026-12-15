@@ -38,6 +38,12 @@ import io.codelaser.maddi.modification.analyzer.CommonTest;
  */
 public class TestTierMap extends CommonTest {
 
+    // the modules some inputs' own test classes add (TestLoggerModification java.logging, TestVarious2 java.desktop):
+    // without them those inputs run without their hints, and their verdicts are not the ones their tests pin
+    public TestTierMap() {
+        super(TierInputs.JMODS);
+    }
+
     public static final String MAP = "src/test/resources/tiers/tier-map.tsv";
 
     @Test
@@ -64,7 +70,7 @@ public class TestTierMap extends CommonTest {
                 TierFeatures f = new TierFeatures(input.fqn().substring(0, input.fqn().lastIndexOf('.')));
                 f.scan(t);
                 List<String> fs = f.features();
-                long complicated = fs.stream().filter(TierFeatures.COMPLICATED::contains).count();
+                long complicated = TierFeatures.concepts(fs).size();
                 level = complicated == 0 ? "basic" : String.valueOf(complicated);
                 features = String.join(",", fs);
                 unhinted = String.join(",", f.unhinted);

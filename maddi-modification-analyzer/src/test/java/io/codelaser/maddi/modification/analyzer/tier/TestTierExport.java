@@ -45,6 +45,12 @@ import io.codelaser.maddi.modification.prepwork.callgraph.LazyCacheField;
  */
 public class TestTierExport extends CommonTest {
 
+    // the modules some inputs' own test classes add (TestLoggerModification java.logging, TestVarious2 java.desktop):
+    // without them those inputs run without their hints, and their verdicts are not the ones their tests pin
+    public TestTierExport() {
+        super(TierInputs.JMODS);
+    }
+
     private static final Pattern CONTRACT = Pattern.compile("@(IgnoreModifications|Immutable|ImmutableContainer"
             + "|FinalFields|Independent|Dependent|NotModified|Modified|Container|Identity|Fluent|Mark|Only|TestMark"
             + "|UtilityClass|Owned|Fresh|Borrowed|Final|AllowsInterrupt|Commutable|GetSet|StaticSideEffects)\\b");

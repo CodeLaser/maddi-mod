@@ -39,6 +39,9 @@ import java.util.stream.Stream;
  * inspector can hold several. The id is a hash of the input's text: it stays when other inputs are added or removed.
  */
 public final class TierInputs {
+
+    /** the JDK modules beyond the lean default class path that the inputs' own test classes need */
+    public static final String[] JMODS = {"jmod:java.logging", "jmod:java.desktop"};
     public record Input(String module, String testClass, String id, String text, String fqn) {
         public String key() {
             return module + "\t" + testClass + "\t" + id;

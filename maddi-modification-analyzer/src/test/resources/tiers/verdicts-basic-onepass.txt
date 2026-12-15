@@ -701,6 +701,35 @@ X.M immutableType=@Mutable independentType=@Dependent
 X.M.i unmodifiedField=false independentField=@Dependent
 X.M.set(int) nonModifyingMethod=false independentMethod=@Dependent
 X.M.set(int):0:i unmodifiedParameter=false independentParameter=@Dependent
+== analyzer TestFieldOfCallResultModified eadc3407
+C immutableType=@Mutable independentType=@Dependent
+C.either(boolean,java.util.List,C.V) nonModifyingMethod=false independentMethod=@Dependent
+C.either(boolean,java.util.List,C.V):0:c unmodifiedParameter=false independentParameter=@Dependent
+C.either(boolean,java.util.List,C.V):1:in unmodifiedParameter=false independentParameter=@Dependent
+C.either(boolean,java.util.List,C.V):2:other unmodifiedParameter=false independentParameter=@Dependent
+C.one(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+C.one(java.util.List):0:in unmodifiedParameter=false independentParameter=@Dependent
+C.readNew(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+C.readNew(java.util.List):0:in unmodifiedParameter=false independentParameter=@Dependent
+C.readOne(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+C.readOne(java.util.List):0:in unmodifiedParameter=false independentParameter=@Dependent
+C.viaEither(java.util.List,C.V) nonModifyingMethod=false independentMethod=@Dependent
+C.viaEither(java.util.List,C.V):0:in unmodifiedParameter=false independentParameter=@Dependent
+C.viaEither(java.util.List,C.V):1:other unmodifiedParameter=false independentParameter=@Dependent
+C.viaNew(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+C.viaNew(java.util.List):0:in unmodifiedParameter=false independentParameter=@Dependent
+C.viaOne(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+C.viaOne(java.util.List):0:in unmodifiedParameter=false independentParameter=@Dependent
+C.viaOneLocal(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+C.viaOneLocal(java.util.List):0:in unmodifiedParameter=false independentParameter=@Dependent
+C.wrap(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+C.wrap(java.util.List):0:in unmodifiedParameter=false independentParameter=@Dependent
+C.V immutableType=@Mutable independentType=@Dependent
+C.V.list unmodifiedField=false independentField=@Dependent
+C.V.<init>(java.util.List):0:list unmodifiedParameter=false independentParameter=@Dependent
+C.W immutableType=@Mutable independentType=@Dependent
+C.W.list unmodifiedField=false independentField=@Dependent
+C.W.<init>(java.util.List):0:list unmodifiedParameter=false independentParameter=@Dependent
 == analyzer TestFinalFields 958c21d6
 X immutableType=@Mutable independentType=@Dependent
 X.A immutableType=@Mutable independentType=@Dependent
