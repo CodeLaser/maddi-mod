@@ -96,6 +96,28 @@ public class ShallowMethodAnalyzer extends AnnotationToProperty {
         return true;
     }
 
+    /*
+     The link computer runs this analyzer on a SOURCE method too, when it has no body to link (an abstract method:
+     LinkComputerImpl.doMethodInScope, shallow). Its independence is the analyzer's to decide there: the method's own
+     contract (SourceContractMaterializer), the fold over its implementations, or the defaults of a method without
+     any (AbstractMethodAnalyzerImpl). Two parts of what this analyzer computes are not its to give: the value of an
+     overridden library method, which is no contract (ContractResolution: an unannotated hint binds nothing), and the
+     declaring type's own verdict, which the analyzer derives from this very method. What follows from the method's
+     own types (a T returned: @Independent(hc=true)) is still written. The overridden value, written first, made the
+     fold's verdict a refused downgrade: an interface re-declaring Iterable.iterator() kept the JDK's
+     @Independent(hc=true, except={"remove"}) over an implementation returning its own state, and as the write
+     happened once per run, whether it came before or after the fold depended on which caller reached the method
+     first: Guava's SortedIterable changed verdict between runs. Gate NOSHALLOWSOURCEINDEPENDENCE.
+     */
+    private static final boolean NO_SHALLOW_SOURCE_INDEPENDENCE = System.getenv("NOSHALLOWSOURCEINDEPENDENCE") != null;
+
+    private static boolean analyzerOwned(MethodInfo methodInfo, Property property, ValueOrigin vo) {
+        return !NO_SHALLOW_SOURCE_INDEPENDENCE
+               && (vo.origin() == FROM_OVERRIDE || vo.origin() == FROM_OWNER)
+               && (property == INDEPENDENT_METHOD || property == INDEPENDENT_PARAMETER)
+               && !methodInfo.typeInfo().compilationUnit().externalLibrary();
+    }
+
     private Map<Info, ShallowAnalyzer.InfoData> analyzeClaimed(MethodInfo methodInfo) {
         Map<Info, ShallowAnalyzer.InfoData> dataMap = new HashMap<>();
 
@@ -113,7 +135,7 @@ public class ShallowMethodAnalyzer extends AnnotationToProperty {
             ShallowAnalyzer.InfoData parameterData = new ShallowAnalyzer.InfoData(new HashMap<>());
             dataMap.put(parameterInfo, parameterData);
             parameterVoMap.forEach((p, vo) -> {
-                if (!vo.value().isDefault() || vo.origin() == ANNOTATED) {
+                if ((!vo.value().isDefault() || vo.origin() == ANNOTATED) && !analyzerOwned(methodInfo, p, vo)) {
                     TolerantWrite.setAllowControlledOverwrite(parameterInfo.analysis(), p, vo.value());
                 }
                 parameterData.put(p, vo.origin());
@@ -129,7 +151,7 @@ public class ShallowMethodAnalyzer extends AnnotationToProperty {
         ShallowAnalyzer.InfoData methodData = new ShallowAnalyzer.InfoData(new HashMap<>());
         dataMap.put(methodInfo, methodData);
         voMap.forEach((p, vo) -> {
-            if (!vo.value().isDefault() || vo.origin() == ANNOTATED) {
+            if ((!vo.value().isDefault() || vo.origin() == ANNOTATED) && !analyzerOwned(methodInfo, p, vo)) {
                 TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), p, vo.value());
             }
             methodData.put(p, vo.origin());

@@ -677,6 +677,7 @@ analyzer	TestRecursiveCycleReadOnly	4e9bc8f1	4	array-access,array-field,conditio
 analyzer	TestRecursiveReadOnly	95ebb1a9	3	conditional-expression,for-each,recursion,recursive-type,library-calls	
 analyzer	TestRecursiveReadOnly	3c05bfff	3	conditional-expression,loop,recursion,recursive-type	
 analyzer	TestRecursiveReadOnlyParameter	c48b6e39	10	array,array-access,cast,conditional-expression,for-each,generic-method,instanceof,lambda,library-functional,recursion,switch,throw,library-calls	
+analyzer	TestRedeclaredLibraryMethodIndependence	b90bd1b0	2	generic-type,interface,own-hierarchy,own-override,library-calls	
 analyzer	TestReflectTypeQueries	6a2d218e	2	instanceof,recursion,library-calls	
 analyzer	TestRespelledFieldParameter	78e4c9c2	11	array-access,array-field,cast,conditional-expression,generic-method,generic-type,if-else-alternatives,loop,nested-static-type,own-hierarchy,recursive-type,switch,throw,varargs-array-call,varargs-call,library-calls	
 analyzer	TestResultOfReturnedArgumentWritten	75cdd21b	5	array,array-access,cast,conditional-expression,instanceof,nested-static-type,recursive-type,library-calls	
