@@ -618,9 +618,40 @@ public class ShadowModificationPass {
         // no entry: the method's own (LinkComputerImpl.writeVariableCauses leaves '{mi}' out); but in a recursive
         // method, own may be the engine's pessimism inside the cycle ('expr.toQueryBuilder(this)' in append, which
         // toQueryBuilder calls), which the walk's fixpoint decides
-        boolean ownCounts = OWN_CAUSE_COUNTS && !recursiveMethod(mi);
+        // the method's own counts where the engine's summary agrees: 'holders[0].line.position = 3' in keep, with
+        // line = this.lines[0]. In Q the statement-level mark on this.left in EqOp.toQueryBuilder is not in its
+        // summary, which the cycle's fixpoint has as unmodified; the writer leaves an own cause out (no entry)
+        boolean ownCounts = (OWN_CAUSE_COUNTS || inEngineSummary(mi, fr)) && !recursiveMethod(mi)
+                            && !argumentOfAnalyzedCall(mi, fr);
         return causes == null ? ownCounts
                 : causes.stream().anyMatch(c -> c == mi ? ownCounts : !orderMethods.contains(c));
+    }
+
+    /*
+     the method's own cause also stands for a mark by an analyzed callee's parameter verdict (MethodModification records
+     those as the caller's, notByVerdict): 'qb.append(left)' in Q's EqOp.toQueryBuilder. The walk's E1 edge carries
+     that route, so a field passed as such an argument is not marked beyond the walk by its own cause. Conservative: a
+     direct write to the same field elsewhere in the method is then left to the walk too.
+     */
+    private boolean argumentOfAnalyzedCall(MethodInfo mi, FieldReference fr) {
+        boolean[] found = new boolean[1];
+        mi.methodBody().visit(e -> {
+            if (found[0]) return false;
+            MethodInfo callee = e instanceof MethodCall mc ? mc.methodInfo()
+                    : e instanceof ConstructorCall cc ? cc.constructor() : null;
+            List<Expression> args = e instanceof MethodCall mc ? mc.parameterExpressions()
+                    : e instanceof ConstructorCall cc ? cc.parameterExpressions() : null;
+            if (callee != null && args != null && orderMethods.contains(callee)) {
+                for (Expression arg : args) {
+                    if (unwrap(arg) instanceof VariableExpression ve && ve.variable().equals(fr)) {
+                        found[0] = true;
+                        break;
+                    }
+                }
+            }
+            return !found[0];
+        });
+        return found[0];
     }
 
     // experiment: an absent or own cause counts as beyond the walk (RECURSIVE_METHOD misses a cycle through an
