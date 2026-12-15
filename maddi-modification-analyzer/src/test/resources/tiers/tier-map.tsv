@@ -529,7 +529,7 @@ analyzer	TestCollectionSubclassElements	99b13e7b	1	for-each,generic-type,nested-
 analyzer	TestColonSwitchCases	051a4964	1	switch,library-calls	
 analyzer	TestCommonsCollections4	7d6c3ee9	unparsed	UnsupportedOperationException	
 analyzer	TestCommonsConfigurationHints	db786ca9	unparsed	UnsupportedOperationException	
-analyzer	TestConstructorArgumentEscapes	4cb3ec89	4	anonymous-class,array,array-access,lambda,mutable-static-field,nested-static-type,library-calls	
+analyzer	TestConstructorArgumentEscapes	684fd238	4	anonymous-class,array,array-access,lambda,mutable-static-field,nested-static-type,library-calls	
 analyzer	TestContainerArgumentElements	b778579d	2	array,array-access,for-each,nested-static-type,library-calls	
 analyzer	TestContentSharers	c7c610ee	basic	library-calls	
 analyzer	TestCopiedListElementsShared	110d8a5a	1	for-each,nested-static-type,library-calls	
