@@ -880,9 +880,12 @@ public class SharedVariables {
      the group of 'this.first' once the return variable shares a group with 'this'). Left as it is, the expansion
      handed out a rep, which the summary's writer refuses: 'return first.basic()' after 'return this' lost
      'basic ← this.first' and the method read @Independent. Such a member is expanded as well, as the element faces
-     are under ELEMSIB. Gate NOREPFIELDFACE.
+     are under ELEMSIB. Opt-in REPFIELDFACE: the statements' links get the members too, in the place of the leaked
+     rep ('this.queue ∋ $__sv_changes.replaced' becomes 'this.queue[0:index] → changes.replaced'), and the nullability
+     pass, which keeps an array's slots in one node, then takes the null of another slot into the MoveDesc of
+     TestWholeObjectNull (#88). On by default once that rule tells the slots apart.
      */
-    private static final boolean NO_REP_FIELD_FACE = Gate.isSet("NOREPFIELDFACE");
+    private static final boolean NO_REP_FIELD_FACE = !Gate.isSet("REPFIELDFACE");
 
     private static boolean nestedRep(Variable m) {
         return ELEMSIB && m instanceof DependentVariable dv && hasRepInArray(dv)
@@ -898,11 +901,28 @@ public class SharedVariables {
             return sv.variables().stream().filter(m -> !nestedRep(m));
         }
         try {
-            return sv.variables().stream().flatMap(m -> nestedRep(m) ? expand.apply(m) : Stream.of(m))
+            return sv.variables().stream().flatMap(m -> !nestedRep(m) ? Stream.of(m)
+                            : m instanceof FieldReference ? expand.apply(m).filter(x -> !onReturnVariable(x))
+                            : expand.apply(m))
                     .distinct().toList().stream();
         } finally {
             busy.remove(sv);
         }
+    }
+
+    /*
+     Two kinds of member carry no such link. The return variable's own faces are what its links describe, not where
+     they go: expanded, '$__sv_r.delegate' gave 'wrapList.delegate → wrapList.delegate.delegate', and each
+     recomputation one level more (TestAdapterChainGrowth). A face of an object created in the method is anonymous to
+     every caller (CodeLaser/maddi#91): the export collapsed 'removeAt.replaced ← oc:24-35.replaced' into
+     'removeAt.replaced ≤ oc:24-35', in the place of the '≺' it had, and a null in the array the object's fields came
+     from reached the MoveDesc constructor's parameter (TestWholeObjectNull). The other members carry the link
+     ('this.first' for #169).
+     */
+    private static boolean onReturnVariable(Variable x) {
+        Variable primary = Util.primary(x);
+        return primary instanceof ReturnVariable
+               || primary instanceof io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable;
     }
 
     private static boolean hasRepInScope(FieldReference fr) {

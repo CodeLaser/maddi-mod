@@ -65,13 +65,15 @@ public class TestRecursiveResult extends CommonTest {
         }
         // without the changes (gates NOCARRYRETURN, NOSELFSUMMARY): find=[-] --> -, fd lacks '←0:n', ff=[-] --> -,
         // swap lacks '←1:b', fill lacks every link to 2:y, and fe, deep lack '←0:n.first'.
-        // fa's second round spells its 'n.first' as 'fa.first≺0:n' (the carried 'fa←0:n' makes them one object)
+        // fa's second round spells its 'n.first' as 'fa.first≺0:n' (the carried 'fa←0:n' makes them one object);
+        // under REPFIELDFACE (#169) the group's field member is expanded as well and fa keeps 'fa←0:n.first', as find has
         // 2:y in fill is unmarked: a link-only test has no verdicts, and the call back into the recursion marks
         // nothing while its own are undecided (MethodModification)
+        String fa = System.getenv("REPFIELDFACE") != null ? "fa.first≺0:n,fa←0:n.first,fa←0:n" : "fa.first≺0:n,fa←0:n";
         assertEquals("""
                 find=[-] --> find←$_ce2,find←0:n.first,find←0:n
                 find1=[-] --> find1←0:n.first,find1←0:n
-                fa=[-] --> fa.first≺0:n,fa←0:n
+                fa=[-] --> FA
                 fb=[-] --> -
                 fc=[-] --> fc←$_ce1,fc←0:n
                 fd=[-] --> fd.first←0:n.first,fd←$_ce2,fd←0:n.first,fd←0:n
@@ -83,6 +85,6 @@ public class TestRecursiveResult extends CommonTest {
                 collect=[0:n∈1:out*.§es,0:n.kids.§es≤1:out*.§es,0:n.kids.§es≤1:out*, 1:out*.§es∋0:n,1:out*.§es≥0:n.kids.§es,1:out*≥0:n.kids.§es] --> -
                 collect1=[0:n∈1:out*.§es,0:n.kids.§es≤1:out*.§es,0:n.kids.§es≤1:out*, 1:out*.§es∋0:n,1:out*.§es≥0:n.kids.§es,1:out*≥0:n.kids.§es] --> -
                 all=[-] --> all≥0:n.kids.§es,all.§es∋0:n,all.§es~0:n.kids.§es
-                """, sb.toString());
+                """.replace("FA", fa), sb.toString());
     }
 }
