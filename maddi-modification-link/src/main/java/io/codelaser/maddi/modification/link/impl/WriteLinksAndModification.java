@@ -1002,9 +1002,16 @@ class WriteLinksAndModification {
                 && (!lastStatement || !(variable instanceof ParameterInfo))) {
                 redundantLinks.redundantLinks(builder);
             }
-            respellTemporaries(variable, builder);
+            List<Link> respelled = respellTemporaries(variable, builder);
             verdictAndFlips(statement, vi, variable, builder, previouslyModified, previouslyStructurallyModified,
                     modifiedInThisEvaluation, structurallyModifiedInThisEvaluation, toRemove);
+            // the re-spellings serve the decision only: written out, they added links between parameters through
+            // a temporary's group ('0:a.§m ≡ 1:b.§m', TestAlternativeSources) and changed builder records' links
+            if (!respelled.isEmpty()) {
+                Set<String> keys = new HashSet<>();
+                for (Link l : respelled) keys.add(linkKey(l));
+                builder.removeIf(l -> keys.contains(linkKey(l)));
+            }
         }
         // §m-directional inheritance, consumption-aware (gate NOVMIDIR): added AFTER the modification
         // decision and the ⊇→~ rewrite collection, so these facts are OUTPUT-ONLY — emitted earlier they
@@ -1204,8 +1211,12 @@ class WriteLinksAndModification {
      */
     private static final boolean NO_RESPELL_TEMP = Gate.isSet("NORESPELLTEMP");
 
-    private void respellTemporaries(Variable variable, Links.Builder builder) {
-        if (NO_RESPELL_TEMP) return;
+    private static String linkKey(Link l) {
+        return l.from().fullyQualifiedName() + " " + l.linkNature() + " " + l.to().fullyQualifiedName();
+    }
+
+    private List<Link> respellTemporaries(Variable variable, Links.Builder builder) {
+        if (NO_RESPELL_TEMP) return List.of();
         List<Link> added = new ArrayList<>();
         for (Link l : builder.linkSet()) {
             if (!(Util.primary(l.to()) instanceof IntermediateVariable iv) || l.to().equals(iv)) continue;
@@ -1219,6 +1230,7 @@ class WriteLinksAndModification {
             }
         }
         added.forEach(l -> builder.add(l.from(), l.linkNature(), l.to()));
+        return added;
     }
 
     /*
