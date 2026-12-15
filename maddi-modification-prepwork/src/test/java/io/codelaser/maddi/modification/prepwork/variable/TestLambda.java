@@ -320,4 +320,41 @@ public class TestLambda extends CommonTest {
 
     }
 
+
+    @Language("java")
+    private static final String INPUT_NESTED = """
+            package a.b;
+            import java.util.function.IntPredicate;
+            public class X {
+                int f1;
+                int run(IntPredicate p) {
+                    return p.test(f1) ? 1 : 0;
+                }
+                void method(int x) {
+                    int y = x + 1;
+                    f1 = run(k -> run(j -> j == y) > k);
+                }
+            }
+            """;
+
+    /*
+    A lambda inside a lambda reads a local of the enclosing method. The inner lambda may read what the outer one may:
+    the outer lambda's body has no statement before the inner one, so its own closure is all that tells it y is a
+    local of the enclosing method. Without it the read of y was dropped, and statement 1 did not read y: split method
+    then left y out of what an extracted run hands back (timefold-solver AbstractBiConstraintStreamTest,
+    `.filter(entity -> entity.getValue() == value1)` inside `buildScoreDirector(factory -> ...)`).
+    */
+    @DisplayName("a local read in a lambda nested in a lambda")
+    @Test
+    public void nestedLambdaReadsTheEnclosingMethodsLocal() {
+        TypeInfo X = javaInspector.parse(ABX, INPUT_NESTED);
+        PrepAnalyzer analyzer = new PrepAnalyzer(runtime);
+        analyzer.doPrimaryType(X);
+
+        MethodInfo method = X.findUniqueMethod("method", 1);
+        VariableData vd1 = VariableDataImpl.of(method.methodBody().statements().get(1));
+        VariableInfo y = vd1.variableInfo("y");
+        assertEquals("1", y.reads().toString(), "the statements that read y (left: statement 1, whose nested lambda"
+                                                 + " reads it); right: what prep recorded");
+    }
 }
