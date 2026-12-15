@@ -684,6 +684,7 @@ analyzer	TestRedeclaredLibraryMethodIndependence	b90bd1b0	1	generic-type,interfa
 analyzer	TestReflectTypeQueries	6a2d218e	2	instanceof,recursion,library-calls	
 analyzer	TestRespelledFieldParameter	78e4c9c2	10	array-access,array-field,cast,conditional-expression,generic-method,generic-type,if-else-alternatives,loop,nested-static-type,own-hierarchy,recursive-type,switch,throw,varargs-array-call,varargs-call,library-calls	
 analyzer	TestResultOfReturnedArgumentWritten	75cdd21b	3	array,array-access,cast,conditional-expression,instanceof,nested-static-type,recursive-type,library-calls	
+analyzer	TestReturnThisOrRecursiveField	84b1cbe5	2	recursion,recursive-type	
 analyzer	TestReturnedArgumentModified	c992321c	3	cast,instanceof,loop,throw,library-calls	
 analyzer	TestSaltedSetOrder	fa7aa8be	5	if-else-alternatives,instanceof,lambda,nested-static-type,own-hierarchy,recursive-type,library-calls	
 analyzer	TestServerSideHints	7bd60ca4	unparsed	UnsupportedOperationException	
