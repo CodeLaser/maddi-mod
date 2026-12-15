@@ -1634,6 +1634,30 @@ Bag.release() nonModifyingMethod=false independentMethod=@Dependent
 Bag.size() nonModifyingMethod=false independentMethod=@Dependent
 Bag.store(String) nonModifyingMethod=false independentMethod=@Dependent
 Bag.store(String):0:s unmodifiedParameter=false independentParameter=@Dependent
+== analyzer TestModifiedFreshCopy a1fdfee0
+X immutableType=@Mutable independentType=@Dependent
+X.add(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.add(java.util.List):0:b unmodifiedParameter=false independentParameter=@Dependent
+X.addLocal(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.addLocal(java.util.List):0:b unmodifiedParameter=false independentParameter=@Dependent
+X.clear(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.clear(java.util.List):0:b unmodifiedParameter=false independentParameter=@Dependent
+X.element(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.element(java.util.List):0:b unmodifiedParameter=false independentParameter=@Dependent
+X.elementLocal(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.elementLocal(java.util.List):0:b unmodifiedParameter=false independentParameter=@Dependent
+X.view(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.view(java.util.List):0:b unmodifiedParameter=false independentParameter=@Dependent
+X.wrapper(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.wrapper(java.util.List):0:b unmodifiedParameter=false independentParameter=@Dependent
+X.E immutableType=@Mutable independentType=@Dependent
+X.E.n unmodifiedField=false independentField=@Dependent
+X.E.touch() nonModifyingMethod=false independentMethod=@Dependent
+X.Wrapper immutableType=@Mutable independentType=@Dependent
+X.Wrapper.list unmodifiedField=false independentField=@Dependent
+X.Wrapper.<init>(java.util.List):0:list unmodifiedParameter=false independentParameter=@Dependent
+X.Wrapper.add(X.E) nonModifyingMethod=false independentMethod=@Dependent
+X.Wrapper.add(X.E):0:e unmodifiedParameter=false independentParameter=@Dependent
 == analyzer TestModifyingCallFieldAccess 3c4611af
 X immutableType=@Mutable independentType=@Dependent
 X.F immutableType=@Mutable independentType=@Dependent

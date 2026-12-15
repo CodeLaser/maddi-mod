@@ -643,6 +643,7 @@ analyzer	TestModificationThroughPassedFunction	72e2e006	3	for-each,generic-metho
 analyzer	TestModificationThroughView	0ae0da7b	1	generic-method,loop,library-calls	
 analyzer	TestModificationThroughWrapperSubclass	a1d9bd8f	basic	nested-static-type,library-calls	
 analyzer	TestModifiedCulprit	9662c720	basic	library-calls	java.lang.ref.Cleaner.Cleanable.clean
+analyzer	TestModifiedFreshCopy	a1fdfee0	basic	nested-static-type,library-calls	
 analyzer	TestModifiedThroughSelfReturningGetter	2fadb0d2	2	cast,interface,nested-static-type,own-hierarchy,own-override	
 analyzer	TestModifyingCallFieldAccess	3c4611af	basic	nested-static-type,library-calls	
 analyzer	TestNestedElementModification	470307f8	2	cast,conditional-expression,for-each,library-calls	
@@ -683,6 +684,7 @@ analyzer	TestRedeclaredLibraryMethodIndependence	b90bd1b0	1	generic-type,interfa
 analyzer	TestReflectTypeQueries	6a2d218e	2	instanceof,recursion,library-calls	
 analyzer	TestRespelledFieldParameter	78e4c9c2	10	array-access,array-field,cast,conditional-expression,generic-method,generic-type,if-else-alternatives,loop,nested-static-type,own-hierarchy,recursive-type,switch,throw,varargs-array-call,varargs-call,library-calls	
 analyzer	TestResultOfReturnedArgumentWritten	75cdd21b	3	array,array-access,cast,conditional-expression,instanceof,nested-static-type,recursive-type,library-calls	
+analyzer	TestReturnThisOrRecursiveField	84b1cbe5	2	recursion,recursive-type	
 analyzer	TestReturnedArgumentModified	c992321c	3	cast,instanceof,loop,throw,library-calls	
 analyzer	TestSaltedSetOrder	fa7aa8be	5	if-else-alternatives,instanceof,lambda,nested-static-type,own-hierarchy,recursive-type,library-calls	
 analyzer	TestServerSideHints	7bd60ca4	unparsed	UnsupportedOperationException	

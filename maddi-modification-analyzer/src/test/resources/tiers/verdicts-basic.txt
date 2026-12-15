@@ -1634,6 +1634,30 @@ Bag.release() nonModifyingMethod=false independentMethod=@Independent nullabilit
 Bag.size() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 Bag.store(String) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 Bag.store(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+== analyzer TestModifiedFreshCopy a1fdfee0
+X immutableType=@Immutable(hc=true) independentType=@Independent
+X.add(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
+X.add(java.util.List):0:b unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
+X.addLocal(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
+X.addLocal(java.util.List):0:b unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
+X.clear(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
+X.clear(java.util.List):0:b unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
+X.element(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
+X.element(java.util.List):0:b unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+X.elementLocal(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
+X.elementLocal(java.util.List):0:b unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+X.view(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
+X.view(java.util.List):0:b unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+X.wrapper(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
+X.wrapper(java.util.List):0:b unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+X.E immutableType=@Mutable independentType=@Independent
+X.E.n unmodifiedField=true independentField=@Independent nullabilityField=N
+X.E.touch() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
+X.Wrapper immutableType=@FinalFields independentType=@Dependent
+X.Wrapper.list unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
+X.Wrapper.<init>(java.util.List):0:list unmodifiedParameter=false independentParameter=@Dependent nullabilityParameter=N(N)
+X.Wrapper.add(X.E) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
+X.Wrapper.add(X.E):0:e unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N
 == analyzer TestModifyingCallFieldAccess 3c4611af
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.F immutableType=@Mutable independentType=@Independent
