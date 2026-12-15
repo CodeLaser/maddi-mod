@@ -3467,7 +3467,7 @@ Views.clearSubList(java.util.List):0:list unmodifiedParameter=false independentP
 Views.clearValues(java.util.Map) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 Views.clearValues(java.util.Map):0:map unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U,U)
 Views.clearValuesLocal(java.util.Map) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
-Views.clearValuesLocal(java.util.Map):0:map unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U,U)
+Views.clearValuesLocal(java.util.Map):0:map unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U,U)
 Views.countDescending(java.util.Deque) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 Views.countDescending(java.util.Deque):0:deque unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U)
 Views.countDescendingSet(java.util.NavigableSet) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
@@ -3477,7 +3477,7 @@ Views.countKeys(java.util.Map):0:map unmodifiedParameter=true independentParamet
 Views.countThroughListIterator(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 Views.countThroughListIterator(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U)
 Views.removeAllKeys(java.util.Map,java.util.function.Predicate,java.util.Collection) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-Views.removeAllKeys(java.util.Map,java.util.function.Predicate,java.util.Collection):0:map unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U,U)
+Views.removeAllKeys(java.util.Map,java.util.function.Predicate,java.util.Collection):0:map unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U,U)
 Views.removeAllKeys(java.util.Map,java.util.function.Predicate,java.util.Collection):1:entryPredicate unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N(U,U))
 Views.removeAllKeys(java.util.Map,java.util.function.Predicate,java.util.Collection):2:keyCollection unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U)
 Views.removeDescending(java.util.Deque) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
@@ -3485,13 +3485,13 @@ Views.removeDescending(java.util.Deque):0:deque unmodifiedParameter=false indepe
 Views.removeDirect(java.util.Collection) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 Views.removeDirect(java.util.Collection):0:c unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U)
 Views.removeKeys(java.util.Map) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
-Views.removeKeys(java.util.Map):0:map unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U,U)
+Views.removeKeys(java.util.Map):0:map unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U,U)
 Views.removeThroughEntrySetLocal(java.util.Map) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
-Views.removeThroughEntrySetLocal(java.util.Map):0:map unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U,U)
+Views.removeThroughEntrySetLocal(java.util.Map):0:map unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U,U)
 Views.removeThroughSubListIterator(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
-Views.removeThroughSubListIterator(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U)
+Views.removeThroughSubListIterator(java.util.List):0:list unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U)
 Views.removeValues(java.util.Map) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
-Views.removeValues(java.util.Map):0:map unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U,U)
+Views.removeValues(java.util.Map):0:map unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U,U)
 Views.setThroughListIterator(java.util.List,Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 Views.setThroughListIterator(java.util.List,Object):0:list unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U)
 Views.setThroughListIterator(java.util.List,Object):1:t unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U

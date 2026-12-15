@@ -2849,14 +2849,23 @@ public class ShadowModificationPass {
         for (Link link : mlv.ofReturnValue()) {
             if (!link.linkNature().isIdenticalTo() || !link.linkNature().pass().isEmpty()
                 || !resultModificationFace(link.from(), resultFqn) || !Util.isVirtualModification(link.to())) continue;
-            if (Util.firstRealVariable(link.to()) instanceof ParameterInfo pi && pi.methodInfo() == callee
+            Variable viewed = Util.firstRealVariable(link.to());
+            if (viewed instanceof ParameterInfo pi && pi.methodInfo() == callee
                 && pi.index() < mc.parameterExpressions().size()
                 && (NO_VARARGS_VIEW || !separateVarargs(mc, pi))) {
                 out.addAll(projectReceiverChain(mi, vd, mc.parameterExpressions().get(pi.index()), null));
+            } else if (!NO_RECEIVER_VIEW_LOCAL && viewed instanceof This thisVar && mc.object() != null
+                       && callee.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo())) {
+                // #249: a view of the call's receiver ('Collection<V> vs = map.values()': 'values.§m ≡ this.§m');
+                // the chained 'map.values().clear()' reaches map through projectReceiverChain
+                out.addAll(projectReceiverChain(mi, vd, mc.object(), null));
             }
         }
         return out;
     }
+
+    // gate NORECEIVERVIEWLOCAL: a local holding a view of its call's receiver does not reach the receiver (#249)
+    private static final boolean NO_RECEIVER_VIEW_LOCAL = Gate.isSet("NORECEIVERVIEWLOCAL");
 
     /*
      CodeLaser/maddi-mod#154: a varargs parameter given its arguments one by one ('Arrays.asList(a, b)') is a fresh array
@@ -2898,7 +2907,41 @@ public class ShadowModificationPass {
                 out.addAll(project(mi, vd, other));
             }
         }
+        if (!NO_RECEIVER_VIEW_LOCAL && ve.variable() instanceof LocalVariable lv) {
+            out.addAll(passThroughInitializer(mi, vd, lv, callee));
+        }
         return out;
+    }
+
+    /*
+     #249: 'Iterator<K> it = map.keySet().iterator(); ... it.remove()'. The local's own links hold no ☷ to map (the
+     chain's temporary went), but its initializer's callee says it: 'iterator.§m ☷(remove) this.§m'. When the pass set
+     names the method called on the local, the initializer's receiver is modified, through projectReceiverChain (which
+     follows 'keySet.§m ≡ this.§m' on to map). The chained 'map.keySet().iterator().remove()' needs no such rule.
+     */
+    private Set<Object> passThroughInitializer(MethodInfo mi, VariableData vd, LocalVariable lv, MethodInfo callee) {
+        if (!(lv.assignmentExpression() instanceof MethodCall inner) || inner.methodInfo() == null
+            || inner.object() == null) {
+            return Set.of();
+        }
+        MethodInfo innerCallee = inner.methodInfo();
+        MethodLinkedVariables mlv = innerCallee.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        if (mlv == null || mlv.ofReturnValue().primary() == null) return Set.of();
+        String resultFqn = mlv.ofReturnValue().primary().fullyQualifiedName();
+        for (Link link : mlv.ofReturnValue()) {
+            if (!link.linkNature().isIdenticalTo() || !resultModificationFace(link.from(), resultFqn)
+                || !Util.isVirtualModification(link.to())) continue;
+            Set<MethodInfo> pass = link.linkNature().pass();
+            if (pass.isEmpty() || !pass.contains(callee) && callee.overrides().stream().noneMatch(pass::contains)) {
+                continue;
+            }
+            if (Util.firstRealVariable(link.to()) instanceof This thisVar
+                && innerCallee.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo())) {
+                return projectReceiverChain(mi, vd, inner.object(), null);
+            }
+        }
+        return Set.of();
     }
 
     /**
