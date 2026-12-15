@@ -123,11 +123,17 @@ public class TestConstructorArgumentEscapes extends CommonTest {
                                            + " anonymous=M consumer=M viaReturn=M viaOut=M viaTask=M toShared=M"
                                            + " viaHolder=M readLocal=U readOuter=U readList=U";
 
-    private static final String PRODUCTION = "local=M inline=M localList=M localMap=M array=M singleton=M optional=M"
-                                             + " outerField=M outerGetter=M outerLocal=M outerDirect=M lambda=M"
-                                             + " anonymous=M consumer=M viaReturn=M"
-                                             + " viaOut=M viaTask=M toShared=M viaHolder=M readLocal=M readOuter=M"
-                                             + " readList=M";
+    /*
+     Production (the pass, ShadowModificationPass): the constructor's verdict marks every argument, the read controls
+     too. Opt-in SHADOWBODYONLY (constructorBodyOnly, seedStatementLevelParameterModifications): the same as one pass.
+     */
+    private static final String PRODUCTION_VERDICT = "local=M inline=M localList=M localMap=M array=M singleton=M"
+                                                     + " optional=M outerField=M outerGetter=M outerLocal=M"
+                                                     + " outerDirect=M lambda=M anonymous=M consumer=M viaReturn=M"
+                                                     + " viaOut=M viaTask=M toShared=M viaHolder=M readLocal=M"
+                                                     + " readOuter=M readList=M";
+    private static final String PRODUCTION = System.getenv("SHADOWBODYONLY") == null ? PRODUCTION_VERDICT
+            : ONE_PASS;
 
     @Test
     public void onePass() {

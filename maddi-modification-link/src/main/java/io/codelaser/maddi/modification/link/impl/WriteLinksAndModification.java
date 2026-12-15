@@ -584,8 +584,9 @@ class WriteLinksAndModification {
             for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(vertex)) {
                 Variable container = e.getKey();
                 if (e.getValue() == IS_ELEMENT_OF && Util.virtual(container) && !Util.isVirtualModification(container)) {
-                    if (vertex == x) containers.add(container);
-                    else followGraph.graph().expandRepToMembers(container).forEach(containers::add);
+                    // a container on a group's rep ('$__sv_l.§es', the collapsed graph) is spelled on the members,
+                    // as the links name it; a container on no rep expands to itself
+                    followGraph.graph().expandRepToMembers(container).forEach(containers::add);
                 }
             }
         }
