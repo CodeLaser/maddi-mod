@@ -1234,6 +1234,63 @@ public record ExpressionVisitor(Runtime runtime,
         return new Result(links, LinkedVariablesImpl.EMPTY).addModified(modifiedInLambda, deepOnlyInLambda, own());
     }
 
+    /*
+     #218 plan (a), CodeLaser/maddi-mod#43: 'Consumer<Box> c = bx -> bx.add("x"); c.accept(b)'. The call of a standard
+     SAM takes the SAM's generic contract, which marks the argument b, at its top level: 'a' in 'b.lines' ('b = new
+     Box(a)') stayed unmodified. When the receiver is linked to a known lambda (or is one), the lambda's own summary
+     says what it modifies in its parameters ('bx.lines'); translated onto the arguments ('b.lines'), it adds that.
+     searchAndExpand (LinkAppliedFunctionalInterface) does the same for a custom functional interface. Only what lies
+     below a parameter: the parameter itself is the contract's. Gate NOAPPLIEDLAMBDA.
+     */
+    private static final boolean NO_APPLIED_LAMBDA = Gate.isSet("NOAPPLIEDLAMBDA");
+    private static final boolean NO_SAM_CHAIN_MARKS = Gate.isSet("NOSAMCHAINMARKS");
+
+    private Result appliedLambdaParameters(Result r, MethodCall mc, Result object, List<Result> params) {
+        if (NO_APPLIED_LAMBDA || params.isEmpty() || !FunctionTypes.isSAMOfStandardFunctionalInterface(mc.methodInfo())) {
+            return r;
+        }
+        FunctionalInterfaceVariable fiv = null;
+        if (object.links().primary() instanceof FunctionalInterfaceVariable f) {
+            fiv = f;
+        } else {
+            for (Link l : object.links()) {
+                if (l.to() instanceof FunctionalInterfaceVariable f && l.linkNature().isAssignedFrom()) {
+                    if (fiv != null && fiv != f) return r; // more than one candidate: the contract only
+                    fiv = f;
+                }
+            }
+        }
+        if (fiv == null) return r;
+        MethodInfo lambdaMethod = null;
+        if (fiv.result().links().primary() instanceof ReturnVariable rv) lambdaMethod = rv.methodInfo();
+        for (Variable key : fiv.result().extra().map().keySet()) {
+            if (key instanceof ParameterInfo pi) lambdaMethod = pi.methodInfo();
+        }
+        if (lambdaMethod == null || lambdaMethod.parameters().size() != params.size()) return r;
+        MethodLinkedVariables mlv = linkComputer.recurseMethod(lambdaMethod);
+        if (mlv == null) return r;
+        TranslationMap.Builder tmb = runtime.newTranslationMapBuilder();
+        for (int i = 0; i < params.size(); i++) {
+            Variable arg = params.get(i).links().primary();
+            // a constructor temporary ('c.accept(new Box(a))', '$__c0') is allowed: its fields carry the links
+            if (arg == null || arg instanceof LinkVariable && !(arg instanceof IntermediateVariable)) return r;
+            tmb.put(lambdaMethod.parameters().get(i), arg);
+        }
+        TranslationMap tm = tmb.build();
+        Set<Variable> below = new HashSet<>();
+        Set<Variable> deep = new HashSet<>();
+        Set<Variable> deepInLambda = deepOnlyAmong(mlv, mlv.modified());
+        for (Variable v : mlv.modified()) {
+            if (v instanceof ParameterInfo || !(Util.primary(v) instanceof ParameterInfo pi)
+                || pi.methodInfo() != lambdaMethod) continue;
+            Variable t = tm.translateVariableRecursively(v);
+            below.add(t);
+            if (deepInLambda.contains(v)) deep.add(t);
+        }
+        if (below.isEmpty()) return r;
+        return r.addModified(below, deep, mc.methodInfo());
+    }
+
     private boolean doesNotBelongToLambda(Variable v, MethodInfo methodInfo) {
         Variable base = Util.primary(v);
         if (base instanceof ParameterInfo pi && pi.methodInfo() == methodInfo) {
@@ -1563,7 +1620,14 @@ public record ExpressionVisitor(Runtime runtime,
         // surface as a fresh modification here (see TestStaticValuesRecord builder chains). A pure side-channel
         // capture like peek's target only appears as a link partner, never as an owning primary. See
         // TestStreamForEachSpec.
-        Set<Variable> consumedIntoObject = object.extra().map().keySet().stream()
+        // #218 plan (a), #43: 'task(a).run()', task returning a lambda that modifies what it captured ('b.lines', b
+        // holding a). The object is a function: what it consumed, it captured, and calling its SAM runs exactly what
+        // the inner call's marks describe. 'Runnable r = task(a); r.run()' kept a's mark; the chain dropped it. No
+        // builder rule for the SAM of a standard functional interface. Gate NOSAMCHAINMARKS.
+        Set<Variable> consumedIntoObject = !NO_SAM_CHAIN_MARKS
+                                           && FunctionTypes.isSAMOfStandardFunctionalInterface(mc.methodInfo())
+                ? Set.of()
+                : object.extra().map().keySet().stream()
                 .map(Util::primary).filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
         Set<Variable> objectModified = object.modified().keySet().stream()
                 .filter(v -> !(Util.primary(v) instanceof LinkVariable))
@@ -1613,6 +1677,7 @@ public record ExpressionVisitor(Runtime runtime,
             r.addModified(modified.all(), modified.deepOnly(), mc.methodInfo());
         }
         r = carried(r, extraModified, deepOnlyAmong(params, extraModified), params);
+        r = appliedLambdaParameters(r, mc, object, params);
         r = carried(r, objectModified, object.deepOnlyAmong(objectModified), List.of(object));
         r = carried(r, innerReceiver, Set.of(), List.of(object));
         return r
