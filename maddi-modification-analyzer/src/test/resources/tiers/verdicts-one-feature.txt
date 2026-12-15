@@ -49,7 +49,7 @@ X.<init>(Object[],String[],StringBuilder[]):2:sbs unmodifiedParameter=true indep
 X.modifyCopy(int[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 X.modifyCopy(int[]):0:a unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 X.modifyElementOfCopy(StringBuilder[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
-X.modifyElementOfCopy(StringBuilder[]):0:a unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
+X.modifyElementOfCopy(StringBuilder[]):0:a unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
 X.names() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
 X.namesOf() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
 X.objs() nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=N(N)

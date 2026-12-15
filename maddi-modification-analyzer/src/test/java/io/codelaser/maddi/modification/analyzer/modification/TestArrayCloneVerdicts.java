@@ -29,6 +29,7 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
+import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 
@@ -64,9 +65,24 @@ public class TestArrayCloneVerdicts extends CommonTest {
 
     @Test
     public void test() {
+        run(new IteratingAnalyzerImpl.ConfigurationBuilder().build());
+    }
+
+    /*
+     The production configuration: the reachability pass must see that 'c[0]' of a copy may be one of a's elements
+     ('c[0] ∩ 0:a.§$s'), as the engine does; it read modifyElementOfCopy's parameter as unmodified, which the dynamic
+     check (rust repository, part 2h) contradicted. ShadowModificationPass, gate NOSLOTOVERLAP.
+     */
+    @Test
+    public void reachability() {
+        run(new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(30).setModificationViaReachability(true)
+                .setFinishPessimistically(true).build());
+    }
+
+    private void run(IteratingAnalyzer.Configuration configuration) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
-        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().build()).analyze(ao);
+        new IteratingAnalyzerImpl(javaInspector, configuration).analyze(ao);
 
         for (String m : List.of("objs", "names", "sbs")) {
             MethodInfo clone = X.findUniqueMethod(m, 0);
