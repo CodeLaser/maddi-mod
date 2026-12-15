@@ -159,7 +159,7 @@ public final class IncrementalFixpointEngine<V, L> {
         currentOverlap = null;
     }
 
-    private static final boolean REBORN_DEAD = System.getenv("REBORNDEAD") != null;
+    private static final boolean REBORN_DEAD = System.getenv("NOREBORNDEAD") == null;
     private Set<V> pendingDead = new HashSet<>();
     private Map<V, Map<V, L>> ghostRows = new HashMap<>();
 

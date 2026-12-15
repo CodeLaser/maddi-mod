@@ -173,7 +173,9 @@ public class TestRepElementIdentity extends CommonTest {
     @Test
     public void store() {
         Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
-        assertEquals("[0:in*∋1:x,0:in*[0]←1:x, 1:x∈0:in*,1:x→0:in*[0]] --> storeOther[0]∈0:in*,storeOther[0]←0:in*[0]"
+        // the returned array holds y = in[0] = x: it shares content with in, and holds in[0] and x
+        assertEquals("[0:in*∋1:x,0:in*[0]←1:x, 1:x∈0:in*,1:x→0:in*[0]] --> storeOther~0:in*,storeOther∋?0:in*[0],"
+                     + "storeOther∋0:in*[0],storeOther∋1:x,storeOther[0]∈0:in*,storeOther[0]←0:in*[0]"
                      + "  MOD[a.b.C.storeOther(Object[],Object):0:in]", mlv("storeOther"));
     }
 
