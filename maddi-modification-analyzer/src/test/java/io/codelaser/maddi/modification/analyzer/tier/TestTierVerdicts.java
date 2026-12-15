@@ -64,6 +64,12 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  */
 public class TestTierVerdicts extends CommonTest {
 
+    // the modules some inputs' own test classes add (TestLoggerModification java.logging, TestVarious2 java.desktop):
+    // without them those inputs run without their hints, and their verdicts are not the ones their tests pin
+    public TestTierVerdicts() {
+        super(TierInputs.JMODS);
+    }
+
     private static final int SHARE = Integer.parseInt(System.getenv().getOrDefault("TIERSHARE", "20"));
 
     private static final List<Property> TYPE = List.of(PropertyImpl.IMMUTABLE_TYPE, PropertyImpl.INDEPENDENT_TYPE);

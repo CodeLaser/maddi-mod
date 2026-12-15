@@ -38,6 +38,12 @@ import io.codelaser.maddi.modification.analyzer.CommonTest;
  */
 public class TestTierMap extends CommonTest {
 
+    // the modules some inputs' own test classes add (TestLoggerModification java.logging, TestVarious2 java.desktop):
+    // without them those inputs run without their hints, and their verdicts are not the ones their tests pin
+    public TestTierMap() {
+        super(TierInputs.JMODS);
+    }
+
     public static final String MAP = "src/test/resources/tiers/tier-map.tsv";
 
     @Test
