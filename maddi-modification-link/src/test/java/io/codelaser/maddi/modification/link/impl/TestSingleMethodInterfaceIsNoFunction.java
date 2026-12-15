@@ -56,12 +56,16 @@ public class TestSingleMethodInterfaceIsNoFunction extends CommonTest {
         MethodInfo use = X.findUniqueMethod("use", 3);
         String links = String.valueOf(use.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class));
         System.out.println("SAMOBJECT\t" + links);
-        if (System.getenv("SAMBYUSE") != null) {
+        // SAMBYUSE=leaf,shallow is the default since 8c0917f7f (decision 27); SAMBYUSE=none restores the structural test
+        String samByUse = System.getenv("SAMBYUSE");
+        if (samByUse == null || samByUse.contains("leaf") || samByUse.contains("all") || samByUse.contains("1")) {
             // the result is one of the map's values, or made from one; read as a supplier's result it was
             // 'use←1:known*.§<$$>s[-2]', assigned from the values as a whole, with 'use.ap←Λ1:known*.§<$$>s[-2].ap'
             assertTrue(links.contains("use∈1:known*.§<$$>s[-2]"), links);
             assertFalse(links.contains("use←1:known"), links);
             assertFalse(links.contains("←Λ"), links);
+        } else if (samByUse.contains("none")) {
+            assertTrue(links.contains("←Λ"), links); // the supplier reading
         }
     }
 }
