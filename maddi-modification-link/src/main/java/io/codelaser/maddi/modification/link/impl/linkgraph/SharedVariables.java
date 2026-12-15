@@ -1246,7 +1246,14 @@ public class SharedVariables {
         return b;
     }
 
+    /*
+     #175, gate REPNAMES (experiment): a rep's name keeps no '[', ']' or '.', so that the rep made for 'a[0]' cannot be
+     the spelling of element 0 of the rep of 'a' ('$__sv_a[0]'): variables of one name are one vertex.
+     */
+    private static final boolean REP_NAMES = Gate.isSet("REPNAMES");
+
     private String makeName(String s) {
+        if (REP_NAMES) s = s.replace("[", "⟦").replace("]", "⟧").replace(".", "·");
         int i = 0;
         while (sharedVariablesByName.containsKey(name(s, i)) || reservedNames.contains(name(s, i))) {
             ++i;
