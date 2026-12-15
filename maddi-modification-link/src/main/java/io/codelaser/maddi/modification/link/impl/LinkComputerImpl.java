@@ -929,6 +929,24 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      */
     private static final boolean KEEP_CALL_RESULT_FACES = !Gate.isSet("DROPCALLRESULTFACES");
 
+    /*
+     #218 plan (a) and CodeLaser/maddi-mod#43: a lambda that modifies a field of a local it captured
+     ('Box b = new Box(a); Runnable r = () -> b.add("x")') reported 'b' modified, not 'b.lines': the captured local is
+     kept as a closure variable, its field was filtered out with the lambda's own locals. A captured parameter's field
+     was kept (a parameter's field is always accepted), so 'a' was modified when b was a parameter and not when b
+     was a local holding 'new Box(a)'. A real field of a captured variable is kept as the variable is. Gate
+     NOCAPTUREDFIELDS.
+     */
+    private static final boolean NO_CAPTURED_FIELDS = Gate.isSet("NOCAPTUREDFIELDS");
+
+    private static boolean fieldOfCaptured(Variable v, Set<Variable> inClosure) {
+        if (NO_CAPTURED_FIELDS || inClosure.isEmpty() || !(v instanceof FieldReference fr) || fr.scopeVariable() == null
+            || Util.virtual(fr.fieldInfo())) {
+            return false;
+        }
+        return inClosure.contains(Util.primary(v));
+    }
+
     static boolean isFaceOfCallResult(Variable v) {
         return v instanceof FieldReference fr && fr.scopeVariable() == null && !fr.isStatic()
                && fr.scope() instanceof MethodCall;
@@ -1353,12 +1371,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     : vd.variableInfoStream()
                     .filter(vi -> !vi.variable().equals(returnVariable)
                                   && (vi.isVariableInClosure()
-                                      || LinkVariable.acceptForLinkedVariables(vi.variable())))
+                                      || LinkVariable.acceptForLinkedVariables(vi.variable())
+                                      || fieldOfCaptured(vi.variable(), inClosure)))
                     .filter(VariableInfo::isModified)
                     .map(VariableInfo::variable)
                     .collect(Collectors.toUnmodifiableSet());
             Set<Variable> modifiedOutside = this.modificationsOutsideVariableData.stream()
-                    .filter(v -> inClosure.contains(v) || LinkVariable.acceptForLinkedVariables(v))
+                    .filter(v -> inClosure.contains(v) || LinkVariable.acceptForLinkedVariables(v)
+                                 || fieldOfCaptured(v, inClosure))
                     .collect(Collectors.toUnmodifiableSet());
             Set<Variable> allModified = Stream.concat(modified.stream(), modifiedOutside.stream())
                     .collect(Collectors.toUnmodifiableSet());

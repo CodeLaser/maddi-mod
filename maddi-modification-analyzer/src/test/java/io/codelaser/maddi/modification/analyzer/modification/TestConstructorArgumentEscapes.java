@@ -29,7 +29,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  *     (a modification of an element read from a container does not reach its known elements, #26; fixed);</li>
  *     <li>a holder in a holder, modified by the outer one's method or through its getter: outerField, outerGetter
  *     (fixed: the new object's temporary and the group's other members are spelled alike, NORESPELLTEMP);</li>
- *     <li>captured by a lambda or an anonymous class, or handed to one: lambda, anonymous, consumer, viaTask (#43).</li>
+ *     <li>captured by a lambda or an anonymous class, or handed to one: lambda, anonymous, consumer, viaTask (#43;
+ *     lambda and anonymous fixed).</li>
  * </ul>
  * Production reaches all of them through the reachability pass's field-to-parameter edge, and with it the three
  * controls, which only read. The expectations pin both as they are; IDEAL is where both should end up.
@@ -112,12 +113,13 @@ public class TestConstructorArgumentEscapes extends CommonTest {
     /*
      Since 2026-12-15 (WriteLinksAndModification, ExpressionVisitor): the holder in a holder (respellTemporaries,
      modifiedAsGroupSibling: NORESPELLTEMP), a field of a co-element and the object graph of a container's elements
-     (modifiedElementFields: NOCOELEMENTFIELD), an array initializer's elements (NOINITIALIZERLINKS). Left: the
-     captures (#43).
+     (modifiedElementFields: NOCOELEMENTFIELD), an array initializer's elements (NOINITIALIZERLINKS), a field of a
+     captured local (LinkComputerImpl.fieldOfCaptured: NOCAPTUREDFIELDS). Left: a lambda's parameter modified in a
+     field when the lambda is applied to the holder (consumer), and a lambda returned by a callee (viaTask).
      */
     private static final String ONE_PASS = "local=M inline=M localList=M localMap=M array=M singleton=M optional=M"
-                                           + " outerField=M outerGetter=M outerLocal=M outerDirect=M lambda=U"
-                                           + " anonymous=U consumer=U viaReturn=M viaOut=M viaTask=U toShared=M"
+                                           + " outerField=M outerGetter=M outerLocal=M outerDirect=M lambda=M"
+                                           + " anonymous=M consumer=U viaReturn=M viaOut=M viaTask=U toShared=M"
                                            + " viaHolder=M readLocal=U readOuter=U readList=U";
 
     private static final String PRODUCTION = "local=M inline=M localList=M localMap=M array=M singleton=M optional=M"
