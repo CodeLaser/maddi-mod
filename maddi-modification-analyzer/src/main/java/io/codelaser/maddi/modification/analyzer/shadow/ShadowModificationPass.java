@@ -470,6 +470,26 @@ public class ShadowModificationPass {
      causes when they are all other methods of the order (it is modified only if one of them is), and a seed
      otherwise. It only adds to what the walk derives.
      */
+    // the calls of mi's body that take pi itself as an argument: callee -> argument indices
+    private static Map<MethodInfo, Set<Integer>> directArgumentIndices(MethodInfo mi, ParameterInfo pi) {
+        Map<MethodInfo, Set<Integer>> out = new HashMap<>();
+        mi.methodBody().visit(e -> {
+            MethodInfo callee = e instanceof MethodCall mc ? mc.methodInfo()
+                    : e instanceof ConstructorCall cc ? cc.constructor() : null;
+            List<Expression> args = e instanceof MethodCall mc ? mc.parameterExpressions()
+                    : e instanceof ConstructorCall cc ? cc.parameterExpressions() : null;
+            if (callee != null && args != null && !callee.parameters().isEmpty()) {
+                for (int k = 0; k < args.size(); k++) {
+                    if (unwrap(args.get(k)) instanceof VariableExpression ve && ve.variable().equals(pi)) {
+                        out.computeIfAbsent(callee, _ -> new HashSet<>()).add(Math.min(k, callee.parameters().size() - 1));
+                    }
+                }
+            }
+            return true;
+        });
+        return out;
+    }
+
     private void seedStatementLevelParameterModifications(MethodInfo mi) {
         if (mi.methodBody() == null || mi.methodBody().isEmpty() || mi.parameters().isEmpty()) return;
         VariableData vd = VariableDataImpl.of(mi.methodBody().lastStatement());
@@ -487,10 +507,22 @@ public class ShadowModificationPass {
                     io.codelaser.maddi.modification.prepwork.VariableCauses.EMPTY).get(pi);
             boolean throughOthers = causes != null && !causes.isEmpty()
                                     && causes.stream().allMatch(c -> c != mi && orderMethods.contains(c));
+            // the method's own mark in a recursive method may be the cycle's pessimism: left to the walk
+            if (!throughOthers && recursiveMethod(mi)
+                && (causes == null || causes.stream().allMatch(c -> c == mi || orderMethods.contains(c)))) {
+                continue;
+            }
             if (throughOthers) {
+                // by role: the cause's receiver (the object reached the call as, or through, its receiver), and its
+                // parameter k only where pi itself is argument k of a call to it. Every parameter of the cause, as the
+                // field rule has it, marked 'expr' in 'expr.toQueryBuilder(this)' because toQueryBuilder appends
+                // to its builder parameter (QueryBuilder.append, Q.EqOp lost @Immutable(hc))
+                Map<MethodInfo, Set<Integer>> asArgument = directArgumentIndices(mi, pi);
                 for (MethodInfo c : causes) {
                     addEdge(c, to);
-                    for (ParameterInfo cpi : c.parameters()) addEdge(cpi, to);
+                    for (int k : asArgument.getOrDefault(c, Set.of())) {
+                        if (k < c.parameters().size()) addEdge(c.parameters().get(k), to);
+                    }
                 }
             } else {
                 seedWithOrigin(to, mi, "statement-level unmodified FALSE on parameter " + pi.name());
@@ -583,8 +615,20 @@ public class ShadowModificationPass {
         if (!constructorBodyOnlyActive() || Util.NO_VARIABLE_CAUSES) return false;
         Set<MethodInfo> causes = mi.analysis().getOrDefault(Util.VARIABLE_CAUSES,
                 io.codelaser.maddi.modification.prepwork.VariableCauses.EMPTY).get(fr);
-        // no entry: the method's own (LinkComputerImpl.writeVariableCauses leaves '{mi}' out)
-        return causes == null || causes.stream().anyMatch(c -> c == mi || !orderMethods.contains(c));
+        // no entry: the method's own (LinkComputerImpl.writeVariableCauses leaves '{mi}' out); but in a recursive
+        // method, own may be the engine's pessimism inside the cycle ('expr.toQueryBuilder(this)' in append, which
+        // toQueryBuilder calls), which the walk's fixpoint decides
+        boolean ownCounts = OWN_CAUSE_COUNTS && !recursiveMethod(mi);
+        return causes == null ? ownCounts
+                : causes.stream().anyMatch(c -> c == mi ? ownCounts : !orderMethods.contains(c));
+    }
+
+    // experiment: an absent or own cause counts as beyond the walk (RECURSIVE_METHOD misses a cycle through an
+    // abstract method's implementations, Q.EqOp.toQueryBuilder -> append -> Expression.toQueryBuilder)
+    private static final boolean OWN_CAUSE_COUNTS = Gate.isSet("SHADOWOWNCAUSE");
+
+    private static boolean recursiveMethod(MethodInfo mi) {
+        return mi.analysis().getOrDefault(PropertyImpl.RECURSIVE_METHOD, ValueImpl.BoolImpl.FALSE).isTrue();
     }
 
     // the engine's method summary marks the face ('assignOneOfTwo': a field of a copy assigned, the statement-level
