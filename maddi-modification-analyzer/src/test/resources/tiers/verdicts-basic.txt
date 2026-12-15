@@ -1785,7 +1785,7 @@ C.all unmodifiedField=false independentField=@Independent nullabilityField=N(Q)
 C.source unmodifiedField=false independentField=@Independent nullabilityField=N(N,Q)
 C.target unmodifiedField=false independentField=@Independent nullabilityField=N(N,Q)
 C.head unmodifiedField=true independentField=@Independent nullabilityField=Q
-C.nested unmodifiedField=true independentField=@Independent nullabilityField=N(N,N(N,N(Q)))
+C.nested unmodifiedField=false independentField=@Independent nullabilityField=N(N,N(N,N(Q)))
 C.copy() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 C.fill() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 C.find(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
@@ -1793,7 +1793,7 @@ C.find(int):0:i unmodifiedParameter=true independentParameter=@Independent nulla
 C.fresh() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(Q)
 C.getHoles() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(Q)
 C.loop() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
-C.nestedNull(String,String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
+C.nestedNull(String,String) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 C.nestedNull(String,String):0:a unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 C.nestedNull(String,String):1:b unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 C.pass() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-

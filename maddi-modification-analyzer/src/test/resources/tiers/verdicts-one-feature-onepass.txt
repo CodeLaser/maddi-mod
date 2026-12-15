@@ -1594,6 +1594,34 @@ X.useSizeLambda(java.util.List):0:in unmodifiedParameter=false independentParame
 X.Fn immutableType=@Mutable independentType=@Dependent
 X.Fn.apply(Object) nonModifyingMethod=true independentMethod=@Independent(hc=true)
 X.Fn.apply(Object):0:a unmodifiedParameter=false independentParameter=@Independent
+== functional analyzer TestNestedMapStoredArgument d1216c96
+X immutableType=@Mutable independentType=@Dependent
+X.le unmodifiedField=false independentField=@Dependent
+X.me unmodifiedField=false independentField=@Dependent
+X.mo unmodifiedField=false independentField=@Dependent
+X.lm unmodifiedField=false independentField=@Dependent
+X.cm unmodifiedField=false independentField=@Dependent
+X.computed(String,Object) nonModifyingMethod=false independentMethod=@Dependent
+X.computed(String,Object):0:k unmodifiedParameter=false independentParameter=@Dependent
+X.computed(String,Object):1:v unmodifiedParameter=false independentParameter=@Dependent
+X.inList(String,X.E) nonModifyingMethod=false independentMethod=@Dependent
+X.inList(String,X.E):0:k unmodifiedParameter=false independentParameter=@Dependent
+X.inList(String,X.E):1:v unmodifiedParameter=false independentParameter=@Dependent
+X.inListOfMaps(String,X.E) nonModifyingMethod=false independentMethod=@Dependent
+X.inListOfMaps(String,X.E):0:k unmodifiedParameter=false independentParameter=@Dependent
+X.inListOfMaps(String,X.E):1:v unmodifiedParameter=false independentParameter=@Dependent
+X.inMap(String,X.E) nonModifyingMethod=false independentMethod=@Dependent
+X.inMap(String,X.E):0:k unmodifiedParameter=false independentParameter=@Dependent
+X.inMap(String,X.E):1:v unmodifiedParameter=false independentParameter=@Dependent
+X.inMapLocal(String,X.E) nonModifyingMethod=false independentMethod=@Dependent
+X.inMapLocal(String,X.E):0:k unmodifiedParameter=false independentParameter=@Dependent
+X.inMapLocal(String,X.E):1:v unmodifiedParameter=false independentParameter=@Dependent
+X.objectInMap(String,Object) nonModifyingMethod=false independentMethod=@Dependent
+X.objectInMap(String,Object):0:k unmodifiedParameter=false independentParameter=@Dependent
+X.objectInMap(String,Object):1:v unmodifiedParameter=false independentParameter=@Dependent
+X.E immutableType=@Mutable independentType=@Dependent
+X.E.n unmodifiedField=false independentField=@Dependent
+X.E.inc() nonModifyingMethod=false independentMethod=@Dependent
 == functional analyzer TestNullGraph c561e0ff
 FR immutableType=@Mutable independentType=@Dependent
 FR.map unmodifiedField=false independentField=@Dependent

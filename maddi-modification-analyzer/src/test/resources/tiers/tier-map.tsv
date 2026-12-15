@@ -379,6 +379,7 @@ analyzer	TestGetterDependence	a9599302	2	loop,nested-static-type,recursive-type,
 analyzer	TestGraphWalkDependence	1d98cd8c	3	conditional-expression,for-each,loop,nested-static-type,recursive-type,library-calls	
 analyzer	TestHolderElementsIndependence	ef490820	2	array-access,array-field,generic-type,lambda,method-reference,nested-static-type,library-calls	java.lang.Object.clone
 analyzer	TestNestedHolderElementsIndependence	22091019	2	loop,nested-static-type,own-hierarchy,own-override,library-calls	
+analyzer	TestNestedMapStoredArgument	d1216c96	1	lambda,library-functional,nested-static-type,library-calls	
 analyzer	TestStoredArgumentIndependence	770e65d6	4	array,conditional-expression,for-each,lambda,library-functional,nested-static-type,recursive-type,library-calls	
 analyzer	TestContainerContractUnderReachability	75fe634d	1	interface,nested-static-type,own-hierarchy,own-override	
 analyzer	TestContractOnAbstractMethod	5f030d77	1	interface,nested-static-type,own-hierarchy,own-override,library-calls	
@@ -584,7 +585,7 @@ analyzer	TestLazyCacheField	072f4ef9	2	for-each,generic-type,inner-class,nested-
 analyzer	TestLazyStageElementModification	db387dc0	1	interface,lambda,library-functional,nested-static-type,library-calls	
 analyzer	TestLibraryObjectParameterModified	002f39c6	unparsed	UnsupportedOperationException	
 analyzer	TestLibrarySuperIndependence	58525698	basic	generic-type,nested-static-type,library-calls	
-analyzer	TestLoggerModification	1b7546c2	1	varargs-call,library-calls	java.util.logging.Logger.log,java.util.logging.Logger.setLevel
+analyzer	TestLoggerModification	1b7546c2	1	varargs-call,library-calls	
 analyzer	TestLoopTransformDivergence	3c1936b0	3	array,array-access,array-field,for-each,loop	
 analyzer	TestLoopTransformDivergence	19f31601	3	array,array-access,array-field,for-each,loop,library-calls	
 analyzer	TestMapFromParts	1eeccb75	4	instanceof,interface,lambda,library-functional,nested-static-type,own-hierarchy,own-override,recursion,library-calls	
