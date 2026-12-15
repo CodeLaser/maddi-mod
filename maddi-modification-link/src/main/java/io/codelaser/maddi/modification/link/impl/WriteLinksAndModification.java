@@ -922,6 +922,7 @@ class WriteLinksAndModification {
                 && (!lastStatement || !(variable instanceof ParameterInfo))) {
                 redundantLinks.redundantLinks(builder);
             }
+            respellTemporaries(variable, builder);
             verdictAndFlips(statement, vi, variable, builder, previouslyModified, previouslyStructurallyModified,
                     modifiedInThisEvaluation, structurallyModifiedInThisEvaluation, toRemove);
         }
@@ -1109,6 +1110,76 @@ class WriteLinksAndModification {
                 }
             });
         }
+    }
+
+    /*
+     #218 plan (a), a holder in a holder: 'Outer o = new Outer(new Box(a)); o.box.add("x")'. The constructor's
+     summary is applied to the call's temporary ('$__c0', the new object), so the argument's link reads
+     '0:a → $__c0.box.lines'. The temporary is in a group with 'o', but a link into it is dropped from what is
+     written (notInLinkedVariables), and the modification decision before that compares '$__c0.box.lines' with the
+     modified 'o.box.lines': 'a' lost its link at the statement that built the holder and read unmodified at the
+     one that modified it. One level deep the group's expansion gives the member's spelling ('b.lines'); two levels
+     deep nothing did. A link into a field of a temporary is spelled as well on each real member of the
+     temporary's group, before the decision. Gate NORESPELLTEMP.
+     */
+    private static final boolean NO_RESPELL_TEMP = Gate.isSet("NORESPELLTEMP");
+
+    private void respellTemporaries(Variable variable, Links.Builder builder) {
+        if (NO_RESPELL_TEMP) return;
+        List<Link> added = new ArrayList<>();
+        for (Link l : builder.linkSet()) {
+            if (!(Util.primary(l.to()) instanceof IntermediateVariable iv) || l.to().equals(iv)) continue;
+            for (Variable member : followGraph.graph().allShared(iv)) {
+                if (member.equals(iv) || Util.primary(member) instanceof IntermediateVariable
+                    || member instanceof SharedVariable || !member.parameterizedType().equals(iv.parameterizedType())) {
+                    continue;
+                }
+                Variable to = reroot(l.to(), iv, member);
+                if (to == null || to.equals(variable) || Util.scopeVariables(to).contains(variable)) continue;
+                if (!builder.contains(l.from(), l.linkNature(), to)) {
+                    added.add(new LinksImpl.LinkImpl(l.from(), l.linkNature(), to));
+                }
+            }
+        }
+        added.forEach(l -> builder.add(l.from(), l.linkNature(), l.to()));
+    }
+
+    /*
+     #218 plan (a), a holder in a holder put in a local first: 'Box b = new Box(a); Outer o = new Outer(b); o.add("x")'.
+     'b' and 'o.box' are one group, a's link reads '0:a → b.lines', and the call modifies 'o.box.lines': the same
+     object, spelled through another member of the group. The decision looks the field up under each such spelling
+     too (a field of a scope that is in a group, re-rooted on the group's other real members). Gate NORESPELLTEMP.
+     */
+    private Set<MethodInfo> modifiedAsGroupSibling(Variable v, Map<Variable, Set<MethodInfo>> modified) {
+        if (NO_RESPELL_TEMP || modified.isEmpty() || !(v instanceof FieldReference || v instanceof DependentVariable)) {
+            return null;
+        }
+        for (Variable scope : Util.scopeVariables(v)) {
+            for (Variable member : followGraph.graph().allShared(scope)) {
+                if (member.equals(scope) || member instanceof SharedVariable
+                    || Util.primary(member) instanceof IntermediateVariable) continue;
+                Variable respelled = reroot(v, scope, member);
+                if (respelled == null) continue;
+                Set<MethodInfo> causes = modified.get(respelled);
+                if (causes != null) return causes;
+            }
+        }
+        return null;
+    }
+
+    private Variable reroot(Variable v, Variable root, Variable member) {
+        if (v.equals(root)) return member;
+        if (v instanceof FieldReference fr && fr.scopeVariable() != null) {
+            Variable scope = reroot(fr.scopeVariable(), root, member);
+            return scope == null ? null : runtime.newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(scope),
+                    fr.parameterizedType());
+        }
+        if (v instanceof DependentVariable dv && dv.arrayVariable() != null) {
+            Variable array = reroot(dv.arrayVariable(), root, member);
+            return array == null ? null : runtime.newDependentVariable(runtime.newVariableExpression(array),
+                    dv.indexExpression(), dv.parameterizedType());
+        }
+        return null;
     }
 
     private static boolean notInLinkedVariables(Link l) {
@@ -2267,6 +2338,8 @@ class WriteLinksAndModification {
             }
             Variable toReal = Util.firstRealVariable(link.to());
             Set<MethodInfo> causesOfModification = modifiedVariablesAndTheirCause.get(toReal);
+            if (causesOfModification == null) causesOfModification = modifiedAsGroupSibling(toReal,
+                    modifiedVariablesAndTheirCause);
             // an object of an immutable type reads modified (passed to an @Modified parameter) but is not: nothing
             // it is linked to is modified through it (canBeModified)
             if (causesOfModification != null && canBeModified(toReal)) {

@@ -27,7 +27,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * <ul>
  *     <li>an element of a container, modified after a read from it: localList, localMap, array, singleton, viaOut
  *     (a modification of an element read from a container does not reach its known elements, #26);</li>
- *     <li>a holder in a holder, modified by the outer one's method or through its getter: outerField, outerGetter;</li>
+ *     <li>a holder in a holder, modified by the outer one's method or through its getter: outerField, outerGetter
+ *     (fixed: the new object's temporary and the group's other members are spelled alike, NORESPELLTEMP);</li>
  *     <li>captured by a lambda or an anonymous class, or handed to one: lambda, anonymous, consumer, viaTask (#43).</li>
  * </ul>
  * Production reaches all of them through the reachability pass's field-to-parameter edge, and with it the three
@@ -73,6 +74,8 @@ public class TestConstructorArgumentEscapes extends CommonTest {
                 static void optional(List<String> a) { Optional.of(new Box(a)).get().add("x"); }
                 static void outerField(List<String> a) { Outer o = new Outer(new Box(a)); o.add("x"); }
                 static void outerGetter(List<String> a) { Outer o = new Outer(new Box(a)); o.box().add("x"); }
+                static void outerLocal(List<String> a) { Box b = new Box(a); Outer o = new Outer(b); o.add("x"); }
+                static void outerDirect(List<String> a) { Outer o = new Outer(new Box(a)); o.box.add("x"); }
                 static void lambda(List<String> a) { Box b = new Box(a); Runnable r = () -> b.add("x"); r.run(); }
                 static void anonymous(List<String> a) {
                     Box b = new Box(a);
@@ -98,20 +101,27 @@ public class TestConstructorArgumentEscapes extends CommonTest {
             """;
 
     private static final List<String> DRIVERS = List.of("local", "inline", "localList", "localMap", "array",
-            "singleton", "optional", "outerField", "outerGetter", "lambda", "anonymous", "consumer", "viaReturn",
+            "singleton", "optional", "outerField", "outerGetter", "outerLocal", "outerDirect", "lambda", "anonymous", "consumer", "viaReturn",
             "viaOut", "viaTask", "toShared", "viaHolder", "readLocal", "readOuter", "readList");
 
     static final String IDEAL = "local=M inline=M localList=M localMap=M array=M singleton=M optional=M"
-                                + " outerField=M outerGetter=M lambda=M anonymous=M consumer=M viaReturn=M"
-                                + " viaOut=M viaTask=M toShared=M viaHolder=M readLocal=U readOuter=U readList=U";
+                                + " outerField=M outerGetter=M outerLocal=M outerDirect=M lambda=M anonymous=M consumer=M"
+                                + " viaReturn=M viaOut=M viaTask=M toShared=M viaHolder=M readLocal=U readOuter=U"
+                                + " readList=U";
 
-    private static final String ONE_PASS = "local=M inline=M localList=U localMap=U array=U singleton=U optional=M"
-                                           + " outerField=U outerGetter=U lambda=U anonymous=U consumer=U viaReturn=M"
+    // the holder in a holder: WriteLinksAndModification.respellTemporaries / modifiedAsGroupSibling (NORESPELLTEMP)
+    private static final String HOLDER = System.getenv("NORESPELLTEMP") != null
+            ? "outerField=U outerGetter=U outerLocal=U outerDirect=U"
+            : "outerField=M outerGetter=M outerLocal=M outerDirect=M";
+
+    private static final String ONE_PASS = "local=M inline=M localList=U localMap=U array=U singleton=U optional=M "
+                                           + HOLDER + " lambda=U anonymous=U consumer=U viaReturn=M"
                                            + " viaOut=U viaTask=U toShared=M viaHolder=M readLocal=U readOuter=U"
                                            + " readList=U";
 
     private static final String PRODUCTION = "local=M inline=M localList=M localMap=M array=M singleton=M optional=M"
-                                             + " outerField=M outerGetter=M lambda=M anonymous=M consumer=M viaReturn=M"
+                                             + " outerField=M outerGetter=M outerLocal=M outerDirect=M lambda=M"
+                                             + " anonymous=M consumer=M viaReturn=M"
                                              + " viaOut=M viaTask=M toShared=M viaHolder=M readLocal=M readOuter=M"
                                              + " readList=M";
 
