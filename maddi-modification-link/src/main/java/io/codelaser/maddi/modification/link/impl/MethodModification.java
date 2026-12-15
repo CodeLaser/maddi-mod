@@ -188,7 +188,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      */
     private static final boolean NO_CONSTRUCTOR_BODY_ONLY = System.getenv("NOCONSTRUCTORBODYONLY") != null;
 
-    static java.util.function.Predicate<ParameterInfo> bodyModifies(MethodLinkedVariables summary) {
+    public static java.util.function.Predicate<ParameterInfo> bodyModifies(MethodLinkedVariables summary) {
         return pi -> summary.modified().stream().anyMatch(v -> Util.primary(v) == pi);
     }
 

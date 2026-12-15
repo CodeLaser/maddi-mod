@@ -454,6 +454,80 @@ public class ShadowModificationPass {
             handleBlock(mi, mi.methodBody());
         }
         seedStatementLevelFieldModifications(mi, skipReceiverRooted ? fieldsOnlyCallReceivers(mi) : Set.of());
+        if (constructorBodyOnlyActive()) seedStatementLevelParameterModifications(mi);
+    }
+
+    private static boolean constructorBodyOnlyActive() {
+        return !SHADOW_CTOR_VERDICT;
+    }
+
+    /*
+     #218 plan (a), step 2: with the constructor's verdict gone at a 'new' (constructorBodyOnly), an argument held by
+     the new object is modified when the object is, later, by whatever route: a call on it, on a holder holding it,
+     on a container's element, a lambda that captured it (TestConstructorArgumentEscapes). The engine follows those
+     routes per statement and marks the parameter; the walk models only some of them. As for fields
+     (seedStatementLevelFieldModifications, #224): a parameter the last statement has modified becomes edges from its
+     causes when they are all other methods of the order (it is modified only if one of them is), and a seed
+     otherwise. It only adds to what the walk derives.
+     */
+    // the calls of mi's body that take pi itself as an argument: callee -> argument indices
+    private static Map<MethodInfo, Set<Integer>> directArgumentIndices(MethodInfo mi, ParameterInfo pi) {
+        Map<MethodInfo, Set<Integer>> out = new HashMap<>();
+        mi.methodBody().visit(e -> {
+            MethodInfo callee = e instanceof MethodCall mc ? mc.methodInfo()
+                    : e instanceof ConstructorCall cc ? cc.constructor() : null;
+            List<Expression> args = e instanceof MethodCall mc ? mc.parameterExpressions()
+                    : e instanceof ConstructorCall cc ? cc.parameterExpressions() : null;
+            if (callee != null && args != null && !callee.parameters().isEmpty()) {
+                for (int k = 0; k < args.size(); k++) {
+                    if (unwrap(args.get(k)) instanceof VariableExpression ve && ve.variable().equals(pi)) {
+                        out.computeIfAbsent(callee, _ -> new HashSet<>()).add(Math.min(k, callee.parameters().size() - 1));
+                    }
+                }
+            }
+            return true;
+        });
+        return out;
+    }
+
+    private void seedStatementLevelParameterModifications(MethodInfo mi) {
+        if (mi.methodBody() == null || mi.methodBody().isEmpty() || mi.parameters().isEmpty()) return;
+        VariableData vd = VariableDataImpl.of(mi.methodBody().lastStatement());
+        if (vd == null) return;
+        for (VariableInfo vi : vd.variableInfoIterable()) {
+            if (!(vi.variable() instanceof ParameterInfo pi) || pi.methodInfo() != mi) continue;
+            if (pi.isIgnoreModifications()) continue;
+            Value.Bool unmodified = vi.analysis().getOrNull(VariableInfoImpl.UNMODIFIED_VARIABLE,
+                    ValueImpl.BoolImpl.class);
+            if (unmodified == null || !unmodified.isFalse()) continue;
+            boolean structural = !twinTrue(vi.analysis(), VariableInfoImpl.STRUCTURALLY_UNMODIFIED_VARIABLE);
+            Object to = structural ? pi : new DeepOnly(pi);
+            Set<MethodInfo> causes = Util.NO_VARIABLE_CAUSES ? null
+                    : mi.analysis().getOrDefault(Util.VARIABLE_CAUSES,
+                    io.codelaser.maddi.modification.prepwork.VariableCauses.EMPTY).get(pi);
+            boolean throughOthers = causes != null && !causes.isEmpty()
+                                    && causes.stream().allMatch(c -> c != mi && orderMethods.contains(c));
+            // the method's own mark in a recursive method may be the cycle's pessimism: left to the walk
+            if (!throughOthers && recursiveMethod(mi)
+                && (causes == null || causes.stream().allMatch(c -> c == mi || orderMethods.contains(c)))) {
+                continue;
+            }
+            if (throughOthers) {
+                // by role: the cause's receiver (the object reached the call as, or through, its receiver), and its
+                // parameter k only where pi itself is argument k of a call to it. Every parameter of the cause, as the
+                // field rule has it, marked 'expr' in 'expr.toQueryBuilder(this)' because toQueryBuilder appends
+                // to its builder parameter (QueryBuilder.append, Q.EqOp lost @Immutable(hc))
+                Map<MethodInfo, Set<Integer>> asArgument = directArgumentIndices(mi, pi);
+                for (MethodInfo c : causes) {
+                    addEdge(c, to);
+                    for (int k : asArgument.getOrDefault(c, Set.of())) {
+                        if (k < c.parameters().size()) addEdge(c.parameters().get(k), to);
+                    }
+                }
+            } else {
+                seedWithOrigin(to, mi, "statement-level unmodified FALSE on parameter " + pi.name());
+            }
+        }
     }
 
     // gate VDDUMP=<fqn substrings, comma-separated> (docs/design/eventual-info-hierarchy.md §"The
@@ -530,6 +604,41 @@ public class ShadowModificationPass {
         return out;
     }
 
+    /*
+     #218 plan (a), step 2: the walk re-derives a field that only receives calls to in-order methods when those calls
+     carry the modification. With the constructor verdict gone (constructorBodyOnly), 'Box b = box.copy(); b.add("x")'
+     no longer has copy() modifying; the engine marks this.box through the copy's shared content, with a cause the walk
+     does not follow (List.add, outside the order) or the method itself. Such a mark is kept (TestCopyModification
+     in production).
+     */
+    private boolean markedBeyondTheWalk(MethodInfo mi, FieldReference fr) {
+        if (!constructorBodyOnlyActive() || Util.NO_VARIABLE_CAUSES) return false;
+        Set<MethodInfo> causes = mi.analysis().getOrDefault(Util.VARIABLE_CAUSES,
+                io.codelaser.maddi.modification.prepwork.VariableCauses.EMPTY).get(fr);
+        // no entry: the method's own (LinkComputerImpl.writeVariableCauses leaves '{mi}' out); but in a recursive
+        // method, own may be the engine's pessimism inside the cycle ('expr.toQueryBuilder(this)' in append, which
+        // toQueryBuilder calls), which the walk's fixpoint decides
+        boolean ownCounts = OWN_CAUSE_COUNTS && !recursiveMethod(mi);
+        return causes == null ? ownCounts
+                : causes.stream().anyMatch(c -> c == mi ? ownCounts : !orderMethods.contains(c));
+    }
+
+    // experiment: an absent or own cause counts as beyond the walk (RECURSIVE_METHOD misses a cycle through an
+    // abstract method's implementations, Q.EqOp.toQueryBuilder -> append -> Expression.toQueryBuilder)
+    private static final boolean OWN_CAUSE_COUNTS = Gate.isSet("SHADOWOWNCAUSE");
+
+    private static boolean recursiveMethod(MethodInfo mi) {
+        return mi.analysis().getOrDefault(PropertyImpl.RECURSIVE_METHOD, ValueImpl.BoolImpl.FALSE).isTrue();
+    }
+
+    // the engine's method summary marks the face ('assignOneOfTwo': a field of a copy assigned, the statement-level
+    // mark on 'this.two' over-approximates, the summary does not)
+    private static boolean inEngineSummary(MethodInfo mi, FieldReference fr) {
+        MethodLinkedVariables mlv = mi.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        return mlv != null && mlv.modified().contains(fr);
+    }
+
     private void seedStatementLevelFieldModifications(MethodInfo mi, Set<FieldInfo> rederivedByWalk) {
         if (mi.methodBody() == null || mi.methodBody().isEmpty()) return;
         VariableData vd = VariableDataImpl.of(mi.methodBody().lastStatement());
@@ -541,7 +650,8 @@ public class ShadowModificationPass {
             if (fr.isIgnoreModifications()) continue; // disclaimed face (engine mirror)
             FieldInfo fieldInfo = fr.fieldInfo();
             // P3 (#24 R3): the walk re-derives a field that only receives calls to in-order methods
-            if (fr.scopeIsRecursivelyThis() && rederivedByWalk.contains(fieldInfo)) continue;
+            if (fr.scopeIsRecursivelyThis() && rederivedByWalk.contains(fieldInfo)
+                && !markedBeyondTheWalk(mi, fr)) continue;
             if (fieldInfo == getSet.field()) continue;
             if (fieldInfo.owner().primaryType() != mi.typeInfo().primaryType()) continue;
             Value.Bool unmodified = vi.analysis().getOrNull(VariableInfoImpl.UNMODIFIED_VARIABLE,
@@ -550,6 +660,12 @@ public class ShadowModificationPass {
             if (writesAreNoModification(fieldInfo.owner(), mi)) continue; // construction, or never called (#83)
             // #25: deep-only when the statement-level structural verdict is TRUE (absent: it falls back to the deep one)
             boolean structural = !twinTrue(vi.analysis(), VariableInfoImpl.STRUCTURALLY_UNMODIFIED_VARIABLE);
+            // a field of the receiver marked beyond the walk: the method's own object is modified too, as project()
+            // has it for a this-scoped face (the field node and the method)
+            if (fr.scopeIsRecursivelyThis() && !mi.isConstructor() && markedBeyondTheWalk(mi, fr)
+                && inEngineSummary(mi, fr)) {
+                seedWithOrigin(structural ? mi : new DeepOnly(mi), mi, "statement-level unmodified FALSE on " + fr);
+            }
             if (isFieldNode(fieldInfo)) {
                 if (modifiedOnlyThroughAnalyzed(mi, fr, fieldInfo, structural)) continue;
                 seedWithOrigin(fieldInfo, mi, "statement-level unmodified FALSE on " + fr, structural);
@@ -1071,7 +1187,12 @@ public class ShadowModificationPass {
                     }
                 } else if (e instanceof ConstructorCall cc && cc.callsConstructorOfCreatedType()) {
                     seedBoundaryCalleeParameters(mi, cc.constructor());
-                    handleCallSite(mi, vd, cc.constructor(), cc.analysis(), cc.parameterExpressions(), null, null);
+                    constructorBodyOnly = constructorBodyOnly(cc.constructor());
+                    try {
+                        handleCallSite(mi, vd, cc.constructor(), cc.analysis(), cc.parameterExpressions(), null, null);
+                    } finally {
+                        constructorBodyOnly = null;
+                    }
                 }
                 return true;
             });
@@ -1228,6 +1349,28 @@ public class ShadowModificationPass {
         return out;
     }
 
+    /*
+     #218 plan (a), step 2: the engine marks a constructor's argument only where the constructor's body modifies the
+     parameter (MethodModification.bodyModifies); the object's later modifications reach the argument through its
+     links. The pass took the parameter's verdict (E1): '@Modified' as soon as any method modifies the field it was
+     stored in, so 'Box b = new Box(a); return b.size()' modified a in production (TestConstructorArgumentEscapes,
+     the read controls). The same reading at a 'new' whose constructor has a summary; a constructor without one
+     (a library's) keeps the verdict.
+     Opt-in, gate SHADOWBODYONLY (with seedStatementLevelParameterModifications and markedBeyondTheWalk): it gives
+     TestConstructorArgumentEscapes one pass's answer in production, but moves about 25 production verdicts of the
+     tier inputs both ways; the engine's statement-level marks inside a call cycle are pessimistic, and seeded here
+     they undo the pass's optimistic fixpoint (QueryBuilder.append, Q.EqOp loses @Immutable(hc)). Not yet a default.
+     */
+    private static final boolean SHADOW_CTOR_VERDICT = !Gate.isSet("SHADOWBODYONLY");
+    private java.util.function.Predicate<ParameterInfo> constructorBodyOnly;
+
+    private static java.util.function.Predicate<ParameterInfo> constructorBodyOnly(MethodInfo constructor) {
+        if (SHADOW_CTOR_VERDICT || constructor.methodBody() == null || constructor.methodBody().isEmpty()) return null;
+        MethodLinkedVariables mlv = constructor.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        return mlv == null ? null : MethodModification.bodyModifies(mlv);
+    }
+
     private void handleCallSite(MethodInfo mi, VariableData vd, MethodInfo callee, PropertyValueMap analysis,
                                 List<Expression> argumentExpressions,
                                 ParameterizedType receiverType,
@@ -1285,6 +1428,10 @@ public class ShadowModificationPass {
         }
         for (ParameterInfo pi : callee.parameters()) {
             if (pi.index() >= list.list().size()) break; // varargs tail
+            // engine mirror (#218, MethodModification.bodyModifies): a 'new' marks an argument only where the
+            // constructor's body modifies the parameter; what the object does later reaches the argument through the
+            // links (the per-object route)
+            if (constructorBodyOnly != null && !constructorBodyOnly.test(pi)) continue;
             Links links = list.list().get(pi.index());
             Set<Object> targets = new LinkedHashSet<>();
             // engine mirror (MethodModification.handleModifiedParameter): a hidden-content field handed to a
@@ -2746,14 +2893,23 @@ public class ShadowModificationPass {
         for (Link link : mlv.ofReturnValue()) {
             if (!link.linkNature().isIdenticalTo() || !link.linkNature().pass().isEmpty()
                 || !resultModificationFace(link.from(), resultFqn) || !Util.isVirtualModification(link.to())) continue;
-            if (Util.firstRealVariable(link.to()) instanceof ParameterInfo pi && pi.methodInfo() == callee
+            Variable viewed = Util.firstRealVariable(link.to());
+            if (viewed instanceof ParameterInfo pi && pi.methodInfo() == callee
                 && pi.index() < mc.parameterExpressions().size()
                 && (NO_VARARGS_VIEW || !separateVarargs(mc, pi))) {
                 out.addAll(projectReceiverChain(mi, vd, mc.parameterExpressions().get(pi.index()), null));
+            } else if (!NO_RECEIVER_VIEW_LOCAL && viewed instanceof This thisVar && mc.object() != null
+                       && callee.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo())) {
+                // #249: a view of the call's receiver ('Collection<V> vs = map.values()': 'values.§m ≡ this.§m');
+                // the chained 'map.values().clear()' reaches map through projectReceiverChain
+                out.addAll(projectReceiverChain(mi, vd, mc.object(), null));
             }
         }
         return out;
     }
+
+    // gate NORECEIVERVIEWLOCAL: a local holding a view of its call's receiver does not reach the receiver (#249)
+    private static final boolean NO_RECEIVER_VIEW_LOCAL = Gate.isSet("NORECEIVERVIEWLOCAL");
 
     /*
      CodeLaser/maddi-mod#154: a varargs parameter given its arguments one by one ('Arrays.asList(a, b)') is a fresh array
@@ -2795,7 +2951,41 @@ public class ShadowModificationPass {
                 out.addAll(project(mi, vd, other));
             }
         }
+        if (!NO_RECEIVER_VIEW_LOCAL && ve.variable() instanceof LocalVariable lv) {
+            out.addAll(passThroughInitializer(mi, vd, lv, callee));
+        }
         return out;
+    }
+
+    /*
+     #249: 'Iterator<K> it = map.keySet().iterator(); ... it.remove()'. The local's own links hold no ☷ to map (the
+     chain's temporary went), but its initializer's callee says it: 'iterator.§m ☷(remove) this.§m'. When the pass set
+     names the method called on the local, the initializer's receiver is modified, through projectReceiverChain (which
+     follows 'keySet.§m ≡ this.§m' on to map). The chained 'map.keySet().iterator().remove()' needs no such rule.
+     */
+    private Set<Object> passThroughInitializer(MethodInfo mi, VariableData vd, LocalVariable lv, MethodInfo callee) {
+        if (!(lv.assignmentExpression() instanceof MethodCall inner) || inner.methodInfo() == null
+            || inner.object() == null) {
+            return Set.of();
+        }
+        MethodInfo innerCallee = inner.methodInfo();
+        MethodLinkedVariables mlv = innerCallee.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        if (mlv == null || mlv.ofReturnValue().primary() == null) return Set.of();
+        String resultFqn = mlv.ofReturnValue().primary().fullyQualifiedName();
+        for (Link link : mlv.ofReturnValue()) {
+            if (!link.linkNature().isIdenticalTo() || !resultModificationFace(link.from(), resultFqn)
+                || !Util.isVirtualModification(link.to())) continue;
+            Set<MethodInfo> pass = link.linkNature().pass();
+            if (pass.isEmpty() || !pass.contains(callee) && callee.overrides().stream().noneMatch(pass::contains)) {
+                continue;
+            }
+            if (Util.firstRealVariable(link.to()) instanceof This thisVar
+                && innerCallee.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo())) {
+                return projectReceiverChain(mi, vd, inner.object(), null);
+            }
+        }
+        return Set.of();
     }
 
     /**

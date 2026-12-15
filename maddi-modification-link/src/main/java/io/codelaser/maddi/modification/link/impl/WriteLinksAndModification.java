@@ -13,6 +13,7 @@ import org.jetbrains.annotations.NotNull;
 
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
+import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -187,6 +188,7 @@ class WriteLinksAndModification {
         }
         closeOverModificationGroups(expandedModifiedDuringEvaluation);
         modifiedElementOf = modifiedElementOf(expandedModifiedDuringEvaluation);
+        modifiedElementFields = modifiedElementFields(expandedModifiedDuringEvaluation);
         hiddenContentHolders = new HashMap<>();
         if (expandedStructurallyModifiedDuringEvaluation != expandedModifiedDuringEvaluation) {
             closeOverModificationGroups(expandedStructurallyModifiedDuringEvaluation);
@@ -371,6 +373,8 @@ class WriteLinksAndModification {
     }
 
     private Map<Variable, Set<MethodInfo>> modifiedElementOf = Map.of();
+    // container face -> field path below an element -> causes (modifiedElementFields)
+    private Map<Variable, Map<List<FieldInfo>, Set<MethodInfo>>> modifiedElementFields = Map.of();
 
     /*
      #147: the variables modified in their hidden content because an object assigned into it was modified ('e.§$$.§$ ←
@@ -525,6 +529,82 @@ class WriteLinksAndModification {
             }
         }
         return result;
+    }
+
+    /*
+     #218 plan (a) and CodeLaser/maddi-mod#26, the field of a co-element: 'l.add(new Box(a)); l.get(0).add("x")'. The
+     call modifies '$__rv2.lines', a field of an element of 'l'. #113 (modifiedElementOf) marks the other known
+     elements of 'l' modified, but not that field of theirs, and 'a' sits in the field: '0:a → $__c1.lines', the
+     new Box an element of 'l' too. Here the field path below a modified element is recorded per container face, and
+     the decision reads 'x.lines' as modified for every x that is an element of that face. Deep, as #113 is. Gate
+     NOCOELEMENTFIELD.
+     */
+    private static final boolean NO_CO_ELEMENT_FIELD = Gate.isSet("NOCOELEMENTFIELD");
+
+    private Map<Variable, Map<List<FieldInfo>, Set<MethodInfo>>> modifiedElementFields(
+            Map<Variable, Set<MethodInfo>> modified) {
+        if (NO_CO_ELEMENT_FIELD || modified.isEmpty()) return Map.of();
+        Map<Variable, Map<List<FieldInfo>, Set<MethodInfo>>> result = new HashMap<>();
+        for (Map.Entry<Variable, Set<MethodInfo>> entry : modified.entrySet()) {
+            if (!(entry.getKey() instanceof FieldReference) || Util.virtual(entry.getKey())) continue;
+            List<FieldInfo> path = new ArrayList<>();
+            Variable root = fieldPathRoot(entry.getKey(), path);
+            if (root == null || path.isEmpty()) continue;
+            for (Variable container : elementContainers(root)) {
+                result.computeIfAbsent(container, _ -> new HashMap<>()).merge(List.copyOf(path), entry.getValue(),
+                        (x, y) -> {
+                            Set<MethodInfo> union = new HashSet<>(x);
+                            union.addAll(y);
+                            return Set.copyOf(union);
+                        });
+            }
+        }
+        return result;
+    }
+
+    // 'x.f.g' -> x, with path [f, g]; null when the chain is not one of fields on a variable
+    private static Variable fieldPathRoot(Variable v, List<FieldInfo> path) {
+        Variable w = v;
+        while (w instanceof FieldReference fr && fr.scopeVariable() != null) {
+            if (Util.virtual(fr.fieldInfo())) return null;
+            path.addFirst(fr.fieldInfo());
+            w = fr.scopeVariable();
+        }
+        return w instanceof FieldReference || w instanceof DependentVariable ? null : w;
+    }
+
+    // the container faces ('l.§es') that x is an element of, in the graph
+    private List<Variable> elementContainers(Variable x) {
+        List<Variable> containers = new ArrayList<>();
+        List<Variable> vertices = new ArrayList<>(2);
+        vertices.add(x);
+        Variable rep = followGraph.graph().translateForward(x);
+        if (rep != null && !rep.equals(x)) vertices.add(rep);
+        for (Variable vertex : vertices) {
+            for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(vertex)) {
+                Variable container = e.getKey();
+                if (e.getValue() == IS_ELEMENT_OF && Util.virtual(container) && !Util.isVirtualModification(container)) {
+                    // a container on a group's rep ('$__sv_l.§es', the collapsed graph) is spelled on the members,
+                    // as the links name it; a container on no rep expands to itself
+                    followGraph.graph().expandRepToMembers(container).forEach(containers::add);
+                }
+            }
+        }
+        return containers;
+    }
+
+    private Set<MethodInfo> modifiedAsCoElementField(Variable v) {
+        if (modifiedElementFields.isEmpty() || !(v instanceof FieldReference)) return null;
+        List<FieldInfo> path = new ArrayList<>();
+        Variable root = fieldPathRoot(v, path);
+        if (root == null || path.isEmpty()) return null;
+        for (Variable container : elementContainers(root)) {
+            Map<List<FieldInfo>, Set<MethodInfo>> paths = modifiedElementFields.get(container);
+            if (paths == null) continue;
+            Set<MethodInfo> causes = paths.get(path);
+            if (causes != null) return causes;
+        }
+        return null;
     }
 
     private Map<Variable, Set<MethodInfo>> modifiedElementOf(Map<Variable, Set<MethodInfo>> modified) {
@@ -922,8 +1002,16 @@ class WriteLinksAndModification {
                 && (!lastStatement || !(variable instanceof ParameterInfo))) {
                 redundantLinks.redundantLinks(builder);
             }
+            List<Link> respelled = respellTemporaries(variable, builder);
             verdictAndFlips(statement, vi, variable, builder, previouslyModified, previouslyStructurallyModified,
                     modifiedInThisEvaluation, structurallyModifiedInThisEvaluation, toRemove);
+            // the re-spellings serve the decision only: written out, they added links between parameters through
+            // a temporary's group ('0:a.§m ≡ 1:b.§m', TestAlternativeSources) and changed builder records' links
+            if (!respelled.isEmpty()) {
+                Set<String> keys = new HashSet<>();
+                for (Link l : respelled) keys.add(linkKey(l));
+                builder.removeIf(l -> keys.contains(linkKey(l)));
+            }
         }
         // §m-directional inheritance, consumption-aware (gate NOVMIDIR): added AFTER the modification
         // decision and the ⊇→~ rewrite collection, so these facts are OUTPUT-ONLY — emitted earlier they
@@ -1109,6 +1197,122 @@ class WriteLinksAndModification {
                 }
             });
         }
+    }
+
+    /*
+     #218 plan (a), a holder in a holder: 'Outer o = new Outer(new Box(a)); o.box.add("x")'. The constructor's
+     summary is applied to the call's temporary ('$__c0', the new object), so the argument's link reads
+     '0:a → $__c0.box.lines'. The temporary is in a group with 'o', but a link into it is dropped from what is
+     written (notInLinkedVariables), and the modification decision before that compares '$__c0.box.lines' with the
+     modified 'o.box.lines': 'a' lost its link at the statement that built the holder and read unmodified at the
+     one that modified it. One level deep the group's expansion gives the member's spelling ('b.lines'); two levels
+     deep nothing did. A link into a field of a temporary is spelled as well on each real member of the
+     temporary's group, before the decision. Gate NORESPELLTEMP.
+     */
+    private static final boolean NO_RESPELL_TEMP = Gate.isSet("NORESPELLTEMP");
+
+    private static String linkKey(Link l) {
+        return l.from().fullyQualifiedName() + " " + l.linkNature() + " " + l.to().fullyQualifiedName();
+    }
+
+    private List<Link> respellTemporaries(Variable variable, Links.Builder builder) {
+        if (NO_RESPELL_TEMP) return List.of();
+        List<Link> added = new ArrayList<>();
+        for (Link l : builder.linkSet()) {
+            if (!(Util.primary(l.to()) instanceof IntermediateVariable iv) || l.to().equals(iv)) continue;
+            Set<Variable> spellings = new LinkedHashSet<>();
+            realSpellings(l.to(), 3, spellings, new HashSet<>());
+            for (Variable to : spellings) {
+                if (to.equals(variable) || Util.scopeVariables(to).contains(variable)) continue;
+                if (!builder.contains(l.from(), l.linkNature(), to)) {
+                    added.add(new LinksImpl.LinkImpl(l.from(), l.linkNature(), to));
+                }
+            }
+        }
+        added.forEach(l -> builder.add(l.from(), l.linkNature(), l.to()));
+        return added;
+    }
+
+    /*
+     The spellings of a face of a temporary on real variables: through a member of the temporary's group, and when
+     that member is itself rooted at a temporary, on through that one's group. An array initializer holds a chain of
+     two: '{ new Box(a) }' fills slot 0 of its own temporary array ('$__c4[0] ← $__c5', the new Box), and that array is
+     assigned to 'arr'; '$__c5.lines' is 'arr[0].lines'.
+     */
+    /*
+     Bounded: a builder chain puts all its temporaries in one group ('return this'), and walking every member at every
+     level was cubic in the chain's length per link (TestBuilderChainBench ran for hours). Each temporary is walked
+     once per spelling (visited), its members are listed once per write-out (membersOfTemporary), and a link gets
+     at most MAX_SPELLINGS real spellings.
+     */
+    private static final int MAX_SPELLINGS = 16;
+    private final Map<IntermediateVariable, List<Variable>> membersOfTemporary = new HashMap<>();
+
+    private void realSpellings(Variable v, int depth, Set<Variable> out, Set<IntermediateVariable> visited) {
+        if (out.size() >= MAX_SPELLINGS) return;
+        if (!(Util.primary(v) instanceof IntermediateVariable iv)) {
+            out.add(v);
+            return;
+        }
+        if (depth == 0 || v.equals(iv) || !visited.add(iv)) return;
+        List<Variable> members = membersOfTemporary.computeIfAbsent(iv, t -> followGraph.graph().allShared(t).stream()
+                .filter(m -> !m.equals(t) && !(m instanceof SharedVariable)
+                             && m.parameterizedType().equals(t.parameterizedType()))
+                .toList());
+        // real members first: they end the walk; temporaries only while no real spelling was found
+        for (Variable member : members) {
+            if (Util.primary(member) instanceof IntermediateVariable) continue;
+            Variable to = reroot(v, iv, member);
+            if (to != null) realSpellings(to, depth - 1, out, visited);
+            if (out.size() >= MAX_SPELLINGS) return;
+        }
+        // a temporary that is itself a member is the same object under another name, and its real members are this
+        // group's (groups are transitive): nothing new. Only one rooted at another temporary through a slot or a field
+        // ('$__c4[0]', the array initializer) leads on
+        for (Variable member : members) {
+            if (!(Util.primary(member) instanceof IntermediateVariable) || member instanceof IntermediateVariable) continue;
+            Variable to = reroot(v, iv, member);
+            if (to != null) realSpellings(to, depth - 1, out, visited);
+            if (out.size() >= MAX_SPELLINGS) return;
+        }
+    }
+
+    /*
+     #218 plan (a), a holder in a holder put in a local first: 'Box b = new Box(a); Outer o = new Outer(b); o.add("x")'.
+     'b' and 'o.box' are one group, a's link reads '0:a → b.lines', and the call modifies 'o.box.lines': the same
+     object, spelled through another member of the group. The decision looks the field up under each such spelling
+     too (a field of a scope that is in a group, re-rooted on the group's other real members). Gate NORESPELLTEMP.
+     */
+    private Set<MethodInfo> modifiedAsGroupSibling(Variable v, Map<Variable, Set<MethodInfo>> modified) {
+        if (NO_RESPELL_TEMP || modified.isEmpty() || !(v instanceof FieldReference || v instanceof DependentVariable)) {
+            return null;
+        }
+        for (Variable scope : Util.scopeVariables(v)) {
+            for (Variable member : followGraph.graph().allShared(scope)) {
+                if (member.equals(scope) || member instanceof SharedVariable
+                    || Util.primary(member) instanceof IntermediateVariable) continue;
+                Variable respelled = reroot(v, scope, member);
+                if (respelled == null) continue;
+                Set<MethodInfo> causes = modified.get(respelled);
+                if (causes != null) return causes;
+            }
+        }
+        return null;
+    }
+
+    private Variable reroot(Variable v, Variable root, Variable member) {
+        if (v.equals(root)) return member;
+        if (v instanceof FieldReference fr && fr.scopeVariable() != null) {
+            Variable scope = reroot(fr.scopeVariable(), root, member);
+            return scope == null ? null : runtime.newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(scope),
+                    fr.parameterizedType());
+        }
+        if (v instanceof DependentVariable dv && dv.arrayVariable() != null) {
+            Variable array = reroot(dv.arrayVariable(), root, member);
+            return array == null ? null : runtime.newDependentVariable(runtime.newVariableExpression(array),
+                    dv.indexExpression(), dv.parameterizedType());
+        }
+        return null;
     }
 
     private static boolean notInLinkedVariables(Link l) {
@@ -2206,6 +2410,26 @@ class WriteLinksAndModification {
                     return false;
                 }
             }
+            if (!structural && link.linkNature() == IS_IN_OBJECT_GRAPH && !modifiedElementFields.isEmpty()
+                && modifiedVariablesAndTheirCause == modifiedNow && canBeModified(builder.primary())) {
+                /*
+                 #218 plan (a): 'put(a, o)' adds 'new Box(a)' to o in a callee, the caller then modifies 'o.get(0)' at
+                 its field 'lines'. The caller knows only '0:a ≤ o.§es': a is somewhere in the object graph of o's
+                 elements, without the path. An element modified in one of its fields may have modified a, deeply.
+                 Over-approximates when an element holds several objects. Gate NOCOELEMENTFIELD.
+                 */
+                Map<List<FieldInfo>, Set<MethodInfo>> paths = modifiedElementFields.get(link.to());
+                if (paths != null) {
+                    Set<MethodInfo> causes = paths.values().stream().flatMap(Set::stream)
+                            .collect(Collectors.toUnmodifiableSet());
+                    if (collect != null) {
+                        collect.addAll(causes);
+                        continue;
+                    }
+                    modifiedVariablesAndTheirCause.putIfAbsent(builder.primary(), causes);
+                    return false;
+                }
+            }
             if (link.linkNature() == IS_ELEMENT_OF && !elementOf.isEmpty()) {
                 Set<MethodInfo> causes = elementOf.get(link.to());
                 if (causes != null) {
@@ -2267,6 +2491,11 @@ class WriteLinksAndModification {
             }
             Variable toReal = Util.firstRealVariable(link.to());
             Set<MethodInfo> causesOfModification = modifiedVariablesAndTheirCause.get(toReal);
+            if (causesOfModification == null) causesOfModification = modifiedAsGroupSibling(toReal,
+                    modifiedVariablesAndTheirCause);
+            if (causesOfModification == null && !structural && modifiedVariablesAndTheirCause == modifiedNow) {
+                causesOfModification = modifiedAsCoElementField(toReal);
+            }
             // an object of an immutable type reads modified (passed to an @Modified parameter) but is not: nothing
             // it is linked to is modified through it (canBeModified)
             if (causesOfModification != null && canBeModified(toReal)) {

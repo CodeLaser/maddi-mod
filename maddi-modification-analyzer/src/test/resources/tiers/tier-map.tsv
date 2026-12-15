@@ -17,6 +17,7 @@ link	TestBoundTypeParameter	3edbda29	1	generic-method,varargs-call,library-calls
 link	TestBoundTypeParameter	7ce2e176	basic	generic-method,generic-type,library-calls	
 link	TestBranchReadsEvaluationStage	05b6e669	4	generic-type,if-else-alternatives,lambda,library-functional,nested-static-type,recursive-type,throw,library-calls	
 link	TestCallResultElementOfReceiver	33ade4c0	basic	nested-static-type,library-calls	
+link	TestCallResultFaceNotExported	da0e16dc	1	nested-static-type,recursive-type,library-calls	
 link	TestCallResultFieldOfReceiver	4ad866a9	2	loop,nested-static-type,recursive-type,library-calls	
 link	TestCalleeConstants	28639a0b	basic	nested-static-type	
 link	TestCalleeInternerScope	afe45a51	basic	library-calls	
@@ -38,6 +39,7 @@ link	TestDoublyLinkedWork	d3345aa5	2	generic-type,if-else-alternatives,nested-st
 link	TestEarlyExit	ee824676	3	for-each,if-else-alternatives,nested-static-type,throw,library-calls	
 link	TestExportCollapse	2a34b2e6	1	nested-static-type,recursive-type,library-calls	
 link	TestFieldOfElementOfLocalArray	b7cb8c7f	1	array-access,array-field,nested-static-type	
+link	TestFieldThroughCastPrinted	dbb4c11c	2	cast,instanceof,interface,nested-static-type,own-hierarchy	
 link	TestForkJoinNestedAlternatives	dc715329	5	array-access,cast,if-else-alternatives,loop,recursion	
 link	TestGetSet	23a3c276	1	array-access,array-field	
 link	TestGetSet	99bf1634	1	if-else-alternatives,library-calls	
@@ -527,6 +529,7 @@ analyzer	TestCollectionSubclassElements	99b13e7b	1	for-each,generic-type,nested-
 analyzer	TestColonSwitchCases	051a4964	1	switch,library-calls	
 analyzer	TestCommonsCollections4	7d6c3ee9	unparsed	UnsupportedOperationException	
 analyzer	TestCommonsConfigurationHints	db786ca9	unparsed	UnsupportedOperationException	
+analyzer	TestConstructorArgumentEscapes	684fd238	4	anonymous-class,array,array-access,lambda,mutable-static-field,nested-static-type,library-calls	
 analyzer	TestContainerArgumentElements	b778579d	2	array,array-access,for-each,nested-static-type,library-calls	
 analyzer	TestContentSharers	c7c610ee	basic	library-calls	
 analyzer	TestCopiedListElementsShared	110d8a5a	1	for-each,nested-static-type,library-calls	

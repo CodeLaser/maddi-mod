@@ -29,6 +29,7 @@ import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
+import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 
 /**
@@ -151,10 +152,21 @@ public class TestModificationThroughView extends CommonTest {
     @DisplayName("removal, replacement and addition through a view's iterator modify the parameter, structurally; reading does not")
     @Test
     public void test() {
+        assertEquals(EXPECTED, run(new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10).build()));
+    }
+
+    // #249: the same in production, where the pass decides; a view or iterator held in a local read unmodified
+    @DisplayName("the same in production (MODREACH)")
+    @Test
+    public void production() {
+        assertEquals(EXPECTED, run(new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(30)
+                .setModificationViaReachability(true).setFinishPessimistically(true).build()));
+    }
+
+    private String run(IteratingAnalyzer.Configuration configuration) {
         TypeInfo views = javaInspector.parse("a.b.Views", INPUT);
         List<Info> ao = prepWork(views);
-        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).build()).analyze(ao);
+        new IteratingAnalyzerImpl(javaInspector, configuration).analyze(ao);
         StringBuilder sb = new StringBuilder();
         for (String name : List.of("removeAllKeys", "removeKeys", "removeValues", "removeDirect",
                 "setThroughListIterator", "clearSubList", "clearValues", "clearValuesLocal",
@@ -162,7 +174,10 @@ public class TestModificationThroughView extends CommonTest {
                 "removeDescending", "countThroughListIterator", "countDescending", "countDescendingSet")) {
             sb.append(name).append('=').append(p(method(views, name))).append('\n');
         }
-        assertEquals("""
+        return sb.toString();
+    }
+
+    private static final String EXPECTED = """
                 removeAllKeys=false/false
                 removeKeys=false/false
                 removeValues=false/false
@@ -179,6 +194,5 @@ public class TestModificationThroughView extends CommonTest {
                 countThroughListIterator=true/true
                 countDescending=true/true
                 countDescendingSet=true/true
-                """, sb.toString());
-    }
+                """;
 }

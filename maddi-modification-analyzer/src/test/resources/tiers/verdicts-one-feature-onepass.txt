@@ -3920,6 +3920,20 @@ X.PA immutableType=@Mutable independentType=@Dependent
 X.PA.methodAnalyzer unmodifiedField=false independentField=@Dependent
 X.PA.<init>(X.Runtime):0:runtime unmodifiedParameter=false independentParameter=@Dependent
 X.Runtime immutableType=@Mutable independentType=@Dependent
+== recursive-type link TestCallResultFaceNotExported da0e16dc
+C immutableType=@Mutable independentType=@Dependent
+C.add2(C.Node,C.Node) nonModifyingMethod=false independentMethod=@Dependent
+C.add2(C.Node,C.Node):0:n unmodifiedParameter=false independentParameter=@Dependent
+C.add2(C.Node,C.Node):1:x unmodifiedParameter=false independentParameter=@Dependent
+C.kid1(C.Node) nonModifyingMethod=false independentMethod=@Dependent
+C.kid1(C.Node):0:n unmodifiedParameter=false independentParameter=@Dependent
+C.kid2(C.Node) nonModifyingMethod=false independentMethod=@Dependent
+C.kid2(C.Node):0:n unmodifiedParameter=false independentParameter=@Dependent
+C.kid3(C.Node) nonModifyingMethod=false independentMethod=@Dependent
+C.kid3(C.Node):0:n unmodifiedParameter=false independentParameter=@Dependent
+C.Node immutableType=@Mutable independentType=@Dependent
+C.Node.kids unmodifiedField=false independentField=@Dependent
+C.Node.data unmodifiedField=false independentField=@Dependent
 == recursive-type link TestCollapseProbe 2a34b2e6
 X immutableType=@Mutable independentType=@Dependent
 X.deep(X.Node) nonModifyingMethod=false independentMethod=@Dependent

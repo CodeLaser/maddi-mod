@@ -2655,7 +2655,7 @@ X.extract3(java.util.List):0:list unmodifiedParameter=true independentParameter=
 X.extract4(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=U
 X.extract4(java.util.List):0:list unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U)
 X.extract5(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=U
-X.extract5(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U)
+X.extract5(java.util.List):0:list unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U)
 == link TestDependent 48bc5202
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.method(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=U
