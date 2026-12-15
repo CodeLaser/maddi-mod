@@ -81,4 +81,8 @@ public interface GraphTap {
     void liftElementsLeavingScope(Set<Variable> toRemove, String statementIndex);
 
     void remove(Set<Variable> toRemove);
+
+    /** a field the statement's call certainly reassigns is cleared, from outside the graph's own computation (#224) */
+    default void clearByCall(Variable variable, String statementIndex) {
+    }
 }

@@ -2392,7 +2392,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             Result linked = withUpdaters == null ? r : withUpdaters;
             // #224: a call that certainly replaces a field of its receiver clears it, as an assignment does
             for (Variable cleared : DefinitelyAssigned.clearedBy(javaInspector.runtime(), statement)) {
-                linkGraph.graph().clear(cleared, statementIndex);
+                linkGraph.graph().clearByCall(cleared, statementIndex);
             }
             if (linked != null) {
                 this.erase.addAll(linked.erase());

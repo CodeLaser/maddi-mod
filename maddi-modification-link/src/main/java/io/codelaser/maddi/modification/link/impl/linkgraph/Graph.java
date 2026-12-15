@@ -1199,6 +1199,12 @@ public class Graph {
     }
 
 
+    /** {@link #clear} of a field a call certainly reassigns (#224, DefinitelyAssigned): the one clear from outside */
+    public void clearByCall(Variable variable, String statementIndex) {
+        if (tap != null) tap.clearByCall(variable, statementIndex);
+        clear(variable, statementIndex);
+    }
+
     public void clear(Variable variable, String statementIndex) {
         // eager: capture the group siblings AND the group's rep before the membership is severed — the
         // group's facts live on the REP vertex, so only the rep connects the BFS to the variables whose
