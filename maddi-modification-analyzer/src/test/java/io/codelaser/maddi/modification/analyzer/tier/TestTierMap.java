@@ -64,7 +64,7 @@ public class TestTierMap extends CommonTest {
                 TierFeatures f = new TierFeatures(input.fqn().substring(0, input.fqn().lastIndexOf('.')));
                 f.scan(t);
                 List<String> fs = f.features();
-                long complicated = fs.stream().filter(TierFeatures.COMPLICATED::contains).count();
+                long complicated = TierFeatures.concepts(fs).size();
                 level = complicated == 0 ? "basic" : String.valueOf(complicated);
                 features = String.join(",", fs);
                 unhinted = String.join(",", f.unhinted);

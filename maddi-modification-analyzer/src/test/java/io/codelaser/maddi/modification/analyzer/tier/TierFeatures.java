@@ -45,6 +45,24 @@ public final class TierFeatures {
             "own-override", "array", "array-access", "array-field", "synchronized",
             "mutable-static-field", "if-else-alternatives");
 
+    /*
+     Features that nearly always come together count as one concept: an override needs a hierarchy of one's own, an
+     indexed write to a field an array field, a lambda handed to the JDK a library functional interface. Counted apart,
+     two thirds of the 'two features' tier was one idea counted twice. The level is the number of concepts; the
+     feature column keeps the fine names.
+     */
+    public static final Map<String, String> CONCEPT = Map.of(
+            "own-hierarchy", "hierarchy", "own-override", "hierarchy",
+            "array", "array", "array-access", "array", "array-field", "array",
+            "cast", "type-test", "instanceof", "type-test",
+            "lambda", "functional", "method-reference", "functional", "library-functional", "functional");
+
+    /** the complicated concepts among these features, in a stable order */
+    public static List<String> concepts(Collection<String> features) {
+        return features.stream().filter(COMPLICATED::contains).map(f -> CONCEPT.getOrDefault(f, f))
+                .distinct().sorted().toList();
+    }
+
     private final String pkg;
     private final Map<String, Integer> counts = new TreeMap<>();
     public final Set<String> hinted = new TreeSet<>();

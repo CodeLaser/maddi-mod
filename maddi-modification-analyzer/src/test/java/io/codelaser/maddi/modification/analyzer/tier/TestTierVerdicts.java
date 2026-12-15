@@ -86,8 +86,7 @@ public class TestTierVerdicts extends CommonTest {
     public void oneFeature() throws IOException {
         check("one-feature", level -> {
             if (!"1".equals(level[0])) return null;
-            return Arrays.stream(level[1].split(",")).filter(TierFeatures.COMPLICATED::contains).findFirst()
-                    .orElseThrow() + " ";
+            return TierFeatures.concepts(Arrays.asList(level[1].split(","))).getFirst() + " ";
         });
     }
 
