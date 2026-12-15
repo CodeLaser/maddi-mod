@@ -308,6 +308,7 @@ public class TypeIndependentAnalyzerImpl extends CommonAnalyzerImpl implements T
     }
 
     private static final boolean NO_LIB_SUPER_DEPENDENT = System.getenv("NOLIBSUPERDEPENDENT") != null;
+    private static final Set<String> IMPLICIT_ROOTS = Set.of("java.lang.Object", "java.lang.Record", "java.lang.Enum");
 
     private Independent independentSuper(TypeInfo member, TypeInfo superTypeInfo,
                                          TypeImmutableAnalyzer.AfterMark afterMark) {
@@ -343,7 +344,11 @@ public class TypeIndependentAnalyzerImpl extends CommonAnalyzerImpl implements T
          AbstractList; the tier ratchet's direction check). Read it as @Dependent, as nothing is known about what it
          shares (Bart, 2026-12-14). Gate NOLIBSUPERDEPENDENT.
          */
-        boolean library = superTypeInfo.compilationUnit().externalLibrary();
+        // java.lang.Object, Record and Enum are the implicit roots: no state of their own to share, so no reason for
+        // @Dependent. Without hints loaded (a test with its own inspector) they have no verdict, and reading them as
+        // @Dependent made every type dependent (TestSweepFieldWaitsForContentType); they keep waiting, as before.
+        boolean library = superTypeInfo.compilationUnit().externalLibrary() && !IMPLICIT_ROOTS.contains(
+                superTypeInfo.fullyQualifiedName());
         if (!superTypeInfo.isAbstract()) return library && !NO_LIB_SUPER_DEPENDENT ? DEPENDENT : null;
         // a source supertype gets a verdict of its own in this run: wait for it. The shortcut below sees only the
         // concrete methods, not the fields, abstract methods or supertypes, so it can say @Independent where the
