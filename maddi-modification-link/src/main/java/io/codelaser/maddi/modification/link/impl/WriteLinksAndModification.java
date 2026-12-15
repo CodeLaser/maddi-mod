@@ -1210,7 +1210,7 @@ class WriteLinksAndModification {
         for (Link l : builder.linkSet()) {
             if (!(Util.primary(l.to()) instanceof IntermediateVariable iv) || l.to().equals(iv)) continue;
             Set<Variable> spellings = new LinkedHashSet<>();
-            realSpellings(l.to(), 3, spellings);
+            realSpellings(l.to(), 3, spellings, new HashSet<>());
             for (Variable to : spellings) {
                 if (to.equals(variable) || Util.scopeVariables(to).contains(variable)) continue;
                 if (!builder.contains(l.from(), l.linkNature(), to)) {
@@ -1227,19 +1227,41 @@ class WriteLinksAndModification {
      two: '{ new Box(a) }' fills slot 0 of its own temporary array ('$__c4[0] ← $__c5', the new Box), and that array is
      assigned to 'arr'; '$__c5.lines' is 'arr[0].lines'.
      */
-    private void realSpellings(Variable v, int depth, Set<Variable> out) {
+    /*
+     Bounded: a builder chain puts all its temporaries in one group ('return this'), and walking every member at every
+     level was cubic in the chain's length per link (TestBuilderChainBench ran for hours). Each temporary is walked
+     once per spelling (visited), its members are listed once per write-out (membersOfTemporary), and a link gets
+     at most MAX_SPELLINGS real spellings.
+     */
+    private static final int MAX_SPELLINGS = 16;
+    private final Map<IntermediateVariable, List<Variable>> membersOfTemporary = new HashMap<>();
+
+    private void realSpellings(Variable v, int depth, Set<Variable> out, Set<IntermediateVariable> visited) {
+        if (out.size() >= MAX_SPELLINGS) return;
         if (!(Util.primary(v) instanceof IntermediateVariable iv)) {
             out.add(v);
             return;
         }
-        if (depth == 0 || v.equals(iv)) return;
-        for (Variable member : followGraph.graph().allShared(iv)) {
-            if (member.equals(iv) || member instanceof SharedVariable
-                || !member.parameterizedType().equals(iv.parameterizedType())) {
-                continue;
-            }
+        if (depth == 0 || v.equals(iv) || !visited.add(iv)) return;
+        List<Variable> members = membersOfTemporary.computeIfAbsent(iv, t -> followGraph.graph().allShared(t).stream()
+                .filter(m -> !m.equals(t) && !(m instanceof SharedVariable)
+                             && m.parameterizedType().equals(t.parameterizedType()))
+                .toList());
+        // real members first: they end the walk; temporaries only while no real spelling was found
+        for (Variable member : members) {
+            if (Util.primary(member) instanceof IntermediateVariable) continue;
             Variable to = reroot(v, iv, member);
-            if (to != null) realSpellings(to, depth - 1, out);
+            if (to != null) realSpellings(to, depth - 1, out, visited);
+            if (out.size() >= MAX_SPELLINGS) return;
+        }
+        // a temporary that is itself a member is the same object under another name, and its real members are this
+        // group's (groups are transitive): nothing new. Only one rooted at another temporary through a slot or a field
+        // ('$__c4[0]', the array initializer) leads on
+        for (Variable member : members) {
+            if (!(Util.primary(member) instanceof IntermediateVariable) || member instanceof IntermediateVariable) continue;
+            Variable to = reroot(v, iv, member);
+            if (to != null) realSpellings(to, depth - 1, out, visited);
+            if (out.size() >= MAX_SPELLINGS) return;
         }
     }
 
