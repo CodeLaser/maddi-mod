@@ -579,6 +579,12 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         this.priorSummaries = priorSummaries;
     }
 
+    /** How the link cache did in the last {@link #analyze}. */
+    public LinkCacheStatistics linkCacheStatistics() {
+        return lastSingleIterationAnalyzer == null ? LinkCacheStatistics.NONE
+                : lastSingleIterationAnalyzer.linkCacheStatistics();
+    }
+
     /** The reachability rounds of the last {@link #analyze} that threw, and whose verdicts were therefore not written. */
     public int modReachFailures() {
         return modReachFailures;
@@ -631,6 +637,9 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         io.codelaser.maddi.modification.link.impl.DispatchCone.beginAnalysis(analysisOrder);
         try {
             iterate(analysisOrder, dependencyGraph, initialDirty, beforeFirstRecompute);
+            // the argument is the statistics object itself: the corpus tests that run through Main take it from the
+            // logging event (LinkCacheRatchet)
+            LOGGER.info("Link cache over the run: {}", linkCacheStatistics());
             if (SingleIterationAnalyzerImpl.LINK_RECHECK && lastSingleIterationAnalyzer != null) {
                 // as the last passes ran: after MODREACH the modification properties are frozen, a link computation's
                 // writes to them are refused, and it reads them back. iterate() released the freeze on its way out;

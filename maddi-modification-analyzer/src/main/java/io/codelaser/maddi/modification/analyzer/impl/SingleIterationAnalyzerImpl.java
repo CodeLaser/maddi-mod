@@ -270,10 +270,12 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
      */
     private static final boolean LINK_CACHE = !Gate.isSet("NOLINKCACHE");
     private static final boolean LINK_CACHE_CHECK = Gate.isSet("LINKCACHECHECK");
+    private static final String NOT_STORED = "not stored: ";
     private final Map<MethodInfo, AnalysisAccessRecorder.Recording> linkRecordings =
             new ConcurrentHashMap<>();
     private final AtomicInteger linkCacheHits = new AtomicInteger();
     private final Map<String, AtomicInteger> linkCacheMisses = new ConcurrentHashMap<>();
+    private LinkCacheStatistics linkCacheStatistics = LinkCacheStatistics.NONE; // the passes so far
     private final AtomicInteger linkCacheCheckFailures = new AtomicInteger();
     private final AtomicInteger linkCacheCheckMoved = new AtomicInteger();
     // per pass: why a method's links were computed rather than taken from the cache; shown on the slow-element line
@@ -720,12 +722,19 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             linkCacheMisses.forEach((k, v) -> misses.put(k, v.get()));
             // INFO since 2026-12-06: on a large run the recordings were most of what still grew in the heap, and
             // whether they paid for it was invisible
+            int hits = linkCacheHits.getAndSet(0);
             long slots = linkRecordings.values().stream().mapToLong(AnalysisAccessRecorder.Recording::size).sum();
             LOGGER.info("Link cache: {} hit(s), {} check failure(s), {} moved input(s), {} recording(s) of {} slot(s) "
-                        + "kept; misses by first changed property {}", linkCacheHits.getAndSet(0),
+                        + "kept; misses by first changed property {}", hits,
                     linkCacheCheckFailures.getAndSet(0), linkCacheCheckMoved.getAndSet(0), linkRecordings.size(),
                     slots, misses);
             linkCacheMisses.clear();
+            Map<String, Integer> notStored = new TreeMap<>();
+            misses.forEach((k, v) -> {
+                if (k.startsWith(NOT_STORED)) notStored.put(k.substring(NOT_STORED.length()), v);
+            });
+            misses.keySet().removeIf(k -> k.startsWith(NOT_STORED));
+            linkCacheStatistics = linkCacheStatistics.plus(new LinkCacheStatistics(hits, misses, notStored));
         }
         unionInWriteTargets();
         if (SETTLE_OSCILLATION) settleOscillating();
@@ -860,6 +869,11 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         }
     }
 
+    /** the link cache over all passes of this analyzer */
+    LinkCacheStatistics linkCacheStatistics() {
+        return linkCacheStatistics;
+    }
+
     private boolean linkCacheEnabled() {
         return LINK_CACHE && !flattenVariableData;
     }
@@ -910,9 +924,9 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         AnalysisAccessRecorder.stop(recording);
         recording.setContext(linkCacheContext());
         if (recording.unusable() != null) {
-            linkCacheMisses.computeIfAbsent("not stored: " + recording.unusable(), _ -> new AtomicInteger())
+            linkCacheMisses.computeIfAbsent(NOT_STORED + recording.unusable(), _ -> new AtomicInteger())
                     .incrementAndGet();
-            linkOutcome.merge(methodInfo, "not stored: " + recording.unusable(), (a, b) -> a + ", " + b);
+            linkOutcome.merge(methodInfo, NOT_STORED + recording.unusable(), (a, b) -> a + ", " + b);
         }
         AnalysisAccessRecorder.Recording previous = recording.unusable() == null
                 ? linkRecordings.put(methodInfo, recording) : linkRecordings.remove(methodInfo);
