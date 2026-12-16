@@ -466,7 +466,14 @@ public final class VertexTable {
     /** A group representative the graph creates ({@code SharedVariables.create}): a local variable named {@code name}. */
     public int addShared(String name, int type) {
         Integer known = byKey.get(name);
-        if (known != null) return known;
+        if (known != null) {
+            // the name of an earlier group's representative, no longer in the graph: a new representative, with the
+            // type of the variable it is made for (it decides which fields the expansion derives)
+            if (absent != null && this.type[known] != type && absent.test(known)) {
+                retype(known, type, flagsOfDerived(type));
+            }
+            return known;
+        }
         int id = newVertex(name, name, Kind.SHARED, NONE, type, flagsOfDerived(type));
         simple.set(id, name);
         printed.set(id, name);

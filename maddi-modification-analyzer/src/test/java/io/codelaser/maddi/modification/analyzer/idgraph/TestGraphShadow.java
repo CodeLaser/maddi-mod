@@ -44,7 +44,9 @@ public class TestGraphShadow {
 
     // Still different, with nullability only (the real runs have it on: object creations and null constants in the
     // graph). The test fails when one of them no longer differs: then remove it here.
-    // ADAPTER_CHAIN: the id graph lacks a member of a '≡' group of modification faces.
+    // ADAPTER_CHAIN: 'return wrapList.delegate' has two types: ArrayListAdapter.delegate (an ArrayList) and
+    // RandomAccessListAdapter.delegate (a List) are both re-owned to the interface MutableList, under one name
+    // (CanonicalVirtuals.reowned). The real graph has a type per instance, the id graph one per name.
     // PARTITION: '$__sv_array[count]' is the rep made for 'array[count]' and an element of the rep of 'array'; one
     // vertex for the id graph, two kinds of variable for the real one. Gone with REPNAMES=1 (#175).
     private static final Set<String> KNOWN = System.getenv("REPNAMES") != null ? Set.of("ADAPTER_CHAIN")
