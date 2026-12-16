@@ -623,6 +623,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
             Graph g = real.graph();
             IdGraph c = core.graph();
             boolean differs = false;
+            differing.clear();
             // edges
             Set<String> realEdges = new HashSet<>();
             for (Map.Entry<Variable, Map<Variable, LinkNature>> e : g.edges()) {
@@ -695,7 +696,10 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
                 }
                 diverged = true;
                 count("diverged-graphs");
-                note("diverged-at", method(g, madeIn) + " @" + lastStatement + " " + firstDiff);
+                // which parts differ: 'edges' alone, with an equal closure, is another set of direct edges for the
+                // same facts
+                count("diverged-in:" + String.join("+", differing));
+                note("diverged-at", method(g, madeIn) + " @" + lastStatement + " " + String.join("+", differing) + ": " + firstDiff);
                 if (Boolean.getBoolean("graphshadow.debug")) debug(g, c);
             }
         }
@@ -705,6 +709,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
                     .collect(java.util.stream.Collectors.joining("\n")) + "\n";
         }
 
+        private final List<String> differing = new ArrayList<>();
         private String firstDiff = "";
         private final Set<Integer> diffIds = new java.util.TreeSet<>();
 
@@ -787,6 +792,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
             boolean keys = print(onlyReal, false).equals(print(onlyCore, false));
             String line = "real only " + print(onlyReal, keys) + " | core only " + print(onlyCore, keys);
             note("mismatch:" + what, line);
+            differing.add(what);
             if (firstDiff.isEmpty()) firstDiff = what + ": " + line;
             return true;
         }
