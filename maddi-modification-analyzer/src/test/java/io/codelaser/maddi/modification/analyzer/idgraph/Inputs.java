@@ -677,8 +677,97 @@ final class Inputs {
             }
             """;
 
+    // guava, Range.encloseAll
+    static final String ENCLOSE_ALL = """
+            package a.b;
+            import java.util.*;
+            class X {
+                static <T> T checkNotNull(T t) {
+                    if (t == null) throw new NullPointerException();
+                    return t;
+                }
+                static class Order<T> {
+                    final Comparator<T> comparator;
+                    Order(Comparator<T> comparator) { this.comparator = comparator; }
+                    <E extends T> E min(E a, E b) { return comparator.compare(a, b) <= 0 ? a : b; }
+                    <E extends T> E max(E a, E b) { return comparator.compare(a, b) >= 0 ? a : b; }
+                }
+                static class Range<C> {
+                    final C lower;
+                    final C upper;
+                    Range(C lower, C upper) { this.lower = lower; this.upper = upper; }
+                }
+                static <C> Range<C> closed(C lower, C upper) { return new Range<>(lower, upper); }
+                static <C> Range<C> encloseAll(Iterable<C> values, Order<C> order) {
+                    checkNotNull(values);
+                    if (values instanceof SortedSet) {
+                        SortedSet<C> set = (SortedSet<C>) values;
+                        Comparator<?> comparator = set.comparator();
+                        if (order.equals(comparator) || comparator == null) {
+                            return closed(set.first(), set.last());
+                        }
+                    }
+                    Iterator<C> valueIterator = values.iterator();
+                    C min = checkNotNull(valueIterator.next());
+                    C max = min;
+                    while (valueIterator.hasNext()) {
+                        C value = checkNotNull(valueIterator.next());
+                        min = order.min(min, value);
+                        max = order.max(max, value);
+                    }
+                    return closed(min, max);
+                }
+            }
+            """;
+
+    // guava, ImmutableSetMultimap.readObject: a builder filled in a nested loop
+    static final String NESTED_BUILDERS = """
+            package a.b;
+            import java.util.*;
+            class X {
+                static class SetBuilder<E> {
+                    Object[] contents = new Object[4];
+                    int size;
+                    SetBuilder<E> add(E e) { contents[size++] = e; return this; }
+                    @SuppressWarnings("unchecked")
+                    Set<E> build() { return new HashSet<>((List<E>) Arrays.asList(contents)); }
+                }
+                static class MapBuilder<K, V> {
+                    final List<Map.Entry<K, V>> entries = new ArrayList<>();
+                    MapBuilder<K, V> put(K k, V v) { entries.add(new AbstractMap.SimpleImmutableEntry<>(k, v)); return this; }
+                    Map<K, V> build() {
+                        Map<K, V> map = new HashMap<>();
+                        for (Map.Entry<K, V> e : entries) map.put(e.getKey(), e.getValue());
+                        return map;
+                    }
+                }
+                static <T> T requireNonNull(T t) { if (t == null) throw new NullPointerException(); return t; }
+                static <V> SetBuilder<V> valuesBuilder(Comparator<? super V> c) {
+                    return c == null ? new SetBuilder<V>() : new SetBuilder<>();
+                }
+                Map<Object, Set<Object>> map;
+                void read(Iterator<Object> in, int keyCount, Comparator<Object> valueComparator) {
+                    MapBuilder<Object, Set<Object>> builder = new MapBuilder<>();
+                    for (int i = 0; i < keyCount; i++) {
+                        Object key = requireNonNull(in.next());
+                        int valueCount = (Integer) in.next();
+                        SetBuilder<Object> valuesBuilder = valuesBuilder(valueComparator);
+                        for (int j = 0; j < valueCount; j++) {
+                            valuesBuilder.add(requireNonNull(in.next()));
+                        }
+                        Set<Object> valueSet = valuesBuilder.build();
+                        if (valueSet.size() != valueCount) throw new IllegalStateException("duplicate " + key);
+                        builder.put(key, valueSet);
+                    }
+                    map = builder.build();
+                }
+            }
+            """;
+
     static String input(String name) {
         return switch (name) {
+            case "ENCLOSE_ALL" -> ENCLOSE_ALL;
+            case "NESTED_BUILDERS" -> NESTED_BUILDERS;
             case "NODE_FLOOR" -> NODE_FLOOR;
             case "HIDDEN_FIELD" -> HIDDEN_FIELD;
             case "TO_ARRAY" -> TO_ARRAY;

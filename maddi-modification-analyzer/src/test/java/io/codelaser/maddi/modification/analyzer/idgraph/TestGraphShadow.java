@@ -61,22 +61,27 @@ public class TestGraphShadow {
         return Stream.of("GRAPH_WALK", "BRANCHES", "SMALL", "TYPE_PARAM_M", "ENTRY_ARRAY", "SAMPLE_ENTRIES",
                         "MAP_FIELD_COPY", "BUILD_AND_RESET", "CELL_EQUALS", "ADAPTER_CHAIN", "CONSTANT_FACES", "INDEXED_BUILDER",
                         "MAP_WRAPPER", "CONVERTER_REVERSE", "PARTITION",
-                        "NODE_FLOOR", "HIDDEN_FIELD", "TO_ARRAY")
-                .flatMap(name -> Stream.of(false, true).map(nullability -> DynamicTest.dynamicTest(
-                        name + (nullability ? " with nullability" : ""), () -> test(name, nullability))));
+                        "NODE_FLOOR", "HIDDEN_FIELD", "TO_ARRAY", "ENCLOSE_ALL", "NESTED_BUILDERS")
+                .flatMap(name -> Stream.of(false, true).flatMap(nullability -> Stream.of(1, 3, 10).map(sample ->
+                        DynamicTest.dynamicTest(name + (nullability ? " with nullability" : "")
+                                                + (sample == 1 ? "" : ", one in " + sample),
+                                () -> test(name, nullability, sample)))));
     }
 
-    private void test(String name, boolean nullability) throws IOException {
-        GraphShadow.install(nullability, 1);
+    // The corpus runs compare one statement in n: comparing must not change what is compared (it gives every vertex its
+    // id). ENCLOSE_ALL only differed in such a run.
+    private void test(String name, boolean nullability, int sample) throws IOException {
+        GraphShadow.install(nullability, sample);
         Inputs.analyze(name, nullability, GraphShadow::reset);
         GraphShadow.Stats stats = GraphShadow.stats();
-        System.out.println(name + "/" + nullability + ": " + stats);
+        System.out.println(name + "/" + nullability + (sample == 1 ? "" : "/" + sample) + ": " + stats);
         stats.examples().forEach((k, v) -> v.forEach(e -> System.out.println("  " + k + ": " + e)));
         assertTrue(stats.get("comparisons") > 0, "no statement compared: " + stats);
         assertEquals(0, stats.counts().entrySet().stream().filter(e -> e.getKey().startsWith("failure:"))
                 .mapToLong(Map.Entry::getValue).sum(), stats.examples().toString());
         if (KNOWN.contains(name) && (nullability || KNOWN_ALWAYS.contains(name))) {
-            assertTrue(stats.mismatches() > 0, name + " no longer differs: remove it from KNOWN");
+            // a sparse run can miss the difference
+            assertTrue(sample > 1 || stats.mismatches() > 0, name + " no longer differs: remove it from KNOWN");
         } else {
             assertEquals(0, stats.mismatches(), stats.examples().toString());
         }

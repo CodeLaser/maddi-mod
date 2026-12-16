@@ -433,6 +433,13 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
             Variable s = b.variable(f.source(), real.runtime());
             Variable tg = b.variable(f.target(), real.runtime());
             if (s == null || tg == null) {
+                // a representative the id graph made itself: the real graph has the variable. A compared statement gives
+                // every vertex its id, so only a run that compares one statement in n comes here
+                for (Variable v : real.graph().engine().vertices()) id(v);
+                s = b.variable(f.source(), real.runtime());
+                tg = b.variable(f.target(), real.runtime());
+            }
+            if (s == null || tg == null) {
                 count("upcall:fact-unknown-vertex");
                 return null;
             }
