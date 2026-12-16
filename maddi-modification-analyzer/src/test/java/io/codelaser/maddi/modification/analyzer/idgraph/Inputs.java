@@ -1022,8 +1022,96 @@ final class Inputs {
             }
             """;
 
+    // guava, TreeMultiset: a field of type T holding a node, whose own fields are reached through it
+    static final String ROOT_REFERENCE = """
+            package a.b;
+            import java.util.*;
+            class X {
+                static class Reference<T> {
+                    private T value;
+                    T get() { return value; }
+                    void checkAndSet(T expected, T newValue) {
+                        if (value != expected) throw new ConcurrentModificationException();
+                        value = newValue;
+                    }
+                    void clear() { value = null; }
+                }
+                static class Node<E> {
+                    E elem;
+                    int count;
+                    Node<E> left;
+                    Node<E> right;
+                    Node<E> pred;
+                    Node<E> succ;
+                    Node(E elem, int count) { this.elem = elem; this.count = count; }
+                    Node<E> add(Comparator<? super E> c, E e, int n, int[] result) {
+                        int cmp = c.compare(e, elem);
+                        if (cmp < 0) {
+                            Node<E> l = left;
+                            if (l == null) {
+                                left = new Node<>(e, n);
+                                successor(pred, left, this);
+                                return this;
+                            }
+                            left = l.add(c, e, n, result);
+                            return this;
+                        } else if (cmp > 0) {
+                            Node<E> r = right;
+                            if (r == null) {
+                                right = new Node<>(e, n);
+                                successor(this, right, succ);
+                                return this;
+                            }
+                            right = r.add(c, e, n, result);
+                            return this;
+                        }
+                        result[0] = count;
+                        count += n;
+                        return this;
+                    }
+                }
+                static <T> void successor(Node<T> a, Node<T> b) { a.succ = b; b.pred = a; }
+                static <T> void successor(Node<T> a, Node<T> b, Node<T> c) { successor(a, b); successor(b, c); }
+                static class Multi<E> {
+                    final Reference<Node<E>> rootReference = new Reference<>();
+                    final Node<E> header = new Node<>(null, 1);
+                    final Comparator<? super E> comparator;
+                    Multi(Comparator<? super E> comparator) {
+                        this.comparator = comparator;
+                        successor(header, header);
+                    }
+                    static <E extends Comparable<E>> Multi<E> create() { return new Multi<>(Comparator.naturalOrder()); }
+                    int add(E e, int n) {
+                        Node<E> root = rootReference.get();
+                        if (root == null) {
+                            Node<E> newRoot = new Node<>(e, n);
+                            successor(header, newRoot, header);
+                            rootReference.checkAndSet(root, newRoot);
+                            return 0;
+                        }
+                        int[] result = new int[1];
+                        Node<E> newRoot = root.add(comparator, e, n, result);
+                        rootReference.checkAndSet(root, newRoot);
+                        return result[0];
+                    }
+                    int count(E e) {
+                        Node<E> root = rootReference.get();
+                        return root == null ? 0 : root.count;
+                    }
+                }
+                static int use() {
+                    Multi<String> ms = Multi.create();
+                    ms.add("a", 1);
+                    ms.add("b", 2);
+                    ms.add("c", 3);
+                    return ms.count("a") + ms.count("b") + ms.count("c");
+                }
+            }
+            """;
+
     static String input(String name) {
         return switch (name) {
+            case "ROOT_REFERENCE" -> ROOT_REFERENCE;
             case "CALL_ELEMENT" -> CALL_ELEMENT;
             case "ENTRIES_AS_OBJECTS" -> ENTRIES_AS_OBJECTS;
             case "LAST_ENTRIES" -> LAST_ENTRIES;
