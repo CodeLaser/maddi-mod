@@ -20,6 +20,7 @@ package io.codelaser.maddi.modification.link.impl.idgraph;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -267,6 +268,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
             this.real = real;
             this.b = b;
             this.t = b.table();
+            t.onClash((what, name) -> noteClash(what, () -> name));
             this.core = core;
             this.madeIn = IdGraph.methodName();
         }
@@ -357,7 +359,37 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
                 System.out.println("GSTRACE @" + lastStatement + " " + v + " type=" + v.parameterizedType()
                                    + " instance=" + System.identityHashCode(v));
             }
-            return v == null ? VertexTable.NONE : b.id(v);
+            if (v == null) return VertexTable.NONE;
+            int id = b.id(v);
+            noteClash(id, v);
+            return id;
+        }
+
+        /*
+         What the two graphs cannot agree on, whatever the rules: an id is a name, and the real graph tells apart
+         variables of one name by the instance it holds. 'kinds': '$__sv_a[0]' is the representative of 'a[0]' and
+         element 0 of that of 'a' (#175). 'types': a variable with two types, and so with other fields (#250). 'fields':
+         a field with two types (#251), 'virtual' a virtual one. 'names': two variables that are not equal. Counted per graph, and for the graphs that diverge: 'diverged-with:none' are
+         differences with another cause.
+         */
+        private final Set<String> clashes = new java.util.TreeSet<>();
+        private final Map<Integer, Variable> firstOfId = new HashMap<>();
+
+        private void noteClash(int id, Variable v) {
+            Variable first = firstOfId.putIfAbsent(id, v);
+            if (first == null || first == v) return;
+            String clash = !first.equals(v) ? "names"
+                    : first.parameterizedType() != v.parameterizedType() && typeOf(first) != typeOf(v) ? "types" : null;
+            if (clash != null) {
+                noteClash(clash, () -> first + " : " + first.getClass().getSimpleName() + " " + first.parameterizedType()
+                                       + " | " + v + " : " + v.getClass().getSimpleName() + " " + v.parameterizedType());
+            }
+        }
+
+        private void noteClash(String clash, java.util.function.Supplier<String> what) {
+            if (!clashes.add(clash)) return;
+            count("graphs-with:" + clash);
+            note("clash:" + clash, method(real.graph(), madeIn) + " @" + lastStatement + " " + what.get());
         }
 
         // a link end: if its vertex is not in the graph now, it enters with this instance's type (a reused name)
@@ -699,7 +731,9 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
                 // which parts differ: 'edges' alone, with an equal closure, is another set of direct edges for the
                 // same facts
                 count("diverged-in:" + String.join("+", differing));
-                note("diverged-at", method(g, madeIn) + " @" + lastStatement + " " + String.join("+", differing) + ": " + firstDiff);
+                count("diverged-with:" + (clashes.isEmpty() ? "none" : String.join("+", clashes)));
+                note("diverged-at", method(g, madeIn) + " @" + lastStatement + " " + String.join("+", differing)
+                                    + " with " + (clashes.isEmpty() ? "none" : String.join("+", clashes)) + ": " + firstDiff);
                 if (Boolean.getBoolean("graphshadow.debug")) debug(g, c);
             }
         }

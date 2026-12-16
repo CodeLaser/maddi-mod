@@ -24,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.IntBinaryOperator;
 import java.util.function.IntPredicate;
 import java.util.function.IntUnaryOperator;
@@ -183,7 +184,10 @@ public final class VertexTable {
     public int addField(String key, String fqn, String name, String variableName, int flags, int ownerTypeInfo,
                         int typeParameter, int fieldType) {
         Integer known = fieldByKey.get(key);
-        if (known != null) return known;
+        if (known != null) {
+            if (clash != null && fieldTypes.get(known) != fieldType) fieldWithTwoTypes(known);
+            return known;
+        }
         fieldTypes.add(fieldType);
         int id = fieldFqns.size();
         fieldByKey.put(key, id);
@@ -299,6 +303,7 @@ public final class VertexTable {
         String key = keys.get(array) + "[" + indexKeyPart + "]";
         Integer known = byKey.get(key);
         if (known != null) {
+            if (clash != null && kinds.get(known) != Kind.ELEMENT) clash.accept("kinds", key);
             if (absent != null && this.type[known] != type && absent.test(known)) {
                 retype(known, type, flagsOfDerived(type));
             }
@@ -467,6 +472,7 @@ public final class VertexTable {
     public int addShared(String name, int type) {
         Integer known = byKey.get(name);
         if (known != null) {
+            if (clash != null && kinds.get(known) != Kind.SHARED) clash.accept("kinds", name);
             // the name of an earlier group's representative, no longer in the graph: a new representative, with the
             // type of the variable it is made for (it decides which fields the expansion derives)
             if (absent != null && this.type[known] != type && absent.test(known)) {
@@ -539,6 +545,25 @@ public final class VertexTable {
     }
 
     private IntPredicate absent;
+
+    /**
+     * Told when a name is used for a second thing: 'kinds', a representative named as an element ('$__sv_a[0]'), 'fields',
+     * a field of one name with another type (a field re-owned to an interface), 'virtual' when it is a virtual field. For
+     * a check; null: nobody listens.
+     */
+    public void onClash(BiConsumer<String, String> clash) {
+        this.clash = clash;
+    }
+
+    boolean checksClashes() {
+        return clash != null;
+    }
+
+    void fieldWithTwoTypes(int field) {
+        clash.accept(fieldFlag(field, F_VIRTUAL) ? "virtual" : "fields", fieldKeys.get(field));
+    }
+
+    private BiConsumer<String, String> clash;
 
     /**
      * Which vertices are not in the graph that derives vertices here. A derived variable whose vertex is absent takes

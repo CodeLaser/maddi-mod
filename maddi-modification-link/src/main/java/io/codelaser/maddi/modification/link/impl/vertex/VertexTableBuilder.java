@@ -226,7 +226,12 @@ public final class VertexTableBuilder {
 
     public int field(FieldInfo fi) {
         Integer known = fields.get(fi);
-        if (known != null) return known;
+        if (known != null) {
+            if (table.checksClashes() && fieldInfos.get(known) != fi && type(fieldInfos.get(known).type()) != type(fi.type())) {
+                table.fieldWithTwoTypes(known);
+            }
+            return known;
+        }
         int flags = 0;
         if (Util.virtual(fi)) flags |= VertexTable.F_VIRTUAL;
         if (Util.isVirtualModificationField(fi)) flags |= VertexTable.F_MODIFICATION;
