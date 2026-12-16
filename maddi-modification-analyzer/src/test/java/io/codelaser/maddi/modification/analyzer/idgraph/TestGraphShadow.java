@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterAll;
@@ -41,23 +42,36 @@ public class TestGraphShadow {
         GraphShadow.uninstall();
     }
 
+    // Still different, with nullability only (the real runs have it on: object creations and null constants in the
+    // graph). The test fails when one of them no longer differs: then remove it here.
+    // ADAPTER_CHAIN: the id graph lacks a member of a '≡' group of modification faces.
+    // PARTITION: '$__sv_array[count]' is the rep made for 'array[count]' and an element of the rep of 'array'; one
+    // vertex for the id graph, two kinds of variable for the real one. Gone with REPNAMES=1 (#175).
+    private static final Set<String> KNOWN = System.getenv("REPNAMES") != null ? Set.of("ADAPTER_CHAIN")
+            : Set.of("ADAPTER_CHAIN", "PARTITION");
+
     @TestFactory
     public Stream<DynamicTest> test() {
         return Stream.of("GRAPH_WALK", "BRANCHES", "SMALL", "TYPE_PARAM_M", "ENTRY_ARRAY", "SAMPLE_ENTRIES",
                         "MAP_FIELD_COPY", "BUILD_AND_RESET", "CELL_EQUALS", "ADAPTER_CHAIN", "CONSTANT_FACES", "INDEXED_BUILDER",
-                        "MAP_WRAPPER")
-                .map(name -> DynamicTest.dynamicTest(name, () -> test(name)));
+                        "MAP_WRAPPER", "CONVERTER_REVERSE", "PARTITION")
+                .flatMap(name -> Stream.of(false, true).map(nullability -> DynamicTest.dynamicTest(
+                        name + (nullability ? " with nullability" : ""), () -> test(name, nullability))));
     }
 
-    private void test(String name) throws IOException {
-        GraphShadow.install(false, 1);
-        Inputs.analyze(name, GraphShadow::reset);
+    private void test(String name, boolean nullability) throws IOException {
+        GraphShadow.install(nullability, 1);
+        Inputs.analyze(name, nullability, GraphShadow::reset);
         GraphShadow.Stats stats = GraphShadow.stats();
-        System.out.println(name + ": " + stats);
+        System.out.println(name + "/" + nullability + ": " + stats);
         stats.examples().forEach((k, v) -> v.forEach(e -> System.out.println("  " + k + ": " + e)));
         assertTrue(stats.get("comparisons") > 0, "no statement compared: " + stats);
         assertEquals(0, stats.counts().entrySet().stream().filter(e -> e.getKey().startsWith("failure:"))
                 .mapToLong(Map.Entry::getValue).sum(), stats.examples().toString());
-        assertEquals(0, stats.mismatches(), stats.examples().toString());
+        if (nullability && KNOWN.contains(name)) {
+            assertTrue(stats.mismatches() > 0, name + " no longer differs: remove it from KNOWN");
+        } else {
+            assertEquals(0, stats.mismatches(), stats.examples().toString());
+        }
     }
 }

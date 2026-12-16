@@ -516,8 +516,87 @@ final class Inputs {
             }
             """;
 
+    // guava, ConverterTest.testReverse
+    static final String CONVERTER_REVERSE = """
+            package a.b;
+            import java.util.Objects;
+            import java.util.function.Function;
+            public class X {
+                static abstract class Converter<A, B> implements Function<A, B> {
+                    private final boolean handleNull;
+                    private transient Converter<B, A> reverse;
+                    protected Converter() { this(true); }
+                    Converter(boolean handleNull) { this.handleNull = handleNull; }
+                    protected abstract B doForward(A a);
+                    protected abstract A doBackward(B b);
+                    public final B convert(A a) { return correctedDoForward(a); }
+                    B correctedDoForward(A a) {
+                        if (handleNull) return a == null ? null : Objects.requireNonNull(doForward(a));
+                        return uncheckedDoForward(a);
+                    }
+                    A correctedDoBackward(B b) {
+                        if (handleNull) return b == null ? null : Objects.requireNonNull(doBackward(b));
+                        return uncheckedDoBackward(b);
+                    }
+                    private B uncheckedDoForward(A a) { return doForward(a); }
+                    private A uncheckedDoBackward(B b) { return doBackward(b); }
+                    public Converter<B, A> reverse() {
+                        Converter<B, A> result = reverse;
+                        return (result == null) ? reverse = new ReverseConverter<>(this) : result;
+                    }
+                    public final B apply(A a) { return convert(a); }
+                    private static final class ReverseConverter<A, B> extends Converter<B, A> {
+                        final Converter<A, B> original;
+                        ReverseConverter(Converter<A, B> original) { this.original = original; }
+                        protected A doForward(B b) { throw new AssertionError(); }
+                        protected B doBackward(A a) { throw new AssertionError(); }
+                        A correctedDoForward(B b) { return original.correctedDoBackward(b); }
+                        B correctedDoBackward(A a) { return original.correctedDoForward(a); }
+                        public Converter<A, B> reverse() { return original; }
+                    }
+                }
+                private static final Converter<String, Long> STR_TO_LONG = new Converter<String, Long>() {
+                    protected Long doForward(String object) { return Long.valueOf(object); }
+                    protected String doBackward(Long object) { return String.valueOf(object); }
+                };
+                private static final Long LONG_VAL = 12345L;
+                private static final String STR_VAL = "12345";
+                static void same(Object a, Object b) { if (!a.equals(b)) throw new AssertionError(); }
+                public void testReverse() {
+                    Converter<Long, String> reverseConverter = STR_TO_LONG.reverse();
+                    same(STR_VAL, reverseConverter.convert(LONG_VAL));
+                    same(LONG_VAL, reverseConverter.reverse().convert(STR_VAL));
+                }
+            }
+            """;
+
+    // guava, Iterators.partitionImpl; differs with nullability only
+    static final String PARTITION = """
+            package a.b;
+            import java.util.*;
+            import java.util.function.*;
+            class X {
+                static <T> Iterator<List<T>> partition(Iterator<T> iterator, int size, boolean pad) {
+                    return new Iterator<List<T>>() {
+                        public boolean hasNext() { return iterator.hasNext(); }
+                        public List<T> next() {
+                            if (!hasNext()) throw new NoSuchElementException();
+                            Object[] array = new Object[size];
+                            int count = 0;
+                            for (; count < size && iterator.hasNext(); count++) { array[count] = iterator.next(); }
+                            for (int i = count; i < size; i++) { array[i] = null; }
+                            List<T> list = Collections.unmodifiableList(Arrays.asList((T[]) array));
+                            return (pad || count == size) ? list : list.subList(0, count);
+                        }
+                    };
+                }
+            }
+            """;
+
     static String input(String name) {
         return switch (name) {
+            case "CONVERTER_REVERSE" -> CONVERTER_REVERSE;
+            case "PARTITION" -> PARTITION;
             case "GRAPH_WALK" -> GRAPH_WALK;
             case "BRANCHES" -> BRANCHES;
             case "SMALL" -> SMALL;
@@ -536,7 +615,7 @@ final class Inputs {
     }
 
     /** Parse and prepare {@code a.b.X}; {@code beforeAnalysis} runs between the preparation and the analysis. */
-    static void analyze(String name, Runnable beforeAnalysis) throws java.io.IOException {
+    static void analyze(String name, boolean nullability, Runnable beforeAnalysis) throws java.io.IOException {
         SourceSet testProtocol = testProtocolSourceSet();
         JavaInspector ji = CommonTest.javaInspectorWithExtras(testProtocol, List.of(), List.of());
         ji.setParameterNames(true);
@@ -546,7 +625,8 @@ final class Inputs {
         TypeInfo x = ji.parse("a.b.X", input(name));
         List<Info> order = prep.doPrimaryType(x);
         beforeAnalysis.run();
-        new IteratingAnalyzerImpl(ji, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10).build())
+        new IteratingAnalyzerImpl(ji, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
+                .setNullability(nullability).setTrackObjectCreations(nullability).build())
                 .analyze(order);
     }
 }

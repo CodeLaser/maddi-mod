@@ -198,7 +198,8 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
     // GRAPHSHADOW_METHODS=<regex>: only the graphs of the methods whose fully qualified name it finds
     private static final java.util.regex.Pattern METHODS = System.getenv("GRAPHSHADOW_METHODS") == null ? null
             : java.util.regex.Pattern.compile(System.getenv("GRAPHSHADOW_METHODS"));
-    // GRAPHSHADOW_CALLS=<file>: for every graph that diverges, the calls that led there, appended to this file
+    // GRAPHSHADOW_CALLS=<file>: for every graph that diverges, the calls that led there, appended to this file;
+    // with GRAPHSHADOW_CALLS_ALL set, also at every comparison without a difference
     private static final java.nio.file.Path CALLS = System.getenv("GRAPHSHADOW_CALLS") == null ? null
             : java.nio.file.Path.of(System.getenv("GRAPHSHADOW_CALLS"));
 
@@ -683,6 +684,9 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
             add("compared:closure", realClosure.size());
             add("compared:shared", realShared.size());
             add("compared:eq", realEq.size());
+            if (!differs && calls != null && System.getenv("GRAPHSHADOW_CALLS_ALL") != null) {
+                writeCalls("=== same " + method(g, madeIn) + " @" + lastStatement + "\n" + calls + "--- both\n" + lines(realEdges));
+            }
             if (differs) {
                 // the first divergence of this method's graph: later statements inherit it, and are not compared
                 if (calls != null) {

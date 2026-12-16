@@ -912,7 +912,11 @@ public class IdSharedVariables {
         return sv;
     }
 
+    // REPNAMES, as SharedVariables.makeName
+    private static final boolean REP_NAMES = Gate.isSet("REPNAMES");
+
     private String makeName(String s) {
+        if (REP_NAMES) s = s.replace("[", "⟦").replace("]", "⟧").replace(".", "·");
         int i = 0;
         while (sharedVariablesByName.containsKey(name(s, i)) || reservedNames.contains(name(s, i))) {
             ++i;
