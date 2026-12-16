@@ -11,6 +11,7 @@ import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.codelaser.maddi.modification.common.getset.ApplyGetSetTranslation;
 import io.codelaser.maddi.cst.api.analysis.PropertyValueMap;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.element.Element;
@@ -1490,7 +1491,9 @@ public record ExpressionVisitor(Runtime runtime,
             if (!fv.setter() && mc.parameterExpressions().isEmpty() && objectPrimary != null) {
                 VariableExpression ve = runtime.newVariableExpression(
                         runtime.newFieldReference(fv.field(),
-                                runtime.newVariableExpression(objectPrimary), mc.concreteReturnType()));
+                                runtime.newVariableExpression(objectPrimary),
+                                ApplyGetSetTranslation.fieldType(runtime, fv.field(),
+                                        mc.object().parameterizedType(), mc.concreteReturnType())));
                 Result getter = variableExpression(ve, variableData, stage);
                 // a getter on a call result ('parent.getWrapper().getH()', inlined as '$__rv0.h'): keep what the
                 // receiver evaluation knows, its links ('$__rv0 ≺ 0:parent') and its modifications. Dropped, a

@@ -23,6 +23,8 @@ import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.codelaser.maddi.cst.api.expression.Assignment;
+import io.codelaser.maddi.cst.api.expression.CommaExpression;
 import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -112,4 +114,42 @@ public class TestApplyGetSetTranslation extends CommonTest {
         }
     }
 
+    @Language("java")
+    private static final String INPUT3 = """
+            package a.b;
+            import java.util.Map;
+            import java.util.HashMap;
+            import java.util.function.Function;
+            class X {
+                static class B<T> {
+                    private HashMap<String, T> map;
+                    private Function<String, T> function;
+                    Map<String, T> asMap() { return map; }
+                    B<T> setFunction(Function<String, T> f) { this.function = f; return this; }
+                }
+                void method(B<Integer> b, Function<String, Integer> f) {
+                    Map<String, Integer> m = b.asMap();
+                    b.setFunction(f);
+                }
+            }
+            """;
+
+    @DisplayName("the field keeps its own type, not that of the call (maddi-mod#250)")
+    @Test
+    public void test3() {
+        TypeInfo X = javaInspector.parse(ABX, INPUT3);
+        MethodInfo method = X.findUniqueMethod("method", 2);
+        new PrepAnalyzer(runtime).doMethod(method);
+        ApplyGetSetTranslation tm = new ApplyGetSetTranslation(runtime);
+        LocalVariableCreation lvc = (LocalVariableCreation) method.methodBody().statements().getFirst();
+        Expression getter = lvc.localVariable().assignmentExpression().translate(tm);
+        assertEquals("b.map", getter.toString());
+        assertEquals("java.util.HashMap<String,Integer>", getter.parameterizedType().fullyQualifiedName()
+                .replace("java.lang.", ""));
+        CommaExpression setter = (CommaExpression) method.methodBody().lastStatement().expression().translate(tm);
+        Assignment assignment = (Assignment) setter.expressions().getFirst();
+        assertEquals("b.function", assignment.variableTarget().toString());
+        assertEquals("java.util.function.Function<String,Integer>", assignment.variableTarget().parameterizedType()
+                .fullyQualifiedName().replace("java.lang.", ""));
+    }
 }
