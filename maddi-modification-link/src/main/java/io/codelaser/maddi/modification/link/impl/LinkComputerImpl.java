@@ -39,6 +39,7 @@ import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.statement.*;
 import io.codelaser.maddi.cst.api.translate.TranslationMap;
 import io.codelaser.maddi.cst.api.variable.*;
+import io.codelaser.maddi.cst.impl.analysis.AnalysisAccessRecorder;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.graph.util.TimedLogger;
@@ -505,18 +506,55 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      */
     private static final boolean NO_CAUSES_FIXPOINT = Gate.isSet("NOCAUSESFIXPOINT");
 
-    private record CausesSnapshot(Set<MethodInfo> methodCauses, VariableCauses variableCauses) {
+    /*
+     The link cache (#76) must not see this comparison. The causes of before are no input of the computation: a read
+     recorded here, followed by the computation's own write, made every recording "reproduced", hence unusable; and
+     SetOfMethodInfoImpl has no equality, so an equal set in a new object was a changed input for every caller. From
+     8d3a928d5 (2026-12-11) the cache kept next to nothing, and every pass linked every method it visited again. So:
+     looked at without recording, and equal causes keep the object of before. Gate CAUSESRECORDED: as it was.
+     */
+    private static final boolean CAUSES_RECORDED = Gate.isSet("CAUSESRECORDED");
+
+    private record CausesSnapshot(Value.SetOfMethodInfo methodCauses, VariableCauses variableCauses) {
         static CausesSnapshot of(MethodInfo methodInfo) {
+            return new CausesSnapshot((Value.SetOfMethodInfo) peek(methodInfo, MODIFICATION_CAUSES),
+                    (VariableCauses) peek(methodInfo, Util.VARIABLE_CAUSES));
+        }
+
+        private static Value peek(MethodInfo methodInfo, Property property) {
+            if (!CAUSES_RECORDED && methodInfo.analysis() instanceof AnalysisAccessRecorder.Owner owner) {
+                return (Value) owner.peek(property);
+            }
+            return methodInfo.analysis().getOrNull(property, Value.class);
+        }
+
+        private static Set<MethodInfo> set(Value.SetOfMethodInfo causes) {
             Set<MethodInfo> set = new HashSet<>();
-            methodInfo.analysis().getOrDefault(MODIFICATION_CAUSES, ValueImpl.SetOfMethodInfoImpl.EMPTY)
-                    .methodInfoSet().forEach(set::add);
-            return new CausesSnapshot(set,
-                    methodInfo.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY));
+            if (causes != null) causes.methodInfoSet().forEach(set::add);
+            return set;
+        }
+
+        boolean sameAs(CausesSnapshot other) {
+            return set(methodCauses).equals(set(other.methodCauses))
+                   && Objects.requireNonNullElse(variableCauses, VariableCauses.EMPTY)
+                           .equals(Objects.requireNonNullElse(other.variableCauses, VariableCauses.EMPTY));
         }
     }
 
     private void causesChanged(MethodInfo methodInfo, CausesSnapshot before) {
-        if (NO_CAUSES_FIXPOINT || before.equals(CausesSnapshot.of(methodInfo))) return;
+        if (NO_CAUSES_FIXPOINT) return;
+        CausesSnapshot now = CausesSnapshot.of(methodInfo);
+        if (before.sameAs(now)) {
+            if (!CAUSES_RECORDED) {
+                if (before.methodCauses != null && before.methodCauses != now.methodCauses) {
+                    methodInfo.analysis().overwrite(MODIFICATION_CAUSES, before.methodCauses);
+                }
+                if (before.variableCauses != null && before.variableCauses != now.variableCauses) {
+                    methodInfo.analysis().overwrite(Util.VARIABLE_CAUSES, before.variableCauses);
+                }
+            }
+            return;
+        }
         propertiesChanged.incrementAndGet();
         TolerantWrite.markChanged(Util.VARIABLE_CAUSES, methodInfo);
     }
