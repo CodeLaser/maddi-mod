@@ -1,0 +1,324 @@
+/*
+ * maddi: a modification analyzer for duplication detection and immutability.
+ * Copyright 2020-2026, CodeLaser BV, https://github.com/CodeLaser/maddi
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.codelaser.maddi.modification.analyzer.idgraph;
+
+import static io.codelaser.maddi.inspection.resource.SourceSetImpl.testProtocolSourceSet;
+import static io.codelaser.maddi.modification.prepwork.io.LoadAnalysisResults.ANALYZED_RESULTS;
+
+import java.util.List;
+
+import io.codelaser.maddi.cst.api.element.SourceSet;
+import io.codelaser.maddi.cst.api.info.Info;
+import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.inspection.api.integration.JavaInspector;
+import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
+import io.codelaser.maddi.modification.common.CommonTest;
+import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
+import io.codelaser.maddi.modification.prepwork.io.LoadAnalysisResults;
+
+/** Small inputs for the id graph, and the analyzer run over one of them. */
+final class Inputs {
+
+    static final String GRAPH_WALK = """
+            package a.b;
+            import java.util.*;
+            public class X {
+                static class E {
+                    private final S destination;
+                    E(S destination) { this.destination = destination; }
+                    S getDestination() { return destination; }
+                }
+                static class S {
+                    S first;
+                    final List<E> succ = new ArrayList<>();
+                    List<S> r() { List<S> res = new ArrayList<>(); add(first, res); return res; }
+                    static void add(S root, List<? super S> lst) {
+                        LinkedList<S> stack = new LinkedList<>();
+                        Set<S> visited = new HashSet<>();
+                        stack.add(root);
+                        while (!stack.isEmpty()) {
+                            S node = stack.removeLast();
+                            if (!visited.add(node)) continue;
+                            lst.add(node);
+                            for (E e : node.succ) stack.add(e.getDestination());
+                        }
+                    }
+                }
+            }
+            """;
+
+    // the smallest methods of langchain4j whose closure depended on vertex order (#173)
+    static final String SMALL = """
+            package a.b;
+            import java.util.*;
+            public class X {
+                interface ChatMessage { }
+                static class SystemMessage implements ChatMessage { }
+                public static boolean isNullOrBlank(String string) {
+                    return string == null || string.trim().isEmpty();
+                }
+                public static boolean isNotNullOrBlank(String string) {
+                    return !isNullOrBlank(string);
+                }
+                public static List<SystemMessage> findAll(List<ChatMessage> messages) {
+                    return messages.stream()
+                            .filter(message -> message instanceof SystemMessage)
+                            .map(message -> (SystemMessage) message)
+                            .toList();
+                }
+            }
+            """;
+
+    // guava-testlib's MultimapTestSuiteBuilder<K, V, M extends Multimap<K, V>>: a type parameter M (#176)
+    static final String TYPE_PARAM_M = """
+            package a.b;
+            import java.util.*;
+            public class X {
+                interface OneSize<T, E> {
+                    T create(Object... elements);
+                    T[] createArray(int length);
+                    Iterable<E> order(List<E> insertionOrder);
+                    Collection<E> samples();
+                }
+                static class Builder<K, V, M extends Map<K, V>> {
+                    static class Reserialized<K, V, M extends Map<K, V>> implements OneSize<M, Map.Entry<K, V>> {
+                        final OneSize<M, Map.Entry<K, V>> multimapGenerator;
+                        Reserialized(OneSize<M, Map.Entry<K, V>> g) { multimapGenerator = g; }
+                        public M create(Object... elements) { return multimapGenerator.create(elements); }
+                        public M[] createArray(int length) { return multimapGenerator.createArray(length); }
+                        public Iterable<Map.Entry<K, V>> order(List<Map.Entry<K, V>> insertionOrder) {
+                            return multimapGenerator.order(insertionOrder);
+                        }
+                        public Collection<Map.Entry<K, V>> samples() { return multimapGenerator.samples(); }
+                    }
+                }
+            }
+            """;
+
+
+    // guava's JdkBackedImmutableMap.create: map entries in an array, replaced in place, read back (§kv). The entry's
+    // fields exist under two owners (SimpleImmutableEntry.§KV, Map.Entry.§KV) with one print; mirroring re-owns by
+    // the scope type of the reference, which the core must take from the instance the graph keeps
+    static final String ENTRY_ARRAY = """
+            package a.b;
+            import java.util.*;
+            public class X {
+                static class IME<K, V> extends AbstractMap.SimpleImmutableEntry<K, V> {
+                    IME(K key, V value) { super(key, value); }
+                }
+                static <K, V> IME<K, V> makeImmutable(Map.Entry<K, V> entry) {
+                    return new IME<>(entry.getKey(), entry.getValue());
+                }
+                static <K, V> Map<K, V> create(int n, Map.Entry<K, V>[] entryArray) {
+                    Map<K, V> delegateMap = new HashMap<>(n);
+                    Map<K, V> duplicates = null;
+                    for (int i = 0; i < n; i++) {
+                        entryArray[i] = makeImmutable(Objects.requireNonNull(entryArray[i]));
+                        K key = entryArray[i].getKey();
+                        V value = entryArray[i].getValue();
+                        V oldValue = delegateMap.put(key, value);
+                        if (oldValue != null) {
+                            if (duplicates == null) duplicates = new HashMap<>();
+                            duplicates.put(key, value);
+                        }
+                    }
+                    return delegateMap;
+                }
+            }
+            """;
+
+    // guava-testlib's testers: SampleElements<E> in a generic base tester, E bound to Map.Entry<K, V> in a subclass
+    static final String SAMPLE_ENTRIES = """
+            package a.b;
+            import java.util.*;
+            public class X {
+                static class SampleElements<E> {
+                    private final E e0;
+                    private final E e1;
+                    SampleElements(E e0, E e1) { this.e0 = e0; this.e1 = e1; }
+                    E e0() { return e0; }
+                    E e1() { return e1; }
+                }
+                abstract static class AbstractContainerTester<C, E> {
+                    protected SampleElements<E> samples;
+                    protected C container;
+                    protected E e0() { return samples.e0(); }
+                }
+                static class MapTester<K, V> extends AbstractContainerTester<Map<K, V>, Map.Entry<K, V>> {
+                    K k0() { return e0().getKey(); }
+                    V v0() { return e0().getValue(); }
+                    Map.Entry<K, V> entry0() { return samples.e0(); }
+                    boolean testContains() { return container.containsKey(samples.e0().getKey()); }
+                    V testPut() { return container.put(samples.e1().getKey(), samples.e0().getValue()); }
+                    V v1() { return samples.e1().getValue(); }
+                    @SafeVarargs final void resetContainer(Map.Entry<K, V>... entries) {
+                        container = new HashMap<>();
+                        for (Map.Entry<K, V> e : entries) container.put(e.getKey(), e.getValue());
+                    }
+                    interface Gen<T> { T create(Object... elements); }
+                    Gen<Map<K, V>> generator;
+                    K k3() { return samples.e1().getKey(); }
+                    V v3() { return samples.e1().getValue(); }
+                    boolean testPutAll() {
+                        Map<K, V> source = generator.create(mapEntry(k0(), v3()), mapEntry(k3(), v3()));
+                        container.putAll(source);
+                        return container.containsKey(k3());
+                    }
+                    void testRemove() {
+                        resetContainer(mapEntry(k0(), v0()), mapEntry(k0(), v1()), mapEntry(k0(), v0()));
+                        container.remove(k0());
+                    }
+                }
+                static <K, V> Map.Entry<K, V> mapEntry(K key, V value) {
+                    return Collections.singletonMap(key, value).entrySet().iterator().next();
+                }
+            }
+            """;
+
+    static final String BRANCHES = """
+            package a.b;
+            import java.util.*;
+            import java.util.function.*;
+            public class X {
+                private final Map<String, List<Integer>> map = new HashMap<>();
+                private List<Integer> last;
+                List<Integer> get(String k, boolean create) {
+                    List<Integer> l = map.get(k);
+                    if (l == null) {
+                        if (create) { l = new ArrayList<>(); map.put(k, l); } else { return List.of(); }
+                    } else if (l.isEmpty()) {
+                        l = last;
+                    }
+                    last = l;
+                    return l;
+                }
+                int[] copy(int[] a, int n) { int[] b = new int[n]; for (int i = 0; i < n; i++) b[i] = a[i]; return b; }
+                void each(Consumer<List<Integer>> c) { map.values().forEach(c); }
+                Object pick(Object[] xs, int i) { Object o = i < xs.length ? xs[i] : null; return switch (i) { case 0 -> xs; case 1 -> o; default -> last; }; }
+            }
+            """;
+
+    // langchain4j WebSearchOrganicResult.copyToMetadata: a map field's entries copied into a new map
+    static final String MAP_FIELD_COPY = """
+            package a.b;
+            import java.util.*;
+            public class X {
+                static class Meta { private final Map<String, Object> m = new HashMap<>(); void put(String k, Object v) { m.put(k, v); } }
+                private final Map<String, String> metadata;
+                private final String url;
+                X(String url, Map<String, String> metadata) { this.url = url; this.metadata = Map.copyOf(metadata); }
+                Meta copyToMetadata() {
+                    Meta docMetadata = new Meta();
+                    docMetadata.put("url", url);
+                    for (Map.Entry<String, String> entry : metadata.entrySet()) {
+                        docMetadata.put(entry.getKey(), entry.getValue());
+                    }
+                    return docMetadata;
+                }
+            }
+            """;
+
+    // langchain4j ToolCallBuilder.buildAndReset: a fluent builder fed from fields, the fields reset after
+    static final String BUILD_AND_RESET = """
+            package a.b;
+            import java.util.*;
+            public class X {
+                static class Req {
+                    final String id; final String name; final String args;
+                    Req(Builder b) { id = b.id; name = b.name; args = b.args; }
+                    static Builder builder() { return new Builder(); }
+                    static class Builder {
+                        String id; String name; String args;
+                        Builder id(String id) { this.id = id; return this; }
+                        Builder name(String name) { this.name = name; return this; }
+                        Builder args(String args) { this.args = args; return this; }
+                        Req build() { return new Req(this); }
+                    }
+                }
+                record Done(int index, Req req) {}
+                private int index;
+                private String id;
+                private String name;
+                private final StringBuilder arguments = new StringBuilder();
+                private final Queue<Req> reqs = new ArrayDeque<>();
+                Done buildAndReset() {
+                    String arguments = this.arguments.toString();
+                    if (arguments.isEmpty()) {
+                        arguments = "{}";
+                    }
+                    Req req = Req.builder().id(this.id).name(this.name).args(arguments).build();
+                    reqs.add(req);
+                    reset();
+                    return new Done(this.index, req);
+                }
+                private void reset() { id = null; name = null; arguments.setLength(0); }
+            }
+            """;
+
+    // guava Tables.AbstractCell.equals: three components of one container, read through a cast's group
+    static final String CELL_EQUALS = """
+            package a.b;
+            import java.util.Objects;
+            public class X {
+                interface Cell<R, C, V> { R getRowKey(); C getColumnKey(); V getValue(); }
+                abstract static class AbstractCell<R, C, V> implements Cell<R, C, V> {
+                    @Override
+                    public boolean equals(Object obj) {
+                        if (obj == this) return true;
+                        if (obj instanceof Cell) {
+                            Cell<?, ?, ?> other = (Cell<?, ?, ?>) obj;
+                            return Objects.equals(getRowKey(), other.getRowKey())
+                                   && Objects.equals(getColumnKey(), other.getColumnKey())
+                                   && Objects.equals(getValue(), other.getValue());
+                        }
+                        return false;
+                    }
+                }
+            }
+            """;
+
+    static String input(String name) {
+        return switch (name) {
+            case "GRAPH_WALK" -> GRAPH_WALK;
+            case "BRANCHES" -> BRANCHES;
+            case "SMALL" -> SMALL;
+            case "TYPE_PARAM_M" -> TYPE_PARAM_M;
+            case "ENTRY_ARRAY" -> ENTRY_ARRAY;
+            case "SAMPLE_ENTRIES" -> SAMPLE_ENTRIES;
+            case "MAP_FIELD_COPY" -> MAP_FIELD_COPY;
+            case "BUILD_AND_RESET" -> BUILD_AND_RESET;
+            case "CELL_EQUALS" -> CELL_EQUALS;
+            default -> throw new IllegalArgumentException(name);
+        };
+    }
+
+    /** Parse and prepare {@code a.b.X}; {@code beforeAnalysis} runs between the preparation and the analysis. */
+    static void analyze(String name, Runnable beforeAnalysis) throws java.io.IOException {
+        SourceSet testProtocol = testProtocolSourceSet();
+        JavaInspector ji = CommonTest.javaInspectorWithExtras(testProtocol, List.of(), List.of());
+        ji.setParameterNames(true);
+        ji.onlyPreload();
+        new LoadAnalysisResults(ji.runtime(), testProtocol).go(ANALYZED_RESULTS);
+        PrepAnalyzer prep = new PrepAnalyzer(ji.runtime(), new PrepAnalyzer.Options.Builder().build());
+        TypeInfo x = ji.parse("a.b.X", input(name));
+        List<Info> order = prep.doPrimaryType(x);
+        beforeAnalysis.run();
+        new IteratingAnalyzerImpl(ji, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10).build())
+                .analyze(order);
+    }
+}

@@ -21,7 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -217,5 +220,27 @@ public class TestVertexIds extends CommonTest {
             }
         });
         assertTrue(moved[0] > 10, "only " + moved[0] + " moves");
+    }
+
+    @DisplayName("the graph on ids reads no variable: its classes import neither the CST nor the link module's variables")
+    @Test
+    public void testIdGraphReadsNoCst() throws IOException {
+        Path idGraph = Path.of("src/main/java/io/codelaser/maddi/modification/link/impl/idgraph");
+        Set<String> allowed = Set.of("modification.prepwork.variable.LinkNature;", "modification.link.impl.Gate;",
+                "modification.link.impl.LinkNatureImpl;", "modification.link.impl.LinkNatureImpl.CONTAINS_AS_FIELD;",
+                // IdGraph.methodName, for a trace
+                "cst.api.info.MethodInfo;", "modification.link.impl.LinkComputerImpl;");
+        List<String> offending = new ArrayList<>();
+        try (Stream<Path> files = Files.list(idGraph)) {
+            for (Path file : files.filter(f -> f.getFileName().toString().startsWith("Id")).toList()) {
+                for (String line : Files.readAllLines(file)) {
+                    String name = line.replace("import static ", "import ").replace("import io.codelaser.maddi.", "");
+                    if (name.equals(line) || allowed.contains(name) || name.startsWith("modification.link.impl.graph.")
+                        || name.startsWith("modification.link.impl.vertex.VertexTable")) continue;
+                    offending.add(file.getFileName() + ": " + line);
+                }
+            }
+        }
+        assertEquals(List.of(), offending);
     }
 }

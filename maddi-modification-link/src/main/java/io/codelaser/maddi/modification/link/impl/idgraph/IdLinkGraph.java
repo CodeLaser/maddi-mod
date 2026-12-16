@@ -1,0 +1,247 @@
+/*
+ * maddi: a modification analyzer for duplication detection and immutability.
+ * Copyright 2020-2026, CodeLaser BV, https://github.com/CodeLaser/maddi
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.codelaser.maddi.modification.link.impl.idgraph;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.IntUnaryOperator;
+import java.util.stream.Collectors;
+
+import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
+import io.codelaser.maddi.modification.link.impl.Gate;
+import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
+import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
+
+/** {@code LinkGraph} on ids: one statement's links into the graph, then the expansion to a fixpoint. */
+public class IdLinkGraph {
+    private final VertexTable t;
+    private final IdGraph graph;
+    private final IdMakeGraph makeGraph;
+
+    public IdLinkGraph(VertexTable t, IdGraph graph) {
+        this.t = t;
+        this.graph = graph;
+        this.makeGraph = new IdMakeGraph(t, graph);
+    }
+
+    public IdGraph graph() {
+        return graph;
+    }
+
+    /** The expansion did not settle in 30 rounds: {@code DegradedAnalysisException(EXPANSION_ROUNDS)} in the original. */
+    public static final class ExpansionRounds extends RuntimeException {
+        public final int[] ends;
+
+        public ExpansionRounds(String lastChanges, int[] ends) {
+            super(lastChanges, null, false, false);
+            this.ends = ends;
+        }
+    }
+
+    /**
+     * {@code LinkGraph.compute}. {@code newLinks} in the caller's iteration order (the original iterates a map of
+     * Variables, and the first reducible intermediate found is the one reduced); {@code replaceConstants} translates
+     * a vertex as the statement's constant map does (null: none).
+     */
+    public void compute(String statementIndex,
+                        Map<Integer, IdLinks> newLinks,
+                        Set<Integer> toRemove,
+                        IntUnaryOperator replaceConstants,
+                        Set<Integer> modifiedInThisEvaluation) {
+        graph.dropDetached(toRemove);
+        graph.evictReassignedSources(toRemove, statementIndex);
+        graph.dropReassignedFaces(toRemove, statementIndex);
+        Set<Integer> allToRemove = graph.variables().stream()
+                .filter(v -> toRemove.contains(t.firstRealVariable(v)))
+                .collect(Collectors.toCollection(LinkedHashSet::new)); // PORT: order (an unmodifiable set in the original)
+        if (!allToRemove.isEmpty()) {
+            graph.remove(allToRemove);
+        }
+        Set<Integer> allToRemove2 = graph.eqVariables()
+                .filter(v -> toRemove.contains(t.firstRealVariable(v)))
+                .collect(Collectors.toCollection(LinkedHashSet::new)); // PORT: order (an unmodifiable set in the original)
+        if (!allToRemove2.isEmpty()) {
+            graph.removeEquivalence(allToRemove2);
+        }
+
+        Reduce r = reduceLinks(newLinks);
+        IdLinks carried = carriedReturn;
+        carriedReturn = null;
+        if (r != null && r.clear != VertexTable.NONE) {
+            graph.clear(r.clear, statementIndex);
+        }
+        Map<Integer, IdLinks> newLinks2 = r == null ? respellSelfReassignment(newLinks) : r.newLinks;
+        if (r != null && t.kind(r.clear) == Kind.RETURN && carried != null) {
+            // see carryReturn: the earlier returns' values, next to this statement's
+            IdLinks now = newLinks2.get(r.clear);
+            newLinks2 = new LinkedHashMap<>(newLinks2);
+            newLinks2.put(r.clear, now == null ? carried : now.merge(carried));
+        }
+        IntUnaryOperator constants = replaceConstants == null ? v -> v : replaceConstants;
+        List<IdLink> statementLinks = new ArrayList<>();
+        newLinks2.entrySet()
+                .stream()
+                .filter(e -> t.kind(e.getKey()) != Kind.THIS)
+                .filter(e -> e.getValue().primary() != VertexTable.NONE)
+                .sorted((e1, e2) -> t.compare(e1.getKey(), e2.getKey()))
+                .forEach(e -> statementLinks.addAll(e.getValue().translate(constants).links()));
+        // a recipient of several values in this statement forms no group with them
+        graph.markMultiValuedRecipients(statementLinks);
+        if (Gate.get("TRACEVAR") != null) {
+            String tv = Gate.get("TRACEVAR");
+            for (IdLink link : statementLinks) {
+                if (t.printed(link.from()).contains(tv) || t.printed(link.to()).contains(tv)) {
+                    System.out.println("CTRACE stmtlink " + statementIndex + " " + t.printed(link.from()) + " "
+                                       + link.linkNature() + " " + t.printed(link.to()) + "   in " + IdGraph.methodName());
+                }
+            }
+        }
+        for (IdLink link : statementLinks) {
+            graph.addStatementLink(link.from(), link.linkNature(), link.to(), statementIndex, link.mediated());
+        }
+
+        boolean change = true;
+        int cycleProtection = 0;
+        while (change) {
+            ++cycleProtection;
+            if (cycleProtection > 30) {
+                String last = String.join("; ", makeGraph.changes());
+                int[] ends = makeGraph.changedEnds().stream().mapToInt(Integer::intValue).toArray();
+                makeGraph.changes().clear();
+                makeGraph.changedEnds().clear();
+                throw new ExpansionRounds(last, ends);
+            }
+            // the last round's changes, for the report of a non-converging expansion
+            makeGraph.changes().clear();
+            makeGraph.changedEnds().clear();
+            makeGraph.recording()[0] = cycleProtection == 30;
+            change = makeGraph.expandGraph(statementIndex, modifiedInThisEvaluation);
+        }
+        // PORT: the debug output and the duplicate-name assertion are left out
+    }
+
+    private final Set<Integer> intermediateVariablesRemoved = new HashSet<>();
+
+    // 'n = n.next' arrives as 'n ← n.next': respell the right-hand side's spellings of n on a sibling of n's group
+    private Map<Integer, IdLinks> respellSelfReassignment(Map<Integer, IdLinks> newLinks) {
+        if (Gate.isSet("NOOLDVALUE")) return newLinks;
+        Map<Integer, IdLinks> res = newLinks;
+        for (Map.Entry<Integer, IdLinks> entry : newLinks.entrySet()) {
+            int target = entry.getKey();
+            boolean selfAssigned = false;
+            for (IdLink l : entry.getValue().links()) {
+                selfAssigned |= l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM && l.from() == target
+                                && l.to() != target && t.isPartOf(target, l.to());
+            }
+            if (!selfAssigned) continue;
+            int alias = graph.survivingAlias(target);
+            if (alias == VertexTable.NONE) continue;
+            IntUnaryOperator oldValue = v -> t.rehome(v, target, alias);
+            Map<Integer, IdLinks> next = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+            for (Map.Entry<Integer, IdLinks> e : res.entrySet()) {
+                if (e.getKey() == target) {
+                    IdLinks.Builder builder = new IdLinks.Builder(t, target);
+                    for (IdLink l : e.getValue().links()) {
+                        int to = t.isPartOf(target, l.to()) ? oldValue.applyAsInt(l.to()) : l.to();
+                        builder.add(l.from(), l.linkNature(), to, l.mediated());
+                    }
+                    next.put(target, builder.build());
+                } else {
+                    int key = t.isPartOf(target, e.getKey()) ? oldValue.applyAsInt(e.getKey()) : e.getKey();
+                    next.put(key, e.getValue().translate(oldValue));
+                }
+            }
+            res = next;
+        }
+        return res;
+    }
+
+    // #127: what the return variable held before this statement, handed back after the reduction's clear
+    private static final boolean NO_CARRY_RETURN = Gate.isSet("NOCARRYRETURN");
+    private IdLinks carriedReturn;
+
+    public void carryReturn(IdLinks linksBeforeThisStatement) {
+        if (NO_CARRY_RETURN || linksBeforeThisStatement == null
+            || linksBeforeThisStatement.primary() == VertexTable.NONE) return;
+        int rv = linksBeforeThisStatement.primary();
+        IdLinks.Builder builder = new IdLinks.Builder(t, rv);
+        for (IdLink l : linksBeforeThisStatement.links()) {
+            int toPrimary = t.primary(l.to());
+            if (l.from() == rv && l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM
+                && !(toPrimary != VertexTable.NONE && t.kind(toPrimary) == Kind.INTERMEDIATE) && rv != toPrimary) {
+                builder.add(l.from(), l.linkNature(), l.to(), l.mediated());
+            }
+        }
+        IdLinks kept = builder.build();
+        carriedReturn = kept.isEmpty() ? null : kept;
+    }
+
+    private record Reduce(Map<Integer, IdLinks> newLinks, int clear) {
+    }
+
+    private Reduce reduceLinks(Map<Integer, IdLinks> newLinks) {
+        int source = VertexTable.NONE; // iis ← $__c0  == target ← source
+        int target = VertexTable.NONE;
+        IdLinks skip = null;
+        for (Map.Entry<Integer, IdLinks> entry : newLinks.entrySet()) {
+            IdLinks links = entry.getValue();
+            if (links.size() == 1) {
+                IdLink link = links.link(0);
+                if (link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM
+                    && t.kind(link.to()) == Kind.INTERMEDIATE
+                    && intermediateVariablesRemoved.add(link.to())) {
+                    source = link.to();
+                    target = link.from();
+                    skip = links;
+                    break;
+                }
+            }
+        }
+        if (source == VertexTable.NONE) return null;
+        int src = source, tgt = target;
+        IntUnaryOperator vtm = v -> t.rehome(v, src, tgt);
+        // the intermediate's links become target's: so does a containment marked genuine on it (#80)
+        graph.markPatternBindingAlias(source, target);
+        // 'node = node.next': respell the old value on a sibling of target's group (#72, 4a)
+        int oldValueAlias = Gate.isSet("NOOLDVALUE") ? VertexTable.NONE : graph.survivingAlias(target);
+        IntUnaryOperator oldValue = oldValueAlias == VertexTable.NONE ? null : v -> t.rehome(v, tgt, oldValueAlias);
+        Map<Integer, IdLinks> res = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+        for (Map.Entry<Integer, IdLinks> entry : newLinks.entrySet()) {
+            if (skip != entry.getValue()) {
+                int key = entry.getKey();
+                IdLinks old = entry.getValue();
+                if (oldValue != null && key != source && t.isPartOf(target, key)) {
+                    key = oldValue.applyAsInt(key);
+                }
+                if (oldValue != null) old = old.translate(oldValue);
+                int v = key == source ? target : key;
+                res.put(v, old.translate(vtm));
+            } else if (t.flag(source, VertexTable.NEW_OBJECT) && t.primary(target) != VertexTable.NONE
+                       && t.kind(t.primary(target)) == Kind.RETURN) {
+                // the fresh-object fact of 'method ← $__c(new URL(...))', side-band
+                graph.markFreshObjectReturn(t.primary(target));
+            }
+        }
+        return new Reduce(res, target);
+    }
+}

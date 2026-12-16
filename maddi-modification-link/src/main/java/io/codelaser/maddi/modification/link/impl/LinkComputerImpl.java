@@ -47,6 +47,7 @@ import io.codelaser.maddi.modification.common.defaults.ShallowMethodAnalyzer;
 import io.codelaser.maddi.modification.common.util.OwnStaticState;
 import io.codelaser.maddi.modification.common.util.TolerantWrite;
 import io.codelaser.maddi.modification.link.LinkComputer;
+import io.codelaser.maddi.modification.link.impl.idgraph.GraphShadow;
 import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
 import io.codelaser.maddi.modification.link.impl.graph.Fact;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
@@ -215,6 +216,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         this.shallowMethodAnalyzer = new ShallowMethodAnalyzer(javaInspector.runtime(), Element::annotations);
         this.propertiesChanged = propertiesChanged;
         this.testVisitor = testVisitor;
+        GraphShadow.installIfGated(options.nullConstantReturns());
     }
 
     // parallel first iteration: LOCK on an absent METHOD_LINKS degrades to shallow (see LinkComputer)
