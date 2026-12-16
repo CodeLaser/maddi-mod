@@ -258,9 +258,10 @@ public final class VertexTable {
         Integer known = byKey.get(key);
         if (known != null) {
             // a derivation makes a new instance in the CST; when its vertex is not in the graph, that instance is the
-            // one the graph keeps, with the scope type this derivation gives it (see derivingIn)
-            if (absent != null && scopeTypeOfReference != NONE && absent.test(known)) {
-                scopeType[known] = scopeTypeOfReference;
+            // one the graph keeps, with the type and the scope type this derivation gives it (see derivingIn)
+            if (absent != null && absent.test(known)) {
+                if (scopeTypeOfReference != NONE) scopeType[known] = scopeTypeOfReference;
+                if (this.type[known] != type) retype(known, type, flagsOfDerived(type));
             }
             return known;
         }
@@ -297,7 +298,12 @@ public final class VertexTable {
                         Long constant, int type) {
         String key = keys.get(array) + "[" + indexKeyPart + "]";
         Integer known = byKey.get(key);
-        if (known != null) return known;
+        if (known != null) {
+            if (absent != null && this.type[known] != type && absent.test(known)) {
+                retype(known, type, flagsOfDerived(type));
+            }
+            return known;
+        }
         String name = names.get(array) + "[" + indexNamePart + "]";
         int id = newVertex(key, name, Kind.ELEMENT, array, type, flagsOfDerived(type));
         setIndex(id, index, indexKeyPart, indexNamePart, indexSimplePart, constant);
@@ -528,8 +534,9 @@ public final class VertexTable {
     private IntPredicate absent;
 
     /**
-     * While a graph derives vertices ({@code MakeGraph}): which vertices are not in it. A derived field
-     * reference whose vertex is absent takes the scope type of the derivation, as a new instance would.
+     * Which vertices are not in the graph that derives vertices here. A derived variable whose vertex is absent takes
+     * the type, and a field reference the scope type, of the derivation, as a new instance would: the type of one
+     * variable can differ per instance (a cast in one branch), and decides which '§m' a later derivation makes.
      */
     public void derivingIn(IntPredicate absent) {
         this.absent = absent;

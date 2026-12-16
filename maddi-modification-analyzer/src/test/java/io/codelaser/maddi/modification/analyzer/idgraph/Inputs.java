@@ -292,6 +292,193 @@ final class Inputs {
             }
             """;
 
+    // TestAdapterChainGrowth: the '≡' groups of the delegates' §m
+    static final String ADAPTER_CHAIN = """
+            package a.b;
+            import java.util.ArrayList;
+            import java.util.List;
+            import java.util.RandomAccess;
+            class X {
+                interface MutableList<E> extends Iterable<E> { int size(); void add(E e); }
+                interface MutableListFactory { <E> MutableList<E> withAll(Iterable<E> items); }
+                static class MutableListFactoryImpl implements MutableListFactory {
+                    @Override public <E> MutableList<E> withAll(Iterable<E> items) { return FastList.newList(items); }
+                }
+                static class Lists { static final MutableListFactory mutable = new MutableListFactoryImpl(); }
+                static class ListAdapter<E> implements MutableList<E> {
+                    final List<E> delegate;
+                    ListAdapter(List<E> delegate) {
+                        if (delegate == null) { throw new NullPointerException("may not wrap null"); }
+                        if (delegate instanceof RandomAccess) { throw new IllegalArgumentException("use the other"); }
+                        this.delegate = delegate;
+                    }
+                    @Override public int size() { return delegate.size(); }
+                    @Override public void add(E e) { delegate.add(e); }
+                    @Override public java.util.Iterator<E> iterator() { return delegate.iterator(); }
+                    static <E> MutableList<E> adapt(List<E> list) {
+                        if (list instanceof MutableList) {
+                            return (MutableList<E>) list;
+                        }
+                        if (list instanceof ArrayList) {
+                            return ArrayListAdapter.adapt((ArrayList<E>) list);
+                        }
+                        if (list instanceof RandomAccess) {
+                            return new RandomAccessListAdapter<>(list);
+                        }
+                        return new ListAdapter<>(list);
+                    }
+                }
+                static class ArrayListAdapter<E> implements MutableList<E> {
+                    final ArrayList<E> delegate;
+                    ArrayListAdapter(ArrayList<E> delegate) {
+                        if (delegate == null) { throw new NullPointerException("may not wrap null"); }
+                        this.delegate = delegate;
+                    }
+                    @Override public int size() { return delegate.size(); }
+                    @Override public void add(E e) { delegate.add(e); }
+                    @Override public java.util.Iterator<E> iterator() { return delegate.iterator(); }
+                    static <E> ArrayListAdapter<E> adapt(ArrayList<E> list) { return new ArrayListAdapter<>(list); }
+                }
+                static class RandomAccessListAdapter<E> implements MutableList<E> {
+                    final List<E> delegate;
+                    RandomAccessListAdapter(List<E> delegate) {
+                        if (delegate == null) { throw new NullPointerException("may not wrap null"); }
+                        if (!(delegate instanceof RandomAccess)) { throw new IllegalArgumentException("not random access"); }
+                        this.delegate = delegate;
+                    }
+                    @Override public int size() { return delegate.size(); }
+                    @Override public void add(E e) { delegate.add(e); }
+                    @Override public java.util.Iterator<E> iterator() { return delegate.iterator(); }
+                    static <E> RandomAccessListAdapter<E> adapt(List<E> list) { return new RandomAccessListAdapter<>(list); }
+                }
+                static class FastList<E> implements MutableList<E> {
+                    final ArrayList<E> items = new ArrayList<>();
+                    @Override public int size() { return items.size(); }
+                    @Override public void add(E e) { items.add(e); }
+                    @Override public java.util.Iterator<E> iterator() { return items.iterator(); }
+                    static <E> FastList<E> newList(Iterable<E> iterable) {
+                        FastList<E> list = new FastList<>();
+                        for (E e : iterable) list.items.add(e);
+                        return list;
+                    }
+                }
+                static class CollectionAdapter<E> implements MutableList<E> {
+                    final java.util.Collection<E> delegate;
+                    CollectionAdapter(java.util.Collection<E> delegate) {
+                        if (delegate == null) { throw new NullPointerException("may not wrap null"); }
+                        this.delegate = delegate;
+                    }
+                    @Override public int size() { return delegate.size(); }
+                    @Override public void add(E e) { delegate.add(e); }
+                    @Override public java.util.Iterator<E> iterator() { return delegate.iterator(); }
+                    static <E> MutableList<E> wrapList(Iterable<E> iterable) {
+                        if (iterable instanceof MutableList) {
+                            return (MutableList<E>) iterable;
+                        }
+                        if (iterable instanceof ArrayList) {
+                            return ArrayListAdapter.adapt((ArrayList<E>) iterable);
+                        }
+                        if (iterable instanceof RandomAccess) {
+                            return RandomAccessListAdapter.adapt((List<E>) iterable);
+                        }
+                        if (iterable instanceof List) {
+                            return ListAdapter.adapt((List<E>) iterable);
+                        }
+                        return Lists.mutable.withAll(iterable);
+                    }
+                    static <E> MutableList<E> adapt(java.util.Collection<E> collection) {
+                        if (collection instanceof MutableList) {
+                            return (MutableList<E>) collection;
+                        }
+                        if (collection instanceof List) {
+                            return CollectionAdapter.wrapList(collection);
+                        }
+                        return new CollectionAdapter<>(collection);
+                    }
+                }
+            }
+            """;
+
+    // TestConstantFaces
+    static final String CONSTANT_FACES = """
+            package a.b;
+            import java.util.ArrayList;
+            import java.util.List;
+            class X {
+                static class Tok {
+                    final Object runtimeType; Object owner; List<String> names;
+                    Tok(Object t) { runtimeType = t; }
+                }
+                static Tok of(Object t) {
+                    Tok k = new Tok(t);
+                    k.owner = String.class;
+                    k.names = List.of("a", "b");
+                    return k;
+                }
+                static Object use(Object a, Object b, boolean c) {
+                    Tok x = of(a);
+                    Tok y = of(b);
+                    Tok z = c ? x : y;
+                    List<String> n = z.names;
+                    Object o = z.owner;
+                    return c ? o : n;
+                }
+                static void copyInto(List<Object> dst, List<Object> src) { dst.addAll(src); }
+                static Tok wrap(Object a, Tok b) { Tok t = new Tok(a); t.names = b.names; return t; }
+                static Object args(List<Object> dst) {
+                    copyInto(dst, null);
+                    Tok t = wrap("%s is a subtype of %s", null);
+                    return t;
+                }
+                static List<String> copy(Tok t) {
+                    List<String> l = new ArrayList<>(t.names);
+                    l.add("c");
+                    return l;
+                }
+            }
+            """;
+
+    // TestStaticValuesRecord,6: a constant index, replaced in a link the graph respelled
+    static final String INDEXED_BUILDER = """
+            package a.b;
+            import java.util.Set;
+            import java.util.List;import java.util.function.Function;
+            public class X {
+                record R(Function<String,Integer> function, Object[] variables) {}
+                static class Builder {
+                    Function<String,Integer> function;
+                    Object[] variables;
+                    Builder setFunction(Function<String, Integer> f) { function = f; return this; }
+                    Builder setVariable(int pos, Object value) { variables[pos]=value; return this; }
+                    R build() { return new R(function, variables); }
+                }
+                Function<String, Integer> method(Set<String> in) {
+                    Builder b = new Builder().setFunction(String::length).setVariable(0, "a");
+                    R r = b.build();
+                    return r.function;
+                }
+                Function<String, Integer> method2(Set<String> in) {
+                    Builder b = new Builder().setFunction(String::length).setVariable(0, "a");
+                    R r = b.build();
+                    return r.function();
+                }
+                Object[] method3(String in) {
+                    Builder b = new Builder().setFunction(String::length).setVariable(0, in);
+                    R r = b.build();
+                    return r.variables();
+                }
+                String method4(String t) {
+                    Builder b = new Builder().setFunction(String::length).setVariable(1, t);
+                    R r = b.build();
+                    return (String)r.variables[1];
+                }
+                String method5(String t) {
+                    R r = new Builder().setFunction(String::length).setVariable(1, t).build();
+                    return (String)r.variables[1];
+                }
+            }
+            """;
+
     static String input(String name) {
         return switch (name) {
             case "GRAPH_WALK" -> GRAPH_WALK;
@@ -303,6 +490,9 @@ final class Inputs {
             case "MAP_FIELD_COPY" -> MAP_FIELD_COPY;
             case "BUILD_AND_RESET" -> BUILD_AND_RESET;
             case "CELL_EQUALS" -> CELL_EQUALS;
+            case "ADAPTER_CHAIN" -> ADAPTER_CHAIN;
+            case "INDEXED_BUILDER" -> INDEXED_BUILDER;
+            case "CONSTANT_FACES" -> CONSTANT_FACES;
             default -> throw new IllegalArgumentException(name);
         };
     }

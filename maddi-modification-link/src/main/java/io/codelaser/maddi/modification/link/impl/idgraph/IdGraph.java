@@ -79,6 +79,8 @@ public class IdGraph {
         this.engine = engine;
         this.altSourcesOff = altSourcesOff;
         this.virtualModificationIdenticals = new IdVirtualModificationIdenticals(t);
+        // engine(): a restore and a join replace it
+        t.derivingIn(v -> !engine().vertices().contains(v));
         this.sharedVariables = new IdSharedVariables(t);
         engine.setVertexListener(vertexListener);
     }
@@ -855,13 +857,16 @@ public class IdGraph {
         return primary != VertexTable.NONE && primary != v && t.kind(primary) == Kind.MARKER && t.flag(primary, VertexTable.CONSTANT_MARKER);
     }
 
+    private static final boolean SELF_VERTEX = Gate.isSet("SELFVERTEX");
+
     private boolean mergeEdgeBi0(int from, LinkNature linkNature, int to, String statementIndex) {
         if (CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to))) return false;
         if (!engine.isValid(linkNature)) {
             return false;
         }
         if (from == to) {
-            return engine.addVertex(from);
+            // 'x ← x' says nothing, and adds no vertex (see Graph, gate SELFVERTEX)
+            return SELF_VERTEX && engine.addVertex(from);
         }
         if (invalidEdge(from, linkNature, to)) return false;
         if (linkNature.isIdenticalTo() && t.isVirtualModification(from)) {

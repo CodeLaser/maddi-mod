@@ -340,13 +340,10 @@ public class IdSharedVariables {
             for (int m : emitters) {
                 // emitM is 'm' keyed onto the primary: 'm' itself when part of the primary, or the sibling-rehomed
                 // form ('p.f' -> 'create2.f') when 'm' is a proper field/element of a sibling face.
-                int emitM = faceKeyed(m, primary, primaryFaces);
-                boolean derivedFace = false;
-                if (emitM == NONE) {
-                    emitM = derivedFaceKeyed(m, primary);
-                    derivedFace = emitM != NONE;
-                }
-                if (emitM == NONE) continue;
+                int faceM = faceKeyed(m, primary, primaryFaces);
+                boolean derivedFace = faceM == NONE;
+                // every derived spelling of 'm', not the first: see derivedFacesKeyed
+                for (int emitM : faceM != NONE ? Set.of(faceM) : derivedFacesKeyed(m, primary)) {
                 // Chain through method-internal locals only when reconstructing the return value (the whole
                 // return, or one of its faces) or a parameter (gate NOPDEEP); for a plain local stay shallow.
                 int emitPrimary = t.primary(emitM);
@@ -427,6 +424,7 @@ public class IdSharedVariables {
                         }
                     }
                 }
+                }
             }
         }
         return builder.build();
@@ -479,8 +477,17 @@ public class IdSharedVariables {
     // Fallback for members invisible to faceKeyed: a collapsed construction chain (builder pattern). A member
     // recorded on a sibling's counterpart of a source face 's' of the primary's field 'pf' denotes the same slot as
     // pf's element: rehome it onto pf. Only the SOURCE direction transfers (pf ← s; assignmentSources).
-    private int derivedFaceKeyed(int m, int primary) {
-        if (Gate.isSet("NODF")) return NONE;
+    // Every spelling, not the first, which followed the order in which the members joined (gate FIRSTDERIVEDFACE).
+    private static final boolean FIRST_DERIVED_FACE = Gate.isSet("FIRSTDERIVEDFACE");
+
+    private Set<Integer> derivedFacesKeyed(int m, int primary) {
+        if (Gate.isSet("NODF")) return Set.of();
+        Set<Integer> result = new LinkedHashSet<>();
+        derivedFaceKeyed(m, primary, result);
+        return result;
+    }
+
+    private void derivedFaceKeyed(int m, int primary, Set<Integer> result) {
         // the candidates are the members that are PARTS of the primary, in first-membership order (membersByPrefix)
         for (int pf : membersRootedAt(primary)) {
             if (pf == primary) continue;
@@ -501,12 +508,12 @@ public class IdSharedVariables {
                 for (int sFace : sourceFaces) {
                     // m may BE the face itself — the emit loop's emitM != t guard prevents self-links
                     if (t.isPartOf(sFace, m)) {
-                        return t.rehome(m, sFace, pf);
+                        result.add(t.rehome(m, sFace, pf));
+                        if (FIRST_DERIVED_FACE) return;
                     }
                 }
             }
         }
-        return NONE;
     }
 
     // The inverse of derivedFaceKeyed, for modification expansion: 'key' is not itself a group member; its base pf

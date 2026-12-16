@@ -119,15 +119,6 @@ public record IdMakeGraph(VertexTable t, IdGraph graph, List<String> changes, bo
     }
 
     boolean expandGraph(String statementIndex, Set<Integer> modifiedInThisEvaluation) {
-        t.derivingIn(v -> !graph.engine().vertices().contains(v));
-        try {
-            return expandGraph0(statementIndex, modifiedInThisEvaluation);
-        } finally {
-            t.derivingIn(null);
-        }
-    }
-
-    private boolean expandGraph0(String statementIndex, Set<Integer> modifiedInThisEvaluation) {
         Map<Integer, Set<Integer>> subs = computeSubs(modifiedInThisEvaluation);
         List<IdEdge> newLinks = new ArrayList<>();
         List<IdEdge> directMirrors = new ArrayList<>();

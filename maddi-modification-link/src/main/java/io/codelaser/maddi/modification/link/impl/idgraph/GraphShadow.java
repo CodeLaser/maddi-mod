@@ -203,6 +203,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
             return null;
         }
         count("graphs");
+        IdGraph.CONST_NO_FACES = Graph.CONST_NO_FACES; // settable for tests
         VertexTableBuilder builder = linkGraph.vertexIds();
         VertexTable t = builder.table();
         if (Boolean.getBoolean("graphshadow.namedFields")) t.setFieldMaker(null);
@@ -352,8 +353,8 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
 
         // an id fact as the real graph's, for a predicate that reads Variables; null when an end was never seen
         private Fact<Variable, LinkNature> fact(Fact<Integer, LinkNature> f) {
-            Variable s = b.variable(f.source());
-            Variable tg = b.variable(f.target());
+            Variable s = b.variable(f.source(), real.runtime());
+            Variable tg = b.variable(f.target(), real.runtime());
             if (s == null || tg == null) {
                 count("upcall:fact-unknown-vertex");
                 return null;
@@ -383,13 +384,15 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
                 Map<Integer, IdLinks> in = new LinkedHashMap<>();
                 newLinks.forEach((k, v) -> in.put(id(k), links(v)));
                 IntUnaryOperator constants = replaceConstants == null ? null : v -> {
-                    Variable var = b.variable(v);
+                    Variable var = b.variable(v, real.runtime());
                     if (var == null) {
                         count("upcall:constants-unknown-vertex");
                         return v;
                     }
                     count("upcall:constants");
                     Variable translated = replaceConstants.translateVariableRecursively(var);
+                    // unchanged: no variable of the analysis when it was built from the id
+                    if (translated == var) return v;
                     return translated == null ? VertexTable.NONE : id(translated);
                 };
                 count("computes");

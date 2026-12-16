@@ -86,6 +86,32 @@ public final class VertexTableBuilder {
         return variablesById.get(id);
     }
 
+    /**
+     * The variable of this id: the first one seen, or for a vertex a derivation made, one built from its parts (a field
+     * of a variable, an element of one). Null when a part is a vertex no variable was given for, a group representative.
+     */
+    public Variable variable(int id, Runtime runtime) {
+        Variable known = variablesById.get(id);
+        if (known != null) return known;
+        int parent = table.parent(id);
+        Variable scope = parent == VertexTable.NONE ? null : variable(parent, runtime);
+        if (scope == null) return null;
+        return switch (table.kind(id)) {
+            case FIELD -> runtime.newFieldReference(fieldInfos.get(table.fieldOf(id)), runtime.newVariableExpression(scope),
+                    typeOfId.get(table.type(id)));
+            case ELEMENT -> {
+                int index = table.indexVertex(id);
+                Long constant = table.indexConstantOrNull(id);
+                if (index == VertexTable.NONE && constant == null) yield null; // an expression: not kept
+                Variable indexVariable = index == VertexTable.NONE ? null : variable(index, runtime);
+                if (index != VertexTable.NONE && indexVariable == null) yield null;
+                yield runtime.newDependentVariable(runtime.newVariableExpression(scope), indexVariable == null
+                        ? runtime.newInt(constant.intValue()) : runtime.newVariableExpression(indexVariable));
+            }
+            default -> null;
+        };
+    }
+
     /** whether an equal variable was given an id before */
     public boolean known(Variable variable) {
         return ids.containsKey(variable);
