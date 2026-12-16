@@ -61,7 +61,8 @@ public record IdComposite(VertexTable t, boolean nullTerminal) {
                                  && sharesAtElementDepth(fact, middle)
                                  && (t.notOwnFieldPath(fact.source(), fact.target())
                                      || !(fact.label().isIdenticalTo() || fact.label() == LinkNatureImpl.IS_ASSIGNED_FROM
-                                          || fact.label() == LinkNatureImpl.IS_ASSIGNED_TO));
+                                          || fact.label() == LinkNatureImpl.IS_ASSIGNED_TO
+                                          || fact.label() == LinkNatureImpl.MAY_BE_SAME));
     }
 
     public Predicate<Integer> implicitMiddleOk() {

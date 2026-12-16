@@ -49,14 +49,19 @@ public class TestGraphShadow {
     // (CanonicalVirtuals.reowned). The real graph has a type per instance, the id graph one per name.
     // PARTITION: '$__sv_array[count]' is the rep made for 'array[count]' and an element of the rep of 'array'; one
     // vertex for the id graph, two kinds of variable for the real one. Gone with REPNAMES=1 (#175).
-    private static final Set<String> KNOWN = System.getenv("REPNAMES") != null ? Set.of("ADAPTER_CHAIN")
-            : Set.of("ADAPTER_CHAIN", "PARTITION");
+    // TO_ARRAY: the same, for the element 0 of the returned array. Without nullability as well.
+    // HIDDEN_FIELD: as ADAPTER_CHAIN (#251): a field and the one it hides, re-owned to an interface, are one name; back
+    // on the class the id graph finds the first of the two for both. Without nullability as well.
+    private static final Set<String> KNOWN = System.getenv("REPNAMES") != null ? Set.of("ADAPTER_CHAIN", "HIDDEN_FIELD")
+            : Set.of("ADAPTER_CHAIN", "HIDDEN_FIELD", "PARTITION", "TO_ARRAY");
+    private static final Set<String> KNOWN_ALWAYS = Set.of("HIDDEN_FIELD", "TO_ARRAY");
 
     @TestFactory
     public Stream<DynamicTest> test() {
         return Stream.of("GRAPH_WALK", "BRANCHES", "SMALL", "TYPE_PARAM_M", "ENTRY_ARRAY", "SAMPLE_ENTRIES",
                         "MAP_FIELD_COPY", "BUILD_AND_RESET", "CELL_EQUALS", "ADAPTER_CHAIN", "CONSTANT_FACES", "INDEXED_BUILDER",
-                        "MAP_WRAPPER", "CONVERTER_REVERSE", "PARTITION")
+                        "MAP_WRAPPER", "CONVERTER_REVERSE", "PARTITION",
+                        "NODE_FLOOR", "HIDDEN_FIELD", "TO_ARRAY")
                 .flatMap(name -> Stream.of(false, true).map(nullability -> DynamicTest.dynamicTest(
                         name + (nullability ? " with nullability" : ""), () -> test(name, nullability))));
     }
@@ -70,7 +75,7 @@ public class TestGraphShadow {
         assertTrue(stats.get("comparisons") > 0, "no statement compared: " + stats);
         assertEquals(0, stats.counts().entrySet().stream().filter(e -> e.getKey().startsWith("failure:"))
                 .mapToLong(Map.Entry::getValue).sum(), stats.examples().toString());
-        if (nullability && KNOWN.contains(name)) {
+        if (KNOWN.contains(name) && (nullability || KNOWN_ALWAYS.contains(name))) {
             assertTrue(stats.mismatches() > 0, name + " no longer differs: remove it from KNOWN");
         } else {
             assertEquals(0, stats.mismatches(), stats.examples().toString());

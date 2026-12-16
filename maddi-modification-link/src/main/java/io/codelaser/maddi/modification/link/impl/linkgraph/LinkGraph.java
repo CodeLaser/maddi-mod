@@ -380,6 +380,15 @@ public class LinkGraph {
     private record Reduce(Map<Variable, Links> newLinks, Variable clear) {
     }
 
+    // gate REDUCEBYOBJECT: the key of the intermediate's own links compared by object, as before. An equal variable in
+    // another object kept its key: its links, now about the target, entered the graph in the intermediate's place in
+    // the order, and another group was the first one (NODE_FLOOR in TestGraphShadow).
+    private static final boolean REDUCE_BY_OBJECT = Gate.isSet("REDUCEBYOBJECT");
+
+    private static boolean isSource(Variable key, Variable source) {
+        return REDUCE_BY_OBJECT ? key == source : key.equals(source);
+    }
+
     private Reduce reduceLinks(Map<Variable, Links> newLinks) {
         Variable source = null; // iis ← $__c0  == target ← source
         Variable target = null;
@@ -417,11 +426,11 @@ public class LinkGraph {
             if (skip != entry.getValue()) {
                 Variable key = entry.getKey();
                 Links old = entry.getValue();
-                if (oldValue != null && key != source && Util.isPartOf(target, key)) {
+                if (oldValue != null && !isSource(key, source) && Util.isPartOf(target, key)) {
                     key = oldValue.translateVariableRecursively(key);
                 }
                 if (oldValue != null) old = old.translate(oldValue);
-                Variable v = key == source ? target : key;
+                Variable v = isSource(key, source) ? target : key;
                 Links links = old.translate(vtm);
                 res.put(v, links);
             } else if (source instanceof IntermediateVariable iv && iv.isNewObject()

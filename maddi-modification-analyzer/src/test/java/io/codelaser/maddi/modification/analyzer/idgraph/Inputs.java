@@ -593,8 +593,95 @@ final class Inputs {
             }
             """;
 
+    // guava, TreeMultiset.AvlNode.floor
+    static final String NODE_FLOOR = """
+            package a.b;
+            import java.util.*;
+            class X {
+                static <T> T firstNonNull(T first, T second) {
+                    if (first != null) return first;
+                    if (second != null) return second;
+                    throw new NullPointerException();
+                }
+                static class Node<E> {
+                    final E elem;
+                    Node<E> left;
+                    Node<E> right;
+                    Node(E elem) { this.elem = elem; }
+                    E getElement() { return elem; }
+                    Node<E> floor(Comparator<? super E> comparator, E e) {
+                        int cmp = comparator.compare(e, getElement());
+                        if (cmp > 0) {
+                            return (right == null) ? this : firstNonNull(right.floor(comparator, e), this);
+                        } else if (cmp == 0) {
+                            return this;
+                        } else {
+                            return (left == null) ? null : left.floor(comparator, e);
+                        }
+                    }
+                }
+            }
+            """;
+
+    // guava, MoreExecutors.listeningDecorator: a field that hides the one of its superclass
+    static final String HIDDEN_FIELD = """
+            package a.b;
+            import java.util.*;
+            class X {
+                interface Decorator<E> extends Collection<E> { }
+                static abstract class Base<E> extends AbstractCollection<E> implements Decorator<E> {
+                    private final Collection<E> delegate;
+                    Base(Collection<E> delegate) { this.delegate = delegate; }
+                    public boolean add(E e) { return delegate.add(e); }
+                    public Iterator<E> iterator() { return delegate.iterator(); }
+                    public int size() { return delegate.size(); }
+                }
+                static final class ListDecorator<E> extends Base<E> {
+                    final List<E> delegate;
+                    ListDecorator(List<E> delegate) { super(delegate); this.delegate = delegate; }
+                    public void clear() { delegate.clear(); }
+                }
+                static <E> Collection<E> decorate(List<E> delegate) {
+                    return (delegate instanceof Decorator) ? delegate : new ListDecorator<>(delegate);
+                }
+            }
+            """;
+
+    // guava, CompactHashSet.toArray
+    static final String TO_ARRAY = """
+            package a.b;
+            import java.util.*;
+            class X<E> {
+                Object table;
+                Object[] elements;
+                int size;
+                @SuppressWarnings("unchecked")
+                Set<E> delegateOrNull() {
+                    if (table instanceof Set) return (Set<E>) table;
+                    return null;
+                }
+                static <T> T[] toArrayImpl(Object[] src, int offset, int len, T[] dst) {
+                    if (dst.length < len) dst = Arrays.copyOf(dst, len);
+                    else if (dst.length > len) dst[len] = null;
+                    System.arraycopy(src, offset, dst, 0, len);
+                    return dst;
+                }
+                <T> T[] toArray(T[] a) {
+                    if (table == null) {
+                        if (a.length > 0) a[0] = null;
+                        return a;
+                    }
+                    Set<E> delegate = delegateOrNull();
+                    return (delegate != null) ? delegate.toArray(a) : toArrayImpl(elements, 0, size, a);
+                }
+            }
+            """;
+
     static String input(String name) {
         return switch (name) {
+            case "NODE_FLOOR" -> NODE_FLOOR;
+            case "HIDDEN_FIELD" -> HIDDEN_FIELD;
+            case "TO_ARRAY" -> TO_ARRAY;
             case "CONVERTER_REVERSE" -> CONVERTER_REVERSE;
             case "PARTITION" -> PARTITION;
             case "GRAPH_WALK" -> GRAPH_WALK;
