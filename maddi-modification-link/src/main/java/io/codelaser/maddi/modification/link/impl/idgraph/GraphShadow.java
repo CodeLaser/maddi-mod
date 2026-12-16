@@ -195,6 +195,22 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
 
     // ------------------------------------------------------------------ per graph
 
+    // GRAPHSHADOW_METHODS=<regex>: only the graphs of the methods whose fully qualified name it finds
+    private static final java.util.regex.Pattern METHODS = System.getenv("GRAPHSHADOW_METHODS") == null ? null
+            : java.util.regex.Pattern.compile(System.getenv("GRAPHSHADOW_METHODS"));
+    // GRAPHSHADOW_CALLS=<file>: for every graph that diverges, the calls that led there, appended to this file
+    private static final java.nio.file.Path CALLS = System.getenv("GRAPHSHADOW_CALLS") == null ? null
+            : java.nio.file.Path.of(System.getenv("GRAPHSHADOW_CALLS"));
+
+    private static synchronized void writeCalls(String text) {
+        try {
+            java.nio.file.Files.writeString(CALLS, text, java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.APPEND);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     @Override
     public GraphTap created(LinkGraph linkGraph) {
         Config config = CONFIGS.remove(linkGraph.graph().engine());
@@ -202,6 +218,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
             count("graph:no-engine-config");
             return null;
         }
+        if (METHODS != null && !METHODS.matcher(String.valueOf(IdGraph.methodName())).find()) return null;
         count("graphs");
         IdGraph.CONST_NO_FACES = Graph.CONST_NO_FACES; // settable for tests
         VertexTableBuilder builder = linkGraph.vertexIds();
@@ -251,6 +268,33 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
             this.t = b.table();
             this.core = core;
             this.madeIn = IdGraph.methodName();
+        }
+
+        private final StringBuilder calls = CALLS == null ? null : new StringBuilder();
+
+        private void call(String what, Object... arguments) {
+            if (calls == null || diverged) return;
+            calls.append(what);
+            for (Object o : arguments) calls.append(" | ").append(o);
+            calls.append('\n');
+        }
+
+        private String typed(Variable v) {
+            return v == null ? "-" : v + "{" + t.key(id(v)) + " : " + v.parameterizedType() + "}";
+        }
+
+        private String typed(java.util.Collection<Variable> vs) {
+            return vs.stream().map(this::typed).sorted().toList().toString();
+        }
+
+        private String typed(Links links) {
+            if (links == null || links.primary() == null) return "-";
+            StringBuilder sb = new StringBuilder();
+            for (Link l : links) {
+                sb.append("\n        ").append(typed(l.from())).append(' ').append(l.linkNature()).append(' ')
+                        .append(typed(l.to())).append(l.mediated() ? " mediated" : "").append(l.derived() ? " derived" : "");
+            }
+            return sb.toString();
         }
 
         private boolean live() {
@@ -395,6 +439,11 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
                     if (translated == var) return v;
                     return translated == null ? VertexTable.NONE : id(translated);
                 };
+                if (calls != null) {
+                    call("compute @" + statementIndex, "remove " + typed(toRemove), "modified " + typed(modified.keySet()),
+                            "constants " + (replaceConstants != null));
+                    newLinks.forEach((k, v) -> call("    " + typed(k) + ":" + typed(v)));
+                }
                 count("computes");
                 lastStatement = statementIndex;
                 core.compute(statementIndex, in, ids(toRemove), constants, ids(modified.keySet()));
@@ -413,6 +462,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
         public void carryReturn(Links linksBeforeThisStatement) {
             if (!live()) return;
             try {
+                if (calls != null) call("carryReturn", typed(linksBeforeThisStatement));
                 core.carryReturn(links(linksBeforeThisStatement));
             } catch (RuntimeException | AssertionError e) {
                 fail("carryReturn", e);
@@ -422,12 +472,14 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
         @Override
         public void snapshot(Graph.State result) {
             if (!live()) return;
+            call("snapshot", System.identityHashCode(result));
             states.put(result, core.graph().snapshot());
         }
 
         @Override
         public void detach(Graph.State result) {
             if (!live()) return;
+            call("detach", System.identityHashCode(result));
             states.put(result, core.graph().detach());
         }
 
@@ -439,6 +491,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
                 fail("restore", new IllegalStateException("unknown state"));
                 return;
             }
+            call("restore", System.identityHashCode(state));
             core.graph().restore(s);
         }
 
@@ -455,6 +508,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
                 list.add(cs);
             }
             try {
+                call("join @" + statementIndex, alternatives.stream().map(System::identityHashCode).toList());
                 core.graph().join(list, statementIndex);
             } catch (RuntimeException | AssertionError e) {
                 fail("join", e);
@@ -485,6 +539,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
         public void refreshImplicit() {
             if (!live()) return;
             try {
+                call("compare");
                 if (!diverged && refreshes++ % sample == 0) compare();
                 core.graph().refreshImplicit();
             } catch (RuntimeException | AssertionError e) {
@@ -497,6 +552,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
                               Predicate<Fact<Variable, LinkNature>> acceptRemoval) {
             if (!live()) return;
             try {
+                if (calls != null) call("recompute @" + statementIndex, typed(affected));
                 core.graph().recompute(ids(affected), statementIndex, predicate(acceptRemoval));
             } catch (RuntimeException | AssertionError e) {
                 fail("recompute", e);
@@ -530,6 +586,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
         public void liftElementsLeavingScope(Set<Variable> toRemove, String statementIndex) {
             if (!live()) return;
             try {
+                if (calls != null) call("lift @" + statementIndex, typed(toRemove));
                 core.graph().liftElementsLeavingScope(ids(toRemove), statementIndex);
             } catch (RuntimeException | AssertionError e) {
                 fail("liftElementsLeavingScope", e);
@@ -540,6 +597,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
         public void clearByCall(Variable variable, String statementIndex) {
             if (!live()) return;
             try {
+                if (calls != null) call("clearByCall @" + statementIndex, typed(variable));
                 core.graph().clear(id(variable), statementIndex);
             } catch (RuntimeException | AssertionError e) {
                 fail("clearByCall", e);
@@ -550,6 +608,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
         public void remove(Set<Variable> toRemove) {
             if (!live()) return;
             try {
+                if (calls != null) call("remove", typed(toRemove));
                 core.graph().remove(ids(toRemove));
             } catch (RuntimeException | AssertionError e) {
                 fail("remove", e);
@@ -626,11 +685,20 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
             add("compared:eq", realEq.size());
             if (differs) {
                 // the first divergence of this method's graph: later statements inherit it, and are not compared
+                if (calls != null) {
+                    writeCalls("=== " + method(g, madeIn) + " @" + lastStatement + " " + firstDiff + "\n" + calls
+                               + "--- real\n" + lines(realEdges) + "--- core\n" + lines(coreEdges) + "\n");
+                }
                 diverged = true;
                 count("diverged-graphs");
                 note("diverged-at", method(g, madeIn) + " @" + lastStatement + " " + firstDiff);
                 if (Boolean.getBoolean("graphshadow.debug")) debug(g, c);
             }
+        }
+
+        private String lines(Set<String> edges) {
+            return edges.stream().map(e -> print(Set.of(e), false)).sorted()
+                    .collect(java.util.stream.Collectors.joining("\n")) + "\n";
         }
 
         private String firstDiff = "";
