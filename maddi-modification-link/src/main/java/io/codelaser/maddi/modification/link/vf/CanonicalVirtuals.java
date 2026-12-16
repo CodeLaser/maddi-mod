@@ -776,6 +776,13 @@ public final class CanonicalVirtuals {
                     && newOwner.superTypesExcludingJavaLangObject().contains(declaration.owner())) {
                     return declaration;
                 }
+                // the owner of a scope typed by a type parameter is the type that declares the parameter: in
+                // 'root.value.count', 'value' a T of Reference<T> holding a Node, 'count' became a field of Reference,
+                // a second variable beside the node's own. Only a supertype of the declaring type stands for it
+                if (REAL_FIELD_RELATED && !declaration.owner().superTypesExcludingJavaLangObject().contains(newOwner)
+                    && !newOwner.isJavaLangObject()) {
+                    return declaration;
+                }
                 FieldInfo copy = declaration.withOwner(newOwner);
                 if ("identity".equals(REAL_FIELD_KEEP)) copy.setIdentity(new RealFieldIdentity(declaration, newOwner));
                 t.declarations.put(new Id(copy), declaration);
@@ -787,6 +794,9 @@ public final class CanonicalVirtuals {
     }
 
     private static final String REAL_FIELD_KEEP = System.getenv("REALFIELDKEEP");
+    // gate REALFIELDRELATED: a real field on an owner unrelated to its declaring type stays its declaration
+    private static final boolean REAL_FIELD_RELATED =
+            io.codelaser.maddi.modification.link.impl.Gate.isSet("REALFIELDRELATED");
 
     private static FieldInfo field(Table t, char kind, TypeInfo owner, String name, ParameterizedType type,
                                    Object source, Supplier<FieldInfo> make) {
