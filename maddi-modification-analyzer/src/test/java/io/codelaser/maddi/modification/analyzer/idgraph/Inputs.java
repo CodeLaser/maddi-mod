@@ -989,8 +989,42 @@ final class Inputs {
             }
             """;
 
+    // guava, TypeToken.getGenericSuperclass: an element of a call's result, wrapped
+    static final String CALL_ELEMENT = """
+            package a.b;
+            import java.lang.reflect.*;
+            class X {
+                static <T> T checkNotNull(T t) { if (t == null) throw new NullPointerException(); return t; }
+                static abstract class Token<T> {
+                    final Type runtimeType;
+                    Token(Type type) { this.runtimeType = checkNotNull(type); }
+                    static Token<?> of(Type type) { return new SimpleToken<>(type); }
+                    Class<?> rawType() { return runtimeType instanceof Class<?> c ? c : Object.class; }
+                    Token<? super T> superclass() {
+                        if (runtimeType instanceof TypeVariable) {
+                            return bound(((TypeVariable<?>) runtimeType).getBounds()[0]);
+                        }
+                        if (runtimeType instanceof WildcardType) {
+                            return bound(((WildcardType) runtimeType).getUpperBounds()[0]);
+                        }
+                        return null;
+                    }
+                    @SuppressWarnings("unchecked")
+                    private Token<? super T> bound(Type bound) {
+                        Token<?> token = of(bound);
+                        if (token.rawType().isInterface()) return null;
+                        return (Token<? super T>) token;
+                    }
+                }
+                static class SimpleToken<T> extends Token<T> {
+                    SimpleToken(Type type) { super(type); }
+                }
+            }
+            """;
+
     static String input(String name) {
         return switch (name) {
+            case "CALL_ELEMENT" -> CALL_ELEMENT;
             case "ENTRIES_AS_OBJECTS" -> ENTRIES_AS_OBJECTS;
             case "LAST_ENTRIES" -> LAST_ENTRIES;
             case "DECORATORS" -> DECORATORS;

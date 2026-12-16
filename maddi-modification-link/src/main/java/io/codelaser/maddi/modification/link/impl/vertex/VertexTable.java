@@ -810,7 +810,7 @@ public final class VertexTable {
                 && (kinds.get(parent[x]) != Kind.THIS || fieldFlag(field[x], F_VIRTUAL))) {
                 x = parent[x];
             } else if (k == Kind.ELEMENT) {
-                if (parent[x] == NONE) return NONE; // Util.primary(null)
+                if (parent[x] == NONE) return x; // 'f()[i]': no array variable, its own primary (#197)
                 x = parent[x];
             } else {
                 return x;
@@ -826,7 +826,7 @@ public final class VertexTable {
             if (k == Kind.FIELD && parent[x] != NONE && fieldFlag(field[x], F_VIRTUAL)) {
                 x = parent[x];
             } else if (k == Kind.ELEMENT && isSliceIndex(x)) {
-                if (parent[x] == NONE) return NONE; // Util.firstRealVariable(null)
+                if (parent[x] == NONE) return x;
                 x = parent[x];
             } else {
                 return x;

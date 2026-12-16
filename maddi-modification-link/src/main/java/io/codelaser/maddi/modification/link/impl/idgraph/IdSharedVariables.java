@@ -526,7 +526,6 @@ public class IdSharedVariables {
             if (pf == key || !t.isPartOf(pf, key)) continue;
             for (int s : assignmentSources(pf)) {
                 int root = t.primary(s);
-                // NONE: expression-based array access — no root to rehome onto
                 if (root == NONE || root == s) continue;
                 for (int sibling : allShared(root)) {
                     int sFace = t.rehome(s, root, sibling);

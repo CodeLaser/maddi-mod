@@ -95,6 +95,14 @@ public class TestVertexIds extends CommonTest {
                     count = i;
                     return head.next == null ? n.e : head.next.list.get(0);
                 }
+                static Object[] all(Object o) { return new Object[] {o}; }
+                static Object viaCall(Map<Object, List<Object>> in, Object key) {
+                    Object first = all(key)[0];
+                    List<Object> list = new ArrayList<>();
+                    list.add(in.get(first));
+                    list.add(in.values().toArray(new List[0])[0].get(0));
+                    return list.toArray()[1];
+                }
                 static <X> List<X> sub(List<X> in, boolean b) {
                     List<X> view = b ? in : in.subList(0, 1);
                     X first = view.get(0);

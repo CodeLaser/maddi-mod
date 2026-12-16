@@ -1116,7 +1116,7 @@ public class IdGraph {
     }
 
     boolean addField(int from, int primary, String statementIndex) {
-        if (primary == VertexTable.NONE) return false; // an array access on an expression base: no primary
+        if (primary == VertexTable.NONE) return false;
         if (primitiveField(from)) return false;
         // Graph.addField: a slice of a face directly on its owner gives that face its spine (gate NOSLICESPINE)
         if (!NO_SLICE_SPINE && t.isSlice(from)) {
