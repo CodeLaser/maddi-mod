@@ -44,7 +44,8 @@ public class TestGraphShadow {
     @TestFactory
     public Stream<DynamicTest> test() {
         return Stream.of("GRAPH_WALK", "BRANCHES", "SMALL", "TYPE_PARAM_M", "ENTRY_ARRAY", "SAMPLE_ENTRIES",
-                        "MAP_FIELD_COPY", "BUILD_AND_RESET", "CELL_EQUALS", "ADAPTER_CHAIN", "CONSTANT_FACES", "INDEXED_BUILDER")
+                        "MAP_FIELD_COPY", "BUILD_AND_RESET", "CELL_EQUALS", "ADAPTER_CHAIN", "CONSTANT_FACES", "INDEXED_BUILDER",
+                        "MAP_WRAPPER")
                 .map(name -> DynamicTest.dynamicTest(name, () -> test(name)));
     }
 

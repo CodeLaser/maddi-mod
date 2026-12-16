@@ -711,14 +711,16 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
                 for (String l : onlyReal) for (String n : l.split("[^0-9-]+")) if (!n.isEmpty()) diffIds.add(Integer.parseInt(n));
                 for (String l : onlyCore) for (String n : l.split("[^0-9-]+")) if (!n.isEmpty()) diffIds.add(Integer.parseInt(n));
             }
-            String line = "real only " + print(onlyReal) + " | core only " + print(onlyCore);
+            // two variables can print the same (the owner of a '§m'): then their keys
+            boolean keys = print(onlyReal, false).equals(print(onlyCore, false));
+            String line = "real only " + print(onlyReal, keys) + " | core only " + print(onlyCore, keys);
             note("mismatch:" + what, line);
             if (firstDiff.isEmpty()) firstDiff = what + ": " + line;
             return true;
         }
 
         // the ids in a diff line, printed
-        private String print(Set<String> lines) {
+        private String print(Set<String> lines, boolean keys) {
             StringBuilder sb = new StringBuilder("[");
             int n = 0;
             for (String line : lines) {
@@ -729,7 +731,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
                 if (n > 1) sb.append(", ");
                 sb.append(java.util.regex.Pattern.compile("-?\\d+").matcher(line).replaceAll(mr -> {
                     int id = Integer.parseInt(mr.group());
-                    return id >= 0 && id < t.size() ? java.util.regex.Matcher.quoteReplacement(t.printed(id))
+                    return id >= 0 && id < t.size() ? java.util.regex.Matcher.quoteReplacement(keys ? t.key(id) : t.printed(id))
                             : mr.group();
                 }));
             }

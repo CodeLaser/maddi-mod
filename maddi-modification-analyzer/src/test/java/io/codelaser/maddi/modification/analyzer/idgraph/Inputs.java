@@ -479,6 +479,43 @@ final class Inputs {
             }
             """;
 
+    // langchain4j, InvocationParametersTest.test4: a field assigned from a Map, declared as a ConcurrentHashMap
+    static final String MAP_WRAPPER = """
+            package a.b;
+            import java.util.HashMap;
+            import java.util.Map;
+            import java.util.Objects;
+            import java.util.concurrent.ConcurrentHashMap;
+            public class X {
+                static class Parameters {
+                    private final ConcurrentHashMap<String, Object> map;
+                    Parameters() { this.map = new ConcurrentHashMap<>(); }
+                    Parameters(Map<String, Object> map) {
+                        Objects.requireNonNull(map, "map");
+                        this.map = new ConcurrentHashMap<>(map);
+                    }
+                    Map<String, Object> asMap() { return map; }
+                    <T> T get(String key) { return (T) map.get(key); }
+                    <T> void put(String key, T value) { map.put(key, value); }
+                    static Parameters from(Map<String, Object> map) { return new Parameters(map); }
+                }
+                static <K, V> Map<K, V> same(Map<K, V> in) { return in; }
+                static void containsOnly(Map<String, Object> map, Map.Entry<String, Object> entry) {
+                    if (!map.containsKey(entry.getKey())) throw new AssertionError();
+                }
+                void test4() {
+                    Map<String, Object> seedMap = new HashMap<>();
+                    seedMap.put("key1", "value1");
+                    Parameters parameters = Parameters.from(seedMap);
+                    containsOnly(same(parameters.asMap()), Map.entry("key1", "value1"));
+                    seedMap.put("key2", "value2");
+                    parameters.put("key3", "value3");
+                    same(seedMap).containsKey("key1");
+                    same(parameters.asMap()).containsKey("key1");
+                }
+            }
+            """;
+
     static String input(String name) {
         return switch (name) {
             case "GRAPH_WALK" -> GRAPH_WALK;
@@ -491,6 +528,7 @@ final class Inputs {
             case "BUILD_AND_RESET" -> BUILD_AND_RESET;
             case "CELL_EQUALS" -> CELL_EQUALS;
             case "ADAPTER_CHAIN" -> ADAPTER_CHAIN;
+            case "MAP_WRAPPER" -> MAP_WRAPPER;
             case "INDEXED_BUILDER" -> INDEXED_BUILDER;
             case "CONSTANT_FACES" -> CONSTANT_FACES;
             default -> throw new IllegalArgumentException(name);
