@@ -1569,6 +1569,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 methodCauses.forEach(causes::add);
             }
             VariableCauses variableCauses = new VariableCauses(Map.copyOf(perVariable));
+            // in a call cycle the computation can have read these causes: an equal set in a new object, which has no
+            // equality of its own, would make its recording unusable (see CausesSnapshot)
+            Value.SetOfMethodInfo stored = CAUSES_RECORDED ? null : CausesSnapshot.of(methodInfo).methodCauses;
+            if (stored != null && CausesSnapshot.set(stored).equals(CausesSnapshot.set(causes))) causes = stored;
             methodInfo.analysis().overwrite(MODIFICATION_CAUSES, causes);
             methodInfo.analysis().overwrite(Util.VARIABLE_CAUSES, variableCauses);
         }

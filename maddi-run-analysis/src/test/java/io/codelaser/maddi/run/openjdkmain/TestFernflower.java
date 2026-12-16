@@ -49,7 +49,7 @@ public class TestFernflower {
                     , "--preload-analysis-results-dirs=" + Main.PRELOAD_DEFAULT
             });
             assertEquals(Main.EXIT_OK, exitValue);
-            linkCache.check(0.50);
+            linkCache.check(0.75); // 81% on 2026-12-16, 1% with the cache broken
         }
     }
 }

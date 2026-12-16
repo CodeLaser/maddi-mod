@@ -36,6 +36,8 @@ public class TestLinkCacheRecording extends CommonTest {
                 void twice(String s) { add(s); add(s); }
                 void count(X other, String s) { other.twice(s); ++n; }
                 int size() { return list.size(); }
+                void even(int i) { if (i > 0) { add("e"); odd(i - 1); } }
+                void odd(int i) { if (i > 0) { list.clear(); even(i - 1); } }
                 void down(int i) { if (i > 0) { add("x"); down(i - 1); } }
             }
             """;
