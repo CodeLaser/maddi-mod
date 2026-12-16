@@ -40,7 +40,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.api.type.ParameterizedType;
+import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.CommonTest;
 import io.codelaser.maddi.modification.link.impl.linkgraph.GraphTap;
@@ -48,6 +51,7 @@ import io.codelaser.maddi.modification.link.impl.linkgraph.LinkGraph;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTableBuilder;
+import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
@@ -220,6 +224,32 @@ public class TestVertexIds extends CommonTest {
             }
         });
         assertTrue(moved[0] > 10, "only " + moved[0] + " moves");
+    }
+
+    @DisplayName("an element moved onto an array of another type is what that array holds, and owns the fields on it")
+    @Test
+    public void testRehomeElement() {
+        LinkGraph linkGraph = graphs.keySet().iterator().next();
+        VertexTableBuilder ids = linkGraph.vertexIds();
+        VertexTable t = ids.table();
+        TypeInfo entry = javaInspector.compiledTypesManager().getOrLoad(Map.Entry.class);
+        ParameterizedType object = runtime.objectParameterizedType();
+        Variable objects = runtime.newLocalVariable("objects", object.copyWithArrays(1));
+        Variable entries = runtime.newLocalVariable("entries", entry.asSimpleParameterizedType().copyWithArrays(1));
+        Variable plain = runtime.newLocalVariable("plain", object);
+        DependentVariable element = runtime.newDependentVariable(runtime.newVariableExpression(objects), runtime.newInt(0));
+        FieldInfo m = new VirtualFieldComputer(javaInspector).newMField(runtime.objectTypeInfo());
+        Variable field = runtime.newFieldReference(m, runtime.newVariableExpression(element), m.type());
+        for (Variable target : List.of(entries, plain)) { // 'plain' is no array: the element keeps its type
+            for (Variable v : List.of(element, field)) {
+                int moved = t.rehome(ids.id(v), ids.id(objects), ids.id(target));
+                int type = t.type(moved);
+                Variable translated = new VariableTranslationMap(runtime).put(objects, target)
+                        .translateVariableRecursively(v);
+                assertEquals(ids.id(translated), moved, v + " to " + target);
+                assertEquals(ids.type(translated.parameterizedType()), type, "type of " + v + " on " + target);
+            }
+        }
     }
 
     @DisplayName("the graph on ids reads no variable: its classes import neither the CST nor the link module's variables")

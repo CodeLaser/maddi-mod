@@ -311,6 +311,21 @@ public final class VertexTableBuilder {
                 if (owner == null) return VertexTable.NONE;
                 return VertexTableBuilder.this.field(vfc.newMField(owner));
             }
+
+            @Override
+            public int elementType(int type) {
+                ParameterizedType pt = typeOfId.get(type);
+                return pt == null || pt.arrays() == 0 ? VertexTable.NONE
+                        : VertexTableBuilder.this.type(pt.copyWithOneFewerArrays());
+            }
+
+            @Override
+            public int sliceType(int field, int negativeIndex) {
+                FieldInfo fi = fieldInfos.get(field);
+                TypeInfo container = fi == null ? null : fi.type().typeInfo();
+                if (container == null || container.fields().size() < -negativeIndex) return VertexTable.NONE;
+                return VertexTableBuilder.this.type(container.fields().get(-1 - negativeIndex).type().copyWithOneMoreArray());
+            }
         };
     }
 

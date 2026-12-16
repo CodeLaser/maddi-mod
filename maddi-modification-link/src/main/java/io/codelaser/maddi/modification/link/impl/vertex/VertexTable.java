@@ -398,6 +398,16 @@ public final class VertexTable {
 
         /** NONE when it cannot be made there */
         int mField(int ownerTypeInfo);
+
+        /** the type of an element of an array of {@code type}; NONE when {@code type} is not an array */
+        default int elementType(int type) {
+            return NONE;
+        }
+
+        /** the type of the slice {@code field[negativeIndex]} ({@code SliceFactory}); NONE when there is none */
+        default int sliceType(int field, int negativeIndex) {
+            return NONE;
+        }
     }
 
     private FieldMaker fieldMaker;
@@ -447,7 +457,9 @@ public final class VertexTable {
                 // the new scope's type: the replacement's own when the scope itself was replaced, else the type
                 // this reference gives its scope, which the rebuilt scope keeps (VariableTranslationMap)
                 boolean replaced = map.applyAsInt(p) != p;
-                int st = replaced || scopeType[variable] == NONE ? type[np] : scopeType[variable];
+                int st = replaced || scopeType[variable] == NONE ? type[np]
+                        : kinds.get(p) == Kind.ELEMENT ? rebuiltElementType(p, scopeType[variable], map)
+                        : scopeType[variable];
                 if (virtual(np) && !isVirtualModification(np) && isVirtualModification(variable)) {
                     np = firstRealVariable(np);
                     st = type[np];
@@ -462,10 +474,35 @@ public final class VertexTable {
                 int nix = ix == NONE ? NONE : translate(ix, map);
                 if (np == p && nix == ix) yield variable;
                 if (np == NONE) yield variable; // an opaque array: no key to build on
-                yield nix == ix ? elementLike(np, variable, type[variable]) : element(np, nix, type[variable]);
+                int et = rebuiltElementType(variable, type[variable], map);
+                yield nix == ix ? elementLike(np, variable, et) : element(np, nix, et);
             }
             default -> variable;
         };
+    }
+
+    /*
+     The type of an element translated along its array or index (VariableTranslationMap): a slice's of the new array
+     field, else what the new array holds ('a[0]', an Object, is an Entry once 'a' is replaced by an Entry[]), else,
+     the new array not being typed as one, its own.
+     */
+    private int rebuiltElementType(int element, int ownType, IntUnaryOperator map) {
+        if (fieldMaker == null) return ownType;
+        int array = parent[element];
+        int newArray = translate(array, map);
+        if (newArray == array && (indexVertex[element] == NONE
+                                  || translate(indexVertex[element], map) == indexVertex[element])) {
+            return ownType;
+        }
+        if (hasIndexConstant[element] && indexConstant[element] < 0 && kinds.get(newArray) == Kind.FIELD) {
+            int slice = fieldMaker.sliceType(field[newArray], (int) indexConstant[element]);
+            if (slice != NONE) return slice;
+        }
+        // a rebuilt array keeps the type it has in the original, whatever the vertex got from another derivation
+        int arrayType = newArray == array || map.applyAsInt(array) != array ? type[newArray]
+                : kinds.get(array) == Kind.ELEMENT ? rebuiltElementType(array, type[array], map) : type[array];
+        int elementType = fieldMaker.elementType(arrayType);
+        return elementType == NONE ? ownType : elementType;
     }
 
     /** A group representative the graph creates ({@code SharedVariables.create}): a local variable named {@code name}. */
