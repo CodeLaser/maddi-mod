@@ -764,8 +764,78 @@ final class Inputs {
             }
             """;
 
+    // guava, MoreExecutorsTest: a decorator whose subclass hides the field with one of a more specific type
+    static final String DECORATORS = """
+            package a.b;
+            import java.util.*;
+            import java.util.concurrent.*;
+            class X {
+                static <T> T checkNotNull(T t) {
+                    if (t == null) throw new NullPointerException();
+                    return t;
+                }
+                interface Listening extends Executor { boolean stopped(); }
+                interface ListeningScheduled extends Listening { void later(Runnable r); }
+                static class Decorator implements Listening {
+                    private final ExecutorService delegate;
+                    Decorator(ExecutorService delegate) { this.delegate = checkNotNull(delegate); }
+                    public void execute(Runnable r) { delegate.execute(r); }
+                    public boolean stopped() { return delegate.isShutdown(); }
+                }
+                static class ScheduledDecorator extends Decorator implements ListeningScheduled {
+                    final ScheduledExecutorService delegate;
+                    ScheduledDecorator(ScheduledExecutorService delegate) {
+                        super(delegate);
+                        this.delegate = checkNotNull(delegate);
+                    }
+                    public void later(Runnable r) { delegate.schedule(r, 1, TimeUnit.SECONDS); }
+                }
+                static Listening decorate(ExecutorService d) {
+                    return d instanceof Listening l ? l
+                        : d instanceof ScheduledExecutorService s ? new ScheduledDecorator(s) : new Decorator(d);
+                }
+                static ListeningScheduled decorate(ScheduledExecutorService d) {
+                    return d instanceof ListeningScheduled l ? l : new ScheduledDecorator(d);
+                }
+                static void use(ScheduledExecutorService s, Runnable r) {
+                    Listening l = decorate((ExecutorService) s);
+                    l.execute(r);
+                    ListeningScheduled ls = decorate(s);
+                    ls.later(r);
+                    ls.execute(r);
+                }
+            }
+            """;
+
+    // guava, Lists.ReverseList.removeRange: the field seen on a subclass that declares none
+    static final String REVERSE_LIST = """
+            package a.b;
+            import java.util.*;
+            class X {
+                static <T> List<T> reverse(List<T> list) {
+                    if (list instanceof ReverseList<T> r) return r.getForwardList();
+                    if (list instanceof RandomAccess) return new RandomAccessReverseList<>(list);
+                    return new ReverseList<>(list);
+                }
+                static class ReverseList<T> extends AbstractList<T> {
+                    private final List<T> forwardList;
+                    ReverseList(List<T> forwardList) { this.forwardList = forwardList; }
+                    List<T> getForwardList() { return forwardList; }
+                    public T get(int i) { return forwardList.get(size() - 1 - i); }
+                    public int size() { return forwardList.size(); }
+                    public List<T> subList(int from, int to) { return reverse(forwardList.subList(size() - to, size() - from)); }
+                    protected void removeRange(int from, int to) { subList(from, to).clear(); }
+                }
+                static class RandomAccessReverseList<T> extends ReverseList<T> implements RandomAccess {
+                    RandomAccessReverseList(List<T> forwardList) { super(forwardList); }
+                }
+            }
+            """;
+
     static String input(String name) {
         return switch (name) {
+            case "DECORATORS" -> DECORATORS;
+            case "REVERSE_LIST" -> REVERSE_LIST;
             case "ENCLOSE_ALL" -> ENCLOSE_ALL;
             case "NESTED_BUILDERS" -> NESTED_BUILDERS;
             case "NODE_FLOOR" -> NODE_FLOOR;

@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.util.Map;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -52,16 +53,26 @@ public class TestGraphShadow {
     // TO_ARRAY: the same, for the element 0 of the returned array. Without nullability as well.
     // HIDDEN_FIELD: as ADAPTER_CHAIN (#251): a field and the one it hides, re-owned to an interface, are one name; back
     // on the class the id graph finds the first of the two for both. Without nullability as well.
-    private static final Set<String> KNOWN = System.getenv("REPNAMES") != null ? Set.of("ADAPTER_CHAIN", "HIDDEN_FIELD")
-            : Set.of("ADAPTER_CHAIN", "HIDDEN_FIELD", "PARTITION", "TO_ARRAY");
-    private static final Set<String> KNOWN_ALWAYS = Set.of("HIDDEN_FIELD", "TO_ARRAY");
+    // DECORATORS: the same, in a chain of calls.
+    // The three of #251 are gone with REALFIELDKEEP=identity.
+    private static final Set<String> KNOWN = known();
+    private static final Set<String> KNOWN_ALWAYS = Set.of("HIDDEN_FIELD", "DECORATORS", "TO_ARRAY");
+
+    private static Set<String> known() {
+        Set<String> known = new HashSet<>();
+        if (!"identity".equals(System.getenv("REALFIELDKEEP"))) {
+            known.addAll(Set.of("ADAPTER_CHAIN", "HIDDEN_FIELD", "DECORATORS"));
+        }
+        if (System.getenv("REPNAMES") == null) known.addAll(Set.of("PARTITION", "TO_ARRAY"));
+        return known;
+    }
 
     @TestFactory
     public Stream<DynamicTest> test() {
         return Stream.of("GRAPH_WALK", "BRANCHES", "SMALL", "TYPE_PARAM_M", "ENTRY_ARRAY", "SAMPLE_ENTRIES",
                         "MAP_FIELD_COPY", "BUILD_AND_RESET", "CELL_EQUALS", "ADAPTER_CHAIN", "CONSTANT_FACES", "INDEXED_BUILDER",
                         "MAP_WRAPPER", "CONVERTER_REVERSE", "PARTITION",
-                        "NODE_FLOOR", "HIDDEN_FIELD", "TO_ARRAY", "ENCLOSE_ALL", "NESTED_BUILDERS")
+                        "NODE_FLOOR", "HIDDEN_FIELD", "TO_ARRAY", "ENCLOSE_ALL", "NESTED_BUILDERS", "DECORATORS", "REVERSE_LIST")
                 .flatMap(name -> Stream.of(false, true).flatMap(nullability -> Stream.of(1, 3, 10).map(sample ->
                         DynamicTest.dynamicTest(name + (nullability ? " with nullability" : "")
                                                 + (sample == 1 ? "" : ", one in " + sample),
