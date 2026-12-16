@@ -72,7 +72,7 @@ public class TestGraphShadow {
         return Stream.of("GRAPH_WALK", "BRANCHES", "SMALL", "TYPE_PARAM_M", "ENTRY_ARRAY", "SAMPLE_ENTRIES",
                         "MAP_FIELD_COPY", "BUILD_AND_RESET", "CELL_EQUALS", "ADAPTER_CHAIN", "CONSTANT_FACES", "INDEXED_BUILDER",
                         "MAP_WRAPPER", "CONVERTER_REVERSE", "PARTITION",
-                        "NODE_FLOOR", "HIDDEN_FIELD", "TO_ARRAY", "ENCLOSE_ALL", "NESTED_BUILDERS", "DECORATORS", "REVERSE_LIST")
+                        "NODE_FLOOR", "HIDDEN_FIELD", "TO_ARRAY", "ENCLOSE_ALL", "NESTED_BUILDERS", "DECORATORS", "REVERSE_LIST", "LAST_ENTRIES")
                 .flatMap(name -> Stream.of(false, true).flatMap(nullability -> Stream.of(1, 3, 10).map(sample ->
                         DynamicTest.dynamicTest(name + (nullability ? " with nullability" : "")
                                                 + (sample == 1 ? "" : ", one in " + sample),

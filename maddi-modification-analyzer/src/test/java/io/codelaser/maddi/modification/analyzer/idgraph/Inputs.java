@@ -832,8 +832,80 @@ final class Inputs {
             }
             """;
 
+    // guava, ImmutableMap.Builder: the array of lastEntryForEachKey, in every caller of build()
+    static final String LAST_ENTRIES = """
+            package a.b;
+            import java.util.*;
+            class X {
+                static <K, V> Map.Entry<K, V>[] lastEntryForEachKey(Map.Entry<K, V>[] entries, int size) {
+                    Set<K> seen = new HashSet<>();
+                    BitSet dups = new BitSet();
+                    for (int i = size - 1; i >= 0; i--) {
+                        if (!seen.add(entries[i].getKey())) dups.set(i);
+                    }
+                    if (dups.isEmpty()) return null;
+                    @SuppressWarnings({"rawtypes", "unchecked"})
+                    Map.Entry<K, V>[] newEntries = new Map.Entry[size - dups.cardinality()];
+                    for (int inI = 0, outI = 0; inI < size; inI++) {
+                        if (!dups.get(inI)) newEntries[outI++] = entries[inI];
+                    }
+                    return newEntries;
+                }
+                static class Built<K, V> {
+                    final Map.Entry<K, V>[] entries;
+                    Built(Map.Entry<K, V>[] entries) { this.entries = entries; }
+                    static <K, V> Built<K, V> of(K k, V v) {
+                        @SuppressWarnings({"rawtypes", "unchecked"})
+                        Map.Entry<K, V>[] one = new Map.Entry[1];
+                        one[0] = new AbstractMap.SimpleImmutableEntry<>(k, v);
+                        return new Built<>(one);
+                    }
+                }
+                static class Builder<K, V> {
+                    Map.Entry<K, V>[] entries;
+                    int size;
+                    boolean entriesUsed;
+                    @SuppressWarnings({"rawtypes", "unchecked"})
+                    Builder() { this.entries = new Map.Entry[4]; }
+                    Builder<K, V> put(K key, V value) {
+                        entries[size++] = new AbstractMap.SimpleImmutableEntry<>(key, value);
+                        return this;
+                    }
+                    Built<K, V> build(boolean keepLast) {
+                        Map.Entry<K, V>[] localEntries;
+                        int localSize = size;
+                        if (!keepLast) {
+                            localEntries = entries;
+                        } else {
+                            if (entriesUsed) entries = Arrays.copyOf(entries, size);
+                            localEntries = entries;
+                            Map.Entry<K, V>[] unique = lastEntryForEachKey(localEntries, size);
+                            if (unique != null) {
+                                localEntries = unique;
+                                localSize = unique.length;
+                            }
+                        }
+                        if (localSize == 1) {
+                            Map.Entry<K, V> only = Objects.requireNonNull(localEntries[0]);
+                            return Built.of(only.getKey(), only.getValue());
+                        }
+                        entriesUsed = true;
+                        return new Built<>(localEntries);
+                    }
+                    Built<K, V> buildOrThrow() { return build(false); }
+                    Built<K, V> buildKeepingLast() { return build(true); }
+                }
+                static <K, V> Built<K, Set<V>> multi(Map<K, Set<V>> map) {
+                    Builder<K, Set<V>> builder = new Builder<>();
+                    for (Map.Entry<K, Set<V>> e : map.entrySet()) builder.put(e.getKey(), new HashSet<>(e.getValue()));
+                    return builder.buildOrThrow();
+                }
+            }
+            """;
+
     static String input(String name) {
         return switch (name) {
+            case "LAST_ENTRIES" -> LAST_ENTRIES;
             case "DECORATORS" -> DECORATORS;
             case "REVERSE_LIST" -> REVERSE_LIST;
             case "ENCLOSE_ALL" -> ENCLOSE_ALL;
