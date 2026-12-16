@@ -25,6 +25,9 @@ import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
 import io.codelaser.maddi.modification.link.impl.localvar.IntermediateVariable;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
+import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
+import io.codelaser.maddi.modification.link.impl.vertex.VertexTableBuilder;
+import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
@@ -36,6 +39,7 @@ public class LinkGraph {
     final boolean checkDuplicateNames;
     final Graph graph;
     final MakeGraph makeGraph;
+    private VertexTableBuilder vertexIds;
 
     public LinkGraph(Runtime runtime,
                      boolean checkDuplicateNames,
@@ -61,6 +65,20 @@ public class LinkGraph {
 
     public Graph graph() {
         return graph;
+    }
+
+    /**
+     * The variables of this graph as integer ids: one table for the method's whole computation, made on first use.
+     * The fields its derivations make are those {@link MakeGraph} and {@link VariableTranslationMap} make.
+     */
+    public VertexTableBuilder vertexIds() {
+        if (vertexIds == null) {
+            vertexIds = new VertexTableBuilder(new VertexTable());
+            vertexIds.table().setTypeOrder(vertexIds.typeOrder(runtime));
+            vertexIds.table().setFieldMaker(vertexIds.fieldMaker(runtime,
+                    new VirtualFieldComputer(makeGraph.javaInspector())));
+        }
+        return vertexIds;
     }
 
     private static final Logger LOGGER = LoggerFactory.getLogger(LinkGraph.class);
