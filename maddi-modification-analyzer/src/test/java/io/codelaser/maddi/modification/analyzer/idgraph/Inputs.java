@@ -903,8 +903,95 @@ final class Inputs {
             }
             """;
 
+    // guava, ImmutableMap.Builder.buildOrThrow: entries kept in an Object[], or as the one element of a singleton
+    static final String ENTRIES_AS_OBJECTS = """
+            package a.b;
+            import java.util.*;
+            class X {
+                static abstract class Coll<E> implements Iterable<E> {
+                    abstract Object[] toArray();
+                }
+                static class ArrayColl<E> extends Coll<E> {
+                    static final ArrayColl<Object> EMPTY = new ArrayColl<>(new Object[0]);
+                    final Object[] array;
+                    ArrayColl(Object[] array) { this.array = array; }
+                    Object[] toArray() { return array; }
+                    @SuppressWarnings("unchecked")
+                    E get(int i) { return (E) array[i]; }
+                    public Iterator<E> iterator() {
+                        return new Iterator<E>() {
+                            int i;
+                            public boolean hasNext() { return i < array.length; }
+                            public E next() { return get(i++); }
+                        };
+                    }
+                }
+                static class Single<E> extends Coll<E> {
+                    final E element;
+                    Single(E element) { this.element = element; }
+                    Object[] toArray() { return new Object[] { element }; }
+                    public Iterator<E> iterator() { return Collections.singleton(element).iterator(); }
+                }
+                static class IMap<K, V> {
+                    static final IMap<Object, Object> EMPTY = new IMap<>(new ArrayColl<>(new Object[0]));
+                    final Coll<Map.Entry<K, V>> entries;
+                    IMap(Coll<Map.Entry<K, V>> entries) { this.entries = entries; }
+                    static <K, V> IMap<K, V> of(K k, V v) {
+                        return new IMap<>(new Single<>(new AbstractMap.SimpleImmutableEntry<>(k, v)));
+                    }
+                    @SuppressWarnings("unchecked")
+                    static <K, V> IMap<K, V> fromEntryArray(int n, Map.Entry<K, V>[] entryArray) {
+                        if (n == 0) return (IMap<K, V>) EMPTY;
+                        Map.Entry<K, V>[] entries = n == entryArray.length ? entryArray : new Map.Entry[n];
+                        for (int i = 0; i < n; i++) {
+                            Map.Entry<K, V> e = Objects.requireNonNull(entryArray[i]);
+                            entries[i] = new AbstractMap.SimpleImmutableEntry<>(e.getKey(), e.getValue());
+                        }
+                        return new IMap<>(new ArrayColl<>(entries));
+                    }
+                }
+                static class Builder<K, V> {
+                    Map.Entry<K, V>[] entries;
+                    int size;
+                    @SuppressWarnings({"rawtypes", "unchecked"})
+                    Builder() { this.entries = new Map.Entry[4]; }
+                    Builder<K, V> put(K key, V value) {
+                        entries[size++] = new AbstractMap.SimpleImmutableEntry<>(key, value);
+                        return this;
+                    }
+                    @SuppressWarnings({"rawtypes", "unchecked"})
+                    static <K, V> Map.Entry<K, V>[] last(Map.Entry<K, V>[] entries, int size) {
+                        Map.Entry<K, V>[] newEntries = new Map.Entry[size];
+                        for (int i = 0, o = 0; i < size; i++) newEntries[o++] = entries[i];
+                        return size == 0 ? null : newEntries;
+                    }
+                    IMap<K, V> build(boolean keepLast) {
+                        if (size == 1) {
+                            Map.Entry<K, V> only = Objects.requireNonNull(entries[0]);
+                            return IMap.of(only.getKey(), only.getValue());
+                        }
+                        Map.Entry<K, V>[] localEntries = entries;
+                        int localSize = size;
+                        if (keepLast) {
+                            Map.Entry<K, V>[] l = last(localEntries, size);
+                            if (l != null) {
+                                localEntries = l;
+                                localSize = l.length;
+                            }
+                        }
+                        return IMap.fromEntryArray(localSize, localEntries);
+                    }
+                    IMap<K, V> buildOrThrow() { return build(false); }
+                }
+                static <K, V> IMap<K, V> two(K k1, V v1, K k2, V v2) {
+                    return new Builder<K, V>().put(k1, v1).put(k2, v2).buildOrThrow();
+                }
+            }
+            """;
+
     static String input(String name) {
         return switch (name) {
+            case "ENTRIES_AS_OBJECTS" -> ENTRIES_AS_OBJECTS;
             case "LAST_ENTRIES" -> LAST_ENTRIES;
             case "DECORATORS" -> DECORATORS;
             case "REVERSE_LIST" -> REVERSE_LIST;
