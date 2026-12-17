@@ -37,7 +37,12 @@ import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.link.CommonTest;
+import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
 import io.codelaser.maddi.modification.link.impl.linkgraph.Graph;
+import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
+import io.codelaser.maddi.modification.link.impl.vertex.VertexTableBuilder;
+import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
 import io.codelaser.maddi.modification.prepwork.variable.impl.ObjectCreationVariableImpl;
@@ -229,8 +234,13 @@ public class TestAlternativeSources extends CommonTest {
         ParameterInfo b = either.parameters().get(1);
         Variable oc1 = new ObjectCreationVariableImpl(either, "10-1", a.parameterizedType());
         Variable oc2 = new ObjectCreationVariableImpl(either, "11-1", a.parameterizedType());
-        assertTrue(Graph.aliasingIsMoot(a, Set.of(oc1, oc2)));
+        VertexTableBuilder ids = new VertexTableBuilder(new VertexTable());
+        IdGraph graph = new IdGraph(ids.table(), new IncrementalFixpointEngine<>(LinkNature::combine, LinkNature::best,
+                LinkNature::valid, LinkNature::score, LinkNature::reverse, ids.table()::printed, ids.table()::compare,
+                _ -> true, (_, _) -> true), () -> false, _ -> {
+        });
+        assertTrue(graph.aliasingIsMoot(ids.id(a), Set.of(ids.id(oc1), ids.id(oc2))));
         // a variable of the method among the sources: the group would alias it
-        assertFalse(Graph.aliasingIsMoot(a, Set.of(oc1, b)));
+        assertFalse(graph.aliasingIsMoot(ids.id(a), Set.of(ids.id(oc1), ids.id(b))));
     }
 }

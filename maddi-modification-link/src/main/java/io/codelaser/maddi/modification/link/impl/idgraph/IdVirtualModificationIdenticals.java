@@ -31,7 +31,7 @@ import java.util.stream.Stream;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 
-/** {@code VirtualModificationIdenticals} on ids: the '≡' groups of modification faces ('x.§m'). */
+/** The '≡' groups of modification faces ('x.§m'). */
 public class IdVirtualModificationIdenticals {
 
     public record Group(LinkNature linkNature, Set<Integer> members) {
@@ -82,12 +82,16 @@ public class IdVirtualModificationIdenticals {
         return copy;
     }
 
-    // Integer keys: the same iteration order as the original's
     private final Map<Integer, Group> groups = new HashMap<>();
-    // a member can sit in SEVERAL groups, one per ≡-nature (the ☷ pass set is a property of the edge)
-    private final Map<Integer, Set<Integer>> memberToGroup = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+    // a member can sit in SEVERAL groups, one per ≡-nature: the ☷ pass set is a property of the EDGE
+    // ('identical except via remove()' between an iterator and its collection), and folding a pass-marked
+    // pair into a strict group discarded the pass — iterating a collection (next()) then counted as a strict
+    // modification of everything §m-equivalent to it (the TestMap reverse0 ⊆→~ flip).
+    private final Map<Integer, Set<Integer>> memberToGroup = new LinkedHashMap<>();
 
-    // persistent prefix index over member faces (scope-chain vertex -> member faces spelled through it)
+    // persistent prefix index over member faces (scope-chain variable -> member faces spelled through
+    // it), for the extraction-reuse dirty closure — rebuilding it per statement was a drain hot spot
+    // (asprof 2026-08-05). Maintained in join() (first-time member) and remove().
     private final Map<Integer, Set<Integer>> membersByPrefix = new HashMap<>();
 
     public Set<Integer> membersRootedAt(int prefix) {
@@ -129,10 +133,10 @@ public class IdVirtualModificationIdenticals {
     }
 
     public Iterable<Map.Entry<Integer, Map<Integer, LinkNature>>> edges() {
-        Map<Integer, Map<Integer, LinkNature>> map = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+        Map<Integer, Map<Integer, LinkNature>> map = new LinkedHashMap<>();
         for (Group group : groups.values()) {
             for (int v1 : group.members) {
-                Map<Integer, LinkNature> sub = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+                Map<Integer, LinkNature> sub = new LinkedHashMap<>();
                 for (int v2 : group.members) {
                     if (v1 != v2) sub.put(v2, group.linkNature);
                 }
@@ -148,7 +152,14 @@ public class IdVirtualModificationIdenticals {
                 .map(g -> groups.getOrDefault(g, EMPTY));
     }
 
-    // #103: in a fixed order, by key, as Variable compares. Gate NOSORTVMI: the unmodifiable set.
+    /*
+     CodeLaser/maddi-mod#103: in a fixed order. The summary expands each of these members' groups into 'v ≡ w' links
+     (Graph.virtualModificationEdgeStream), so the order decides which way round a pair of the same primary comes
+     first and survives, and the order of the summary. An unmodifiable set iterates in an order salted per JVM start:
+     fernflower's MergeHelper.tryConvertForEach had 'firstDoExprent.right.instance.§m ≡ firstDoExprent.left.bytecode
+     .§m' one way round in one JVM, the other in the next, identical in every analysis within one. By FQN, as
+     Variable compares. Gate NOSORTVMI (presence): the unmodifiable set, as before.
+     */
     private static final boolean NO_SORT = System.getenv("NOSORTVMI") != null;
 
     public Set<Integer> variablesPartOf(int primary) {
@@ -157,7 +168,8 @@ public class IdVirtualModificationIdenticals {
         return stream.sorted(t::compare).collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
-    // pass semantics are per-EDGE: a strict ≡ and a pass-marked ☷ between the same members live in DIFFERENT groups
+    // pass semantics are per-EDGE: a strict ≡ and a pass-marked ☷ between the same members live in
+    // DIFFERENT groups (matched on the pass set), never merged
     private static boolean sameNature(LinkNature a, LinkNature b) {
         return a.pass().equals(b.pass());
     }
@@ -229,12 +241,14 @@ public class IdVirtualModificationIdenticals {
         Set<Integer> groupIds = memberToGroup.entrySet().stream()
                 .filter(e -> variable == t.firstRealVariable(e.getKey()))
                 .flatMap(e -> e.getValue().stream())
-                .collect(Collectors.toCollection(LinkedHashSet::new)); // PORT: order (an unmodifiable set in the original)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         return groupIds.stream().flatMap(g -> this.groups.getOrDefault(g, EMPTY).members.stream())
                 .map(t::firstRealVariable);
     }
 
-    // the groups (with their nature, which carries the ☷ pass set) that 'variable' belongs to via its §m member
+    // the groups (with their nature, which carries the ☷ pass set) that 'variable' belongs to via its §m member.
+    // Unlike equivalentStream, this keeps the group boundary so modification propagation can respect the pass
+    // semantics ('identical except via remove()', see Iterable.iterator()).
     public Stream<Group> groupsOf(int variable) {
         return memberToGroup.entrySet().stream()
                 .filter(e -> variable == t.firstRealVariable(e.getKey()))

@@ -30,22 +30,37 @@ import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 
 /**
- * {@code localvar.SharedVariable} on ids: a group representative. The rep itself is a vertex of the
+ * A group representative. The rep itself is a vertex of the
  * {@link VertexTable} ({@link #rep()}, kind {@code SHARED}, made by {@code IdSharedVariables.create}); this object
- * carries the group's content, a {@link Data} that {@code IdSharedVariables.restore} swaps, as the original's.
+ * carries the group's content, a {@link Data} that {@code IdSharedVariables.restore} swaps.
  * <p>
- * As the original (a {@code Variable}, equal by name), two objects are equal when their reps are; the original's
- * identity comparisons ({@code ==}) stay identity comparisons in the port, because one object stands for a rep in
- * every copy of the state, as there.
- * <p>
- * PORT: {@code rewire} and {@code acceptForLinkedVariables} are left out: CST rewiring has no id form, and the
- * output filter reads the vertex kind.
+ * Two objects are equal when their reps are; one object stands for a rep in every copy of the state, so they can be
+ * compared with {@code ==}. Outside the graph the rep is a {@code localvar.SharedVariable}.
  */
 public final class IdSharedVariable {
     public static final String PREFIX = "$__sv_";
 
-    // the core-loop counters for TestBuilderChainBench: misses on the assignmentSources memo and rebuilds of the
-    // forward adjacency (see SharedVariable). Static, and therefore JVM-global, as the original's.
+    /**
+     * ⭐ THE CORE-LOOP COUNTERS FOR {@code TestBuilderChainBench}, which used to assert a WALL-CLOCK growth ratio
+     * and was flaky for it: at n=100 the work is ~50 ms, small enough that JIT warm-up and machine noise move the
+     * ratio by 2x, and the guard failed at 31.7x against a threshold of 30 on a build where nothing had regressed.
+     * <p>
+     * These count the two computations the {@code n³ → n²} fix removed — a miss on {@link #assignmentSourcesCache}
+     * and a rebuild of {@link #forwardAssignments} — so the same guard can be expressed as a COUNT, which is
+     * deterministic and machine-independent. Measured: identical to the digit across forced re-runs AND inside the
+     * 4-fork parallel suite, while the wall clock for the same work moved by a factor of six at the small sizes.
+     * See {@code IdSharedVariables.assignmentSources} for why these are the right quantities.
+     * <p>
+     * Cost: both increments sit on paths that go on to walk the group's whole assignment list. A/B at n=400,
+     * three runs each — with 1776/1782/1797 ms, without 1727/1756/1776 ms: overlapping ranges, i.e. at or below
+     * the run-to-run noise.
+     * <p>
+     * ⚠ Static, and therefore JVM-global. That is sound for the one test that reads them because Gradle's
+     * {@code maxParallelForks} gives each fork its own JVM and JUnit runs a fork's classes sequentially — but a
+     * second concurrent reader in one JVM would need {@link #resetCoreLoopCounters()} to become per-analysis
+     * state. {@link io.codelaser.maddi.modification.link.impl.LinkComputerImpl}'s VL2O tier counters are the
+     * same idiom.
+     */
     private static final LongAdder ASSIGNMENT_SOURCE_COMPUTATIONS = new LongAdder();
     private static final LongAdder FORWARD_ASSIGNMENT_REBUILDS = new LongAdder();
 
@@ -54,19 +69,21 @@ public final class IdSharedVariable {
         FORWARD_ASSIGNMENT_REBUILDS.reset();
     }
 
-    /** Cache misses on {@code assignmentSources}. */
+    /** Cache misses on {@code assignmentSources}: the quantity that went cubic in a long straight-line method. */
     public static long assignmentSourceComputations() {
         return ASSIGNMENT_SOURCE_COMPUTATIONS.sum();
     }
 
-    /** Rebuilds of the forward adjacency map. */
+    /** Rebuilds of the forward adjacency map: the second half of the same blow-up. */
     public static long forwardAssignmentRebuilds() {
         return FORWARD_ASSIGNMENT_REBUILDS.sum();
     }
 
     // a directed assignment 'from ← to' (from IS_ASSIGNED_FROM to) that folded these two members into the group.
-    // statementIndex records where the assignment happened, so a genuine reassignment (a later statement) can be
-    // told apart from a multi-valued assignment (two arms of one statement, 'm = cond ? a : b').
+    // Kept so the group's intra-member relation can be reconstructed at summary extraction (the collapse only
+    // stores it once; cf. IdVirtualModificationIdenticals.Group for the ≡ analogue). statementIndex records where the
+    // assignment happened, so a genuine reassignment (a later statement) can be told apart from a multi-valued
+    // assignment (two arms of one statement, e.g. 'm = cond ? a : b' produces 'm ← a' and 'm ← b' at the same index).
     public record Assignment(int from, int to, String statementIndex) {
     }
 
@@ -130,9 +147,18 @@ public final class IdSharedVariable {
     }
 
     /**
-     * The memoized {@code IdSharedVariables.assignmentSources}. {@code compute} must be a pure function of this
-     * group's assignments and members; it never re-enters this method, so the plain get/put below is safe (and
-     * allocates nothing on a hit: not computeIfAbsent with a capturing wrapper, see the original).
+     * The memoized {@code assignmentSources}. {@code compute} must be a pure function of this group's assignments
+     * and members; it never re-enters this method, so the plain get/put below is safe.
+     * <p>
+     * ⛔ <b>NOT {@code computeIfAbsent(variable, v -> { COUNTER.increment(); return compute.apply(v); })}.</b> That
+     * wrapper CAPTURES {@code compute}, so the JVM allocates it on every call — and calls outnumber misses by
+     * ~265:1 here (21 M calls against 80 605 misses at n=400), because the whole point of the memo is that it
+     * hits. Measured cost of that mistake on {@code TestBuilderChainBench}: n=400 went 1123 ms → 1372 ms, a 22%
+     * tax on the hot path to count the cold one.
+     * <p>
+     * ⚠ It was nearly missed, because the A/B that cleared it deleted the {@code increment()} and LEFT the
+     * wrapper — comparing a capturing lambda against a capturing lambda and reporting "at or below noise".
+     * ▶ <b>AN A/B ONLY PRICES WHAT IT ACTUALLY REMOVES.</b> The get/put form allocates nothing on a hit.
      */
     public Set<Integer> assignmentSources(int variable, IntFunction<Set<Integer>> compute) {
         Set<Integer> cached = data.assignmentSourcesCache.get(variable);
@@ -210,9 +236,10 @@ public final class IdSharedVariable {
 
     /*
      A reassigned member leaves the group, but the others still hold the one object: 'r = n; n = n.next' keeps r
-     and root together. Their relation was recorded through the leaving member ('r ← n', 'n ← root'); so bridge it:
-     every 'x ← variable' and 'variable ← y' leave 'x ← y', at the index where x was assigned
-     (#72, 4a). Gate NOBRIDGE: drop the assignments, as before.
+     and root together. Their relation was recorded through the leaving member ('r ← n', 'n ← root'), and summary
+     extraction reconstructs it by following the chain; cut out the middle and 'r ← root' is gone
+     (CodeLaser/maddi-mod#72, 4a). So bridge it: every 'x ← variable' and 'variable ← y' leave 'x ← y', at the
+     index where x was assigned. Gate NOBRIDGE: drop the assignments, as before.
      */
     private static final boolean NO_BRIDGE = Gate.isSet("NOBRIDGE");
 

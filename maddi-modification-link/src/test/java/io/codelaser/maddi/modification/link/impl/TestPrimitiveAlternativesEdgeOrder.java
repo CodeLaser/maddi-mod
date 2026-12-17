@@ -47,9 +47,6 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
  * the closure differs. The edge order is fixed when the JVM starts, so one run pins one order; the closure sizes
  * are checked when {@code CLOSUREDIGEST} is set ({@code CLOSUREDIGEST=C.pick} prints the pairs too). Run with
  * {@code EDGEORDER=links} and with {@code NOALTPRIMITIVE=1} for the other arms.
- * <p>
- * {@code PRIMITIVELEAF=1} is the experiment that replaces the exception: plain edges, and a value without identity
- * is never the middle of a composition. Both orders agree, and the closure is the edges that were written.
  */
 public class TestPrimitiveAlternativesEdgeOrder extends CommonTest {
 
@@ -80,8 +77,7 @@ public class TestPrimitiveAlternativesEdgeOrder extends CommonTest {
         } finally {
             System.setOut(out);
         }
-        boolean leaf = System.getenv("PRIMITIVELEAF") != null;
-        boolean noException = leaf || System.getenv("NOALTPRIMITIVE") != null;
+        boolean noException = System.getenv("NOALTPRIMITIVE") != null;
         String order = System.getenv("EDGEORDER");
         boolean linksReversed = "links".equals(order) || "reverse".equals(order);
 
@@ -103,8 +99,7 @@ public class TestPrimitiveAlternativesEdgeOrder extends CommonTest {
                     .reduce((_, last) -> last).orElse("no digest line");
             // usual order: index is in the group of from, its link to its constant is the group's.
             // links reversed: index stays outside, 'index ← $_ce1' is a pair of its own. The order dependence.
-            // PRIMITIVELEAF: no group, and nothing composed through a primitive: the pairs are the edges, both orders
-            String expected = leaf ? "6 vertices, 12 pairs" : noException ? "6 vertices, 18 pairs"
+            String expected = noException ? "6 vertices, 18 pairs"
                     : linksReversed ? "4 vertices, 6 pairs" : "3 vertices, 4 pairs";
             assertEquals(expected, sizes, "noException=" + noException + " linksReversed=" + linksReversed);
         }

@@ -1,7 +1,6 @@
 package io.codelaser.maddi.modification.link.impl.graph;
 
 import java.util.*;
-import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
@@ -34,7 +33,7 @@ Features:
    than the graph, because otherwise it cannot find the best combination (it will find 'a' combination).
    See TestDependent,2 for an example, where ∈? finally gets replaced by ∈ because of an already existing combination
    in the closure.
-7. the Graph and MakeGraph classes try to keep this graph as simple as possible, whilst generally being
+7. the Graph and IdMakeGraph classes try to keep this graph as simple as possible, whilst generally being
    the cause for this graph system being ways too large in complex situations.
 8. modifications on certain variables can cause a selection of edges to be removed. This class provides a
    'repair' function to recompute the closure.

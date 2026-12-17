@@ -23,12 +23,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,15 +46,13 @@ import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.CommonTest;
-import io.codelaser.maddi.modification.link.impl.linkgraph.GraphTap;
-import io.codelaser.maddi.modification.link.impl.linkgraph.LinkGraph;
+import io.codelaser.maddi.modification.link.impl.linkgraph.Graph;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTableBuilder;
 import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 import io.codelaser.maddi.modification.prepwork.Util;
-import io.codelaser.maddi.modification.prepwork.variable.Links;
 
 /**
  * The variables of a link graph as integer ids ({@link LinkGraph#vertexIds()}): every variable of a
@@ -115,34 +111,17 @@ public class TestVertexIds extends CommonTest {
             }
             """;
 
-    private final Map<LinkGraph, List<Variable>> graphs = new IdentityHashMap<>();
+    private final Map<Graph, List<Variable>> graphs = new IdentityHashMap<>();
 
     @BeforeEach
     public void analyze() {
-        GraphTap.Install.factory(linkGraph -> {
-            Set<Variable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-            List<Variable> list = new ArrayList<>();
-            synchronized (graphs) {
-                graphs.put(linkGraph, list);
-            }
-            return (GraphTap) Proxy.newProxyInstance(GraphTap.class.getClassLoader(), new Class[]{GraphTap.class},
-                    (_, method, arguments) -> {
-                        Stream<Variable> inLinks = !"compute".equals(method.getName()) ? Stream.of()
-                                : ((Map<?, ?>) arguments[1]).values().stream().flatMap(links -> ((Links) links).stream())
-                                .flatMap(link -> Stream.of(link.from(), link.to()));
-                        Stream.concat(inLinks, linkGraph.graph().engine().vertices().stream())
-                                .filter(seen::add).forEach(list::add);
-                        return null;
-                    });
+        TypeInfo c = javaInspector.parse("a.b.C", INPUT);
+        new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(c);
+        LinkComputerImpl lc = new LinkComputerImpl(javaInspector, (_, graph) -> {
+            List<Variable> list = graphs.computeIfAbsent(graph, _ -> new ArrayList<>());
+            for (Variable v : graph.variables()) if (list.stream().noneMatch(w -> w == v)) list.add(v);
         });
-        try {
-            TypeInfo c = javaInspector.parse("a.b.C", INPUT);
-            new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(c);
-            LinkComputerImpl lc = new LinkComputerImpl(javaInspector);
-            c.methodStream().forEach(lc::doMethod);
-        } finally {
-            GraphTap.Install.factory(null);
-        }
+        c.methodStream().forEach(lc::doMethod);
         int count = graphs.values().stream().mapToInt(List::size).sum();
         assertTrue(count > 50, "only " + count + " variables in " + graphs.size() + " graphs");
     }
@@ -239,7 +218,7 @@ public class TestVertexIds extends CommonTest {
     @DisplayName("an element moved onto an array of another type is what that array holds, and owns the fields on it")
     @Test
     public void testRehomeElement() {
-        LinkGraph linkGraph = graphs.keySet().iterator().next();
+        Graph linkGraph = graphs.keySet().iterator().next();
         VertexTableBuilder ids = linkGraph.vertexIds();
         VertexTable t = ids.table();
         TypeInfo entry = javaInspector.compiledTypesManager().getOrLoad(Map.Entry.class);

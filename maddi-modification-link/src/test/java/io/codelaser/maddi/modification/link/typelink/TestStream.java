@@ -19,7 +19,6 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.statement.LocalVariableCreation;
 import io.codelaser.maddi.cst.api.statement.Statement;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
-import io.codelaser.maddi.modification.link.impl.linkgraph.IdBackedGraph;
 import io.codelaser.maddi.modification.link.CommonTest;
 import io.codelaser.maddi.modification.link.LinkComputer;
 import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
@@ -447,8 +446,8 @@ public class TestStream extends CommonTest {
         // link(0) is now the whole-face 'stream2.§yxs~entries.§xys' (index drift after the string re-pin;
         // the old link(0) was a Y[] slice link) — the virtual entry-content types are the correct ones here
         assertEquals("Type java.util.Map.Entry.§YX[]", tlvStream2.link(0).from().parameterizedType().toString());
-        // the container of the two type parameters is one type with several names; the graph on ids gives another one
-        assertEquals(IdBackedGraph.active() ? "Type java.util.Set.§XY[]" : "Type java.util.Map.Entry.§XY[]",
+        // the container of the two type parameters is one type with several names
+        assertEquals("Type java.util.Set.§XY[]",
                 tlvStream2.link(0).to().parameterizedType().toString());
        // assertEquals("Type param X[]", tlvStream2.link(1).from().parameterizedType().toString());
        // assertEquals("Type param X[]", tlvStream2.link(1).to().parameterizedType().toString());

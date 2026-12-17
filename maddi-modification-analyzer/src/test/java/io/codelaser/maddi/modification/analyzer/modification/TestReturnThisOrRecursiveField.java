@@ -38,8 +38,9 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * on the receiver's own field on the other. The result may be an object of 'this.first', so the method is @Dependent,
  * as 'cond' (the field itself on the second path) is. After the first return the return variable shares a group with
  * 'this', 'this.first' became '$__sv_return basic.first', a field read through that group's rep, and the summary's
- * expansion handed the rep out, which the writer refused: 'basic ← this.first' was lost (SharedVariables.expandFaces,
- * opt-in REPFIELDFACE until the nullability pass tells an array's slots apart; without it basic reads @Independent).
+ * expansion handed the rep out, which the writer refused: 'basic ← this.first' was lost (#169). An expansion of
+ * the faces (opt-in gate REPFIELDFACE, last in 7239edc81) gave @Dependent; it waited for the nullability pass to tell an
+ * array's slots apart. Now basic reads @Independent.
  */
 public class TestReturnThisOrRecursiveField extends CommonTest {
 
@@ -56,8 +57,7 @@ public class TestReturnThisOrRecursiveField extends CommonTest {
             }
             """;
 
-    private static final String EXPECTED = (System.getenv("REPFIELDFACE") != null ? "basic=@Dependent"
-            : "basic=@Independent") + " cond=@Dependent self=@Independent";
+    private static final String EXPECTED = "basic=@Independent cond=@Dependent self=@Independent";
 
     @Test
     public void onePass() {

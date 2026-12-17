@@ -158,7 +158,7 @@ class WriteLinksAndModification {
                 ? null : prepared;
         if (Gate.isSet("SVDUMP")) {
             System.out.println("SVDUMP stmt " + statement.source().index() + "\n"
-                               + followGraph.graph().printShared(Object::toString));
+                               + followGraph.graph().printShared());
             System.out.println("SVDUMP-MOD stmt " + statement.source().index() + " "
                                + modifiedDuringEvaluation.keySet());
         }
@@ -733,7 +733,7 @@ class WriteLinksAndModification {
     It is possible that 2 real variables are represented by one shared variable.
     It is equally possible that one real variable refers is composed of multiple shared variables.
 
-    On top of that, we add the relevant modification links kept in VirtualModificationIdenticals.
+    On top of that, we add the relevant modification links kept in IdVirtualModificationIdenticals.
     */
     // 'rv.§m ≡ 0:p.§m' or 'rv.§m ≡ this.f.§m': both ends faces, the other end a parameter or a field (not a local or an
     // intermediate, which the summary drops anyway)
@@ -830,7 +830,7 @@ class WriteLinksAndModification {
             builder2 = builder1;
         }
         /*
-         A variable a join evicted from its groups (SharedVariables.planJoin: its alternatives disagreed on its
+         A variable a join evicted from its groups (IdSharedVariables.planJoin: its alternatives disagreed on its
          group) no longer reaches the facts on those groups' reps through translateForward, but in the alternative
          it came from it held that value. It gets the reps' facts, translated onto itself -- what membership gave
          it, without the identity with the other members. The plain join edge 'x ← rep' does not carry them: the
@@ -962,7 +962,7 @@ class WriteLinksAndModification {
         if (rvTrace) {
             System.out.println("RVTRACE " + variable + " b1=" + builder1.linkSet() + " b2=" + builder2.linkSet()
                                + " b=" + builder.linkSet());
-            System.out.println("RVTRACE groups " + followGraph.graph().printShared(Object::toString).replace("\n", " | "));
+            System.out.println("RVTRACE groups " + followGraph.graph().printShared().replace("\n", " | "));
         }
         int beforeScopeAliases = builder.linkSet().size();
         boolean largeWrite = false;
@@ -971,12 +971,10 @@ class WriteLinksAndModification {
         if (builder.linkSet().size() > LARGE_LINK_SET) {
             long intoIntermediate = builder.linkSet().stream()
                     .filter(l -> Util.lvPrimaryOrNull(l.to()) instanceof IntermediateVariable).count();
-            long[] g = Graph.GROUP_EDGE_COUNTS.get();
             LOGGER.info("LARGELINKS {} links writing {}: followed {}, expanded {}, group edges {}, before scope aliases"
-                        + " {}; {} into an intermediate; group edges made: chain {}, sibling recipients {},"
-                        + " co-recipients {}, mirrors {}, member fields {}; {} repeated, {} distinct",
+                        + " {}; {} into an intermediate",
                     builder.linkSet().size(), nameForLog(variable), builder2.size(), afterExpansion, afterGroupEdges,
-                    beforeScopeAliases, intoIntermediate, g[0], g[1], g[2], g[3], g[4], g[5], g[6]);
+                    beforeScopeAliases, intoIntermediate);
             largeWrite = true;
         }
         dedupReversePairs(builder);
@@ -1897,29 +1895,8 @@ class WriteLinksAndModification {
         return iterateOverShared(variable).filter(m -> !followGraph.graph().isPureAssignmentSource(m));
     }
 
-    private static final boolean NO_REP_MEMO = Gate.isSet("NOREPMEMO");
-
-    // the same expansion as Graph.expandRepToMembers, which memoizes it (CodeLaser/maddi-mod#188: the issue's OOM
-    // was this copy rebuilding a nested back-link access level by level, for every link); gate NOREPMEMO: this copy
     private Stream<Variable> iterateOverShared(Variable variable) {
-        if (!NO_REP_MEMO) return followGraph.graph().expandRepToMembers(variable);
-        if (variable instanceof SharedVariable sv) {
-            return io.codelaser.maddi.modification.link.impl.linkgraph.SharedVariables.expandFaces(sv, this::iterateOverShared);
-        }
-        if (variable instanceof FieldReference fr && fr.scopeVariable() != null) {
-            return iterateOverShared(fr.scopeVariable())
-                    .map(scope -> scope == fr.scopeVariable()
-                            ? fr
-                            : runtime.newFieldReference(fr.fieldInfo(),
-                            runtime.newVariableExpression(scope), fr.parameterizedType()));
-        }
-        if (variable instanceof DependentVariable dv && dv.arrayVariable() != null) {
-            // a rep in the array base ('$__sv_map.§vks[-1]' — the [-1]-slice face of a collapsed group) leaked
-            // as-is into printed links; rebuild the access on the expanded base, keeping the original element
-            // type (mirrors Graph.expandRepToMembers' DV branch)
-            return Graph.expandDependent(runtime, dv, this::iterateOverShared);
-        }
-        return Stream.of(variable);
+        return followGraph.graph().expandRepToMembers(variable);
     }
 
     private static boolean assignedInThisStatement(Statement statement, VariableInfo vi) {

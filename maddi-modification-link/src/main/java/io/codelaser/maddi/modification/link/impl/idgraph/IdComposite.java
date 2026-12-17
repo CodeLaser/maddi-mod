@@ -28,7 +28,7 @@ import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 
 /**
- * The composite filters {@code LinkComputerImpl} gives the link engine, on ids: which vertices may end a
+ * The composite filters of the link engine: which vertices may end a
  * composite fact, which middles may compose, and the implicit '∩''s filters. {@code nullTerminal} is
  * {@code Options.nullConstantReturns() && !NULLCOMPOSE}.
  */
@@ -49,12 +49,36 @@ public record IdComposite(VertexTable t, boolean nullTerminal) {
         return t.flag(v, VertexTable.NULL_CONSTANT);
     }
 
-    /** No composite fact targets a return variable, nor an opaque someValue marker (gate NOACM). */
+    // composite facts must not TARGET a return variable (feature #9) nor an opaque someValue
+    // marker ('add[0] ∈ $_v' — a fresh unanalyzable value takes no derived content facts;
+    // the direct 'add ← $_v' edge itself stays)
     public Predicate<Integer> acceptForComposite() {
         return v -> t.kind(v) != Kind.RETURN
                     && (Gate.isSet("NOACM") || !(isMarker(v) && t.flag(v, VertexTable.SOME_VALUE)));
     }
 
+    // no derived identity or assignment between a variable and its own real field path
+    // ('rv ≡ rv.delegate'). The join of an if/else is a union (Graph.join): 'rv ← rep' from
+    // 'return iterable' and 'rv.delegate ← rep' from 'return new Adapter(iterable)' compose
+    // ('← ∘ → = ≡') to a fact no execution makes, and from there to
+    // 'rv.delegate.delegate ≡ rv.delegate' without bound (EC's CollectionAdapter.wrapList ground
+    // the work ceiling for 72 min; TestAdapterChainGrowth). Containment, sharing ('x ≈ x.§$$',
+    // TestConsumers reaches '∩ 0:e' through it) and the weaker natures build no path and stay.
+    // A direct edge of that shape is a seed, not a composite, and stays. The same rule guards the
+    // reconstructed edges (WriteLinksAndModification.isInternalSelfFieldLink).
+    // Nor is a constant marker ever the MIDDLE of a composition: a callee's 'return null' is one
+    // marker ($_ce12) at every call site, and 'bucket.zero ← $_ce12' + '$_ce12 → bucket.one'
+    // composed to 'bucket.zero ≡ bucket.one' -- four slots of a bucket "identical" because each
+    // was once assigned null (EC's UnifiedSet.removeFromChain: 64,586 such composites, 26M work;
+    // TestRemoveChainWork). Two variables assigned from the same constant share no object.
+    // Under Options.nullConstantReturns a NULL constant is an endpoint of a composition only as
+    // what a variable is assigned from ('y ← x' + 'x ← $_ce' = 'y ← $_ce': a local carrying a
+    // null to the return, which the summary must export). Not of a membership: '∋' is written
+    // for a read as for a write, so 'map.§$s ∋ ret' + 'ret ← $_ce' made null an element of the map
+    // the value was READ from (guava Maps.safeGet, 238 noise). A container takes a null only on a
+    // direct link, from a literal argument; a null carried by a variable is the nullability
+    // pass's to follow, as it follows every write into a slot from the call site. Modification
+    // never reads a null-marker fact. Gate NULLCOMPOSE restores.
     public BiPredicate<Fact<Integer, LinkNature>, Integer> acceptComposite() {
         return (fact, middle) -> !isConstantMarker(middle)
                                  && (!nullTerminal || nullOnlyAssigned(fact))
@@ -65,6 +89,8 @@ public record IdComposite(VertexTable t, boolean nullTerminal) {
                                           || fact.label() == LinkNatureImpl.MAY_BE_SAME));
     }
 
+    // the implicit '∩' (#92) has the same filters: a constant marker is never the middle of a composition, and under
+    // nullConstantReturns a null constant is an endpoint only of an assignment
     public Predicate<Integer> implicitMiddleOk() {
         return v -> !isConstantMarker(v);
     }
@@ -73,7 +99,17 @@ public record IdComposite(VertexTable t, boolean nullTerminal) {
         return (a, b) -> !nullTerminal || !isNullConstant(a) && !isNullConstant(b);
     }
 
-    // '~' derived through a shared member holds only one array dimension below each end (TestArrayRowsRead)
+    /*
+     '~' is sharing ELEMENTS. Derived through a shared member ('A ∋ a', 'a ∈ B'), it holds only when a is an
+     element of both, one array dimension below each. The natures do not count dimensions (a '∋' two dimensions
+     deep prints as '∋∋'), so the closure turned 'copy[i][j] = matrix[i][j]' ('copy ∋∋ matrix[i][j]',
+     'matrix[i][j] ∈∈ matrix') into 'copy ~ matrix': the rows shared. That made a fresh row a tentative element
+     of the parameter ('copy[i] ∈? matrix'), whose modification #152 carries to the container: every array
+     copied, transposed or packed row by row came out @Modified (TestArrayRowsRead; the shadow clone-bench's
+     70 reverse divergences of 2026-11-30). A middle with fewer dimensions than both array endpoints is such a
+     member; a middle of the endpoints' own depth ('A ⊆ M ~ B') is a container, not judged here.
+     Gate NOARRAYDEPTHSHARE.
+     */
     private boolean sharesAtElementDepth(Fact<Integer, LinkNature> fact, int middle) {
         if (NO_ARRAY_DEPTH_SHARE || fact.label() != LinkNatureImpl.SHARES_ELEMENTS) return true;
         int a = fact.source();

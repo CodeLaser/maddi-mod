@@ -48,7 +48,7 @@ parse (openjdk or maddi parser) → CST
 - **Alternatives are linked apart, then joined** (since 2026-09): the then- and else-blocks of an if/else each
   start from the graph as it stood before the statement; afterwards the graph is the union of the states they end
   in (plus the state before, without an else). A variable stays in an assignment group only when every alternative
-  puts it there (`SharedVariables.planJoin`; evicted members keep detached provenance). Gate `NOFORK` restores
+  puts it there (`IdSharedVariables.planJoin`; evicted members keep detached provenance). Gate `NOFORK` restores
   sequential linking; switches, loops and `try` are linked sequentially, the old-style switch fork being opt-in
   (`SWITCHFORK`) until the defects it exposes are fixed (CodeLaser/maddi-mod#72).
 - **Work ceiling**: a method whose closure costs more than `-Dmaddi.workCeiling` edge visits (10M; `NOWORKCEILING`)
@@ -439,10 +439,12 @@ verdict change.
 - `impl/graph/` — the GENERIC incremental fixpoint engine: `IncrementalFixpointEngine` (facts, witnesses,
   incremental removal), `Closure`, `LabeledGraph`, `Fact`, `Witness`, `WitnessIndex`. No domain knowledge;
   all semantics are injected at construction (see `LinkComputerImpl`).
-- `impl/linkgraph/` — the DOMAIN graph and the shared-variable collapse: `Graph` (facade, edge admission,
-  collapse write path, reconstruction read path), `SharedVariables` (assignment groups),
-  `VirtualModificationIdenticals` (§m equivalence), `FollowGraph` (summary extraction), `MakeGraph`
-  (sub-propagation), `RedundantLinks`, `ExpandSlice`. Design + guards: `sv-reconstruction-techniques.md`.
+- `impl/idgraph/` — the DOMAIN graph and the shared-variable collapse, on integer vertices (`id-graph.md`):
+  `IdGraph` (edge admission, collapse write path, reconstruction read path), `IdSharedVariables` (assignment
+  groups), `IdVirtualModificationIdenticals` (§m equivalence), `IdMakeGraph` (sub-propagation), `IdExpandSlice`.
+  Design + guards: `sv-reconstruction-techniques.md`. `impl/vertex/` — the vertices: `VertexTable`.
+- `impl/linkgraph/` — the same graph for callers that speak in variables: `Graph`, `LinkGraph` translate to ids and
+  back; `FollowGraph` (summary extraction) and `RedundantLinks` work on variables.
 - `WriteLinksAndModification` — per-statement writer: rehoming/expansion of collapsed links, the ⊇→~
   modification rewrite, the per-variable modification verdicts.
 - `vf/VirtualFieldComputer`, `vf/VirtualFields` (+ `vf/virtual-fields.md`).

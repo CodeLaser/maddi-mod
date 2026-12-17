@@ -30,20 +30,25 @@ import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 
-/** {@code ExpandSlice} on ids: complete a container's slices into whole-container facts. */
+/** Complete a container's slices into whole-container facts. */
 record IdExpandSlice(IdGraph graph) {
 
     private record F2(int kv, int k, int kvType) {
     }
 
     /*
-    (1) if entry.§kv.§k ∈ map.§vks[-2] and entry.§kv.§v ∈ map.§vks[-1] then entry ∈ map.§vks
-    (2) if $__c0.§xy.§x → entry.§xy.§x, $__c0.§xy.§y → entry.§xy.§y then $__c0.§xy ~ entry.§xy
-    (3) if 0:map.§$$s[-1]~this.map.§$$s[-2] and 0:map.§$$s[-2]~this.map.§$$s[-1]] then 0:map.§$$s ~ this.map.§$$s
+    (1) typeLink/TestMap,2
+    if entry.§kv.§k ∈ map.§vks[-2] and entry.§kv.§v ∈ map.§vks[-1] then entry ∈ map.§vks
+
+    (2) TestPrefix,1, typeLink/TestStream,1
+    if $__c0.§xy.§x → entry.§xy.§x, $__c0.§xy.§y → entry.§xy.§y then $__c0.§xy ~ entry.§xy
+
+    (3) TestForEachLambda,7
+    if 0:map.§$$s[-1]~this.map.§$$s[-2] and 0:map.§$$s[-2]~this.map.§$$s[-1]] then 0:map.§$$s ~ this.map.§$$s
      */
     List<IdEdge> completeSliceInformation() {
         VertexTable t = graph.table();
-        Map<IdEdge, List<List<F2>>> map = new LinkedHashMap<>(); // PORT: order (HashMap over Edges of Variables in the original)
+        Map<IdEdge, List<List<F2>>> map = new LinkedHashMap<>();
         for (int variable : graph.variables()) {
             int frKv = t.kind(variable) == Kind.FIELD ? t.parent(variable) : VertexTable.NONE;
             if (t.kind(variable) == Kind.FIELD && t.virtual(variable)
@@ -152,13 +157,13 @@ record IdExpandSlice(IdGraph graph) {
         assert !fields.isEmpty();
         int kv = fields.getFirst().kv;
         if (fields.stream().skip(1).anyMatch(f2 -> f2.kv != kv)) return false;
-        // the kv as the object at hand has it (the original: kv.type().typeInfo().fields() of the vertex's field instance)
+        // the kv as the object at hand has it
         int kvType = fields.getFirst().kvType;
         int kvTypeInfo = kvType == VertexTable.NONE ? VertexTable.NONE : t.typeInfoOfType(kvType);
         if (kvTypeInfo != VertexTable.NONE && t.isContainerTypeInfo(kvTypeInfo)) {
             List<Integer> containerFields = t.containerFieldsOfType(kvType);
-            if (containerFields == null) return false; // PORT: the builder did not send the container's fields
-            // the container's components themselves, each once; else by type, as before (ExpandSlice.complete)
+            if (containerFields == null) return false; // the builder did not send the container's fields
+            // the container's components themselves, each once; else by type, as before (IdExpandSlice.complete)
             Set<Integer> components = Set.copyOf(containerFields);
             Set<Integer> concreteFields = fields.stream().map(f2 -> f2.k).collect(Collectors.toUnmodifiableSet());
             if (components.size() == fields.size() && components.equals(concreteFields)) return true;

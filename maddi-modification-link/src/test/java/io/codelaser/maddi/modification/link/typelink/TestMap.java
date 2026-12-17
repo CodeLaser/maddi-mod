@@ -419,7 +419,7 @@ public class TestMap extends CommonTest {
         VariableData vd100 = VariableDataImpl.of(s100);
         VariableInfo viEntry100 = vd100.variableInfo("entry");
         Links entry100Links = viEntry100.linkedVariablesOrEmpty();
-        // note: the last entry is due to ExpandSlice.completeSliceInformation
+        // note: the last entry is due to IdExpandSlice.completeSliceInformation
         assertEquals("""
                 entry∈this.map.§<$$>s,entry∈map.§<$$>s,entry.§<$$>≤this.map,entry.§<$$>≤map.§<$$>s,entry.§<$$>.§$∩map.§<$$>s[-1],entry.§<$$>.§$∈map.§<$$>s[-2],entry.§<$$>.§$~2∈map.§<$$>s[-1],entry.§<$$>.§$~2∩map.§<$$>s[-2]\
                 """, entry100Links.toString());

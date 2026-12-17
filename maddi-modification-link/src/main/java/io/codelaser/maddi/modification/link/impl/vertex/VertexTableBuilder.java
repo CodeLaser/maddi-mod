@@ -69,7 +69,7 @@ public final class VertexTableBuilder {
     private final Map<Variable, Integer> ids = new HashMap<>();
     private final Map<Integer, Variable> variablesById = new HashMap<>();
     // by the type, and for a virtual-field container by its components' types too: two instances of one container
-    // identity are equal types whose components can be typed differently (ExpandSlice reads the instance at hand)
+    // identity are equal types whose components can be typed differently (IdExpandSlice reads the instance at hand)
     private final Map<Object, Integer> types = new HashMap<>();
     private final Map<FieldInfo, Integer> fields = new HashMap<>();
     private final Map<Integer, FieldInfo> fieldInfos = new HashMap<>();
@@ -451,7 +451,7 @@ public final class VertexTableBuilder {
         };
     }
 
-    /** The answer to {@link VertexTable#typeOrder}: {@code SharedVariables.typeOrder} on the types of two ids. */
+    /** The answer to {@link VertexTable#typeOrder}: {@code IdSharedVariables.typeOrder} on the types of two ids. */
     public IntBinaryOperator typeOrder(Runtime runtime) {
         return (id1, id2) -> {
             ParameterizedType a = typeOfId.get(id1);
@@ -504,7 +504,7 @@ public final class VertexTableBuilder {
         int id = table.addType(typeInfo(pt.typeInfo()), owner, pt.arrays(), flags, args);
         types.put(typeKey, id);
         typeOfId.put(id, pt);
-        // a virtual-field container type ('§KV'): ExpandSlice reads its fields and their types
+        // a virtual-field container type ('§KV'): IdExpandSlice reads its fields and their types
         TypeInfo ti = pt.typeInfo();
         if (ti != null && ti.simpleName().startsWith("§")) {
             List<Integer> components = ti.fields().stream().map(this::field).toList();

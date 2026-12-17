@@ -53,10 +53,10 @@ site applies the callee's summary (`LinkMethodCall`). The links of a method accu
 (`impl/linkgraph/Graph` over the generic `impl/graph/IncrementalFixpointEngine`), which keeps the transitive closure
 incrementally: every derived fact carries a witness, so a removed edge (a reassignment is a strong update) retracts
 exactly the facts that depended on it. Whole-object assignment chains collapse to one shared variable (`$__sv_`,
-`SharedVariables`) and `§m`-identities to one group (`VirtualModificationIdenticals`), and the summary extraction
+`IdSharedVariables`) and `§m`-identities to one group (`IdVirtualModificationIdenticals`), and the summary extraction
 (`FollowGraph`, `WriteLinksAndModification`) reconstructs field-precise, direction-correct links on the real
 variables. The two blocks of an if/else are linked apart from the same starting graph and joined (the union; a
-variable stays in an assignment group only when every alternative puts it there, `SharedVariables.planJoin`;
+variable stays in an assignment group only when every alternative puts it there, `IdSharedVariables.planJoin`;
 gate `NOFORK` restores sequential linking; the old-style switch fork is opt-in, `SWITCHFORK`, until CodeLaser/maddi-mod#72
 is complete). A method whose closure exceeds the work ceiling (`-Dmaddi.workCeiling`, 10M edge visits; `NOWORKCEILING`)
 is degraded to its shallow summary and marked `DEGRADED_ANALYSIS_METHOD` (`DegradedAnalysisException`). Environment

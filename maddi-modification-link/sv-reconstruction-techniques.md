@@ -10,7 +10,7 @@ observed failure**. When extending the machinery, violate a guard only with a fu
 Since this was written the graph has gained the fork/join of alternatives (2026-09): the blocks of an
 if/else are linked from copies of the graph and joined by union; a variable stays in an assignment
 group only when every alternative puts it there, otherwise it is evicted with an assignment edge to
-the rep and detached provenance (`SharedVariables.planJoin`, `detachedAliases`); a reassigned local,
+the rep and detached provenance (`IdSharedVariables.planJoin`, `detachedAliases`); a reassigned local,
 field or array slot leaves its group (CodeLaser/maddi-mod#77). The direction rules of §1 and the
 reconstruction of §2–§4 apply unchanged to the joined graph. The short description is in maddi's
 `road-to-immutability/llm-summary.md` §The link system.
@@ -36,8 +36,8 @@ Three data sources feed reconstruction:
 
 | store | contents | key API |
 |---|---|---|
-| `SharedVariables` / `SharedVariable` | whole-object assignment groups; each recorded `Assignment(from, to, statementIndex)` | `allShared`, `translateForward`, `assignmentEdgeStream`, `assignmentSources`, `isPureAssignmentSource` |
-| `VirtualModificationIdenticals` (VMI) | §m-equivalence groups (`≡` / pass-marked `☷`), `Group(linkNature, members)` | `variablesPartOf`, `groupsOf`, `equivalentStream` |
+| `IdSharedVariables` / `SharedVariable` | whole-object assignment groups; each recorded `Assignment(from, to, statementIndex)` | `allShared`, `translateForward`, `assignmentEdgeStream`, `assignmentSources`, `isPureAssignmentSource` |
+| `IdVirtualModificationIdenticals` (VMI) | §m-equivalence groups (`≡` / pass-marked `☷`), `Group(linkNature, members)` | `variablesPartOf`, `groupsOf`, `equivalentStream` |
 | the engine graph + closure | everything else, keyed on reps after collapse | `closureStream`, `expandRepToMembers`, `rehome` |
 
 ## 1. Direction is the master key
@@ -47,9 +47,9 @@ knowledge attached to the rep?** The group's recorded `Assignment(from, to, stat
 list answers it. Terminology used throughout:
 
 - a member is a **recipient** if it appears as `from` of an assignment (it was assigned a value);
-- a member is a **pure source** if it only ever appears as `to` (`SharedVariables.isPureAssignmentSource`);
+- a member is a **pure source** if it only ever appears as `to` (`IdSharedVariables.isPureAssignmentSource`);
 - **assignment sources of m** = members transitively reachable from `m` along `from → to`
-  (`SharedVariables.assignmentSources`).
+  (`IdSharedVariables.assignmentSources`).
 
 The transfer rules:
 
@@ -63,16 +63,16 @@ The transfer rules:
      expands to recipient members only.
 2. **A source's knowledge transfers to its recipients** — never the reverse. `return zs` with
    `zs.§m ≡ 0:in.§m` (subList = view): the return inherits the §m equivalence
-   (`Graph.virtualModificationEdgeStream` + `SharedVariables.assignmentSources`), because the
+   (`IdGraph.virtualModificationEdgeStream` + `IdSharedVariables.assignmentSources`), because the
    return *is* zs. But `alternative` must not inherit `x`'s `← optional.§x` (rule 1): only the
    downstream direction is identity-preserving.
 3. **Multi-valued assignment is not reassignment.** `m = cond ? a : b` records `m ← a` and
    `m ← b` at the *same* statement index — both sources stay in one group. Only an assignment at
    a *different* index evicts the old group membership
-   (`SharedVariables.isReassignment(from, statementIndex)`). Without the index, the second arm
+   (`IdSharedVariables.isReassignment(from, statementIndex)`). Without the index, the second arm
    evicted the first and `m ← 0:a` vanished (ternary/switch-guard family).
 
-## 2. Intra-group assignment reconstruction — `SharedVariables.assignmentEdgeStream`
+## 2. Intra-group assignment reconstruction — `IdSharedVariables.assignmentEdgeStream`
 
 The collapse stores `field ← param` (record constructors), `return ← local` etc. once, on the
 group. At extraction, hand back directed links keyed on the member that is part of the primary.
@@ -108,7 +108,7 @@ group. At extraction, hand back directed links keyed on the member that is part 
   (`p.f ← 0:x`) and are rehomed onto the primary's face (`create2.f ← 0:x`). The whole sibling
   itself is skipped (its whole-object edge is already emitted from the primary's own member;
   rehoming it would self-link).
-- **Field-level mirrors** (`Graph.sharedAssignmentEdgeStream`): a reconstructed whole-object
+- **Field-level mirrors** (`IdGraph.sharedAssignmentEdgeStream`): a reconstructed whole-object
   intra-group link (`combine ← target`) also projects the rep's field vertices onto both
   endpoints (`combine.§is ← target.§is`) — the collapse hides the `←` edge from the engine, so
   the field projections that the old engine's sub-propagation derived never arise on their own.
@@ -134,7 +134,7 @@ group. At extraction, hand back directed links keyed on the member that is part 
   ∈/∋ containment companions at the derivation site (`td.variables[0] ∈ td.variables`,
   `td.variables ∋ someSet`) — scoped to DERIVED faces only; emitting them for every
   reconstructed DV assignment regressed 14 tests.
-- **Derived modification expansion** (`SharedVariables.derivedShared`, consumed in
+- **Derived modification expansion** (`IdSharedVariables.derivedShared`, consumed in
   `WriteLinksAndModification.go`): the inverse map, for the modification cascade. A
   functional-interface call (`Loop.run(ldIn)` resolving `X::UpperTriangleLoopBody`) marks
   `ldIn.variables[1]` modified — a variable that never existed as a graph vertex, so
@@ -216,7 +216,7 @@ what they were built for**:
 
 ### 2b. One slot, one group — sibling-spelling group resolution (gate `NOSIBFACE`)
 
-`SharedVariables.groupOfWithSiblingSpelling`: a field face with no direct group, whose scope
+`IdSharedVariables.groupOfWithSiblingSpelling`: a field face with no direct group, whose scope
 belongs to a whole-object group, is looked up under each sibling spelling ('b.j' →
 '$__c0.j'/'$__rv2.j' for the chain group {$__c0, $__rv2, $__rv6, b}); on a hit the face JOINS
 the found group. Prevents the builder-chain two-groups-per-slot disease (the setter statement
@@ -232,7 +232,7 @@ it at formation (A/B with the gates before touching).
 
 ### 2c. Every assignment is recorded, also between two members (gate `NORECORDSAMEGROUP`)
 
-`SharedVariables.isAssignedFrom`: when both sides are already members of one group, membership
+`IdSharedVariables.isAssignedFrom`: when both sides are already members of one group, membership
 does not change, but the `Assignment` is recorded all the same. Reconstruction walks records,
 not memberships (§2), so an assignment without a record is an assignment the summary cannot
 show. Before this rule, of a callee's `rv ← oc`, `rv.f ← oc`, `rv.f.g ← oc` the first to arrive
@@ -301,12 +301,12 @@ Known second-order effect: pruning a builder can change the modification verdict
   are themselves symmetric) so witness choice stays canonical (the diamond pin holds).
   `acceptForComposite` guards feature #9: no composites TARGETING a return variable — or a
   someValue marker.
-- **someValue markers ($_v) are opaque**: no §-content/sub mirrors (`MakeGraph`), no §m
+- **someValue markers ($_v) are opaque**: no §-content/sub mirrors (`IdMakeGraph`), no §m
   equivalences (`FollowGraph`), no composite facts targeting them (`acceptForComposite`, gate
   `NOACM`). And they must NEVER be graph vertices: a shared `$_v` vertex is a closure HUB
   (bench 0.9s → 3-19s, nondeterministic). The fresh-object-return fact
   (`return new URL(...)`, reduced away by `LinkGraph.reduceLinks`) travels SIDE-BAND instead:
-  `Graph.markFreshObjectReturn` → `handleReturnVariable.isFreshObjectReturn` inserts the
+  `IdGraph.markFreshObjectReturn` → `handleReturnVariable.isFreshObjectReturn` inserts the
   `← $_v` marker at write-out only. Related: `ExpressionVisitor`'s no-data-constructor fallback
   returns the fresh-object intermediate for EXTERNAL types only — fabricating intermediates on
   recursion-prevention nulls floods deeply recursive code.
@@ -320,7 +320,7 @@ Known second-order effect: pruning a builder can change the modification verdict
   reassignment removal: a second `return` is a path merge, not a reassignment (removing it
   abandons the group rep carrying the first path's knowledge). Open: clear-on-reassign still
   kills other-keyed old-value edges (loop-carried provenance, `method ← 0:amb`).
-- **Insertion-ordered maps everywhere first-match decides** (`SharedVariables` uses
+- **Insertion-ordered maps everywhere first-match decides** (`IdSharedVariables` uses
   LinkedHashMap): JDK unordered sets/maps iterate in per-JVM salted order.
 
 ## 6b. The cost boundary — `Options.objectGraphLinks`

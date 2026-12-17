@@ -33,10 +33,10 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 
 /**
- * CodeLaser/maddi-mod#246 at the analyzer: 'pick' returns EMPTY or a new object holding its argument. With the fix
- * (opt-in gate PARTIALALT), 'read' leaves its argument unmodified and independent of EMPTY, 'write' still
+ * CodeLaser/maddi-mod#246 at the analyzer: 'pick' returns EMPTY or a new object holding its argument. Wanted
+ * (the opt-in gate PARTIALALT did this, last in 7239edc81): 'read' leaves its argument unmodified and independent of EMPTY, 'write' still
  * modifies it and still links the stored value to both EMPTY's array and the argument; the argument is not linked
- * to EMPTY. EMPTY's own modification by 'write' is seen in the reachability mode only, with and without the fix.
+ * to EMPTY. EMPTY's own modification by 'write' is seen in the reachability mode only.
  */
 public class TestAlternativeResultWriteThrough extends CommonTest {
 
@@ -98,36 +98,21 @@ public class TestAlternativeResultWriteThrough extends CommonTest {
             var fi = X.getFieldByName(f, true);
             sb.append(f).append(" field ").append(fi.isUnmodified() ? "U" : "M").append('\n');
         }
-        boolean off = System.getenv("PARTIALALT") == null;
         String expected;
         if (modificationViaReachability) {
-            expected = off ? """
+            expected = """
                 pick [-, -] --> pick←X.EMPTY,pick.array←0:e,pick←oc:13-20,pick.array.§m≡0:e.§m e:M @Independent
                 write [0:e*∋2:x,0:e*[0]≤X.EMPTY,0:e*[0]←2:x,0:e*[0]≤oc:13-20,0:e*.§m≡X.EMPTY.array.§m, -, 2:x≤X.EMPTY,2:x∈0:e*,2:x→0:e*[0],2:x≤oc:13-20] --> - e:M @Dependent
                 read [-, -] --> read≺X.EMPTY,read←0:e,read≺oc:13-20,read.§m≡X.EMPTY.array.§m,read.§m≡0:e.§m e:M @Independent(dependentReturnValue=true)
                 noCall [-, 1:x∈X.OTHER.array*,1:x→X.OTHER.array*[0]] --> - e:U @Independent
                 EMPTY field M
                 OTHER field M
-                """ : """
-                pick [-, -] --> pick←X.EMPTY,pick.array←0:e,pick←oc:13-20,pick.array.§m≡0:e.§m e:M @Independent
-                write [0:e*∋2:x, -, 2:x∈X.EMPTY.array,2:x∈0:e*] --> - e:M @Independent
-                read [-, -] --> read←X.EMPTY.array,read←0:e,read.§m≡X.EMPTY.array.§m,read.§m≡0:e.§m e:M @Independent(dependentReturnValue=true)
-                noCall [-, 1:x∈X.OTHER.array*,1:x→X.OTHER.array*[0]] --> - e:U @Independent
-                EMPTY field M
-                OTHER field M
                 """;
         } else {
-            expected = off ? """
+            expected = """
                 pick [-, -] --> pick←X.EMPTY,pick.array←0:e,pick.array.§m≡0:e.§m e:U @Independent
                 write [0:e*→X.EMPTY.array,0:e*∋2:x,0:e*[0]≤X.EMPTY,0:e*[0]←2:x, -, 2:x≤X.EMPTY,2:x∈X.EMPTY.array,2:x∈0:e*,2:x→0:e*[0]] --> - e:M @Dependent
                 read [0:e→X.EMPTY.array, -] --> read←X.EMPTY.array,read←0:e,read.§m≡0:e.§m e:M @Dependent
-                noCall [-, 1:x∈X.OTHER.array*,1:x→X.OTHER.array*[0]] --> - e:U @Independent
-                EMPTY field U
-                OTHER field M
-                """ : """
-                pick [-, -] --> pick←X.EMPTY,pick.array←0:e,pick.array.§m≡0:e.§m e:U @Independent
-                write [0:e*∋2:x, -, 2:x∈X.EMPTY.array,2:x∈0:e*] --> - e:M @Independent
-                read [-, -] --> read←X.EMPTY.array,read←0:e,read.§m≡X.EMPTY.array.§m,read.§m≡0:e.§m e:U @Independent(dependentReturnValue=true)
                 noCall [-, 1:x∈X.OTHER.array*,1:x→X.OTHER.array*[0]] --> - e:U @Independent
                 EMPTY field U
                 OTHER field M

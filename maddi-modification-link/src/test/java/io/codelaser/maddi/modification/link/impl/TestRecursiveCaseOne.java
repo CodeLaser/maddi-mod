@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
-import io.codelaser.maddi.modification.link.impl.linkgraph.IdBackedGraph;
 import io.codelaser.maddi.modification.link.CommonTest;
 import io.codelaser.maddi.modification.link.LinkComputer;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
@@ -55,14 +54,11 @@ public class TestRecursiveCaseOne extends CommonTest {
         // without it (gate NORECURSIONRETURNSUMMARIES): leaf2=[-] --> leaf2←0:n
         // 'leaf∈0:n.kids.§es' beside 'leaf.kids.§es∋0:n' in all three since the return's coarser links are removed
         // by identity (gate SUPPRESSBYPAIR: one of the two, another one in leaf2 than in leaf and leaf1)
-        // the graph on Variables also has 'leaf.kids.§es∋0:n', which no execution makes true: it
-        // expands a group's representative with the members of an earlier group of the same name
-        String wrong = IdBackedGraph.active() ? "" : "%s.kids.§es∋0:n,";
         String expected = """
-                leaf=[-] --> leaf←0:n,leaf∈0:n.kids.§es,%sleaf.kids.§es≤0:n.kids.§es,leaf.kids.§es←0:n.kids.§es,leaf.kids.§m☷0:n.kids.§m
-                leaf2=[-] --> leaf2.kids≤0:n.kids,leaf2.kids≡0:n.kids,leaf2.kids←0:n.kids,leaf2←0:n,leaf2∈0:n.kids.§es,%sleaf2.kids.§es≤0:n.kids.§es,leaf2.kids.§es≡0:n.kids.§es,leaf2.kids.§es←0:n.kids.§es,leaf2.kids.§es→0:n.kids.§es,leaf2.kids.§m≡0:n.kids.§m
-                leaf1=[-] --> leaf1←0:n,leaf1∈0:n.kids.§es,%sleaf1.kids.§es≤0:n.kids.§es,leaf1.kids.§es←0:n.kids.§es,leaf1.kids.§m☷0:n.kids.§m
-                """.formatted(wrong.formatted("leaf"), wrong.formatted("leaf2"), wrong.formatted("leaf1"));
+                leaf=[-] --> leaf←0:n,leaf∈0:n.kids.§es,leaf.kids.§es≤0:n.kids.§es,leaf.kids.§es←0:n.kids.§es,leaf.kids.§m☷0:n.kids.§m
+                leaf2=[-] --> leaf2.kids≤0:n.kids,leaf2.kids≡0:n.kids,leaf2.kids←0:n.kids,leaf2←0:n,leaf2∈0:n.kids.§es,leaf2.kids.§es≤0:n.kids.§es,leaf2.kids.§es≡0:n.kids.§es,leaf2.kids.§es←0:n.kids.§es,leaf2.kids.§es→0:n.kids.§es,leaf2.kids.§m≡0:n.kids.§m
+                leaf1=[-] --> leaf1←0:n,leaf1∈0:n.kids.§es,leaf1.kids.§es≤0:n.kids.§es,leaf1.kids.§es←0:n.kids.§es,leaf1.kids.§m☷0:n.kids.§m
+                """;
         assertEquals(expected, sb.toString());
     }
 }

@@ -504,7 +504,7 @@ public class LinksImpl implements Links {
                     : "mixed §m/non-§m link: " + from + " " + linkNature + " " + to;
         }
 
-        // public: link-producing sites (VirtualModificationIdenticals.expand, the NORVM companions) use this to
+        // public: link-producing sites (IdVirtualModificationIdenticals.expand, the NORVM companions) use this to
         // SKIP a face that cannot be represented as a Link, rather than trip the constructor assert
         public static boolean doNotStackMOnTopOfVirtualField(Variable v) {
             return !(v instanceof FieldReference fr && Util.isVirtualModificationField(fr.fieldInfo())

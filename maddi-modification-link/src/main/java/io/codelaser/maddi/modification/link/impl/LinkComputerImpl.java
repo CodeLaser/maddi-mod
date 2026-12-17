@@ -18,7 +18,6 @@ import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import io.codelaser.maddi.cst.api.analysis.Codec;
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.analysis.Value;
@@ -48,16 +47,11 @@ import io.codelaser.maddi.modification.common.defaults.ShallowMethodAnalyzer;
 import io.codelaser.maddi.modification.common.util.OwnStaticState;
 import io.codelaser.maddi.modification.common.util.TolerantWrite;
 import io.codelaser.maddi.modification.link.LinkComputer;
-import io.codelaser.maddi.modification.link.impl.idgraph.GraphShadow;
 import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
-import io.codelaser.maddi.modification.link.impl.graph.Fact;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
 import io.codelaser.maddi.modification.link.impl.linkgraph.FollowGraph;
 import io.codelaser.maddi.modification.link.impl.linkgraph.Graph;
-import io.codelaser.maddi.modification.link.impl.linkgraph.IdBackedGraph;
-import io.codelaser.maddi.modification.link.impl.linkgraph.IdBackedLinkGraph;
 import io.codelaser.maddi.modification.link.impl.linkgraph.LinkGraph;
-import io.codelaser.maddi.modification.link.impl.linkgraph.MakeGraph;
 import io.codelaser.maddi.modification.link.impl.localvar.IntermediateVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.MarkerVariable;
 import io.codelaser.maddi.modification.link.impl.translate.TranslateConstants;
@@ -118,7 +112,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
     }
 
-    private static final boolean SELF_EDGES = !Gate.isSet("NOSELFEDGES");
     public static final PropertyImpl VARIABLES_LINKED_TO_OBJECT = new PropertyImpl("variablesLinkedToObject",
             ValueImpl.VariableBooleanMapImpl.EMPTY);
     public static final boolean NO_UNION_CAUSES = Util.NO_UNION_CAUSES;
@@ -226,7 +219,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         this.shallowMethodAnalyzer = new ShallowMethodAnalyzer(javaInspector.runtime(), Element::annotations);
         this.propertiesChanged = propertiesChanged;
         this.testVisitor = testVisitor;
-        GraphShadow.installIfGated(options.nullConstantReturns());
     }
 
     // parallel first iteration: LOCK on an absent METHOD_LINKS degrades to shallow (see LinkComputer)
@@ -625,7 +617,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     }
 
     // the methods whose links this thread is computing, innermost first (a callee's links are computed inside its
-    // caller's): for observers of the link graph (GraphTap, EngineTap), which see variables but not their method
+    // caller's): for observers of the link graph (EngineTap), which see variables but not their method
     private static final ThreadLocal<java.util.Deque<MethodInfo>> CURRENT_METHOD =
             ThreadLocal.withInitial(java.util.ArrayDeque::new);
 
@@ -1218,83 +1210,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             Predicate<LinkNature> valid = options.objectGraphLinks() ? LinkNature::valid
                     : ln -> ln.valid() && ln != LinkNatureImpl.OBJECT_GRAPH_OVERLAPS
                             && ln != LinkNatureImpl.IS_IN_OBJECT_GRAPH && ln != LinkNatureImpl.OBJECT_GRAPH_CONTAINS;
-            if (IdBackedGraph.active()) {
-                this.linkGraph = IdBackedLinkGraph.create(javaInspector, options.checkDuplicateNames(),
-                        LinkNatureImpl.COMBO_LABELS ? LinkNatureImpl::join : LinkNature::best, valid, nullTerminal,
-                        options.objectGraphLinks());
-                this.followGraph = new FollowGraph(linkGraph.graph());
-                this.writeLinksAndModification = new WriteLinksAndModification(javaInspector, virtualFieldComputer,
-                        followGraph, methodInfo);
-                return;
-            }
-            // the composite filter asks the graph, which is made from the engine
-            Graph[] graphHolder = new Graph[1];
-            IncrementalFixpointEngine<Variable, LinkNature> engine = new IncrementalFixpointEngine<>(LinkNature::combine,
-                    LinkNatureImpl.COMBO_LABELS ? LinkNatureImpl::join : LinkNature::best, valid, LinkNature::score,
-                    LinkNature::reverse,
-                    LinkGraph::vertexPrinter, CanonicalVirtuals.VARIABLE_ORDER,
-                    // composite facts must not TARGET a return variable (feature #9) nor an opaque someValue
-                    // marker ('add[0] ∈ $_v' — a fresh unanalyzable value takes no derived content facts;
-                    // the direct 'add ← $_v' edge itself stays)
-                    v -> !(v instanceof ReturnVariable)
-                         && (Gate.isSet("NOACM")
-                             || !(v instanceof MarkerVariable mv && mv.isSomeValue())),
-                    // no derived identity or assignment between a variable and its own real field path
-                    // ('rv ≡ rv.delegate'). The join of an if/else is a union (Graph.join): 'rv ← rep' from
-                    // 'return iterable' and 'rv.delegate ← rep' from 'return new Adapter(iterable)' compose
-                    // ('← ∘ → = ≡') to a fact no execution makes, and from there to
-                    // 'rv.delegate.delegate ≡ rv.delegate' without bound (EC's CollectionAdapter.wrapList ground
-                    // the work ceiling for 72 min; TestAdapterChainGrowth). Containment, sharing ('x ≈ x.§$$',
-                    // TestConsumers reaches '∩ 0:e' through it) and the weaker natures build no path and stay.
-                    // A direct edge of that shape is a seed, not a composite, and stays. The same rule guards the
-                    // reconstructed edges (WriteLinksAndModification.isInternalSelfFieldLink).
-                    // Nor is a constant marker ever the MIDDLE of a composition: a callee's 'return null' is one
-                    // marker ($_ce12) at every call site, and 'bucket.zero ← $_ce12' + '$_ce12 → bucket.one'
-                    // composed to 'bucket.zero ≡ bucket.one' -- four slots of a bucket "identical" because each
-                    // was once assigned null (EC's UnifiedSet.removeFromChain: 64,586 such composites, 26M work;
-                    // TestRemoveChainWork). Two variables assigned from the same constant share no object.
-                    // Under Options.nullConstantReturns a NULL constant is an endpoint of a composition only as
-                    // what a variable is assigned from ('y ← x' + 'x ← $_ce' = 'y ← $_ce': a local carrying a
-                    // null to the return, which the summary must export). Not of a membership: '∋' is written
-                    // for a read as for a write, so 'map.§$s ∋ ret' + 'ret ← $_ce' made null an element of the map
-                    // the value was READ from (guava Maps.safeGet, 238 noise). A container takes a null only on a
-                    // direct link, from a literal argument; a null carried by a variable is the nullability
-                    // pass's to follow, as it follows every write into a slot from the call site. Modification
-                    // never reads a null-marker fact. Gate NULLCOMPOSE restores.
-                    // RVPLAIN: nor is a return variable the middle of one: it holds one of the values returned, and
-                    // two values that are returned are not each other's ('a → rv' + 'rv ← b')
-                    (fact, middle) -> !(middle instanceof MarkerVariable mv && mv.isConstant())
-                            && !(Graph.RV_PLAIN && middle instanceof ReturnVariable)
-                            // #246: nor a recipient between two ends of the facts it took in one statement
-                            && (graphHolder[0] == null || !graphHolder[0].composesBetweenBatchEnds(fact.source(),
-                            fact.target(), middle))
-                            // PRIMITIVELEAF: nor a value without identity, see Graph.PRIMITIVE_LEAF
-                            && !(Graph.PRIMITIVE_LEAF && Graph.isValueWithoutIdentity(middle))
-                            && (!nullTerminal || nullOnlyAssigned(fact))
-                            && sharesAtElementDepth(fact, middle)
-                            && (Util.notOwnFieldPath(fact.source(), fact.target())
-                                || !(fact.label().isIdenticalTo() || fact.label() == LinkNatureImpl.IS_ASSIGNED_FROM
-                                     || fact.label() == LinkNatureImpl.IS_ASSIGNED_TO
-                                     || fact.label() == LinkNatureImpl.MAY_BE_SAME)));
-            // CodeLaser/maddi-mod#92: '∩' is not derived and stored, but computed once per statement from the rest of
-            // the closure (IncrementalFixpointEngine.refreshImplicit)
-            if (LinkNatureImpl.COMBO_LABELS) engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::implied, LinkNatureImpl::outward);
-            if (LinkNatureImpl.COMBO_LABELS && SELF_EDGES) engine.setLoopLabel(LinkNatureImpl::loop, !"raw".equals(Gate.get("SELFEDGES")));
-            if (options.objectGraphLinks()) {
-                // the same filters as acceptComposite: a constant marker is never the middle of a composition, and
-                // under nullConstantReturns a null constant is an endpoint only of an assignment
-                engine.setImplicitLabel(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS,
-                        v -> !(v instanceof MarkerVariable mv && mv.isConstant())
-                             && !(Graph.RV_PLAIN && v instanceof ReturnVariable)
-                             && (graphHolder[0] == null || !graphHolder[0].isAlternativesRecipient(v)),
-                        (a, b) -> !nullTerminal || !isNullConstant(a) && !isNullConstant(b));
-            }
-            if ((REACH_CHECK || Gate.isSet("REACHIMPLICIT")) && options.objectGraphLinks()) engine.setReachCheck(LinkNatureImpl.OBJECT_GRAPH_CONTAINS);
-            Graph graph = new Graph(javaInspector.runtime(), engine);
-            graphHolder[0] = graph;
-            this.followGraph = new FollowGraph(graph);
-            MakeGraph makeGraph = new MakeGraph(javaInspector, javaInspector.runtime(), graph);
-            this.linkGraph = new LinkGraph(javaInspector.runtime(), options.checkDuplicateNames(), graph, makeGraph);
+            this.linkGraph = LinkGraph.create(javaInspector, options.checkDuplicateNames(),
+                    LinkNatureImpl.COMBO_LABELS ? LinkNatureImpl::join : LinkNature::best, valid, nullTerminal,
+                    options.objectGraphLinks());
+            this.followGraph = new FollowGraph(linkGraph.graph());
             this.writeLinksAndModification = new WriteLinksAndModification(javaInspector, virtualFieldComputer,
                     followGraph, methodInfo);
         }
@@ -1763,41 +1682,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return v instanceof MarkerVariable mv && mv.isConstant() && mv.assignmentExpression() instanceof NullConstant;
         }
 
-        /*
-         '~' is sharing ELEMENTS. Derived through a shared member ('A ∋ a', 'a ∈ B'), it holds only when a is an
-         element of both, one array dimension below each. The natures do not count dimensions (a '∋' two dimensions
-         deep prints as '∋∋'), so the closure turned 'copy[i][j] = matrix[i][j]' ('copy ∋∋ matrix[i][j]',
-         'matrix[i][j] ∈∈ matrix') into 'copy ~ matrix': the rows shared. That made a fresh row a tentative element
-         of the parameter ('copy[i] ∈? matrix'), whose modification #152 carries to the container: every array
-         copied, transposed or packed row by row came out @Modified (TestArrayRowsRead; the shadow clone-bench's
-         70 reverse divergences of 2026-11-30). A middle with fewer dimensions than both array endpoints is such a
-         member; a middle of the endpoints' own depth ('A ⊆ M ~ B') is a container, not judged here.
-         Gate NOARRAYDEPTHSHARE.
-         */
-        private static boolean sharesAtElementDepth(Fact<Variable, LinkNature> fact, Variable middle) {
-            if (NO_ARRAY_DEPTH_SHARE || fact.label() != LinkNatureImpl.SHARES_ELEMENTS) return true;
-            Variable a = fact.source();
-            Variable b = fact.target();
-            if (Util.virtual(a) || Util.virtual(b) || Util.virtual(middle)) return true;
-            int da = a.parameterizedType().arrays();
-            int db = b.parameterizedType().arrays();
-            int dm = middle.parameterizedType().arrays();
-            if (da == 0 || db == 0 || dm >= da || dm >= db) return true;
-            return da - dm == 1 && db - dm == 1;
-        }
-
-        private static final boolean NO_ARRAY_DEPTH_SHARE = Gate.isSet("NOARRAYDEPTHSHARE");
-
-        // a composite with a null constant at an end: only 'x ← $_ce', or its mirror '$_ce → x'
-        private static boolean nullOnlyAssigned(Fact<Variable, LinkNature> fact) {
-            boolean source = isNullConstant(fact.source());
-            boolean target = isNullConstant(fact.target());
-            if (!source && !target) return true;
-            if (source && target) return false;
-            return target ? fact.label() == LinkNatureImpl.IS_ASSIGNED_FROM
-                    : fact.label() == LinkNatureImpl.IS_ASSIGNED_TO;
-        }
-
         private Links filteredPi(ParameterInfo pi, Set<ParameterInfo> ignoreReturnValue, VariableData vd,
                                  Set<Variable> inClosure, boolean keepOcFaces) {
             if (vd == null) return LinksImpl.EMPTY;
@@ -2030,8 +1914,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return pi != null && pi.methodInfo().typeInfo().isStrictlyEnclosedIn(methodInfo.typeInfo());
         }
 
-        private static final boolean DEAD_LOCALS = Gate.isSet("DEADLOCALS");
-
         VariableData doBlock(Block block, VariableData previousVd) {
             return doBlock(block, previousVd, false);
         }
@@ -2121,7 +2003,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     }
                 }
                 firstStatementOfBlock = false;
-                if (DEAD_LOCALS && topBlock && !lastStatement && vd != null) removeDeadLocals(block, statement);
             }
             return vd;
         }
@@ -2135,12 +2016,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          */
         // decision 23: the links are withheld by default; gate KEEPGONELINKS to go back
         private static final boolean GONE_LOCALS = !Gate.isSet("KEEPGONELINKS");
-        // only the links are withheld, the vertex stays until the method ends; GONELOCALS=remove (experiment, unsound
-        // after a loop: section 38) also takes the vertex out
-        private static final boolean GONE_FILTER_ONLY = !"remove".equals(Gate.get("GONELOCALS"));
+        // only the links are withheld, the vertex stays until the method ends (taking it out is unsound after a loop:
+        // section 38)
 
         /*
-         GONELOCALS, the other half: a variable that is read brings the links the variable data has for it, and
+         the other half: a variable that is read brings the links the variable data has for it, and
          those name what was in scope when they were written ('0:element → obj' at every statement after the 'if'
          that bound 'obj'). A link to a local the data of this statement does not have is not given to the graph.
          */
@@ -2199,32 +2079,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 }
             });
             departedLocals.addAll(gone);
-            if (!gone.isEmpty() && !GONE_FILTER_ONLY) linkGraph.removeLeavingScope(gone, previous.source().index());
-        }
-
-        /*
-         DEADLOCALS (experiment, notes section 38): a local of the method's own block that no later statement
-         reads leaves the graph when the statement ends, as a local of a sub-block does when its block ends. A
-         pattern variable ('if (e instanceof T t) return f(t);') is a local of the block the 'if' stands in, and
-         stayed until the method ended. Only in the method's own block: its statements run once, in order, so
-         "later" is by index. The reads are those of the block's last statement, where prepwork has them all.
-         */
-        private void removeDeadLocals(Block block, Statement statement) {
-            VariableData last = VariableDataImpl.of(block.statements().getLast());
-            if (last == null) return;
-            String index = statement.source().index();
-            Set<Variable> dead = new HashSet<>();
-            last.variableInfoContainerStream().forEach(vic -> {
-                Variable v = vic.variable();
-                if (!(v instanceof LocalVariable) || v instanceof IntermediateVariable || v instanceof MarkerVariable) return;
-                List<String> reads = vic.best().reads().indices();
-                if (reads.isEmpty()) return;
-                String lastRead = reads.getLast();
-                if (lastRead.compareTo(index) > 0 && !lastRead.startsWith(index + ".")) return;
-                dead.add(v);
-            });
-            if (dead.isEmpty()) return;
-            linkGraph.removeLeavingScope(dead, index);
         }
 
         /*
@@ -2509,7 +2363,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             if (testVisitor != null) {
                 testVisitor.visit(statementIndex, linkGraph.graph());
             }
-            linkGraph.graph().censusReturnGroups(methodInfo.fullyQualifiedName());
             if (CLOSURE_DIGEST) {
                 // CLOSUREDIGEST: one line per statement, to compare two runs (the order ratchet, notes section 29)
                 System.out.println("CLOSUREDIGEST\t" + methodInfo.fullyQualifiedName() + "\t" + statementIndex + "\t"
@@ -2545,7 +2398,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // the groups, the vertices and the raw edges at the end of each statement; the summary follows (R)
                 StringBuilder sb = new StringBuilder();
                 sb.append("GRAPHDUMP\tM\t").append(methodInfo.fullyQualifiedName()).append('\n');
-                for (String line : linkGraph.graph().printShared(Object::toString).split("\n")) {
+                for (String line : linkGraph.graph().printShared().split("\n")) {
                     sb.append("GRAPHDUMP\t").append(statementIndex).append("\tG\t").append(line).append('\n');
                 }
                 for (Variable v : linkGraph.graph().variables()) {

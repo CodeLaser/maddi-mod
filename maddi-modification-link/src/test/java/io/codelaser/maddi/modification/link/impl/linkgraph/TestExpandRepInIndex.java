@@ -3,6 +3,7 @@ package io.codelaser.maddi.modification.link.impl.linkgraph;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -13,7 +14,12 @@ import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.LocalVariable;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.CommonTest;
+import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
 import io.codelaser.maddi.modification.link.impl.localvar.SharedVariable;
+import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
+import io.codelaser.maddi.modification.link.impl.vertex.VertexTableBuilder;
+import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 
 /**
  * A group representative in the INDEX of an array access ('this.names[$__sv_i]') is expanded to the members, as one in
@@ -32,11 +38,15 @@ public class TestExpandRepInIndex extends CommonTest {
         LocalVariable i = runtime.newLocalVariable("i", runtime.intParameterizedType());
         LocalVariable k = runtime.newLocalVariable("k", runtime.intParameterizedType());
         SharedVariable rep = new SharedVariable(SharedVariable.PREFIX + "i", runtime.intParameterizedType(), runtime);
-        rep.variables().add(i);
-        rep.variables().add(k);
+        ids = new VertexTableBuilder(new VertexTable());
+        graph = new IdGraph(ids.table(), new IncrementalFixpointEngine<>(LinkNature::combine, LinkNature::best,
+                LinkNature::valid, LinkNature::score, LinkNature::reverse, ids.table()::printed, ids.table()::compare,
+                _ -> true, (_, _) -> true), () -> false, _ -> {
+        });
+        members = Map.of(ids.id(rep), List.of(ids.id(i), ids.id(k)));
         DependentVariable dv = runtime.newDependentVariable(runtime.newVariableExpression(namesRef),
                 runtime.newVariableExpression(rep), runtime.stringParameterizedType());
-        List<String> expanded = expand(dv).map(Variable::toString).toList();
+        List<String> expanded = expand(ids.id(dv)).map(v -> ids.materialize(v, runtime).toString()).toList();
         assertEquals(List.of("this.names[i]", "this.names[k]"), expanded);
 
         // deeper in the index: 'names[$__sv_i[0]]'-like, the rep as the base of the index's own access
@@ -44,21 +54,22 @@ public class TestExpandRepInIndex extends CommonTest {
                 runtime.newVariableExpression(k), runtime.intParameterizedType());
         DependentVariable outer = runtime.newDependentVariable(runtime.newVariableExpression(namesRef),
                 runtime.newVariableExpression(inner), runtime.stringParameterizedType());
-        List<String> deep = expand(outer).map(Variable::toString).toList();
+        List<String> deep = expand(ids.id(outer)).map(v -> ids.materialize(v, runtime).toString()).toList();
         assertEquals(List.of("this.names[i[k]]", "this.names[k[k]]"), deep);
 
         // no rep anywhere: itself
         DependentVariable plain = runtime.newDependentVariable(runtime.newVariableExpression(namesRef),
                 runtime.newVariableExpression(i), runtime.stringParameterizedType());
-        assertEquals(List.of(plain), expand(plain).toList());
+        assertEquals(List.of(ids.id(plain)), expand(ids.id(plain)).toList());
     }
 
-    // as Graph.expandRepToMembers, without a graph: a rep to its members, a dependent variable through expandDependent
-    private Stream<Variable> expand(Variable v) {
-        if (v instanceof SharedVariable s) return s.variables().stream();
-        if (v instanceof DependentVariable d && d.arrayVariable() != null) {
-            return Graph.expandDependent(runtime, d, this::expand);
-        }
-        return Stream.of(v);
+    private IdGraph graph;
+    private VertexTableBuilder ids;
+    private Map<Integer, List<Integer>> members;
+
+    // as IdGraph.expandRepToMembers, without groups: a rep to its members, an element through expandDependent
+    private Stream<Integer> expand(int v) {
+        if (members.containsKey(v)) return members.get(v).stream();
+        return v < 0 || ids.table().kind(v) != VertexTable.Kind.ELEMENT ? Stream.of(v) : graph.expandDependent(v, this::expand);
     }
 }

@@ -24,7 +24,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
 import io.codelaser.maddi.modification.link.impl.Gate;
@@ -32,7 +31,7 @@ import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 
-/** {@code MakeGraph} on ids: the expansion of a statement's edges onto the faces (subs) of their ends. */
+/** The expansion of a statement's edges onto the faces (subs) of their ends. */
 public record IdMakeGraph(VertexTable t, IdGraph graph, List<String> changes, boolean[] recording,
                          java.util.Set<Integer> changedEnds) {
 

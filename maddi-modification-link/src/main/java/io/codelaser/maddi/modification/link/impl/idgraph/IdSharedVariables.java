@@ -41,12 +41,8 @@ import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 import static io.codelaser.maddi.modification.link.impl.vertex.VertexTable.NONE;
 
 /**
- * {@code linkgraph.SharedVariables} on the ids of a {@link VertexTable}: a variant on EquivalenceGroup,
- * for the groups of variables that hold one object, each with a representative (a {@link IdSharedVariable}, whose
+ * The assignment groups of a link graph, a variant on EquivalenceGroup: the groups of variables that hold one object, each with a representative (a {@link IdSharedVariable}, whose
  * {@link IdSharedVariable#rep()} is the graph's vertex for the group).
- * <p>
- * The original's {@code VariableTranslationMap} (member -> rep) is a {@code Map<Integer, Integer>}, applied with
- * {@link VertexTable#translate}.
  */
 public class IdSharedVariables {
 
@@ -85,9 +81,9 @@ public class IdSharedVariables {
                         Map<Integer, Set<IdSharedVariable>> detachedIn,
                         Map<Integer, Set<IdSharedVariable>> evictedFrom) {
         public State copy() {
-            Map<Integer, Set<IdSharedVariable>> detached = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+            Map<Integer, Set<IdSharedVariable>> detached = new LinkedHashMap<>();
             detachedIn.forEach((k, v) -> detached.put(k, new LinkedHashSet<>(v)));
-            Map<Integer, Set<IdSharedVariable>> evicted = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+            Map<Integer, Set<IdSharedVariable>> evicted = new LinkedHashMap<>();
             evictedFrom.forEach((k, v) -> evicted.put(k, new LinkedHashSet<>(v)));
             Map<Integer, Set<Integer>> prefixes = new HashMap<>();
             membersByPrefix.forEach((k, v) -> prefixes.put(k, new LinkedHashSet<>(v)));
@@ -127,18 +123,19 @@ public class IdSharedVariables {
     }
 
     /*
-     DETACHED records: a member evicted by a join (planJoin) is no member of any group any more, but the
-     assignments it received in an alternative stay in that group's records, so that its own extraction still
-     reconstructs them (assignmentEdgeStream). Indexed per variable: its next reassignment (remove) drops them.
+     DETACHED records: a member evicted by a join (planJoin) is no member of any group any more -- it holds no
+     identity with the group -- but the assignments it received in an alternative stay in that group's records,
+     so that its own extraction still reconstructs them ('0:p ← 0:p.impliedBy' after 'p = p.impliedBy' in a loop
+     body; assignmentEdgeStream). Indexed per variable: its next reassignment (remove) drops them.
      */
-    private Map<Integer, Set<IdSharedVariable>> detachedIn = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+    private Map<Integer, Set<IdSharedVariable>> detachedIn = new LinkedHashMap<>();
 
     /*
      EVICTED members, recipients and sources alike, with the groups they were members of in some alternative of a
      join: they may still hold that group's object, so a modification of one reaches the others
      (detachedAliases). Unlike detachedIn, nothing is extracted from it. Dropped at the variable's next assignment.
      */
-    private Map<Integer, Set<IdSharedVariable>> evictedFrom = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+    private Map<Integer, Set<IdSharedVariable>> evictedFrom = new LinkedHashMap<>();
 
     // #158, see isAssignedFrom
     private static final boolean NO_RECORD_SAME_GROUP = Gate.isSet("NORECORDSAMEGROUP");
@@ -153,12 +150,23 @@ public class IdSharedVariables {
     }
 
     /*
-     Gate NOELEMSIB, as SharedVariables: the element face of an array's rep and the group of the array's element are one
-     slot. Every part is the original's, under its name: see there for the reasons.
+     CodeLaser/maddi-mod#175, the default since 2026-12-17; gate NOELEMSIB: as before it. The group made for an element 'm[i]' and the element face of the group
+     of 'm' hold one object. Without this, maddi identified them only when the two reps' names coincided ('$__sv_a[0]',
+     the rep made for 'a[0]', is also '$__sv_a' + '[0]'), i.e. when both groups were named after the same variable.
+     With it: the rep's element is a member of the element's group (addElementFaces), and element aliasing follows
+     the array's whole chain of sources (assignmentEdgeStream).
      */
     private static final boolean ELEMSIB = !Gate.isSet("NOELEMSIB");
 
-    // would joining 'from' and 'to' make one group hold both an object and an element of it?
+    /*
+     Gate NOELEMSIB: would joining 'from' and 'to' make one group hold both an object and an element of it ('x' and
+     'x[0]', or 'x.array[0][0]', also when the element is spelled through another member or another group's rep)?
+     Such a group says the array is its own element. Every expansion round then mirrors its facts one element deeper
+     ('$__sv_a[0]...[0].§m'), until the guard degrades the method to a shallow summary (guava
+     IterablesTest.testMergeSorted_single, #175, where ImmutableList.of(ImmutableList.of(1, 2, 3)) grouped the
+     backing array with its elements). An array that really holds itself ('a[0] = a') loses only that identity:
+     the caller keeps the assignment as a plain edge.
+     */
     boolean wouldHoldOwnElement(int from, int to) {
         if (!ELEMSIB) return false;
         IdSharedVariable g1 = memberToGroup.get(from);
@@ -193,13 +201,22 @@ public class IdSharedVariables {
         return t.kind(v) == Kind.ELEMENT && t.parent(v) != NONE;
     }
 
-    // the group of an element read through another name of the array
+    /*
+     Gate NOELEMSIB: the group of an element read through another name of the array. 'b.variables[1] = t', then
+     'r.variables = b.variables' and 'return r.variables[1]': the rep's element, a member of the group of
+     'b.variables[1]' (addElementFaces), leads to it. Only for what is read: an element written through another name
+     gets a new value, which must not join the group of the old one.
+     */
     private IdSharedVariable groupOfReadElement(int v) {
         if (!ELEMSIB || !isElementOfVariable(v)) return null;
         IdSharedVariable arrayGroup = memberToGroup.get(t.parent(v));
         return arrayGroup == null ? null : memberToGroup.get(t.rehome(v, t.parent(v), arrayGroup.rep()));
     }
 
+    /*
+     'from ← r[0]', where the slot has its value under another name, 'b[0] ← s': the reconstruction walks records, and
+     'r[0]' has none. What the slot holds is what 'r[0]' and 'from' hold, so both take its sources.
+     */
     private void takeSourcesOfSlot(IdSharedVariable group, int from, int read) {
         IdSharedVariable arrayGroup = memberToGroup.get(t.parent(read));
         for (IdSharedVariable.Assignment a : List.copyOf(group.assignments())) {
@@ -211,6 +228,12 @@ public class IdSharedVariables {
         }
     }
 
+    /*
+     Gate NOELEMSIB: the element 'R[i]' of a group's rep is a member of the group of 'm[i]', for every member 'm' of
+     that group, so that the extraction reaches each spelling 'x[i]' of the slot through the rep (expandRepToMembers)
+     and a lookup of 'x[i]' finds the group. Two triggers: 'm[i]' joins a group while 'm' is in one ('member' is the
+     element), or 'm' joins a group while 'm[i]' is in one ('member' is the array).
+     */
     private void addElementFaces(IdSharedVariable joined, int member) {
         if (isElementOfVariable(member)) {
             IdSharedVariable arrayGroup = memberToGroup.get(t.parent(member));
@@ -224,6 +247,7 @@ public class IdSharedVariables {
         }
     }
 
+    // 'R[i]' into 'group', where R is the rep of the array's group: no further faces follow from it
     private void addFace(IdSharedVariable group, int element, IdSharedVariable arrayGroup) {
         int face = t.rehome(element, t.parent(element), arrayGroup.rep());
         if (face == element || memberToGroup.containsKey(face)) return;
@@ -234,7 +258,12 @@ public class IdSharedVariables {
         facesToRekey.add(face);
     }
 
-    // the faces added since the last call: one that is a vertex already moves onto its group's rep
+    /*
+     The faces added since the last call. 'array ∋ a[count]' makes the vertex '$__sv_array[count]'; when 'a[count]'
+     then gets a group, the vertex has to move onto the group's rep, as a joining variable's own vertices do. Left
+     behind, the slot is two vertices: one is an element of the array, the other has the value's links, and nothing
+     goes from one to the other (guava, Iterators.partitionImpl, with REPNAMES: the list lost the iterator's elements).
+     */
     private final List<Integer> facesToRekey = new ArrayList<>();
 
     List<Integer> consumeFacesToRekey() {
@@ -244,6 +273,13 @@ public class IdSharedVariables {
         return list;
     }
 
+    /*
+     A face of the rep of either side ('R1[i]' sitting in the element's group sv2, or 'R2[i]' in sv1) becomes, once the
+     two merge, an element of the merged group inside that group: the array identified with its own element. The
+     element's §m is then mirrored one level deeper every expansion round ('$__sv_a[0]...[0].§m'), until the guard
+     (guava IterablesTest.testMergeSorted_single, #175). Such a face adds nothing the members do not already say:
+     drop it.
+     */
     private void dropOwnFaces(IdSharedVariable sv1, IdSharedVariable sv2) {
         for (IdSharedVariable group : List.of(sv1, sv2)) {
             for (int v : List.copyOf(group.variables())) {
@@ -291,7 +327,7 @@ public class IdSharedVariables {
         }
     }
 
-    // assignmentSources along the whole chain of assignments, for every member
+    // assignmentSources along the whole chain of assignments, for every member (not memoized: element aliasing only)
     private Set<Integer> assignmentSourcesDeep(int variable) {
         IdSharedVariable sv = memberToGroup.get(variable);
         if (sv == null) return Set.of();
@@ -366,12 +402,21 @@ public class IdSharedVariables {
     }
 
     /*
-     As SharedVariables (decision 28: both the default; gates NOGROUPTYPEMIN, NOMERGEOLDEST). A joining
-     variable whose type comes first gets a representative of its own type, and the group merges into it; of two
-     groups that merge, the one made first stays. Under IdGraph.GROUPS_DEPTH the order by type also decides at the
-     making of a group and at the merge of two; without it the two types compare equal there.
+     GROUPTYPEMIN (the default since 2026-12-12, Bart; gate NOGROUPTYPEMIN; notes section 39, the second
+     hypothesis of the theorem on groups). A group has the type of a member and its virtual fields follow that type. At the making of a group and at the merge of
+     two, the type that comes first in the fixed order stays (GROUPSFIRST=depth); a variable that joined an
+     existing group left the group's type as it was, so the type followed the order of arrival: {a, b} joined by
+     c had the type of a or b, {c, a} joined by b that of c when c's comes first. With the gate a joining
+     variable whose type comes first gets a representative of its own type, and the group merges into it.
      */
     private static final boolean GROUP_TYPE_MIN = !Gate.isSet("NOGROUPTYPEMIN");
+    /*
+     MERGEOLDEST (the default since 2026-12-12, Bart; gate NOMERGEOLDEST; notes section 39). Of two groups of one type that merge, the one on the assigned
+     side stayed, so the representative that survives followed the order of the statement's edges. The join of
+     alternatives (planJoin) keeps a member whose representative is the same object in every alternative, so it
+     kept and evicted other members in another order (TestLoopLocalEdgeOrder, Guava's Stats.meanOf). With the gate
+     the group that was made first stays.
+     */
     private static final boolean MERGE_OLDEST = !Gate.isSet("NOMERGEOLDEST");
 
     private boolean olderThan(IdSharedVariable a, IdSharedVariable b) {
@@ -404,9 +449,14 @@ public class IdSharedVariables {
     }
 
     /*
-    One runtime slot must be ONE group (gate NOSIBFACE). When a field face has no direct group, try the same field
-    spelled through each whole-object group sibling of its scope; on a hit, the face JOINS that group (one slot, one
-    group) and the hit is returned.
+    One runtime slot must be ONE group (gate NOSIBFACE). In a collapsed builder chain
+    ({$__c0, $__rv2, $__rv6, b} whole-object-grouped), the setter calls group the slot under one spelling
+    ($__sv_j: {$__c0.j, $__rv2.j}, carrying '← $_ce1') while a later build()/read spells the same slot through
+    another sibling ('b.j'). A plain memberToGroup lookup misses, and a PARALLEL, disconnected group forms
+    ({b.j, r.i}) — the slot's knowledge never reaches the reader (the builder-chain ce-constants loss;
+    same disease as the ThrowingFunction rep-vs-face disconnection). Resolution: when a field face has no
+    direct group, try the same field spelled through each whole-object group sibling of its scope; on a hit,
+    the face JOINS that group (one slot, one group) and the hit is returned.
      */
     // set by groupOfWithSiblingSpelling when the lookup joined the variable into a group via a sibling
     // spelling (consumed per-lookup by isAssignedFrom, cf. the lastMergedAway pattern)
@@ -458,8 +508,10 @@ public class IdSharedVariables {
         return sv != null && sv.recipientAtOtherStatement(from, statementIndex);
     }
 
-    // true when 'from' participated in its group only as a SOURCE and is now being assigned at a different
-    // statement: the new value must not join the group as an alias (@Identity verdicts).
+    // true when 'from' participated in its group only as a SOURCE ('method ← from' at an earlier statement) and
+    // is now being assigned at a different statement: the group's past knowledge stays valid for the OLD value,
+    // but the new value must not join the group as an alias (a re-assigned parameter must not make
+    // 'method ← 0:amb' collapse into an identity pool with the parameter's original value; @Identity verdicts).
     public boolean isSourceAtOtherStatement(int from, String statementIndex) {
         IdSharedVariable sv = memberToGroup.get(from);
         return sv != null && sv.assignments().stream()
@@ -620,8 +672,12 @@ public class IdSharedVariables {
     }
 
     // variables reachable from 'start' along the adjacency map (excluding 'start'). Recurse THROUGH a node that is
-    // a pass-through intermediate ($__rv) OR (deep) a plain scalar local variable; never through an array element
-    // or any field/parameter/this face (canChainThrough).
+    // a pass-through intermediate ($__rv) — filtered downstream, and would otherwise break a chain
+    // (makeFromGet.t ← $__rv ← box.t) — OR a plain scalar local variable, to bridge an assignment chain through
+    // method-internal locals (return ← ttt ← tt ← 0:t collapses to method ← 0:t; the locals are filtered
+    // downstream). The dimension guard is 'canChainThrough': never recurse through an array element
+    // (DependentVariable) or any field/parameter/this face, which would link mismatched dimensions
+    // (crashes on grid[0][0]/varargs).
     private Set<Integer> reachable(int start, Map<Integer, List<Integer>> adj, boolean deep) {
         Set<Integer> seen = new LinkedHashSet<>();
         Deque<Integer> stack = new ArrayDeque<>(adj.getOrDefault(start, List.of()));
@@ -635,8 +691,9 @@ public class IdSharedVariables {
     }
 
     // 'm' keyed onto the primary: 'm' itself when it is part of the primary; the sibling-rehomed form when 'm' is a
-    // proper field/element of a shared-group sibling of the primary (create2 ≡ p ⇒ 'p.f' -> 'create2.f'); NONE when
-    // 'm' belongs to neither. The whole sibling ('p' itself) is skipped.
+    // proper field/element of a shared-group sibling of the primary (create2 ≡ p ⇒ 'p.f' -> 'create2.f'); null when
+    // 'm' belongs to neither. The whole sibling ('p' itself, m.equals(face)) is skipped: its whole-object edge is
+    // already emitted from the primary's own member, and rehoming it would produce a self-link.
     private int faceKeyed(int m, int primary, Collection<Integer> faces) {
         if (t.isPartOf(primary, m)) return m;
         for (int face : faces) {
@@ -647,10 +704,22 @@ public class IdSharedVariables {
         return NONE;
     }
 
-    // Fallback for members invisible to faceKeyed: a collapsed construction chain (builder pattern). A member
-    // recorded on a sibling's counterpart of a source face 's' of the primary's field 'pf' denotes the same slot as
-    // pf's element: rehome it onto pf. Only the SOURCE direction transfers (pf ← s; assignmentSources).
-    // Every spelling, not the first, which followed the order in which the members joined (gate FIRSTDERIVEDFACE).
+    // Fallback for members invisible to faceKeyed: a collapsed construction chain (builder pattern). The primary's
+    // FIELD 'pf' (ldIn.variables) was assigned from a source face 's' ($__rv137.variables) whose scope root
+    // ($__rv137, the build() result) is whole-object-grouped with the chain intermediates ($__c122 .. $__rv135).
+    // A member recorded on a sibling's counterpart of 's' ($__rv124.variables[1], grouped with 'matrix' by the
+    // fluent set(1, matrix)) denotes the same slot as pf's element: rehome it onto pf (ldIn.variables[1]), so the
+    // slot links (ldIn.variables[1] ← matrix) survive the collapse. Only the SOURCE direction transfers
+    // (pf ← s; assignmentSources), mirroring the memberFieldsOf projection: source knowledge flows to the
+    // recipient, never the reverse.
+    /*
+     Every spelling, not the first (gate FIRSTDERIVEDFACE to go back). The first followed the order in which the
+     members joined, so the order of a statement's edges: of 'rv.yIntercept ← this.x' and 'rv.inverse ← this',
+     'this.x' was keyed 'rv.yIntercept' (on itself: no link) when that group came first and 'rv.inverse.x' when
+     the other did, and only then the summary had 'rv.inverse.x → rv.yIntercept' (Guava,
+     LinearTransformation's createInverse, notes section 39). All of them is also the monotone answer: one more
+     member gives one more spelling and takes none away.
+     */
     private static final boolean FIRST_DERIVED_FACE = Gate.isSet("FIRSTDERIVEDFACE");
 
     private Set<Integer> derivedFacesKeyed(int m, int primary) {
@@ -689,8 +758,11 @@ public class IdSharedVariables {
         }
     }
 
-    // The inverse of derivedFaceKeyed, for modification expansion: 'key' is not itself a group member; its base pf
-    // IS a member; rehome the key onto the source-chain sibling faces and return THEIR groups' members.
+    // The inverse of derivedFaceKeyed, for modification expansion: 'key' (ldIn.variables[1], modified through a
+    // functional-interface call) is not itself a group member — the DV on the recipient never existed as a graph
+    // vertex. Its base pf (ldIn.variables) IS a member; rehome the key onto the source-chain sibling faces
+    // ($__rv124.variables[1]) and return THEIR groups' members ({matrix, 0:ld.variables[1], ...}): they denote the
+    // same runtime slot, so a modification of the key is a modification of each of them.
     public Set<Integer> derivedShared(int key) {
         if (Gate.isSet("NODF")) return Set.of();
         if (memberToGroup.containsKey(key)) return Set.of(); // allShared covers group members
@@ -711,8 +783,9 @@ public class IdSharedVariables {
         return result;
     }
 
-    // a node we may transitively chain through: a pass-through intermediate ($__rv) always, or (only when 'deep')
-    // a bare scalar local variable — never an array element / parameter / this.
+    // a node we may transitively chain through: a pass-through intermediate ($__rv) always, or (only when 'deep',
+    // i.e. reconstructing a summary endpoint) a bare scalar local variable — never an array element (dimension
+    // guard) / parameter / this, which are summary endpoints themselves.
     private boolean canChainThrough(int v, boolean deep) {
         if (isKind(lvPrimaryOrNull(v), Kind.INTERMEDIATE)) return true;
         if (!deep) return false;
@@ -765,8 +838,10 @@ public class IdSharedVariables {
     }
 
     /*
-    Persistent prefix index over the group members: scope-chain variable -> members spelled through it. Maintained
-    in add() (first-time membership only — a member's prefixes never change) and remove(). Only looked up.
+    Persistent prefix index over the group members: scope-chain variable -> members spelled through it.
+    Rebuilding this per statement inside drainDirtyVariables was 46% of the drain's CPU on fernflower
+    (asprof 2026-08-05); membership mutations are rare, per-statement drains are not. Maintained in
+    add() (first-time membership only — a member's prefixes never change) and remove().
      */
     private Map<Integer, Set<Integer>> membersByPrefix = new HashMap<>();
 
@@ -793,6 +868,7 @@ public class IdSharedVariables {
         for (int p : t.scopeVariables(member)) rm.accept(p, member);
     }
 
+    // the lookup of groupOfWithSiblingSpelling without its join: the group 'v' would be found in
     public IdSharedVariable groupOf(int variable) {
         return memberToGroup.get(variable);
     }
@@ -811,8 +887,9 @@ public class IdSharedVariables {
     }
 
     // the whole-object group members that 'variable' was (transitively) assigned FROM: for 'return zs' with group
-    // {return, zs}, assignmentSources(return) = {zs}. Memoized on the group (task #22); the memo is dropped by every
-    // mutator of IdSharedVariable.
+    // {return, zs}, assignmentSources(return) = {zs}. Knowledge attached to a source (its §m equivalences, its
+    // field-precise links) legitimately transfers to the recipient; the reverse direction does not (a pure source
+    // must not inherit the recipient's links, see isPureAssignmentSource).
     public Set<Integer> assignmentSources(int variable) {
         IdSharedVariable sv = memberToGroup.get(variable);
         if (sv == null) return Set.of();
@@ -824,8 +901,11 @@ public class IdSharedVariables {
         });
     }
 
-    // A member that only appears on the 'to' (upstream) side of its group's assignments is a PURE SOURCE: a pure
-    // source must not inherit the rep's incoming edges. Returns false for non-collapsed variables.
+    // A member that only appears on the 'to' (upstream) side of its group's assignments is a PURE SOURCE: a value
+    // that flows into the collapsed variable, not a recipient of it. When 'x ← alternative' collapses {x, alternative}
+    // and x also has 'x ← optional.§x', the rep carries 'rep ← optional.§x' — an edge that belongs to the recipient
+    // (x, and whatever x flows into, e.g. the return), NOT to the source 'alternative'. So a pure source must not
+    // inherit the rep's incoming edges; its own extraction stays empty. Returns false for non-collapsed variables.
     public boolean isPureAssignmentSource(int variable) {
         IdSharedVariable sv = memberToGroup.get(variable);
         if (sv == null) return false;
@@ -861,12 +941,14 @@ public class IdSharedVariables {
     /*
      The variables that hold the same object as 'variable' in SOME alternative of an earlier join, but are no
      member of its group any more (see detachedIn): the members detached from 'variable''s group, and when
-     'variable' was itself detached, the members of the groups it was detached from.
+     'variable' was itself detached, the members of the groups it was detached from. A modification of 'variable'
+     may be a modification of each of them: 'if (pred == null) first = succ; ... succ.pred = pred;' modifies the
+     object 'first' holds on the path through the then-block (guava's LinkedHashMultimap.MultimapIterationChain).
      */
     public Set<Integer> detachedAliases(int variable) {
         if (evictedFrom.isEmpty()) return Set.of();
         // the groups 'variable' belongs to, now or in some alternative
-        Set<IdSharedVariable> groups = new LinkedHashSet<>(evictedFrom.getOrDefault(variable, Set.of())); // PORT: order (HashSet over SharedVariables in the original)
+        Set<IdSharedVariable> groups = new LinkedHashSet<>(evictedFrom.getOrDefault(variable, Set.of()));
         IdSharedVariable sv = memberToGroup.get(variable);
         if (sv != null) groups.add(sv);
         if (groups.isEmpty()) return Set.of();
@@ -908,9 +990,10 @@ public class IdSharedVariables {
     }
 
     /*
-     A SOURCE of its group is assigned a new value ('x = p; p = y'): it leaves the group, which keeps holding the
-     OLD value. Unlike remove, the records in which it is the source stay: they are how the others still read
-     'x ← 0:p'. As a non-member its own extraction no longer sees them.
+     A SOURCE of its group is assigned a new value ('x = p; p = y', 'x = h.next; h.next = y', 'x = a[i]; a[i] = y'):
+     it leaves the group, which keeps holding the OLD value. Unlike remove, the records in which it is the source
+     stay: they are how the others still read 'x ← 0:p' (assignmentEdgeStream walks records, not memberships). As a
+     non-member its own extraction no longer sees them, and its new value no longer reaches the group's rep.
      */
     public void evictSource(int variable) {
         dropDetached(variable);
@@ -942,12 +1025,18 @@ public class IdSharedVariables {
     }
 
     /*
-     The JOIN of the groups the alternatives of a statement end with. A group is an identity claim: a member keeps
-     its group only when it is in that same group at the end of EVERY alternative (a pure source also when it sits
-     in one group wherever it is grouped at all). Any other member is EVICTED from its groups, keeping what each
-     alternative knew through a plain graph edge to that alternative's rep: 'x ← rep' where it was assigned from
-     the group, 'rep ← x' where it was a source. Pure: the caller adds each alternative's edges to THAT
-     alternative's graph and then installs the joined groups (restore).
+     The JOIN of the groups the alternatives of a statement end with. A group is an identity claim: its members
+     hold the same object. So a member keeps its group only when it is in that same group at the end of EVERY
+     alternative (a pure source -- a member that was only ever assigned FROM -- also when it sits in one group
+     wherever it is grouped at all: 'this.f = in' in one branch does not make 'in' anything else in another).
+     Any other member is EVICTED from its groups: merging the groups instead ('m = c ? a : b' does that within
+     one statement) claimed that the values of different alternatives are one object -- false identities that
+     reach the callers through summaries (fernflower's SwitchHelper.JavacSwitchCandidate lost the constructor's
+     own assignments to them). An evicted member keeps what each alternative knew through a plain graph edge to
+     that alternative's rep: 'x ← rep' where it was assigned from the group, 'rep ← x' where it was a source (the
+     shape mergeEdgeBi already uses for a source assigned at another statement). Pure: the caller adds each
+     alternative's edges to THAT alternative's graph (composed with the other alternatives' facts, an edge would
+     derive what no execution does) and then installs the joined groups (restore).
      */
     public record JoinEdge(int from, int to) { // from ← to
     }
@@ -997,9 +1086,9 @@ public class IdSharedVariables {
         // records that mention no evicted member
         Map<String, IdSharedVariable> byName = new LinkedHashMap<>();
         Map<IdSharedVariable, IdSharedVariable.Data> data = new LinkedHashMap<>();
-        Map<Integer, Set<IdSharedVariable>> detached = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+        Map<Integer, Set<IdSharedVariable>> detached = new LinkedHashMap<>();
         // detached records the alternatives already carried stay detached (their variable is no member)
-        Map<Integer, Set<IdSharedVariable>> evictedFrom = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+        Map<Integer, Set<IdSharedVariable>> evictedFrom = new LinkedHashMap<>();
         for (State alternative : alternatives) {
             alternative.detachedIn().forEach((v, reps) -> {
                 if (!kept.containsKey(v)) detached.computeIfAbsent(v, _ -> new LinkedHashSet<>()).addAll(reps);
@@ -1056,9 +1145,8 @@ public class IdSharedVariables {
     private final Set<String> reservedNames = new HashSet<>();
 
     /*
-     Every rep this object made, by vertex: in the original the rep IS the vertex and carries its group's data (restore
-     points it at the state's), so a graph vertex that is a rep answers 'variables()' even after its group was merged
-     away. On ids the vertex is a number; this registry gives it back its object.
+     Every rep this object made, by vertex, so that a graph vertex that is a rep can be asked for its members even after
+     its group was merged away.
      */
     private final Map<Integer, IdSharedVariable> reps = new HashMap<>();
 
@@ -1087,9 +1175,9 @@ public class IdSharedVariables {
 
     private IdSharedVariable create(int referenceVariable, int firstAssignedTo) {
         String newName = makeName(IdSharedVariable.PREFIX + t.simpleName(referenceVariable));
-        // PORT: the table interns by name; when a vertex named newName exists already (a rep of an earlier,
+        // the table interns by name; when a vertex named newName exists already (a rep of an earlier,
         // merged-away group of that name, or a face spelled like a rep), addShared returns it with its own type,
-        // where the original made a new rep, equal by name, with the reference variable's type.
+        // not the reference variable's
         IdSharedVariable sv = new IdSharedVariable(t.addShared(newName, t.type(referenceVariable)), membershipVersion);
         sharedVariablesByName.put(t.key(sv.rep()), sv);
         reps.put(sv.rep(), sv);
@@ -1098,7 +1186,10 @@ public class IdSharedVariables {
         return sv;
     }
 
-    // REPNAMES, as SharedVariables.makeName
+    /*
+     #175, gate REPNAMES, and part of ELEMSIB, which states the identity that the name coincidence stood for: a rep's name keeps no '[', ']' or '.', so that the rep made for 'a[0]' cannot be
+     the spelling of element 0 of the rep of 'a' ('$__sv_a[0]'): variables of one name are one vertex.
+     */
     private static final boolean REP_NAMES = Gate.isSet("REPNAMES") || !Gate.isSet("NOELEMSIB");
 
     private String makeName(String s) {

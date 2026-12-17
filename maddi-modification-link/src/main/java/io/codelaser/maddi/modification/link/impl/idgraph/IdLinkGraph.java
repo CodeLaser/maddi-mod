@@ -32,7 +32,7 @@ import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 
-/** {@code LinkGraph} on ids: one statement's links into the graph, then the expansion to a fixpoint. */
+/** One statement's links into the graph, then the expansion to a fixpoint. */
 public class IdLinkGraph {
     private final VertexTable t;
     private final IdGraph graph;
@@ -48,7 +48,7 @@ public class IdLinkGraph {
         return graph;
     }
 
-    /** The expansion did not settle in 30 rounds: {@code DegradedAnalysisException(EXPANSION_ROUNDS)} in the original. */
+    /** The expansion did not settle in 30 rounds: {@code LinkGraph} makes it a {@code DegradedAnalysisException(EXPANSION_ROUNDS)}. */
     public static final class ExpansionRounds extends RuntimeException {
         public final int[] ends;
 
@@ -73,13 +73,13 @@ public class IdLinkGraph {
         graph.dropReassignedFaces(toRemove, statementIndex);
         Set<Integer> allToRemove = graph.variables().stream()
                 .filter(v -> toRemove.contains(t.firstRealVariable(v)))
-                .collect(Collectors.toCollection(LinkedHashSet::new)); // PORT: order (an unmodifiable set in the original)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         if (!allToRemove.isEmpty()) {
             graph.remove(allToRemove);
         }
         Set<Integer> allToRemove2 = graph.eqVariables()
                 .filter(v -> toRemove.contains(t.firstRealVariable(v)))
-                .collect(Collectors.toCollection(LinkedHashSet::new)); // PORT: order (an unmodifiable set in the original)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         if (!allToRemove2.isEmpty()) {
             graph.removeEquivalence(allToRemove2);
         }
@@ -139,10 +139,12 @@ public class IdLinkGraph {
             makeGraph.recording()[0] = cycleProtection == 30;
             change = makeGraph.expandGraph(statementIndex, modifiedInThisEvaluation);
         }
-        // PORT: the duplicate-name assertion is on variables, in LinkGraph
     }
 
-    /** {@code LinkGraph.addBeforeBlock}: links that hold before a block inside an expression is linked. */
+    /*
+     Links that hold before a block inside an expression is linked: the pattern binding of a switch expression's
+     arm (ExpressionVisitor.evaluateSwitchEntry). The statement's own compute comes after the block.
+     */
     public void addBeforeBlock(String statementIndex, IdLinks links) {
         if (links.isEmpty()) return;
         for (IdLink link : links.links()) {
@@ -156,7 +158,12 @@ public class IdLinkGraph {
 
     private final Set<Integer> intermediateVariablesRemoved = new HashSet<>();
 
-    // 'n = n.next' arrives as 'n ← n.next': respell the right-hand side's spellings of n on a sibling of n's group
+    /*
+     The direct form of reduceLinks' old-value respelling: 'n = n.next' arrives as 'n ← n.next' (no intermediate to
+     reduce), and mergeEdgeBi takes 'n' out of its group before it looks at 'n.next'. Every spelling of n's faces
+     on a right-hand side, and every other entry about them, is the OLD value: respell those on a sibling of n's
+     group. n's own left-hand faces ('n.§m' as a from) are the NEW value and stay.
+     */
     private Map<Integer, IdLinks> respellSelfReassignment(Map<Integer, IdLinks> newLinks) {
         if (Gate.isSet("NOOLDVALUE")) return newLinks;
         Map<Integer, IdLinks> res = newLinks;
@@ -171,7 +178,7 @@ public class IdLinkGraph {
             int alias = graph.survivingAlias(target);
             if (alias == VertexTable.NONE) continue;
             IntUnaryOperator oldValue = v -> t.rehome(v, target, alias);
-            Map<Integer, IdLinks> next = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+            Map<Integer, IdLinks> next = new LinkedHashMap<>();
             for (Map.Entry<Integer, IdLinks> e : res.entrySet()) {
                 if (e.getKey() == target) {
                     IdLinks.Builder builder = new IdLinks.Builder(t, target);
@@ -190,7 +197,17 @@ public class IdLinkGraph {
         return res;
     }
 
-    // #127: what the return variable held before this statement, handed back after the reduction's clear
+    /*
+     A return statement whose value arrives through an intermediate (a ternary, an object creation) is reduced, and
+     the reduction clears its target: right for a local, which is reassigned, and how the alternatives of one return
+     stay apart from an earlier return's alias group (TestAdapterChainGrowth). But a return variable is a merge over
+     paths, and the clear took the earlier returns' values with it: 'if (c) return n; return new Node();' had the
+     summary '-', 'if (..) return null; return new X();' lost its null, and fernflower's Statements.findFirstData
+     ('if (..) return stat; return c ? null : findFirstData(stat.getFirst())') linked nothing
+     (CodeLaser/maddi-mod#127). The link computer hands over what the return variable held before this statement;
+     after the clear it goes back in, as further values of this statement (several values: plain edges, no group).
+     Gate NOCARRYRETURN: nothing is carried, as before.
+     */
     private static final boolean NO_CARRY_RETURN = Gate.isSet("NOCARRYRETURN");
     private IdLinks carriedReturn;
 
@@ -239,7 +256,7 @@ public class IdLinkGraph {
         // 'node = node.next': respell the old value on a sibling of target's group (#72, 4a)
         int oldValueAlias = Gate.isSet("NOOLDVALUE") ? VertexTable.NONE : graph.survivingAlias(target);
         IntUnaryOperator oldValue = oldValueAlias == VertexTable.NONE ? null : v -> t.rehome(v, tgt, oldValueAlias);
-        Map<Integer, IdLinks> res = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+        Map<Integer, IdLinks> res = new LinkedHashMap<>();
         for (Map.Entry<Integer, IdLinks> entry : newLinks.entrySet()) {
             if (skip != entry.getValue()) {
                 int key = entry.getKey();

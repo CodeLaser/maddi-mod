@@ -169,7 +169,7 @@ These were found while documenting; they are covered by tests in `TestVirtualFie
    `TestVirtualFieldTable` (Guava-style `Table<R,C,V>`) shows the flat container handles **singletons** (`get`→`V`
    at `§rcvs[-3]`, `rowKeySet`→`R` at `§rcvs[-1]`, `put` params) and the full triple, but a method returning a
    **proper sub-tuple view** — `row(R)`→`Map<C,V>`, `column(C)`→`Map<R,V>` — gets **no link at all** (treated as
-   independent of the table). `ExpandSlice` only reassembles the *full* container (all components), so the missing
+   independent of the table). `IdExpandSlice` only reassembles the *full* container (all components), so the missing
    `§cv`/`§rv` components mean these views aren't linked, and a modification to such a live view would not propagate
    back. Only affects types with ≥3 type parameters and sub-tuple-returning methods (no JDK types; Guava-`Table`
    shaped user code). **Decision (2026-06): keep flat.** The gap is accepted and documented; `TestVirtualFieldTable`

@@ -36,9 +36,9 @@ import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
  * different returns. In the caller they composed through the result into a link between the argument and EMPTY
  * ('0:elements.§$s ≺ X.EMPTY', '0:elements.§m ≡ X.EMPTY.array.§m'), which no execution makes.
  * <p>
- * With the fix (opt-in gate PARTIALALT) the caller keeps the facts side by side: the result may be EMPTY, its
+ * Wanted (the opt-in gate PARTIALALT did this, until the graph on variables went; last in 7239edc81): the caller keeps the facts side by side: the result may be EMPTY, its
  * array may be EMPTY's or the argument; a store into the result's array reaches both, a read of it comes from either;
- * the argument and EMPTY are not linked. Each case pins both arms.
+ * the argument and EMPTY are not linked. Each case pins what is, and names what is wanted.
  */
 public class TestAlternativeResultFields extends CommonTest {
     private static final String INPUT = """
@@ -150,13 +150,11 @@ public class TestAlternativeResultFields extends CommonTest {
             }
             """;
 
-    private static final boolean OFF = System.getenv("PARTIALALT") == null;
-
-    private static void check(String name, String before, String after, List<String> lines) {
+    private static void check(String name, String now, String wanted, List<String> lines) {
         String m = name.contains("/") ? name.substring(0, name.indexOf('/')) : name;
         int n = name.contains("/") ? Integer.parseInt(name.substring(name.indexOf('/') + 1)) : 1;
         String actual = lines.stream().filter(l -> l.startsWith(m + " ")).skip(n - 1).findFirst().orElse("none");
-        assertEquals(OFF ? before : after, actual, name);
+        assertEquals(now, actual, name + "; wanted for #246: " + wanted);
     }
 
     @Test
@@ -181,7 +179,7 @@ public class TestAlternativeResultFields extends CommonTest {
                 "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]", lines);
         // since #243 (ExpressionVisitor, NOEXPRSCOPEPART) 'pick(e, c).array' is the call result's field that pick's
         // summary links, as 'r.array' after 'Reg r = pick(e, c)': read's summary, no longer 'X.pick(e,c)@33-16.array'
-        // (#212). With PARTIALALT the alternative still reads '≺X.EMPTYR' where read has '←X.EMPTYR.array'.
+        // (#212). The wanted alternative still reads '≺X.EMPTYR' where read has '←X.EMPTYR.array'.
         check("read2", "read2 [0:e→X.EMPTYR.array, -] --> read2←X.EMPTYR.array,read2←0:e,read2.§m≡0:e.§m  MOD[]",
                 "read2 [-, -] --> read2≺X.EMPTYR,read2←0:e,read2.§m≡0:e.§m  MOD[]", lines);
         check("asList1/1", "asList1 [0:elements.§$s≺X.EMPTY1] --> asList1.array←0:elements,asList1.array∋asList1.element,asList1.array[0]←0:elements[0],asList1.array[0]→asList1.element,asList1←X.EMPTY1,asList1.element∈0:elements,asList1.element←0:elements[0],asList1.array.§$s←0:elements.§$s,asList1.array.§m≡0:elements.§m  MOD[]",

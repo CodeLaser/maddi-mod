@@ -102,7 +102,7 @@ public final class LabeledGraph<V, L> {
 
     public boolean addVertex(V v) {
         // must be idempotent: an unconditional put CLOBBERED an existing vertex's successors, and the
-        // unconditional 'true' made mergeEdgeBi's self-loop guards report change forever — the MakeGraph
+        // unconditional 'true' made mergeEdgeBi's self-loop guards report change forever — the IdMakeGraph
         // expand loop then never converged ('cycle protection' on deep structures, TestParSeqLinkBench).
         if (map.containsKey(v)) return false;
         row(v);

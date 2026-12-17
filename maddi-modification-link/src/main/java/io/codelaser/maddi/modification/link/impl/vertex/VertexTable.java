@@ -139,7 +139,7 @@ public final class VertexTable {
     }
 
     /*
-     The order of two types, by their ids: negative when the first comes first (SharedVariables.typeOrder: the
+     The order of two types, by their ids: negative when the first comes first (IdSharedVariables.typeOrder: the
      more specific of two first, then by their detailed strings). The builder has the types and answers; without an
      answer every pair is equal.
      */
@@ -582,7 +582,7 @@ public final class VertexTable {
         return fieldMaker.elementType(arrayType);
     }
 
-    /** A group representative the graph creates ({@code SharedVariables.create}): a local variable named {@code name}. */
+    /** A group representative the graph creates ({@code IdSharedVariables.create}): a local variable named {@code name}. */
     public int addShared(String name, int type) {
         Integer known = byKey.get(name);
         if (known != null) {

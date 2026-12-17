@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.link.CommonTest;
 import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
-import io.codelaser.maddi.modification.link.impl.localvar.SharedVariable;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdSharedVariable;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 
 /**
@@ -20,7 +20,7 @@ import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
  * Nothing about that shape is deep or generic; it is the flattest code in the codebase. So this measures the
  * GROWTH CURVE rather than a single number: the same method emitted at several lengths.
  * <p>
- * The cause was {@code SharedVariables.assignmentSources}, called from a triple-nested loop in
+ * The cause was {@code IdSharedVariables.assignmentSources}, called from a triple-nested loop in
  * {@code FollowGraph.followGraph} — per group sibling, per rep expansion, per graph vertex — and that whole walk
  * runs once per method call in a statement. Each call rebuilt a forward adjacency map over the group's
  * assignments and re-walked it, and every {@code addCell} adds an assignment to the same group. Both halves are
@@ -118,12 +118,12 @@ public class TestBuilderChainBench extends CommonTest {
     private Measurement link(int n) {
         TypeInfo x = javaInspector.parse("a.b.X" + n, input(n));
         new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(x);
-        SharedVariable.resetCoreLoopCounters();
+        IdSharedVariable.resetCoreLoopCounters();
         long t0 = System.nanoTime();
         new LinkComputerImpl(javaInspector).doPrimaryType(x);
         long millis = (System.nanoTime() - t0) / 1_000_000;
-        return new Measurement(SharedVariable.assignmentSourceComputations(),
-                SharedVariable.forwardAssignmentRebuilds(), millis);
+        return new Measurement(IdSharedVariable.assignmentSourceComputations(),
+                IdSharedVariable.forwardAssignmentRebuilds(), millis);
     }
 
     @Test
@@ -135,6 +135,8 @@ public class TestBuilderChainBench extends CommonTest {
             System.out.printf("PROBE n=%4d computes=%8d rebuilds=%6d  (%6d ms)%n",
                     sizes[i], m[i].computes(), m[i].rebuilds(), m[i].millis());
         }
+        // counters that nothing increments would let every ratio below pass
+        assertTrue(m[0].computes() > 0 && m[0].rebuilds() > 0, "the counters count nothing: " + m[0]);
         // n=100 -> n=400 is 4x the statements: quadratic is ~16x, cubic ~64x. Endpoints rather than a single
         // doubling, because 4x separates the two regimes twice as far as 2x does.
         int lo = sizes.length - 3, hi = sizes.length - 1;

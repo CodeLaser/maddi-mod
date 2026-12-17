@@ -55,7 +55,7 @@ import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 
 /**
- * {@code Graph} on ids: the engine plus the side structures (assignment groups, '≡' groups of
+ * A method's link graph, on the integer vertices of a {@link VertexTable}: the engine plus the side structures (assignment groups, '≡' groups of
  * modification faces, provenance of direct and mediated edges) that make up a method's link graph. See id-graph.md.
  */
 public class IdGraph {
@@ -152,14 +152,17 @@ public class IdGraph {
                 .copyWith(sharedVariables.snapshot());
     }
 
-    /** The current state itself, not a copy, for a join. */
+    /**
+     * The current state itself, not a copy, for a join: this graph must not be used again before the next
+     * restore or join.
+     */
     public State detach() {
         return new State(engine, virtualModificationIdenticals, sharedVariables.detach(), verticesByScopePart,
                 verticesWithRepInScope, verticesWithReturnPrimary, freshObjectReturns, patternBindings,
                 mediatedPairs, directEdges);
     }
 
-    /** Install a state; it is owned by this graph from now on. */
+    /** Install a state; it is owned by this graph from now on (pass a copy to keep using it). */
     public void restore(State state) {
         engine = state.engine();
         engine.setVertexListener(vertexListener);
@@ -178,9 +181,10 @@ public class IdGraph {
     }
 
     /*
-     The JOIN of the alternatives of a statement: their union. The engines are united without re-closing; the
-     assignment groups keep only the memberships all alternatives agree on, and an evicted member is linked to
-     each alternative's rep by a plain edge.
+     The JOIN of the alternatives of a statement (each linked from its own copy of the state before it): their
+     union. The engines are united without re-closing (IncrementalFixpointEngine.unionWith); the assignment groups
+     keep only the memberships all alternatives agree on (IdSharedVariables.joinAll), and an evicted member is
+     linked to each alternative's rep by a plain edge. The alternatives are owned by this graph from now on.
      */
     public void join(List<State> alternatives, String statementIndex) {
         IdSharedVariables.JoinPlan plan = sharedVariables.planJoin(alternatives.stream()
@@ -214,7 +218,16 @@ public class IdGraph {
         dirtyEverything = true;
     }
 
-    // a member of a group shares the group's field faces: copy the member's faces edge by edge onto the rep
+    /*
+     A member of a group shares the group's field faces ('h.value' IS the rep's 'value'); the join edge that replaces
+     an evicted membership ('h ← rep', or 'rep ← h') does not carry them. So, inside the alternative, the member's
+     faces -- graph vertices, or members of their own group -- are copied edge by edge onto the rep ('rep.f ← h.f').
+     Without them, 'h = new H(v)' in one branch and 'return h' after the statement lost 'add.value ← 0:v' (timefold's
+     ToMapPerKeyCounter.add). Not the other way round: after the join the member's name also stands for what it held
+     in the other alternatives -- for a reassigned parameter, the caller's object -- so the rep's faces copied onto
+     it ('broker.b ← rep.b') read as facts about THAT object's fields (activemq's BrokerService.addInterceptors,
+     where 'plugins' then lost its modification).
+     */
     private void mirrorFaces(int from, int to, String statementIndex) {
         if (t.kind(from) == Kind.SHARED) mirrorFacesOf(to, from, statementIndex);
         else if (t.kind(to) == Kind.SHARED) mirrorFacesOf(from, to, statementIndex);
@@ -241,15 +254,22 @@ public class IdGraph {
         return sharedVariables.detachedReps(variable);
     }
 
+    // see IdSharedVariables.detachedAliases
     public Set<Integer> detachedAliases(int variable) {
         return sharedVariables.detachedAliases(variable);
     }
 
+    // the variables a statement assigns: see IdSharedVariables.dropDetached
     public void dropDetached(Set<Integer> assigned) {
         assigned.forEach(sharedVariables::dropDetached);
     }
 
-    // #77: the assigned sources leave their group before the statement's links go in
+    /*
+     The variables a statement assigns that are a source of their group leave it BEFORE any of the statement's links
+     go in (CodeLaser/maddi-mod#77, see mergeEdgeBi). Done at the assignment link alone, the store
+     'hashTable[b] = newEntry' first added 'hashTable[b] ∈ hashTable' onto the OLD group (bucketHead's), and the new
+     entry never became an element: 'entries ~ table' was lost.
+     */
     public void evictReassignedSources(Set<Integer> assigned, String statementIndex) {
         if (NO_SRC_EVICT) return;
         for (int v : assigned) {
@@ -267,7 +287,15 @@ public class IdGraph {
         }
     }
 
-    // an assigned variable's faces that are members of a group describe its OLD object (#72 4a). Gate NOFACEDROP.
+    /*
+     An assigned variable's faces (its fields and elements, 'r.element') that are members of a group describe its OLD
+     object. They are no graph vertices, so the removal of every vertex rooted at the variable (LinkGraph.compute)
+     missed them, and 'r = new Singleton<>(a[0]); r = new Regular<>(b); return r' read 'return.element ← 0:a[0]'.
+     guava's ImmutableList.copyOf(E[]) switches between of(elements[0]) and construct(..): its summary had the
+     list's element flow INTO the argument's, and Invokable.getParameters' annotations elements turned nullable
+     (CodeLaser/maddi-mod#72 4a). As for the variable itself (mergeEdgeBi): a face that is a source at another
+     statement is evicted, its records stay; any other face leaves its group. Gate NOFACEDROP.
+     */
     private static final boolean NO_FACE_DROP = Gate.isSet("NOFACEDROP");
 
     public void dropReassignedFaces(Set<Integer> assigned, String statementIndex) {
@@ -301,7 +329,21 @@ public class IdGraph {
     // set by restore: every variable's next extraction may differ from its previous one
     private boolean dirtyEverything;
 
-    // vertex indexes, maintained through the engine's vertex listener (see Graph)
+    /*
+    Vertex indexes, maintained through the engine's vertex listener. They replace full vertex scans that ran
+    inside per-statement/per-variable loops — the dominant cost on long straight-line methods (review
+    2026-08-05, remedy C):
+    - verticesByScopePart: scope-chain member -> vertices whose variableAndScopes contain it. Answers
+      isKnownInGraph (mergeEdgeBi's collapse, clear's descendant sweep), FollowGraph's fromList "part of
+      primary" scan, and sharedAssignmentEdgeStream's field-mirror scan.
+    - verticesWithRepInScope: vertices with a SharedVariable rep in their scope chain — exactly those for
+      which expandRepToMembers is non-trivial (FollowGraph's rep-expansion branch).
+    - verticesWithReturnPrimary: vertices whose primary is a ReturnVariable (FollowGraph's reverse-return
+      block).
+    LinkedHashSets: the sets' iteration order is the vertices' engine insertion order, i.e. the same
+    relative order the replaced graph.variables() scans produced for the matching subset — emission order
+    feeds rank-stable sorts downstream.
+     */
     private Map<Integer, Set<Integer>> verticesByScopePart = new HashMap<>();
     private Set<Integer> verticesWithRepInScope = new LinkedHashSet<>();
     private Set<Integer> verticesWithReturnPrimary = new LinkedHashSet<>();
@@ -338,7 +380,8 @@ public class IdGraph {
         return k == Kind.MARKER || k == Kind.FUNCTIONAL || k == Kind.APPLIED_FUNCTIONAL;
     }
 
-    // vertices v with base ∈ variableAndScopes(v); an unmodifiable view
+    // vertices v with base ∈ variableAndScopes(v), equivalently Util.isPartOf(base, v). Unmodifiable VIEW:
+    // do not hold across graph mutations (isKnownInGraph copies for exactly that reason)
     public Set<Integer> verticesPartOf(int base) {
         Set<Integer> set = verticesByScopePart.get(base);
         return set == null ? Set.of() : Collections.unmodifiableSet(set);
@@ -352,9 +395,15 @@ public class IdGraph {
         return Collections.unmodifiableSet(verticesWithReturnPrimary);
     }
 
-    // extraction-reuse dirty tracking, graph side (see Graph)
+    /*
+    Extraction-reuse dirty tracking, graph side (remedy A, review 2026-08-05). The engine tracks closure
+    changes itself; everything ELSE an extraction reads — shared-variable groups, VMI groups, mediation
+    pairs, pattern bindings — is recorded here, EAGERLY at the mutation site: a membership query at drain
+    time sees post-mutation state, which no longer knows the old siblings.
+     */
     private final Set<Integer> touchedVariables = new HashSet<>();
 
+    // per-statement walk budget for drainDirtyVariables; exhaustion degrades to dirty-all, never wrong
     private static final long REUSE_BUDGET = Long.getLong("maddi.reuseBudget", 200_000L);
 
     private final Map<Integer, List<Integer>> repExpansionCache = new HashMap<>();
@@ -373,6 +422,20 @@ public class IdGraph {
         touchedVariables.addAll(vs);
     }
 
+    /*
+    The set of variables whose NEXT extraction may differ from their previous one, i.e. the union of the
+    "link webs" touched since the last drain — or null when the dirt is global (a return-primary vertex
+    changed: the reverse-return block in FollowGraph feeds every primary from return rows).
+
+    The BFS closes the raw dirt over every mechanism that can carry knowledge between variables during
+    extraction: closure facts (rows), structural containment (a vertex change affects all its scope
+    prefixes; a variable change affects vertices spelled through it — the C index), shared-variable groups
+    (reconstruction + faceKeyed/derivedFaceKeyed rehoming, reached via group co-members and the
+    members-rooted-at-prefix table), and VMI groups (§m folds). Closure of the dirt over this web is what
+    makes per-variable reuse sound: RedundantLinks' cross-variable guard edges come from links, links stay
+    within a web, so every web is either entirely reused or entirely recomputed.
+     */
+    // cheap drain for the NOREUSE opt-out: empty the tracking sets without computing the closure
     public void drainRaw() {
         engine.drainTouched();
         touchedVariables.clear();
@@ -443,10 +506,13 @@ public class IdGraph {
         return sharedVariables.assignmentSources(variable);
     }
 
-    // return variables assigned a fresh, unanalyzable object whose reduced intermediate never entered the graph
+    // return variables that were assigned a fresh, unanalyzable object ('return new URL(...)') whose
+    // reduced intermediate never entered the graph; handleReturnVariable adds the '← $_v' marker for them
     private Set<Integer> freshObjectReturns = new HashSet<>();
 
-    // side-band record-pattern bindings ('i instanceof R(Object o)': o is a genuine component of i)
+    // side-band, like freshObjectReturns: record-pattern bindings ('i instanceof R(Object o)' ⟹ o is a
+    // genuine component of i). The containment filter (isInvalidFieldContainment) cannot distinguish a
+    // pattern binding from an accessor-copy expansion — the distinction is made HERE, at the binding site.
     private Map<Integer, Set<Integer>> patternBindings = new HashMap<>();
 
     public void markPatternBinding(int container, int binding) {
@@ -455,6 +521,8 @@ public class IdGraph {
         touchVariable(binding);
     }
 
+    // 'part' (or any of its whole-object group aliases — the cast 'set' of a bound 'o') is a marked
+    // pattern binding of 'container'
     public boolean isPatternBindingOrAlias(int container, int part) {
         Set<Integer> bindings = patternBindings.get(container);
         if (bindings == null) return false;
@@ -465,6 +533,8 @@ public class IdGraph {
         return false;
     }
 
+    // a type-pattern alias of an existing binding ('o instanceof Set set' where o is a bound component of i):
+    // the alias is the same object, so it is a component of every container o is bound in
     public void markPatternBindingAlias(int original, int alias) {
         for (Map.Entry<Integer, Set<Integer>> entry : patternBindings.entrySet()) {
             if (entry.getValue().contains(original)) {
@@ -476,7 +546,12 @@ public class IdGraph {
         touchVariable(alias);
     }
 
-    // side-band mediation provenance (task #39): unordered pairs whose direct link came through a mediation
+    // side-band mediation provenance (task #39): variable pairs whose direct link was produced through a
+    // syntactic mediation (pattern binding, cast). Populated at insertion (simpleAddToGraph) from
+    // Link.mediated(); consulted at extraction (WriteLinksAndModification) when statement-level links are
+    // rebuilt — both the engine's facts and the shared-variable collapse erase the flag. Unordered pairs:
+    // the engine stores both orientations of an edge. Direct pairs only; a chain composed ACROSS a
+    // mediated hop is not (yet) tainted — record before consuming this for declared-type decisions.
     private Set<Pair> mediatedPairs = new HashSet<>();
 
     public void markMediated(int a, int b) {
@@ -491,7 +566,14 @@ public class IdGraph {
         return a != b && mediatedPairs.contains(Pair.of(a, b));
     }
 
-    // the edges a statement's own evaluation inserted, both orientations, keyed on the nature's rank
+    // the edges a statement's own evaluation inserted (LinkGraph.compute), in both orientations, keyed on the
+    // nature's rank: the ☷ pass-variant of ≡ is the same edge. Consulted at extraction, as mediatedPairs is, to
+    // set Link.derived() on what the closure and the shared-variable reconstruction emit: a fact that was never
+    // inserted is a composition. A cleared (reassigned) or removed variable's edges go with it, as its mediation
+    // does; the fork/join of a statement unites the alternatives' edges, as it unites their facts.
+    // An intermediate ('$__rvN', the value of a switch expression whose block arms are statements of their own, so
+    // the reduction within one statement cannot remove it) is a carrier of the statement: the composition
+    // across it ('r ← $__rv' + '$__rv ← s' = 'r ← s') is what the reduction would have inserted, and is direct.
     private Map<DirectKey, LinkNature> directEdges = new HashMap<>();
 
     private static DirectKey directKey(int from, LinkNature linkNature, int to) {
@@ -554,7 +636,12 @@ public class IdGraph {
         return directEdges.containsKey(directKey(from, linkNature, to));
     }
 
-    // what a vertex about to go carried between two survivors stays direct
+    /*
+     What a vertex about to go carried between two survivors stays direct, as the engine materializes the
+     compositions it orphans (IncrementalFixpointEngine.materializeWitnessOrphans): 'r ← s' when the block local
+     's' of 'r = switch (k) { case 1 -> { String s = null; yield s; } ... }' goes out of scope, and 'y ← a' from
+     'y = x' when 'x = a' is overwritten.
+     */
     private void forgetDirect(Set<Integer> gone) {
         for (int g : gone) {
             List<Map.Entry<DirectKey, LinkNature>> into = directEdges.entrySet().stream()
@@ -614,7 +701,14 @@ public class IdGraph {
         return virtualModificationIdenticals.groupsOf(variable);
     }
 
-    // §m-directional inheritance: for the strict-≡ groups of 'owner', each sibling's §m facts rehomed onto owner's face
+    /*
+    §m-directional inheritance (consumption-aware; see catalogue): §m ≡ facts are routed into VMI, never the
+    graph, so the closure cannot compose 'r.§m ≡ rr.§m' with the graph edge 'rr.§m → 0:in.§m'. For the strict-≡
+    (no ☷ pass) groups of 'owner', read each sibling's closure and return the §m-to-§m facts rehomed onto
+    owner's face. The CALLER decides when these enter a builder: they must be added AFTER the modification
+    decision and the ⊇→~ rewrite collection — emitted earlier, they leak into verdicts (the reverted VMIFP
+    experiment: ⊇→~ fired, 'newly created cannot be modified' nearly flipped).
+     */
     public List<IdLink> vmiDirectionalFacts(int owner) {
         List<IdLink> result = new ArrayList<>();
         virtualModificationIdenticals.groupsOf(owner).forEach(group -> {
@@ -727,11 +821,11 @@ public class IdGraph {
                 }
             }
         });
-        // PORT: the LINKTRACE output of the original is left out
         return result.stream();
     }
 
-    // another member of 'variable's shared group, which survives clearing 'variable'; NONE when there is none
+    // another member of 'variable's shared group: it survives clearing 'variable' (a reassignment) and stands for
+    // the same object until then. Null when 'variable' is in no group, or alone in it.
     public int survivingAlias(int variable) {
         return sharedVariables.allShared(variable).stream()
                 .filter(v -> v != variable && t.kind(v) != Kind.INTERMEDIATE)
@@ -785,8 +879,14 @@ public class IdGraph {
         forgetDirect(set);
     }
 
-    // Graph.dropOwnerContainment (#224, gate NOCLEARMEMBERSPINE): a member leaving its group takes its owner's
-    // containment edge off the rep, unless another member is a field of the same owner
+    /*
+     #224, gate NOCLEARMEMBERSPINE. 'b = box.copy(); b.l = new ArrayList<>()'. 'b.l ← this.box.l' put the two fields in
+     one group, and their owners' containment edges went onto its rep ('$__sv_l ≺ b', '$__sv_l ≺ this.box'). When b.l
+     is reassigned it leaves the group, but the rep's edge to b stayed: the old list still looked held by b, and
+     'this.box ≈ b' was derived from it, so that b's modification (it has a new l) reached this.box. The edge goes
+     with the member, unless another member of the group is a field of the same owner. What the rep says of the old
+     object itself stays.
+     */
     private static final boolean NO_CLEAR_MEMBER_SPINE = Gate.isSet("NOCLEARMEMBERSPINE");
 
     private void dropOwnerContainment(int member, int rep, String statementIndex) {
@@ -811,11 +911,24 @@ public class IdGraph {
         }
     }
 
+    // diagnostic: NOSV=1 in the environment disables the shared-variable collapse (assignments stay first-class
+    // edges), so the O(N^2) part-of link explosion is not bounded. Used to demonstrate what sv prevents.
     private static final boolean NOSV = Gate.isSet("NOSV");
+    // CodeLaser/maddi-mod#77: gate NOSRCEVICT restores the rep edge for a reassigned source
     private static final boolean NO_SRC_EVICT = Gate.isSet("NOSRCEVICT");
+    // gate NOMIRRORSOURCES: the member-field mirror of a whole-object assignment stops at the member-field (#23)
     private static final boolean MIRROR_SOURCES_OFF = Gate.isSet("NOMIRRORSOURCES");
 
-    // alternatives are not aliases (#72): see Graph.markMultiValuedRecipients. Gate NOALTSOURCES.
+    /*
+     Alternatives are not aliases. A recipient assigned several values in one statement ('m = c ? a : b'; a call
+     result whose summary returns one of two arguments, 'newType ← 0:ownerType, newType ← 1:rawType') may hold either
+     value, but the values are not each other. Collapsing them into one group claimed they were: expanding the rep for
+     one source handed it the other's edges, and guava's TypeResolver.resolveParameterizedType read the conditional's
+     null on resolvedRawType ('(owner?.let { resolveType(it) })!!', CodeLaser/maddi-mod#72). The join of a statement's
+     alternatives already evicts such members (IdSharedVariables.planJoin); within one statement the recipient now
+     keeps its sources as plain edges onto their reps, and forms no group with them. Marked per statement by
+     LinkGraph.compute, from the statement's own links. Gate NOALTSOURCES.
+     */
     private static final boolean NO_ALT_SOURCES = Gate.isSet("NOALTSOURCES");
     private final Set<Integer> multiValued = new HashSet<>();
 
@@ -861,8 +974,19 @@ public class IdGraph {
         if (!multiValued.isEmpty()) alternativesMarked.accept(multiValued.size());
     }
 
-    // alternatives whose grouping claims nothing the method can observe keep their group (#89)
-    boolean aliasingIsMoot(int recipient, Set<Integer> sources) {
+    /*
+     Alternatives whose grouping claims nothing the method can observe keep their group (CodeLaser/maddi-mod#89):
+     - a value without identity: 'type = getType(c)', one of CodeConstants' ints; 'wildcard = switch (..) { case '*' ->
+       WILDCARD_UNBOUND; .. }'. As plain edges each constant became a source of its own, and the summaries of
+       fernflower's VarType.getType and getMinTypeInFamily changed for nothing. Gate NOALTPRIMITIVE.
+     - sources that are all objects created by a callee: 'descriptor.superclass = GenericType.parse(superCl)', whose
+       summary returns one of four 'new GenericType(..)' (oc:122, oc:126, oc:129, oc:133). No variable of this method is
+       among them, so the group aliases nothing here; as plain edges the result's fields went from '≺ oc' (field of)
+       to '≈ oc' (shares fields with), both ways, and StructClass.create, two calls up, grew past the work ceiling.
+       Gate NOALTFRESH.
+     Public for TestAlternativeSources.
+     */
+    public boolean aliasingIsMoot(int recipient, Set<Integer> sources) {
         if (!NO_ALT_PRIMITIVE && t.typeFlag(t.type(recipient), VertexTable.T_PRIMITIVE_STRING_CLASS)) {
             return true;
         }
@@ -878,6 +1002,7 @@ public class IdGraph {
      ratchet, notes/alias-faces-design.md section 29, scripts/link-ratchets.sh).
      */
     private static final String EDGE_ORDER = Gate.get("EDGEORDER");
+    // EDGEORDER=links, =mirrors: one of the two only
     static final boolean EDGE_ORDER_LINKS = "reverse".equals(EDGE_ORDER) || "links".equals(EDGE_ORDER);
     static final boolean EDGE_ORDER_MIRRORS = "reverse".equals(EDGE_ORDER) || "mirrors".equals(EDGE_ORDER);
 
@@ -890,9 +1015,18 @@ public class IdGraph {
      to that step, also without COMBOLABELS.
      */
     private static final String GROUPS_FIRST_GATE = Gate.get("GROUPSFIRST");
+    // GROUPSFIRST (experiment, section 37): see LinkGraph.compute
+    // decision 21: the default with COMBOLABELS; gate NOGROUPSFIRST to go back
     static final boolean GROUPS_FIRST = GROUPS_FIRST_GATE != null
                                         || LinkNatureImpl.COMBO_LABELS && !Gate.isSet("NOGROUPSFIRST");
+    // GROUPSFIRST=batch: and what an assigned variable does to its group decided once per batch
+    // decision 22: the default with the rest; GROUPSFIRST=depth to go without
     static final boolean GROUPS_BATCH = "batch".equals(GROUPS_FIRST_GATE) || GROUPS_FIRST_GATE == null && GROUPS_FIRST;
+    /*
+     GROUPSFIRST=depth, =batch: among the group-forming assignments, those between shallower variables first
+     ('array ← other' before 'array[0] ← other[0]'): a field or an element is written through the group of what
+     it is a field or an element of, so that group has to be there first. Not an order by name.
+     */
     static final boolean GROUPS_DEPTH = "depth".equals(GROUPS_FIRST_GATE) || GROUPS_BATCH;
 
     /** {@code batch} in the order in which it enters the graph, see EDGEORDER and GROUPS_FIRST. */
@@ -983,7 +1117,7 @@ public class IdGraph {
         return result;
     }
 
-    // the method being linked, for traces: set by the side that knows it (GraphShadow)
+    // the method being linked, for traces: set by the link computer
     public static String methodName() {
         MethodInfo methodInfo = LinkComputerImpl.currentMethod();
         return methodInfo == null ? "?" : methodInfo.fullyQualifiedName();
@@ -1003,9 +1137,16 @@ public class IdGraph {
     private static final boolean NO_SELF_REKEY = Gate.isSet("NOSELFREKEY");
 
     /*
-     #158 (Graph.CONST_NO_FACES, default; opt-out KEEPCONSTFACES): no face of a constant marker enters the
-     graph, neither through a merge nor through simpleAddToGraph. The edge to the bare marker stays.
+     CodeLaser/maddi-mod#158, on by default since 2026-12-01 (opt-out KEEPCONSTFACES; it was the experiment gate
+     CONSTNOFACES): no edge with an end that is a face of a
+     constant marker ('$_ce0.§$s', '$_ce2.names') enters the graph. A constant (null, a string, a number) has no fields
+     the analysis tracks, and one marker stands for the constant at every place it reaches. Such faces are made where
+     a callee's summary is applied with a literal argument ('copyInto(dst, null)' gives 'dst.§$s ~ $_ce0.§$s') and
+     by the expansion mirroring a variable's fields onto the constant it was assigned; every variable that touched the
+     constant then links to them (guava SubtypeTester.isSubtype: 571 of the 1,254 links of 'returnType', the method
+     over the work ceiling). The edge to the bare marker stays.
      */
+    // settable for tests
     public static boolean CONST_NO_FACES = !Gate.isSet("KEEPCONSTFACES");
 
     boolean isFaceOfConstant(int v) {
@@ -1159,8 +1300,14 @@ public class IdGraph {
         return Collections.unmodifiableSet(new LinkedHashSet<>(verticesPartOf(variable)));
     }
 
-    // a copy, not the engine's view: the vertices go before their edges are added again, and an edge between two
-    // of them (an object and its own face) is gone from the view by then. As Graph.edgesNow, gate NOREKEYCOPY.
+    /*
+     CodeLaser/maddi-mod#228: the engine's edges are a view, and the vertices are removed before their edges are added
+     again under the representative. An edge between two of the removed vertices was gone from the view by then: the
+     owner and its own face ('$__c0 ≻ $__c0.§es') came back as a representative without its face's spine, and
+     'es.§es ⊇ $__sv.§es' reached nothing the representative is an element of ('byKey.put(k, new ArrayList<>(es))'
+     with object creations tracked: the parameter independent of the map). A copy, taken before the removal.
+     Gate NOREKEYCOPY: the view.
+     */
     private static final boolean NO_REKEY_COPY = Gate.isSet("NOREKEYCOPY");
 
     private Iterable<Map.Entry<Integer, LinkNature>> edgesNow(int v) {
@@ -1212,7 +1359,10 @@ public class IdGraph {
         return sharedVariables.translateForward(variable);
     }
 
-    // the inverse of translateForward for extraction: a vertex with a rep in its scope chain, as its member forms
+    // The inverse of translateForward for extraction: expand a graph vertex whose scope chain contains a
+    // shared-variable rep back to its member forms (a rep as the whole vertex, or nested in a field scope such
+    // as '$__sv_list1.§$s'). Mirrors WriteLinksAndModification.iterateOverShared. A vertex with no rep maps to
+    // itself.
     public Stream<Integer> expandRepToMembers(int variable) {
         return hasRepInChainOrIndex(variable) ? cachedRepExpansion(variable).stream() : Stream.of(variable);
     }
@@ -1245,7 +1395,15 @@ public class IdGraph {
         return computed;
     }
 
-    // a real field of a group's representative is, on a member, the field its type gives (Graph.expandedField)
+    /*
+     A real field read through a group's representative was re-owned to the representative's declared type when
+     its scope was translated onto it (VariableTranslationMap), and kept that owner when expanded onto a member:
+     'this.delegate' was the field of the interface when the representative was a variable declared as the
+     interface, and its declaration when the representative was 'this' -- the object followed the order in which
+     the group formed (notes sections 38, 39; the theorem on groups asks that it does not). The member's type
+     gives the owner, as a translation onto the member would. EXPANDOWNER=none: as before; =all: virtual fields
+     too (fails TestCast).
+     */
     private static final String EXPAND_OWNER = Gate.get("EXPANDOWNER");
 
     private int expandedField(int field, int scope) {
@@ -1276,6 +1434,13 @@ public class IdGraph {
         return Stream.of(variable);
     }
 
+    /*
+     A dependent variable with a rep in its array base ('$__sv_g[0]') or in its INDEX ('this.names[$__sv_i]'): rebuilt
+     on every member of each. The index case was missing: an index grouped with another variable (a loop counter
+     read from 'ld.variables[2]' in a jfocus loop body) kept the rep, which reached a field's stored links and was
+     refused by the writer (hibernate-core: 19 fields, 'ComponentType.propertyNullability[$__sv_i]'). Shared with
+     WriteLinksAndModification.iterateOverShared.
+     */
     // gate NOEXPANSIONBOUND: the unbounded expansion of before
     private static final long MAX_DEPENDENT_EXPANSION = Gate.isSet("NOEXPANSIONBOUND") ? Long.MAX_VALUE : 1024;
 
@@ -1294,7 +1459,7 @@ public class IdGraph {
         List<Integer> arrays = expandBase.apply(array0).toList();
         long size = (long) arrays.size() * (finalIndices == null ? 1 : finalIndices.size());
         if (size > MAX_DEPENDENT_EXPANSION) {
-            return Stream.of(dv); // PORT: the original also logs a warning
+            return Stream.of(dv);
         }
         return arrays.stream().flatMap(arr -> {
             if (finalIndices == null) {
@@ -1305,6 +1470,7 @@ public class IdGraph {
     }
 
     // rebuild 'variable' with every occurrence of 'from' in its scope chain replaced by 'to'
+    // (e.g. rehome(a.list1.§$s, a, $__sv_return) = $__sv_return.list1.§$s).
     public int rehome(int variable, int from, int to) {
         return t.rehome(variable, from, to);
     }
@@ -1345,7 +1511,18 @@ public class IdGraph {
         return v;
     }
 
+    /*
+     CodeLaser/maddi-mod#174, the second shape. A real field of a primitive type gets no edge to the object it is a
+     field of. The edge said the object holds what the field holds, and composed with the field's own links: two ints
+     copied into two fields of one new object ('new Offset(line.position, start)') made 'line' and 'builder' share
+     fields with it and, through it, with each other, and a modification of the builder reached 'this.lines'. An int
+     is a value, copied: its links say where the value went, the objects that hold the copies share nothing through
+     it. The field's own links stay ('line.position → offsets[0].position').
+     Gate NOPRIMITIVESPINE (presence): the edge, as before.
+     */
     private static final boolean NO_PRIMITIVE_SPINE = Gate.isSet("NOPRIMITIVESPINE");
+    // experiment STRINGSPINEOFF (off; #189): a String field as a primitive one. It solves #189 at the source, and
+    // loses links the suite asserts ('forIdx∩0:in.§es', an array of copies sharing the input's strings): not adopted
     private static final boolean STRING_SPINE_OFF = Gate.isSet("STRINGSPINEOFF");
     private static final boolean NO_SLICE_SPINE = Gate.isSet("NOSLICESPINE");
 
@@ -1397,7 +1574,13 @@ public class IdGraph {
         engine.recompute(affected, statementIndex, acceptRemoval);
     }
 
-    // an element at an index that goes out of scope is lifted to its array first (#79). Gate NOSCOPELIFT.
+    /*
+     An element at an index that goes out of scope ('for (int i = 0; ..; i++) a[i] = new Entry(in.get(i)); return a;')
+     is dropped with its index, and so are its links: the returned array exported nothing about 'in'. Before the
+     removal, each link of such an element to a variable that stays is lifted to the array through 'a[i] ∈ a', as the
+     summary does for an element at a local index (LinkComputerImpl.liftLocallyIndexed). CodeLaser/maddi-mod#79.
+     Gate NOSCOPELIFT.
+     */
     private static final boolean NO_SCOPE_LIFT = Gate.isSet("NOSCOPELIFT");
 
     public void liftElementsLeavingScope(Set<Integer> toRemove, String statementIndex) {
@@ -1494,19 +1677,19 @@ public class IdGraph {
         return engine.vertices();
     }
 
-    // #92: compute the implicit '∩' of the closure as it is now
+    // #92: compute the implicit '∩' of the closure as it is now (see IncrementalFixpointEngine)
     public void refreshImplicit() {
         engine.refreshImplicit();
     }
 
-    // the closure row plus the implicit '∩' facts (#92)
+    // the closure row plus the implicit '∩' facts (#92), which the engine computes instead of storing
     public Stream<Map.Entry<Integer, LinkNature>> closureStream(int variable) {
         Map<Integer, LinkNature> implicit = engine.implicitSuccessors(variable);
         if (implicit.isEmpty()) return engine.successorStream(variable);
         return Stream.concat(engine.successorStream(variable), implicit.entrySet().stream());
     }
 
-    // the stored facts only
+    // the stored facts only: IdExpandSlice, the one reader, looks at '∈', '~' and assignments, never at '∩'
     public Iterable<Map.Entry<Integer, LinkNature>> closure(int variable) {
         return engine.successors(variable);
     }
