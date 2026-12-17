@@ -1277,7 +1277,8 @@ public class IdGraph {
         int tFrom = sharedVariables.translateForward(from);
         int tTo = sharedVariables.translateForward(to);
         if (tFrom == tTo) {
-            return engine.addVertex(tFrom);
+            // With loops (section 35) what the edge says beyond the assignment stays, on the vertex.
+            return engine.addSelfEdge(tFrom, linkNature);
         }
         return engine.addSymmetricEdge(tFrom, tTo, linkNature, statementIndex) > 0;
     }

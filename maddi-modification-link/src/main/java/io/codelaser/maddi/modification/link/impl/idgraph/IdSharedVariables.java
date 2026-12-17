@@ -644,7 +644,9 @@ public class IdSharedVariables {
                     for (int src : fwd.getOrDefault(m, List.of())) {
                         for (int sib : bwd.getOrDefault(src, List.of())) {
                             if (sib != m && emitM != sib && !sameArray(sib, m)) {
-                                builder.add(new IdLink(emitM, LinkNatureImpl.makeIdenticalTo(null), sib));
+                                // with '≡?' (decision 15): what the table gives for 'm ← src → sib'
+                                builder.add(new IdLink(emitM, LinkNatureImpl.SAME ? LinkNatureImpl.MAY_BE_SAME
+                                        : LinkNatureImpl.makeIdenticalTo(null), sib));
                             }
                         }
                     }
