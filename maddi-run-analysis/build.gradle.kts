@@ -91,8 +91,6 @@ tasks.withType<JavaCompile> {
 
 tasks.test {
     useJUnitPlatform()
-    // -PnoAssertions disables JVM -ea (production-like linking benchmarks)
-    enableAssertions = !project.hasProperty("noAssertions")
     System.getProperty("test.oss.root")?.let { systemProperty("test.oss.root", it) }
     System.getenv("TEST_OSS_ROOT")?.let { environment("TEST_OSS_ROOT", it) }
     // TestRewireFernflower's size and oracle frequency, passed through from the command line
@@ -131,6 +129,11 @@ val kotlinCompiler = configurations.create("kotlinCompiler") {
 }
 dependencies {
     kotlinCompiler("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.0")
+}
+// -PnoAssertions disables JVM -ea (production-like linking benchmarks). withType: slowTest does not copy this setting,
+// and the corpora run there; the closure's consistency check alone was 12% of a Guava run.
+tasks.withType<Test>().configureEach {
+    enableAssertions = !project.hasProperty("noAssertions")
 }
 // withType, not tasks.test: slowTest copies test's jvmArgs and system properties, not its argument providers.
 tasks.withType<Test>().configureEach {
