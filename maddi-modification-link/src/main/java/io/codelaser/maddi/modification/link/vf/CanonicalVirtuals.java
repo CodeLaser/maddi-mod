@@ -794,13 +794,13 @@ public final class CanonicalVirtuals {
     }
 
     /*
-     Gate CONTENTDECLARED (#251, option A for content; Bart, 2026-12-17): the content of a variable has one type, that
+     #251, option A for content (Bart, 2026-12-17): the content of a variable has one type, that
      of the variable, whatever cast its value went through. A virtual field equals another by owner, slot and shape,
      and 'type.§$' could hold the ParameterizedType of a cast where 'type' is declared a Type: one name, two types,
-     and independence is judged by the type at a link's end.
+     and independence is judged by the type at a link's end. Gate NOCONTENTDECLARED: the type it came with.
      */
     private static final boolean CONTENT_DECLARED =
-            io.codelaser.maddi.modification.link.impl.Gate.isSet("CONTENTDECLARED");
+            !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOCONTENTDECLARED");
 
     /**
      * The field holding the whole content ('§$') of a value of type {@code scopeType}, when {@code field}, taken from
