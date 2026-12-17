@@ -3425,10 +3425,6 @@ C.oneInstance(Object,Object):1:y unmodifiedParameter=true independentParameter=@
 C.oneStatic(Object,Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N(U,U))
 C.oneStatic(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 C.oneStatic(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
-== link TestShallowSamTwin a5de83d1
-X immutableType=@Immutable(hc=true) independentType=@Independent
-X.F immutableType=@Immutable(hc=true) independentType=@Independent
-X.F.get() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=U
 == link TestSharedVariable 38278695
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.method(X.R,String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N

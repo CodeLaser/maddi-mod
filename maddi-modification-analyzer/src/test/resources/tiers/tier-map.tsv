@@ -115,7 +115,6 @@ link	TestShallow	095a03f6	basic	generic-method,generic-type,nested-static-type
 link	TestShallow	48d60e65	basic	library-calls	
 link	TestShallow	ad775a8f	basic	generic-type,interface,nested-static-type	
 link	TestShallowFunctional	a33cd52c	basic	interface,nested-static-type	
-link	TestShallowSamTwin	a5de83d1	basic	generic-type,interface,nested-static-type	
 link	TestSiblingSubsets	fe36a585	basic	generic-type,library-calls	
 link	TestSideEffectIndex	b726f02e	3	array-access,array-field,nested-static-type,own-hierarchy,recursive-type	
 link	TestSingleMethodInterfaceIsNoFunction	971b37ca	2	instanceof,interface,nested-static-type,own-hierarchy,own-override,library-calls	

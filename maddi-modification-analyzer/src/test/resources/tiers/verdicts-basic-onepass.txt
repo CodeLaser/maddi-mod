@@ -3425,10 +3425,6 @@ C.oneInstance(Object,Object):1:y unmodifiedParameter=false independentParameter=
 C.oneStatic(Object,Object) nonModifyingMethod=false independentMethod=@Dependent
 C.oneStatic(Object,Object):0:x unmodifiedParameter=false independentParameter=@Dependent
 C.oneStatic(Object,Object):1:y unmodifiedParameter=false independentParameter=@Dependent
-== link TestShallowSamTwin a5de83d1
-X immutableType=@Mutable independentType=@Dependent
-X.F immutableType=@Mutable independentType=@Dependent
-X.F.get() nonModifyingMethod=false independentMethod=@Dependent
 == link TestSharedVariable 38278695
 X immutableType=@Mutable independentType=@Dependent
 X.method(X.R,String) nonModifyingMethod=false independentMethod=@Dependent
