@@ -257,6 +257,37 @@ public final class VertexTable {
         return field(scope, field, type, this.type[scope]);
     }
 
+    /*
+     A field on 'this' is named by the field alone (FieldReferenceImpl), so an inherited field read as Base.this.f (the
+     default scope of an unqualified 'f') and as Sub.this.f is one variable, one vertex. Its parent is the first 'this'
+     it came with; the others are kept here, so that replacing any of them finds the field (translate). The graph on
+     Variables has the instance at hand, and replaces the 'this' that one holds.
+     */
+    private final Map<Integer, int[]> otherThis = new HashMap<>();
+
+    /** {@code field}, a field on 'this', was met with {@code thisVertex} as its scope */
+    public void reachedThrough(int field, int thisVertex) {
+        if (parent[field] == thisVertex) return;
+        int[] known = otherThis.get(field);
+        if (known == null) {
+            otherThis.put(field, new int[]{thisVertex});
+            return;
+        }
+        for (int t : known) if (t == thisVertex) return;
+        int[] extended = Arrays.copyOf(known, known.length + 1);
+        extended[known.length] = thisVertex;
+        otherThis.put(field, extended);
+    }
+
+    /** the 'this' that {@code map} replaces among those {@code field} was reached through; its parent when none is */
+    private int replacedThis(int field, IntUnaryOperator map) {
+        int p = parent[field];
+        int[] others = otherThis.get(field);
+        if (others == null || map.applyAsInt(p) != p) return p;
+        for (int t : others) if (map.applyAsInt(t) != t) return t;
+        return p;
+    }
+
     /** As {@link #field(int, int, int)}, with the type the reference gives its scope. */
     public int field(int scope, int field, int type, int scopeTypeOfReference) {
         int known = fieldOfScope.get(scope, field);
@@ -268,6 +299,7 @@ public final class VertexTable {
             if (known != NONE) fieldOfScope.put(scope, field, known);
         }
         if (known != NONE) {
+            if (plain) reachedThrough(known, scope);
             // a derivation makes a new instance in the CST; when its vertex is not in the graph, that instance is the
             // one the graph keeps, with the type and the scope type this derivation gives it (see derivingIn)
             if (absent != null && absent.test(known)) {
@@ -478,65 +510,76 @@ public final class VertexTable {
      * when it has none), applied to the vertex as a whole first, else along its scope chain and indexes.
      */
     public int translate(int variable, IntUnaryOperator map) {
+        return (int) translateWithElementType(variable, map);
+    }
+
+    /*
+     The vertex in the low half. In the high half, for an element that is rebuilt, the type it gets from its new array
+     (NONE: it keeps its own). One walk gives both: an element's type needs that of the array it is in, which can be an
+     element too, and a walk for each of them doubles the work with every level of 'a[..][..][..]'.
+     */
+    private long translateWithElementType(int variable, IntUnaryOperator map) {
         int direct = map.applyAsInt(variable);
-        if (direct != variable) return direct;
+        if (direct != variable) return rebuilt(direct, NONE);
         return switch (kinds.get(variable)) {
             case FIELD -> {
-                int p = parent[variable];
-                if (p == NONE) yield variable;
-                int np = translate(p, map);
-                if (np == p) yield variable;
+                int p = replacedThis(variable, map);
+                if (p == NONE) yield rebuilt(variable, NONE);
+                long newParent = translateWithElementType(p, map);
+                int np = (int) newParent;
+                if (np == p) yield rebuilt(variable, NONE);
                 // the new scope's type: the replacement's own when the scope itself was replaced, else the type
                 // this reference gives its scope, which the rebuilt scope keeps (VariableTranslationMap)
                 boolean replaced = map.applyAsInt(p) != p;
+                int elementType = (int) (newParent >> 32);
                 int st = replaced || scopeType[variable] == NONE ? type[np]
-                        : kinds.get(p) == Kind.ELEMENT ? rebuiltElementType(p, scopeType[variable], map)
+                        : kinds.get(p) == Kind.ELEMENT && elementType != NONE ? elementType
                         : scopeType[variable];
                 if (virtual(np) && !isVirtualModification(np) && isVirtualModification(variable)) {
                     np = firstRealVariable(np);
                     st = type[np];
                 }
                 int ownContent = ownContent(field[variable], st);
-                if (ownContent != NONE) yield field(np, ownContent, st, st);
+                if (ownContent != NONE) yield rebuilt(field(np, ownContent, st, st), NONE);
                 int f = reownedForType(field[variable], st);
-                yield field(np, f, type[variable], st);
+                yield rebuilt(field(np, f, type[variable], st), NONE);
             }
             case ELEMENT -> {
                 int p = parent[variable];
                 int ix = indexVertex[variable];
-                int np = p == NONE ? NONE : translate(p, map);
+                long newParent = p == NONE ? rebuilt(NONE, NONE) : translateWithElementType(p, map);
+                int np = (int) newParent;
                 int nix = ix == NONE ? NONE : translate(ix, map);
-                if (np == p && nix == ix) yield variable;
-                if (np == NONE) yield variable; // an opaque array: no key to build on
-                int et = rebuiltElementType(variable, type[variable], map);
-                yield nix == ix ? elementLike(np, variable, et) : element(np, nix, et);
+                if (np == p && nix == ix) yield rebuilt(variable, NONE);
+                if (np == NONE) yield rebuilt(variable, NONE); // an opaque array: no key to build on
+                int elementType = rebuiltElementType(variable, np, (int) (newParent >> 32), map);
+                int et = elementType == NONE ? type[variable] : elementType;
+                yield rebuilt(nix == ix ? elementLike(np, variable, et) : element(np, nix, et), elementType);
             }
-            default -> variable;
+            default -> rebuilt(variable, NONE);
         };
+    }
+
+    private static long rebuilt(int vertex, int elementType) {
+        return (long) elementType << 32 | vertex & 0xffffffffL;
     }
 
     /*
      The type of an element translated along its array or index (VariableTranslationMap): a slice's of the new array
      field, else what the new array holds ('a[0]', an Object, is an Entry once 'a' is replaced by an Entry[]), else,
-     the new array not being typed as one, its own.
+     the new array not being typed as one, its own (NONE). 'typeFromArray' is this answer for the array itself.
      */
-    private int rebuiltElementType(int element, int ownType, IntUnaryOperator map) {
-        if (fieldMaker == null) return ownType;
+    private int rebuiltElementType(int element, int newArray, int typeFromArray, IntUnaryOperator map) {
+        if (fieldMaker == null) return NONE;
         int array = parent[element];
-        int newArray = translate(array, map);
-        if (newArray == array && (indexVertex[element] == NONE
-                                  || translate(indexVertex[element], map) == indexVertex[element])) {
-            return ownType;
-        }
         if (hasIndexConstant[element] && indexConstant[element] < 0 && kinds.get(newArray) == Kind.FIELD) {
             int slice = fieldMaker.sliceType(type[newArray], (int) indexConstant[element]);
             if (slice != NONE) return slice;
         }
         // a rebuilt array keeps the type it has in the original, whatever the vertex got from another derivation
         int arrayType = newArray == array || map.applyAsInt(array) != array ? type[newArray]
-                : kinds.get(array) == Kind.ELEMENT ? rebuiltElementType(array, type[array], map) : type[array];
-        int elementType = fieldMaker.elementType(arrayType);
-        return elementType == NONE ? ownType : elementType;
+                : kinds.get(array) == Kind.ELEMENT && typeFromArray != NONE ? typeFromArray : type[array];
+        return fieldMaker.elementType(arrayType);
     }
 
     /** A group representative the graph creates ({@code SharedVariables.create}): a local variable named {@code name}. */

@@ -18,6 +18,7 @@
 package io.codelaser.maddi.modification.link.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,6 +26,7 @@ import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -258,6 +260,28 @@ public class TestVertexIds extends CommonTest {
                 assertEquals(ids.type(translated.parameterizedType()), type, "type of " + v + " on " + target);
             }
         }
+    }
+
+    @DisplayName("moving an element of a deeply nested array takes one walk, not one that doubles with every level")
+    @Test
+    public void testRehomeNestedElement() {
+        VertexTableBuilder ids = graphs.keySet().iterator().next().vertexIds();
+        TypeInfo entry = javaInspector.compiledTypesManager().getOrLoad(Map.Entry.class);
+        int depth = 60;
+        Variable objects = runtime.newLocalVariable("nested", runtime.objectParameterizedType().copyWithArrays(depth));
+        Variable entries = runtime.newLocalVariable("nestedEntries",
+                entry.asSimpleParameterizedType().copyWithArrays(depth));
+        Variable v = objects;
+        for (int i = 0; i < depth; i++) {
+            v = runtime.newDependentVariable(runtime.newVariableExpression(v), runtime.newInt(0));
+        }
+        Variable element = v;
+        int moved = assertTimeoutPreemptively(Duration.ofSeconds(20),
+                () -> ids.table().rehome(ids.id(element), ids.id(objects), ids.id(entries)));
+        assertEquals(ids.type(entry.asSimpleParameterizedType()), ids.table().type(moved));
+        Variable translated = new VariableTranslationMap(runtime).put(objects, entries)
+                .translateVariableRecursively(element);
+        assertEquals(ids.id(translated), moved);
     }
 
     @DisplayName("the graph on ids reads no variable: its classes import neither the CST nor the link module's variables")

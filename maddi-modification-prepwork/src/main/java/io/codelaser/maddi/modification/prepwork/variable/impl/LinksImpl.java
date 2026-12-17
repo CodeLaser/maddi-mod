@@ -362,7 +362,8 @@ public class LinksImpl implements Links {
 
         @Override
         public Builder add(Variable from, LinkNature linkNature, Variable to, boolean mediated, boolean derived) {
-            assert primary instanceof This || Util.isPartOf(primary, from);
+            assert primary instanceof This || Util.isPartOf(primary, from)
+                    : "'" + from + "' is no part of the primary '" + primary + "': " + linkNature + " " + to;
             if (!representable(from, to)) return this;
             LinkImpl link = new LinkImpl(from, linkNature, to, mediated, derived);
             links.add(link);

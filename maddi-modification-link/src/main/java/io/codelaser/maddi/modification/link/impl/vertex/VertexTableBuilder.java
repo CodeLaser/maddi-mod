@@ -210,11 +210,34 @@ public final class VertexTableBuilder {
 
     public int id(Variable variable) {
         Integer known = ids.get(variable);
-        if (known != null) return known;
+        if (known != null) {
+            if (variable instanceof FieldReference && variablesById.get(known) != variable) reachedThrough(variable);
+            return known;
+        }
         int id = compute(variable);
         ids.put(variable, id);
         variablesById.putIfAbsent(id, variable);
         return id;
+    }
+
+    // an equal variable, another instance: the 'this' at the root of its chain can be another one (VertexTable.otherThis)
+    private void reachedThrough(Variable variable) {
+        for (Variable v = variable; v != null; ) {
+            if (v instanceof FieldReference fr) {
+                if (fr.scopeVariable() instanceof This thisVar) {
+                    if (!fr.isStatic()) {
+                        Integer field = ids.get(fr);
+                        table.reachedThrough(field != null ? field : id(fr), id(thisVar));
+                    }
+                    return;
+                }
+                v = fr.scopeVariable();
+            } else if (v instanceof DependentVariable dv) {
+                v = dv.arrayVariable();
+            } else {
+                return;
+            }
+        }
     }
 
     private int compute(Variable v) {
