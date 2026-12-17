@@ -215,6 +215,7 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
         }
         Value.Independent fromImplementations = INDEPENDENT;
         boolean anyCounted = false;
+        boolean undecided = false; // see methodIndependent
         for (MethodInfo implementation : concreteImplementations) {
             if (handsOnWithinFamily(implementation, pi)) continue;
             anyCounted = true;
@@ -226,11 +227,13 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 // on WHEN this batch ran relative to the implementations' own decisions, and the write froze
                 // (the composed-dogfood hc↔FF fork). Wait; cycle breaking decides the implementations if needed.
                 UNDECIDED.debug("AMA: Undecided independent of param {}, implementation {}", pi, implementation);
-                return;
+                undecided = true;
+                continue;
             }
             fromImplementations = fromImplementations.min(independentImpl);
             if (fromImplementations.isDependent()) break; // no need to try others
         }
+        if (undecided && !fromImplementations.isDependent()) return;
         // every implementation only hands the parameter on into the union: nothing ever keeps it
         if (!anyCounted) fromImplementations = INDEPENDENT;
         if (TolerantWrite.setAllowControlledOverwrite(pi.analysis(), INDEPENDENT_PARAMETER, fromImplementations, pi)) {
@@ -292,14 +295,19 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
     private void methodUnmodifiableView(Iterable<MethodInfo> concreteImplementations, MethodInfo methodInfo) {
         if (methodInfo.analysis().getOrDefault(UNMODIFIABLE_VIEW_METHOD, FALSE).isTrue()) return;
         Value.Bool fromImplementations = TRUE;
+        boolean undecided = false;
         for (MethodInfo implementation : concreteImplementations) {
             Value.Bool one = implementation.analysis().getOrNull(UNMODIFIABLE_VIEW_METHOD, ValueImpl.BoolImpl.class);
-            if (one == null) return; // not decided yet
+            if (one == null) {
+                undecided = true; // see methodIndependent
+                continue;
+            }
             if (one.isFalse()) {
                 fromImplementations = FALSE;
                 break;
             }
         }
+        if (undecided && fromImplementations.isTrue()) return;
         if (TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), UNMODIFIABLE_VIEW_METHOD,
                 fromImplementations, methodInfo)) {
             DECIDE.debug("AM: Decide unmodifiable view of method {} = {}", methodInfo, fromImplementations);
@@ -457,16 +465,20 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
         if (contractResolution.resolve(methodInfo, FLUENT_METHOD).decided()) return;
         Value.Bool fromImplementations = TRUE;
         boolean any = false;
+        boolean undecided = false;
         for (MethodInfo implementation : concreteImplementations) {
             any = true;
             Value.Bool one = implementation.analysis().getOrNull(FLUENT_METHOD, ValueImpl.BoolImpl.class);
-            if (one == null) return; // not decided yet
+            if (one == null) {
+                undecided = true; // see methodIndependent
+                continue;
+            }
             if (one.isFalse()) {
                 fromImplementations = FALSE;
                 break;
             }
         }
-        if (!any) return;
+        if (!any || undecided && fromImplementations.isTrue()) return;
         if (TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), FLUENT_METHOD, fromImplementations,
                 methodInfo)) {
             DECIDE.debug("AM: Decide fluent of method {} = {}", methodInfo, fromImplementations);
@@ -486,6 +498,10 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
         }
         Value.Independent fromImplementations = INDEPENDENT;
         boolean anyCounted = false;
+        // one dependent implementation decides, whatever the others become; only without one does an undecided
+        // implementation make this wait. Returning at the first undecided one left guava's SortedIterable.iterator()
+        // undecided until cycle breaking in some runs, which then wrote @Independent on SortedIterable for good
+        boolean undecided = false;
         for (MethodInfo implementation : concreteImplementations) {
             if (delegatesWithinFamily(implementation, methodInfo)) continue;
             anyCounted = true;
@@ -495,11 +511,13 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 // same discipline as the parameter union: undecided is not DEPENDENT — wait
                 UNDECIDED.debug("AMA: Undecided independent of method {}, implementation {}", methodInfo,
                         implementation);
-                return;
+                undecided = true;
+                continue;
             }
             fromImplementations = fromImplementations.min(independentImpl);
             if (fromImplementations.isDependent()) break;
         }
+        if (undecided && !fromImplementations.isDependent()) return;
         // every implementation only delegates back into the family: nothing ever hands out this object's own
         // state through this method -- independent, but its content (hidden content) may still flow
         if (!anyCounted) fromImplementations = ValueImpl.IndependentImpl.INDEPENDENT_HC;
