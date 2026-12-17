@@ -1306,6 +1306,22 @@ public class SharedVariables {
         memberToGroup.put(face, group);
         indexMember(face);
         variableTranslationMap.put(face, group);
+        facesToRekey.add(face);
+    }
+
+    /*
+     The faces added since the last call. 'array ∋ a[count]' makes the vertex '$__sv_array[count]'; when 'a[count]'
+     then gets a group, the vertex has to move onto the group's rep, as a joining variable's own vertices do. Left
+     behind, the slot is two vertices: one is an element of the array, the other has the value's links, and nothing
+     goes from one to the other (guava, Iterators.partitionImpl, with REPNAMES: the list lost the iterator's elements).
+     */
+    private final List<Variable> facesToRekey = new ArrayList<>();
+
+    List<Variable> consumeFacesToRekey() {
+        if (facesToRekey.isEmpty()) return List.of();
+        List<Variable> list = List.copyOf(facesToRekey);
+        facesToRekey.clear();
+        return list;
     }
 
     /*

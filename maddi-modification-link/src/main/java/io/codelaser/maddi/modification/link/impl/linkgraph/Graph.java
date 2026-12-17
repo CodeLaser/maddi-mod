@@ -1958,6 +1958,7 @@ public class Graph {
                 touchVariable(mergedAway);
                 touchAll(mergedAway.variables());
             }
+            rekeyFaces(statementIndex);
             if (mergedAway != null && sv != null) {
                 // two existing groups were bridged: re-key the discarded rep's graph vertices onto the survivor
                 Set<Variable> inGraph = isKnownInGraph(mergedAway);
@@ -2020,6 +2021,19 @@ public class Graph {
             return engine.addSelfEdge(tFrom, linkNature);
         }
         return engine.addSymmetricEdge(tFrom, tTo, linkNature, statementIndex) > 0;
+    }
+
+    // see SharedVariables.consumeFacesToRekey
+    private void rekeyFaces(String statementIndex) {
+        for (Variable face : sharedVariables.consumeFacesToRekey()) {
+            SharedVariable group = sharedVariables.groupOf(face);
+            if (group == null || face.equals(group)) continue;
+            Set<Variable> inGraph = isKnownInGraph(face);
+            if (inGraph.isEmpty()) continue;
+            touchVariable(face);
+            touchVariable(group);
+            transformToSharedVariable(face, inGraph, group, statementIndex);
+        }
     }
 
     private Set<Variable> isKnownInGraph(Variable variable) {
