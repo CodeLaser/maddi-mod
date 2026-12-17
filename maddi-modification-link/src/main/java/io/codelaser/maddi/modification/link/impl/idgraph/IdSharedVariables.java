@@ -267,6 +267,16 @@ public class IdSharedVariables {
 
     // the reps whose faces are being expanded: two groups can hold each other's element faces
     private final Set<Integer> expanding = new HashSet<>();
+    private final long[] membershipVersion = new long[1];
+
+    /** The expansion of a rep depends on the memberships, and on the reps whose faces are being expanded. */
+    long membershipVersion() {
+        return membershipVersion[0];
+    }
+
+    boolean isExpanding() {
+        return !expanding.isEmpty();
+    }
 
     /** The members of the group of {@code rep}, with the element faces of other reps as their members' spellings. */
     Stream<Integer> expandFaces(int rep, Function<Integer, Stream<Integer>> expand) {
@@ -374,7 +384,7 @@ public class IdSharedVariables {
     private IdSharedVariable joinUnderItsType(int joining, IdSharedVariable group, int from, int to,
                                              String statementIndex) {
         String newName = makeName(IdSharedVariable.PREFIX + t.simpleName(joining));
-        IdSharedVariable sv = new IdSharedVariable(t.addShared(newName, t.type(joining)));
+        IdSharedVariable sv = new IdSharedVariable(t.addShared(newName, t.type(joining)), membershipVersion);
         sharedVariablesByName.put(t.key(sv.rep()), sv);
         reps.put(sv.rep(), sv);
         add(sv, joining);
@@ -1069,7 +1079,7 @@ public class IdSharedVariables {
         // PORT: the table interns by name; when a vertex named newName exists already (a rep of an earlier,
         // merged-away group of that name, or a face spelled like a rep), addShared returns it with its own type,
         // where the original made a new rep, equal by name, with the reference variable's type.
-        IdSharedVariable sv = new IdSharedVariable(t.addShared(newName, t.type(referenceVariable)));
+        IdSharedVariable sv = new IdSharedVariable(t.addShared(newName, t.type(referenceVariable)), membershipVersion);
         sharedVariablesByName.put(t.key(sv.rep()), sv);
         reps.put(sv.rep(), sv);
         add(sv, referenceVariable);

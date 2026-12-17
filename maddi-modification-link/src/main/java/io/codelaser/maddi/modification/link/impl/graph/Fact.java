@@ -25,7 +25,16 @@ public final class Fact<V, L> implements Comparable<Fact<V, L>> {
         this.source = source;
         this.target = target;
         this.label = label;
-        this.hashCode = Objects.hash(source, target);
+        // ids are small numbers: 31 * source + target gives many facts one hash, and every map of facts long chains
+        this.hashCode = source instanceof Integer s && target instanceof Integer t ? mix(s, t)
+                : Objects.hash(source, target);
+    }
+
+    /** A hash of two small numbers that keeps them apart. */
+    public static int mix(int a, int b) {
+        int h = a * 0x9E3779B9 + b;
+        h *= 0x85EBCA6B;
+        return h ^ h >>> 15;
     }
 
     public V source() {

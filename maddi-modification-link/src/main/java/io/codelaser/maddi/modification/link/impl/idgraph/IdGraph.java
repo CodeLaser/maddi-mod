@@ -95,6 +95,26 @@ public class IdGraph {
     }
 
     private record DirectKey(int from, int rank, int to) {
+        @Override
+        public int hashCode() {
+            return 31 * Fact.mix(from, to) + rank;
+        }
+    }
+
+    /** Two variables, in either order. */
+    private record Pair(int low, int high) {
+        static Pair of(int a, int b) {
+            return a < b ? new Pair(a, b) : new Pair(b, a);
+        }
+
+        boolean anyIn(Set<Integer> set) {
+            return set.contains(low) || set.contains(high);
+        }
+
+        @Override
+        public int hashCode() {
+            return Fact.mix(low, high);
+        }
     }
 
     public record State(IncrementalFixpointEngine<Integer, LinkNature> engine,
@@ -105,7 +125,7 @@ public class IdGraph {
                         Set<Integer> verticesWithReturnPrimary,
                         Set<Integer> freshObjectReturns,
                         Map<Integer, Set<Integer>> patternBindings,
-                        Set<Set<Integer>> mediatedPairs,
+                        Set<Pair> mediatedPairs,
                         Map<DirectKey, LinkNature> directEdges) {
         public State copy() {
             return copyWith(sharedVariables.copy());
@@ -337,6 +357,8 @@ public class IdGraph {
 
     private final Map<Integer, List<Integer>> repExpansionCache = new HashMap<>();
 
+    private long repExpansionVersion = -1;
+
     private void clearRepExpansionCache() {
         repExpansionCache.clear();
     }
@@ -382,7 +404,7 @@ public class IdGraph {
             closureStream(d).forEach(e -> push.accept(e.getKey()));
             verticesByScopePart.getOrDefault(d, Set.of()).forEach(push);
             if (hasRepInChain(d)) {
-                for (int m : repExpansionCache.computeIfAbsent(d, v -> expandRepToMembers(v).toList())) {
+                for (int m : cachedRepExpansion(d)) {
                     push.accept(m);
                     t.scopeVariables(m).forEach(push);
                 }
@@ -453,18 +475,18 @@ public class IdGraph {
     }
 
     // side-band mediation provenance (task #39): unordered pairs whose direct link came through a mediation
-    private Set<Set<Integer>> mediatedPairs = new HashSet<>();
+    private Set<Pair> mediatedPairs = new HashSet<>();
 
     public void markMediated(int a, int b) {
         if (a != b) {
-            mediatedPairs.add(Set.of(a, b));
+            mediatedPairs.add(Pair.of(a, b));
             touchVariable(a);
             touchVariable(b);
         }
     }
 
     public boolean isMediatedPair(int a, int b) {
-        return a != b && mediatedPairs.contains(Set.of(a, b));
+        return a != b && mediatedPairs.contains(Pair.of(a, b));
     }
 
     // the edges a statement's own evaluation inserted, both orientations, keyed on the nature's rank
@@ -474,23 +496,54 @@ public class IdGraph {
         return new DirectKey(from, linkNature.rank(), to);
     }
 
+    // the direct edges by their source, for the map it was built for (see Graph.directOut)
+    private Map<Integer, List<DirectKey>> directOut;
+    private Map<DirectKey, LinkNature> directOutFor;
+    private int directOutSize;
+
+    private Map<Integer, List<DirectKey>> directOut() {
+        if (directOut == null || directOutFor != directEdges || directOutSize != directEdges.size()) {
+            directOut = new HashMap<>();
+            for (DirectKey key : directEdges.keySet()) {
+                directOut.computeIfAbsent(key.from, _ -> new ArrayList<>()).add(key);
+            }
+            directOutFor = directEdges;
+            directOutSize = directEdges.size();
+        }
+        return directOut;
+    }
+
+    private void putDirect(DirectKey key, LinkNature linkNature) {
+        Map<Integer, List<DirectKey>> index = directOut();
+        if (directEdges.put(key, linkNature) == null) {
+            index.computeIfAbsent(key.from, _ -> new ArrayList<>()).add(key);
+            directOutSize = directEdges.size();
+        }
+    }
+
     public void markDirect(int from, LinkNature linkNature, int to) {
-        if (from == to || directEdges.containsKey(directKey(from, linkNature, to))) return;
-        directEdges.put(directKey(from, linkNature, to), linkNature);
-        directEdges.put(directKey(to, linkNature.reverse(), from), linkNature.reverse());
-        if (t.kind(to) == Kind.INTERMEDIATE) composeDirect(from, linkNature, to);
-        if (t.kind(from) == Kind.INTERMEDIATE) composeDirect(to, linkNature.reverse(), from);
+        Deque<IdEdge> work = new ArrayDeque<>();
+        work.add(new IdEdge(from, linkNature, to));
+        while (!work.isEmpty()) {
+            IdEdge e = work.poll();
+            DirectKey key = directKey(e.from(), e.linkNature(), e.to());
+            if (e.from() == e.to() || directEdges.containsKey(key)) continue;
+            LinkNature reverse = e.linkNature().reverse();
+            putDirect(key, e.linkNature());
+            putDirect(directKey(e.to(), reverse, e.from()), reverse);
+            if (t.kind(e.to()) == Kind.INTERMEDIATE) composeDirect(e.from(), e.linkNature(), e.to(), work);
+            if (t.kind(e.from()) == Kind.INTERMEDIATE) composeDirect(e.to(), reverse, e.from(), work);
+        }
     }
 
     // every direct edge leaving the intermediate 'via' continues the edge 'from -ln-> via'
-    private void composeDirect(int from, LinkNature linkNature, int via) {
-        List<Map.Entry<DirectKey, LinkNature>> onward = directEdges.entrySet().stream()
-                .filter(e -> via == e.getKey().from()).toList();
-        for (Map.Entry<DirectKey, LinkNature> e : onward) {
-            int target = e.getKey().to();
-            LinkNature combined = linkNature.combine(e.getValue());
-            if (combined != null && combined.valid() && engine.isValid(combined) && target != from) {
-                markDirect(from, combined, target);
+    private void composeDirect(int from, LinkNature linkNature, int via, Deque<IdEdge> work) {
+        List<DirectKey> onward = directOut().get(via);
+        if (onward == null) return;
+        for (DirectKey key : List.copyOf(onward)) {
+            LinkNature combined = linkNature.combine(directEdges.get(key));
+            if (combined != null && combined.valid() && engine.isValid(combined) && key.to != from) {
+                work.add(new IdEdge(from, combined, key.to));
             }
         }
     }
@@ -723,8 +776,8 @@ public class IdGraph {
             engine.recompute(set, statementIndex, _ -> true);
         }
         mediatedPairs.removeIf(pair -> {
-            boolean remove = pair.stream().anyMatch(set::contains);
-            if (remove) touchAll(pair);
+            boolean remove = pair.anyIn(set);
+            if (remove) touchAll(List.of(pair.low, pair.high));
             return remove;
         });
         forgetDirect(set);
@@ -1044,6 +1097,47 @@ public class IdGraph {
 
     // the inverse of translateForward for extraction: a vertex with a rep in its scope chain, as its member forms
     public Stream<Integer> expandRepToMembers(int variable) {
+        return hasRepInChainOrIndex(variable) ? cachedRepExpansion(variable).stream() : Stream.of(variable);
+    }
+
+    private boolean hasRepInChainOrIndex(int v) {
+        for (int x = v; x != VertexTable.NONE; ) {
+            Kind k = t.kind(x);
+            if (k == Kind.SHARED) return true;
+            if (k == Kind.ELEMENT && t.indexVertex(x) != VertexTable.NONE && hasRepInChainOrIndex(t.indexVertex(x))) {
+                return true;
+            }
+            x = k == Kind.FIELD || k == Kind.ELEMENT ? t.parent(x) : VertexTable.NONE;
+        }
+        return false;
+    }
+
+    // as long as no group's members change (Graph.cachedRepExpansion); not while a rep's faces are being expanded,
+    // when an expansion is cut short
+    private List<Integer> cachedRepExpansion(int variable) {
+        if (sharedVariables.isExpanding()) return computeRepExpansion(variable).toList();
+        long version = sharedVariables.membershipVersion();
+        if (version != repExpansionVersion) {
+            clearRepExpansionCache();
+            repExpansionVersion = version;
+        }
+        List<Integer> cached = repExpansionCache.get(variable);
+        if (cached != null) return cached;
+        List<Integer> computed = computeRepExpansion(variable).toList();
+        repExpansionCache.put(variable, computed);
+        return computed;
+    }
+
+    // a real field of a group's representative is, on a member, the field its type gives (Graph.expandedField)
+    private static final String EXPAND_OWNER = Gate.get("EXPANDOWNER");
+
+    private int expandedField(int field, int scope) {
+        if ("none".equals(EXPAND_OWNER)) return field;
+        if (!"all".equals(EXPAND_OWNER) && t.fieldFlag(field, VertexTable.F_VIRTUAL)) return field;
+        return t.reownedForType(field, t.type(scope));
+    }
+
+    private Stream<Integer> computeRepExpansion(int variable) {
         Kind k = t.kind(variable);
         if (k == Kind.SHARED) {
             return sharedVariables.expandFaces(variable, this::expandRepToMembers);
@@ -1051,7 +1145,7 @@ public class IdGraph {
         if (k == Kind.FIELD && t.parent(variable) != VertexTable.NONE) {
             int scope0 = t.parent(variable);
             return expandRepToMembers(scope0)
-                    .map(scope -> scope == scope0 ? variable : t.field(scope, t.fieldOf(variable), t.type(variable)));
+                    .map(scope -> scope == scope0 ? variable : t.field(scope, expandedField(t.fieldOf(variable), scope), t.type(variable)));
         }
         if (k == Kind.ELEMENT && t.parent(variable) != VertexTable.NONE) {
             return expandDependent(variable, this::expandRepToMembers);
@@ -1247,8 +1341,8 @@ public class IdGraph {
     public void remove(Set<Integer> toRemove) {
         engine.removeVertices(toRemove);
         mediatedPairs.removeIf(pair -> {
-            boolean remove = pair.stream().anyMatch(toRemove::contains);
-            if (remove) touchAll(pair);
+            boolean remove = pair.anyIn(toRemove);
+            if (remove) touchAll(List.of(pair.low, pair.high));
             return remove;
         });
         forgetDirect(toRemove);
@@ -1306,10 +1400,6 @@ public class IdGraph {
 
     public Map<Integer, Set<Integer>> patternBindings() {
         return patternBindings;
-    }
-
-    public Set<Set<Integer>> mediatedPairs() {
-        return mediatedPairs;
     }
 
     public Set<Integer> freshObjectReturns() {

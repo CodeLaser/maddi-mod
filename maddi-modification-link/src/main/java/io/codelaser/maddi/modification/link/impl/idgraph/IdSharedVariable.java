@@ -107,8 +107,12 @@ public final class IdSharedVariable {
     private final int rep;
     private Data data = new Data();
 
-    public IdSharedVariable(int rep) {
+    // moves whenever the members of any group of this graph do: see IdGraph.expandRepToMembers
+    private final long[] membershipVersion;
+
+    public IdSharedVariable(int rep, long[] membershipVersion) {
         this.rep = rep;
+        this.membershipVersion = membershipVersion;
     }
 
     /** The rep's vertex. */
@@ -121,6 +125,7 @@ public final class IdSharedVariable {
     }
 
     public void setData(Data data) {
+        membershipVersion[0]++;
         this.data = data;
     }
 
@@ -163,7 +168,10 @@ public final class IdSharedVariable {
 
     public boolean add(int variable) {
         boolean added = data.variables.add(variable);
-        if (added) invalidate();
+        if (added) {
+            membershipVersion[0]++;
+            invalidate();
+        }
         return added;
     }
 
@@ -194,6 +202,7 @@ public final class IdSharedVariable {
     }
 
     public void removeAll(Set<Integer> variables) {
+        membershipVersion[0]++;
         data.variables.removeAll(variables);
         data.assignments.removeIf(a -> variables.contains(a.from()) || variables.contains(a.to()));
         invalidate();
@@ -208,6 +217,7 @@ public final class IdSharedVariable {
     private static final boolean NO_BRIDGE = Gate.isSet("NOBRIDGE");
 
     public void remove(int variable) {
+        membershipVersion[0]++;
         data.variables.remove(variable);
         List<Assignment> bridges = new ArrayList<>();
         if (!NO_BRIDGE) {
@@ -230,6 +240,7 @@ public final class IdSharedVariable {
 
     // see IdSharedVariables.evictSource: the records it received go, those it was the source of stay
     public void removeMemberKeepSourceRecords(int variable) {
+        membershipVersion[0]++;
         data.variables.remove(variable);
         data.assignments.removeIf(a -> variable == a.from());
         invalidate();
