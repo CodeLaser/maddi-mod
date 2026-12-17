@@ -65,7 +65,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
                                   Result object,
                                   List<Result> params,
                                   MethodLinkedVariables mlv) {
-        String callTag = callTag(cc.source());
+        String callTag = callTag(mlv, cc.source());
         Map<Variable, Links> extra = new HashMap<>(object.extra().map());
         MethodInfo methodInfo = cc.constructor();
         copyParamsIntoExtra(methodInfo.parameters(), params, extra);
@@ -143,7 +143,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
                              List<Result> paramsIn,
                              MethodLinkedVariables mlv,
                              Source source) {
-        String callTag = callTag(source);
+        String callTag = callTag(mlv, source);
         Map<Variable, Links> extra = new HashMap<>(object.extra().map());
         List<Result> params = expandParams(mlv,
                 // FIXME hard-coded
@@ -521,14 +521,28 @@ public record LinkMethodCall(JavaInspector javaInspector,
      that a recursive method's summary does not grow. The price: two objects of one 'new' that reach a method through
      one call are one marker again.
      The same in what a call stores in its receiver; the links between arguments are not done.
+     Only for a callee whose result is the object of one 'new', whatever path it takes. A factory that returns one of
+     several objects (Guava's ImmutableBiMap.copyOf) keeps its markers: named per call as well, they multiply at
+     every call on the way up, and each of their faces with them (tens of thousands of links for one variable).
      Gate NOCALLSITEOC: the callee's marker, as before.
      */
     private static final boolean CALL_SITE_OC = !Gate.isSet("NOCALLSITEOC");
 
     // of the call being translated, one for its return value and for what it stores in its receiver; start and end,
     // because 'a.add(b)' and 'a.add(b).add(c)' start at one position. Null: a call without a source keeps the callee's
-    private static String callTag(Source source) {
-        return CALL_SITE_OC && source != null ? source.compact2() : null;
+    private static String callTag(MethodLinkedVariables mlv, Source source) {
+        return CALL_SITE_OC && source != null && returnsOneCreatedObject(mlv.ofReturnValue()) ? source.compact2() : null;
+    }
+
+    private static boolean returnsOneCreatedObject(Links ofReturnValue) {
+        Variable returned = ofReturnValue.primary();
+        Variable created = null;
+        for (Link link : ofReturnValue.linkSet()) {
+            if (link.linkNature() != LinkNatureImpl.IS_ASSIGNED_FROM || !link.from().equals(returned)) continue;
+            if (created != null || !(link.to() instanceof ObjectCreationVariable)) return false;
+            created = link.to();
+        }
+        return created != null;
     }
 
     private void callSiteMarker(VariableTranslationMap tm, Variable primary, String callTag) {
@@ -574,7 +588,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
             ++index;
         }
         tm.put(ofReturnValue.primary(), newPrimary);
-        if (CALL_SITE_OC) {
+        if (callTag != null) {
             for (Link link : ofReturnValue.linkSet()) {
                 callSiteMarker(tm, Util.primary(link.from()), callTag);
                 callSiteMarker(tm, Util.primary(link.to()), callTag);
@@ -924,7 +938,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
             if (i >= params.size()) continue; // varargs
             Result r = params.get(i);
             for (Link link : links) {
-                if (CALL_SITE_OC) {
+                if (callTag != null) {
                     callSiteMarker(tm, Util.primary(link.from()), callTag);
                     callSiteMarker(tm, Util.primary(link.to()), callTag);
                 }
