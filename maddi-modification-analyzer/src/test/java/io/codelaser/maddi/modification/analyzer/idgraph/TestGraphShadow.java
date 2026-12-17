@@ -63,7 +63,7 @@ public class TestGraphShadow {
         if (!"identity".equals(System.getenv("REALFIELDKEEP"))) {
             known.addAll(Set.of("ADAPTER_CHAIN", "HIDDEN_FIELD", "DECORATORS"));
         }
-        if (System.getenv("REPNAMES") == null && System.getenv("ELEMSIB") == null) known.addAll(Set.of("PARTITION", "TO_ARRAY"));
+        if (System.getenv("REPNAMES") == null && System.getenv("NOELEMSIB") != null) known.addAll(Set.of("PARTITION", "TO_ARRAY"));
         return known;
     }
 

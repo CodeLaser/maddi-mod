@@ -109,7 +109,7 @@ public class TestLoopFilledArray extends CommonTest {
     @DisplayName("outside a loop, a constant index stays a constant")
     @Test
     public void constantSlot() {
-        assertEquals("[-] --> " + (Gate.isSet("ELEMSIB") ? "constantSlot[0].e≺constantSlot[0]," : "")
+        assertEquals("[-] --> " + (!Gate.isSet("NOELEMSIB") ? "constantSlot[0].e≺constantSlot[0]," : "")
                      + "constantSlot[0].e∈0:in.§es  MOD[]", mlv("constantSlot"));
     }
 

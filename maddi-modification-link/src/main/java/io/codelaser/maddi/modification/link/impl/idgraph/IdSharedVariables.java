@@ -153,10 +153,10 @@ public class IdSharedVariables {
     }
 
     /*
-     Gate ELEMSIB, as SharedVariables: the element face of an array's rep and the group of the array's element are one
+     Gate NOELEMSIB, as SharedVariables: the element face of an array's rep and the group of the array's element are one
      slot. Every part is the original's, under its name: see there for the reasons.
      */
-    private static final boolean ELEMSIB = Gate.isSet("ELEMSIB");
+    private static final boolean ELEMSIB = !Gate.isSet("NOELEMSIB");
 
     // would joining 'from' and 'to' make one group hold both an object and an element of it?
     boolean wouldHoldOwnElement(int from, int to) {
@@ -1078,7 +1078,7 @@ public class IdSharedVariables {
     }
 
     // REPNAMES, as SharedVariables.makeName
-    private static final boolean REP_NAMES = Gate.isSet("REPNAMES") || Gate.isSet("ELEMSIB");
+    private static final boolean REP_NAMES = Gate.isSet("REPNAMES") || !Gate.isSet("NOELEMSIB");
 
     private String makeName(String s) {
         if (REP_NAMES) s = s.replace("[", "⟦").replace("]", "⟧").replace(".", "·");

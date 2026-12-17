@@ -100,16 +100,16 @@ public class TestFieldOfElementOfLocalArray extends CommonTest {
 
         assertEquals("[0:tokens.tokens[0]∈0:tokens.tokens] --> viaGetterAndLocal←0:tokens.tokens[0].ids"
                      // as TestPrimaryOfElementOfCallResult.idsOfFirst
-                     + (Gate.isSet("ELEMSIB") ? ",viaGetterAndLocal≤0:tokens.tokens" : ""),
+                     + (!Gate.isSet("NOELEMSIB") ? ",viaGetterAndLocal≤0:tokens.tokens" : ""),
                 mlv(x, "viaGetterAndLocal", 1));
         assertEquals("[0:tokens.tokens[0]∈0:tokens.tokens] --> viaGetter←0:tokens.tokens[0].ids",
                 mlv(x, "viaGetter", 1));
         assertEquals("[0:tokens.tokens[0]∈0:tokens.tokens] --> viaLocal←0:tokens.tokens[0].ids"
-                     + (Gate.isSet("ELEMSIB") ? ",viaLocal≤0:tokens.tokens" : ""),
+                     + (!Gate.isSet("NOELEMSIB") ? ",viaLocal≤0:tokens.tokens" : ""),
                 mlv(x, "viaLocal", 1));
         assertEquals("[0:aa[0][0]∈0:aa[0]] --> nested←0:aa[0][0].ids", mlv(x, "nested", 1));
         // a store through the element: the parameter's row names the field the value went to
-        assertEquals(Gate.isSet("ELEMSIB")
+        assertEquals(!Gate.isSet("NOELEMSIB")
                         ? "[0:tokens.tokens*≥1:ids,0:tokens.tokens*[0]∈0:tokens.tokens*, 1:ids→0:tokens.tokens*[0].ids,1:ids≤0:tokens.tokens*,1:ids≤0:tokens*] --> -"
                         : "[0:tokens.tokens*[0]∈0:tokens.tokens*, 1:ids→0:tokens.tokens*[0].ids] --> -",
                 mlv(x, "store", 2));

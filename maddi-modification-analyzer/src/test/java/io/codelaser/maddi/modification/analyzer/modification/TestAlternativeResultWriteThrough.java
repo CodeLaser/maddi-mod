@@ -103,7 +103,7 @@ public class TestAlternativeResultWriteThrough extends CommonTest {
         if (modificationViaReachability) {
             expected = off ? """
                 pick [-, -] --> pick←X.EMPTY,pick.array←0:e,pick←oc:13-20,pick.array.§m≡0:e.§m e:M @Independent
-                write [0:e*[0]≤X.EMPTY,0:e*[0]←2:x,0:e*[0]≤oc:13-20,0:e*.§m≡X.EMPTY.array.§m, -, 2:x≤X.EMPTY,2:x≤oc:13-20] --> - e:M @Dependent
+                write [0:e*∋2:x,0:e*[0]≤X.EMPTY,0:e*[0]←2:x,0:e*[0]≤oc:13-20,0:e*.§m≡X.EMPTY.array.§m, -, 2:x≤X.EMPTY,2:x∈0:e*,2:x→0:e*[0],2:x≤oc:13-20] --> - e:M @Dependent
                 read [-, -] --> read≺X.EMPTY,read←0:e,read≺oc:13-20,read.§m≡X.EMPTY.array.§m,read.§m≡0:e.§m e:M @Independent(dependentReturnValue=true)
                 noCall [-, 1:x∈X.OTHER.array*,1:x→X.OTHER.array*[0]] --> - e:U @Independent
                 EMPTY field M
@@ -119,7 +119,7 @@ public class TestAlternativeResultWriteThrough extends CommonTest {
         } else {
             expected = off ? """
                 pick [-, -] --> pick←X.EMPTY,pick.array←0:e,pick.array.§m≡0:e.§m e:U @Independent
-                write [0:e*→X.EMPTY.array,0:e*[0]≤X.EMPTY,0:e*[0]←2:x, -, 2:x≤X.EMPTY] --> - e:M @Dependent
+                write [0:e*→X.EMPTY.array,0:e*∋2:x,0:e*[0]≤X.EMPTY,0:e*[0]←2:x, -, 2:x≤X.EMPTY,2:x∈X.EMPTY.array,2:x∈0:e*,2:x→0:e*[0]] --> - e:M @Dependent
                 read [0:e→X.EMPTY.array, -] --> read←X.EMPTY.array,read←0:e,read.§m≡0:e.§m e:M @Dependent
                 noCall [-, 1:x∈X.OTHER.array*,1:x→X.OTHER.array*[0]] --> - e:U @Independent
                 EMPTY field U
@@ -132,6 +132,11 @@ public class TestAlternativeResultWriteThrough extends CommonTest {
                 EMPTY field U
                 OTHER field M
                 """;
+        }
+        if (System.getenv("NOELEMSIB") != null) {
+            // without #175: what is written into the element is not linked to the array
+            expected = expected.replace("0:e*∋2:x,0:e*[0]", "0:e*[0]").replace(",2:x∈X.EMPTY.array,2:x∈0:e*,2:x→0:e*[0]", "")
+                    .replace(",2:x∈0:e*,2:x→0:e*[0]", "");
         }
         assertEquals(expected, sb.toString());
     }

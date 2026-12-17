@@ -65,7 +65,7 @@ public class TestStaticValuesRecord extends CommonTest {
      modification is no modification of the array); the slot gives 'r.variables[0] ∈ b.variables' (one array) and the
      element links in both directions.
      */
-    private static final boolean ELEMSIB = Gate.isSet("ELEMSIB");
+    private static final boolean ELEMSIB = !Gate.isSet("NOELEMSIB");
 
     private static String elemsib(String expected) {
         if (!ELEMSIB) return expected;

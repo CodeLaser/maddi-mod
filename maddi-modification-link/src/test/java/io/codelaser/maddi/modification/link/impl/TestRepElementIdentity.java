@@ -160,7 +160,7 @@ public class TestRepElementIdentity extends CommonTest {
      */
     @Test
     public void chain() {
-        Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
+        Assumptions.assumeTrue(!Gate.isSet("NOELEMSIB"));
         assertEquals("[0:in*∋1:x,0:in*[0]←1:x, 1:x∈0:in*,1:x→0:in*[0]] --> chainOther∈0:in*,chainOther←0:in*[0],chainOther←1:x"
                      + "  MOD[a.b.C.chainOther(Object[],Object):0:in]", mlv("chainOther"));
     }
@@ -169,7 +169,7 @@ public class TestRepElementIdentity extends CommonTest {
     // IterablesTest.testMergeSorted_single overflowed the stack)
     @Test
     public void mutual() {
-        Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
+        Assumptions.assumeTrue(!Gate.isSet("NOELEMSIB"));
         // an overflow is caught by the link computer, which then leaves the return unlinked
         assertTrue(mlv("mutual").contains("--> mutual←0:a*,"), mlv("mutual"));
     }
@@ -179,7 +179,7 @@ public class TestRepElementIdentity extends CommonTest {
     // One pair has one link, and '∈' is kept: that the array itself is returned is lost (#256)
     @Test
     public void selfHolding() {
-        Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
+        Assumptions.assumeTrue(!Gate.isSet("NOELEMSIB"));
         assertEquals("[0:a*[0][0]∈0:a*[0],0:a*[0][1]∈0:a*[0]] --> selfHolding∈0:a*,selfHolding←0:a*[0],"
                      + "selfHolding∋0:a*[0][0],selfHolding∋0:a*[0][1],selfHolding[0]∈0:a*,selfHolding[1]∈0:a*,selfHolding.§m≡0:a*[0].§m  MOD[a.b.C.selfHolding(Object[]):0:a]",
                 mlv("selfHolding"));
@@ -187,14 +187,14 @@ public class TestRepElementIdentity extends CommonTest {
 
     @Test
     public void read() {
-        Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
+        Assumptions.assumeTrue(!Gate.isSet("NOELEMSIB"));
         assertEquals("[0:in*∋1:x,0:in*[0]←1:x, 1:x∈0:in*,1:x→0:in*[0]] --> readOther∈0:in*,readOther←0:in*[0]"
                      + "  MOD[a.b.C.readOther(Object[],Object):0:in]", mlv("readOther"));
     }
 
     @Test
     public void store() {
-        Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
+        Assumptions.assumeTrue(!Gate.isSet("NOELEMSIB"));
         // the returned array holds y = in[0] = x: it shares content with in, and holds in[0] and x
         assertEquals("[0:in*∋1:x,0:in*[0]←1:x, 1:x∈0:in*,1:x→0:in*[0]] --> storeOther~0:in*,"
                      + "storeOther∋0:in*[0],storeOther∋1:x,storeOther[0]∈0:in*,storeOther[0]←0:in*[0]"
@@ -203,7 +203,7 @@ public class TestRepElementIdentity extends CommonTest {
 
     @Test
     public void swap() {
-        Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
+        Assumptions.assumeTrue(!Gate.isSet("NOELEMSIB"));
         assertEquals("[0:in*[0]←0:in*[1],0:in*[1]←0:in*[0]] --> swapOther←0:in*,swapOther∋0:in*[0],swapOther∋0:in*[1],"
                      + "swapOther[0]←0:in*[1],swapOther[1]←0:in*[0]"
                      + "  MOD[a.b.C.swapOther(double[]):0:in]", mlv("swapOther"));
@@ -212,7 +212,7 @@ public class TestRepElementIdentity extends CommonTest {
     // a slot read through another name of the array has what the slot was given
     @Test
     public void readThroughAlias() {
-        Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
+        Assumptions.assumeTrue(!Gate.isSet("NOELEMSIB"));
         for (String name : List.of("alias", "aliasFirst")) {
             assertTrue(mlv(name).contains(name + "←0:x"), mlv(name));
         }
