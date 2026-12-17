@@ -127,9 +127,10 @@ public class TestSummaryObjectCreationFaces extends CommonTest {
             assertEquals("[-] --> withSupplier.first←Λ$_fi2,withSupplier←oc:26-20"
                          + (ExportCollapse.ON ? ",withSupplier.first≤oc:26-20" : ""), summary(X, "withSupplier"));
             // with KEEPOCFACES: ..., top.size←oc:39-16.size, ...; collapsed: 'top.size≤oc:39-16'
-            assertEquals("[-, -] --> top.selector≈oc:34-22,top.selector≈oc:36-22,top.selector←oc:38-29,top.size←$_ce2,"
-                         + "top.selector.names←1:names,top≈oc:34-22,top≈oc:36-22,top←oc:39-16,top.selector.names.§m≡1:names.§m"
-                         + (ExportCollapse.ON ? ",top.size≤oc:39-16" : ""), summary(X, "top"));
+            // 'oc:43-20:43-42|..': the objects of the call at 43-20 (CodeLaser/maddi-mod#260)
+            assertEquals("[-, -] --> top.selector≈oc:43-20:43-42|34-22,top.selector≈oc:43-20:43-42|36-22,top.selector←oc:43-20:43-42|38-29,top.size←$_ce2,"
+                         + "top.selector.names←1:names,top≈oc:43-20:43-42|34-22,top≈oc:43-20:43-42|36-22,top←oc:43-20:43-42|39-16,top.selector.names.§m≡1:names.§m"
+                         + (ExportCollapse.ON ? ",top.size≤oc:43-20:43-42|39-16" : ""), summary(X, "top"));
         }
         // the object stored into a parameter's field keeps its path spelled on the parameter, in both modes
         assertEquals("[-, 1:h*.selector←oc:22-22,1:h*.selector.sorter←oc:21-20,1:h*.selector.sorter.keys←0:keys,"

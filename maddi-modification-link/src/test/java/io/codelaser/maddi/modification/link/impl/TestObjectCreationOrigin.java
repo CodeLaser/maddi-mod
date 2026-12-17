@@ -41,7 +41,8 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
 /**
  * CodeLaser/maddi-mod#181, gate OCORIGIN: a created-object marker is named by the position of its 'new' and its
  * type. Caller.go and Callee.make each create a Holder at line 4, column 23, of their own file: without the gate the
- * two objects are one marker (without the origin) in go's graph, and 'mine' and 'theirs' are linked through it.
+ * two objects were one marker (without the origin) in go's graph, and 'mine' and 'theirs' were linked through it. Since
+ * a callee's object is named by the call as well (#260), they are two with and without the gate.
  */
 public class TestObjectCreationOrigin extends CommonTest {
 
@@ -84,7 +85,7 @@ public class TestObjectCreationOrigin extends CommonTest {
         ObjectCreationVariableImpl.ORIGIN = false;
         TreeSet<String> links = linksOfMine();
         System.out.println("off: " + links);
-        assertEquals(true, links.stream().anyMatch(s -> s.contains("theirs")));
+        assertEquals(System.getenv("NOCALLSITEOC") != null, links.stream().anyMatch(s -> s.contains("theirs")));
     }
 
     @Test

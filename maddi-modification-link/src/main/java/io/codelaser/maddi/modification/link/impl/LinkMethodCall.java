@@ -9,6 +9,7 @@ import java.util.stream.Stream;
 
 import org.jetbrains.annotations.NotNull;
 
+import io.codelaser.maddi.cst.api.element.Source;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.expression.IntConstant;
 import io.codelaser.maddi.cst.api.analysis.Value;
@@ -64,7 +65,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
                                   Result object,
                                   List<Result> params,
                                   MethodLinkedVariables mlv) {
-        String callTag = CALL_SITE_OC ? "$__c" + variableCounter.getAndIncrement() : null;
+        String callTag = callTag(cc.source());
         Map<Variable, Links> extra = new HashMap<>(object.extra().map());
         MethodInfo methodInfo = cc.constructor();
         copyParamsIntoExtra(methodInfo.parameters(), params, extra);
@@ -140,8 +141,9 @@ public record LinkMethodCall(JavaInspector javaInspector,
                              ParameterizedType concreteReturnType,
                              Result object,
                              List<Result> paramsIn,
-                             MethodLinkedVariables mlv) {
-        String callTag = CALL_SITE_OC ? "$__c" + variableCounter.getAndIncrement() : null;
+                             MethodLinkedVariables mlv,
+                             Source source) {
+        String callTag = callTag(source);
         Map<Variable, Links> extra = new HashMap<>(object.extra().map());
         List<Result> params = expandParams(mlv,
                 // FIXME hard-coded
@@ -510,16 +512,25 @@ public record LinkMethodCall(JavaInspector javaInspector,
     }
 
     /*
-     CALLSITEOC (experiment, off): an object the callee made is another object at every call. The callee's marker
-     ('oc:9-49', the position of its 'new') is replaced by one of this call: the position stays, the call's return
-     variable and the calling method are added. A marker that went through a call already keeps its position and
-     takes this call in place of the earlier one, so that a recursive method's summary does not grow.
-     Without it two calls of one factory are assigned from one marker, and their results are one group.
-     The same in what a call stores in its receiver ('parametersToObject'); the links between arguments are not done.
+     An object the callee made is another object at every call. The callee's marker ('oc:9-49', the position of its
+     'new') is replaced by one of this call ('oc:20-13:20-25|9-49'): the position stays, that of the call and the
+     calling method are added. With one marker for all calls, the results of two calls of one factory were one object:
+     in 'running.add(interest.add(fees))', Money.add returning 'new Money(currency, ..)', the sum had the currency of
+     'interest' as well, and a change to an object that holds 'interest' reached it (CodeLaser/maddi-mod#260).
+     A marker that went through a call already keeps its position and takes this call in place of the earlier one, so
+     that a recursive method's summary does not grow. The price: two objects of one 'new' that reach a method through
+     one call are one marker again.
+     The same in what a call stores in its receiver; the links between arguments are not done.
+     Gate NOCALLSITEOC: the callee's marker, as before.
      */
-    private static final boolean CALL_SITE_OC = Gate.isSet("CALLSITEOC");
+    private static final boolean CALL_SITE_OC = !Gate.isSet("NOCALLSITEOC");
 
-    // callTag: of the call being translated, one for its return value and for what it stores in its receiver
+    // of the call being translated, one for its return value and for what it stores in its receiver; start and end,
+    // because 'a.add(b)' and 'a.add(b).add(c)' start at one position. Null: a call without a source keeps the callee's
+    private static String callTag(Source source) {
+        return CALL_SITE_OC && source != null ? source.compact2() : null;
+    }
+
     private void callSiteMarker(VariableTranslationMap tm, Variable primary, String callTag) {
         if (!(primary instanceof ObjectCreationVariableImpl oc) || currentMethod == null || callTag == null) return;
         String index = oc.index;
