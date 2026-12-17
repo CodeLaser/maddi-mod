@@ -15,6 +15,7 @@ import io.codelaser.maddi.cst.api.analysis.PropertyValueMap;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.element.Element;
 import io.codelaser.maddi.cst.api.element.SourceSet;
+import io.codelaser.maddi.cst.api.expression.IntConstant;
 import io.codelaser.maddi.cst.api.expression.AnnotationExpression;
 import io.codelaser.maddi.cst.api.expression.ArrayInitializer;
 import io.codelaser.maddi.cst.api.expression.Assignment;
@@ -3480,6 +3481,11 @@ public class ShadowModificationPass {
         if (init instanceof ArrayInitializer ai) return ai.expressions().isEmpty();
         if (!(init instanceof ConstructorCall cc)) return false;
         if (cc.arrayInitializer() != null) return cc.arrayInitializer().expressions().isEmpty();
+        // 'new int[128]': the object is the array, whose cells can be written, not an int; 'new int[0]' has none
+        if (cc.parameterizedType().arrays() > 0) {
+            return !cc.parameterExpressions().isEmpty()
+                   && cc.parameterExpressions().getFirst() instanceof IntConstant size && size.constant() == 0;
+        }
         if (!cc.callsConstructorOfCreatedType()) return false;
         return exactlyImmutable(cc.constructor().typeInfo());
     }

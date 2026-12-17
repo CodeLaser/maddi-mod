@@ -160,14 +160,14 @@ X.ListCache immutableType=@Immutable(hc=true) independentType=@Independent
 X.ListCache.seen unmodifiedField=true independentField=@Independent nullabilityField=N(N)
 X.ListCache.lookup(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.ListCache.lookup(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
-X.MethodAnnotated immutableType=@Immutable(hc=true) independentType=@Independent
-X.MethodAnnotated.cache unmodifiedField=true independentField=@Independent nullabilityField=N(Q)
+X.MethodAnnotated immutableType=@FinalFields independentType=@Independent
+X.MethodAnnotated.cache unmodifiedField=false independentField=@Independent nullabilityField=N(Q)
 X.MethodAnnotated.lookup(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.MethodAnnotated.lookup(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.MethodAnnotated.year(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.MethodAnnotated.year(int):0:y unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
-X.PlainArray immutableType=@Immutable(hc=true) independentType=@Independent
-X.PlainArray.cache unmodifiedField=true independentField=@Independent nullabilityField=N(Q)
+X.PlainArray immutableType=@FinalFields independentType=@Independent
+X.PlainArray.cache unmodifiedField=false independentField=@Independent nullabilityField=N(Q)
 X.PlainArray.lookup(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.PlainArray.lookup(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.PlainArray.year(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
@@ -324,7 +324,7 @@ X.Offset.<init>(int,int):1:start unmodifiedParameter=true independentParameter=@
 == array analyzer TestSetterParameterIndependence 7619bf4d
 Y immutableType=@Mutable independentType=@Independent(hc=true)
 Y.t unmodifiedField=true independentField=@Independent(hc=true) nullabilityField=Q
-Y.array unmodifiedField=true independentField=@Independent nullabilityField=N(Q)
+Y.array unmodifiedField=false independentField=@Independent nullabilityField=N(Q)
 Y.setArray(int,String) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 Y.setArray(int,String):0:k unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 Y.setArray(int,String):1:v unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
