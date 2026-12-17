@@ -1,0 +1,245 @@
+/*
+ * maddi: a modification analyzer for duplication detection and immutability.
+ * Copyright 2020-2026, CodeLaser BV, https://github.com/CodeLaser/maddi
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.codelaser.maddi.modification.link.impl.idgraph;
+
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
+import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
+
+/** {@code VirtualModificationIdenticals} on ids: the '≡' groups of modification faces ('x.§m'). */
+public class IdVirtualModificationIdenticals {
+
+    public record Group(LinkNature linkNature, Set<Integer> members) {
+        public Stream<IdLink> expand(VertexTable t, int v1) {
+            // a §m face whose base is itself a virtual face is not representable as a link
+            if (!t.doNotStackMOnTopOfVirtualField(v1)) return Stream.of();
+            Stream.Builder<IdLink> links = Stream.builder();
+            for (int v2 : members) {
+                if (v1 != v2 && t.doNotStackMOnTopOfVirtualField(v2)) {
+                    links.accept(new IdLink(v1, linkNature, v2));
+                }
+            }
+            return links.build();
+        }
+    }
+
+    private static final Group EMPTY = new Group(null, Set.of());
+
+    private final VertexTable t;
+    // shared by every copy (see copy()): group ids stay unique across the branches of a statement
+    private final AtomicInteger groupIdProvider;
+
+    public IdVirtualModificationIdenticals(VertexTable t) {
+        this(t, new AtomicInteger());
+    }
+
+    private IdVirtualModificationIdenticals(VertexTable t, AtomicInteger groupIdProvider) {
+        this.t = t;
+        this.groupIdProvider = groupIdProvider;
+    }
+
+    // the join of two alternatives: every group of the other joined in here (overlapping groups merge)
+    public void unionWith(IdVirtualModificationIdenticals other) {
+        other.groups.values().forEach(g -> {
+            Iterator<Integer> it = g.members().iterator();
+            if (!it.hasNext()) return;
+            int first = it.next();
+            while (it.hasNext()) add(first, g.linkNature(), it.next());
+        });
+    }
+
+    /** An independent copy, for linking one branch of a statement (see IdGraph.snapshot). */
+    public IdVirtualModificationIdenticals copy() {
+        IdVirtualModificationIdenticals copy = new IdVirtualModificationIdenticals(t, groupIdProvider);
+        groups.forEach((id, g) -> copy.groups.put(id, new Group(g.linkNature(), new LinkedHashSet<>(g.members()))));
+        memberToGroup.forEach((v, ids) -> copy.memberToGroup.put(v, new LinkedHashSet<>(ids)));
+        membersByPrefix.forEach((v, ms) -> copy.membersByPrefix.put(v, new LinkedHashSet<>(ms)));
+        return copy;
+    }
+
+    // Integer keys: the same iteration order as the original's
+    private final Map<Integer, Group> groups = new HashMap<>();
+    // a member can sit in SEVERAL groups, one per ≡-nature (the ☷ pass set is a property of the edge)
+    private final Map<Integer, Set<Integer>> memberToGroup = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+
+    // persistent prefix index over member faces (scope-chain vertex -> member faces spelled through it)
+    private final Map<Integer, Set<Integer>> membersByPrefix = new HashMap<>();
+
+    public Set<Integer> membersRootedAt(int prefix) {
+        return membersByPrefix.getOrDefault(prefix, Set.of());
+    }
+
+    private void indexMember(int member) {
+        membersByPrefix.computeIfAbsent(member, _ -> new LinkedHashSet<>()).add(member);
+        for (int p : t.scopeVariables(member)) {
+            membersByPrefix.computeIfAbsent(p, _ -> new LinkedHashSet<>()).add(member);
+        }
+    }
+
+    private void unindexMember(int member) {
+        BiConsumer<Integer, Integer> rm = (p, m) -> {
+            Set<Integer> set = membersByPrefix.get(p);
+            if (set != null) {
+                set.remove(m);
+                if (set.isEmpty()) membersByPrefix.remove(p);
+            }
+        };
+        rm.accept(member, member);
+        for (int p : t.scopeVariables(member)) rm.accept(p, member);
+    }
+
+    public String print() {
+        return groups.entrySet().stream()
+                .map(e -> e.getKey() + ": " + e.getValue().linkNature + " "
+                          + e.getValue().members.stream().sorted(t::compare).map(t::printed)
+                                  .collect(Collectors.joining(", ")))
+                .collect(Collectors.joining("\n"));
+    }
+
+    public void remove(Set<Integer> variables) {
+        for (int v : variables) {
+            if (memberToGroup.remove(v) != null) unindexMember(v);
+        }
+        groups.values().forEach(g -> g.members.removeAll(variables));
+    }
+
+    public Iterable<Map.Entry<Integer, Map<Integer, LinkNature>>> edges() {
+        Map<Integer, Map<Integer, LinkNature>> map = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+        for (Group group : groups.values()) {
+            for (int v1 : group.members) {
+                Map<Integer, LinkNature> sub = new LinkedHashMap<>(); // PORT: order (HashMap over Variables in the original)
+                for (int v2 : group.members) {
+                    if (v1 != v2) sub.put(v2, group.linkNature);
+                }
+                map.put(v1, sub);
+            }
+        }
+        return map.entrySet();
+    }
+
+    // all groups the member sits in (one per ≡-nature)
+    public Stream<Group> groupsOfMember(int variable) {
+        return memberToGroup.getOrDefault(variable, Set.of()).stream()
+                .map(g -> groups.getOrDefault(g, EMPTY));
+    }
+
+    // #103: in a fixed order, by key, as Variable compares. Gate NOSORTVMI: the unmodifiable set.
+    private static final boolean NO_SORT = System.getenv("NOSORTVMI") != null;
+
+    public Set<Integer> variablesPartOf(int primary) {
+        Stream<Integer> stream = memberToGroup.keySet().stream().filter(v -> primary == t.primary(v));
+        if (NO_SORT) return stream.collect(Collectors.toUnmodifiableSet());
+        return stream.sorted(t::compare).collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    // pass semantics are per-EDGE: a strict ≡ and a pass-marked ☷ between the same members live in DIFFERENT groups
+    private static boolean sameNature(LinkNature a, LinkNature b) {
+        return a.pass().equals(b.pass());
+    }
+
+    private Integer groupWithNature(int v, LinkNature linkNature) {
+        for (Integer g : memberToGroup.getOrDefault(v, Set.of())) {
+            Group group = groups.get(g);
+            if (group != null && sameNature(group.linkNature, linkNature)) return g;
+        }
+        return null;
+    }
+
+    public boolean add(int v1, LinkNature linkNature, int v2) {
+        Integer g1 = groupWithNature(v1, linkNature);
+        Integer g2 = groupWithNature(v2, linkNature);
+        if (g1 == null && g2 == null) {
+            int newGroupId = groupIdProvider.incrementAndGet();
+            Set<Integer> set = new LinkedHashSet<>();
+            set.add(v1);
+            set.add(v2);
+            groups.put(newGroupId, new Group(linkNature, set));
+            join(v1, newGroupId);
+            join(v2, newGroupId);
+            return true;
+        }
+        if (g1 == null) {
+            groups.get(g2).members.add(v1);
+            join(v1, g2);
+            return true;
+        }
+        if (g2 == null) {
+            groups.get(g1).members.add(v2);
+            join(v2, g1);
+            return true;
+        }
+        int g1i = g1;
+        int g2i = g2;
+        if (g1i == g2i) {
+            return false;
+        }
+        // merge g2 into g1 (same nature by construction)
+        Group group2 = groups.get(g2);
+        groups.get(g1).members.addAll(group2.members);
+        groups.remove(g2);
+        for (int v : group2.members) {
+            Set<Integer> set = memberToGroup.get(v);
+            if (set != null) set.remove(g2i);
+            join(v, g1i);
+        }
+        return true;
+    }
+
+    private void join(int v, int groupId) {
+        Set<Integer> set = memberToGroup.get(v);
+        if (set == null) {
+            set = new LinkedHashSet<>();
+            memberToGroup.put(v, set);
+            indexMember(v); // first-time member
+        }
+        set.add(groupId);
+    }
+
+    public Stream<Integer> variables() {
+        return memberToGroup.keySet().stream();
+    }
+
+    // given v, and v.§m ≡ w.§m ≡ x.§m, return v, w, x
+    public Stream<Integer> equivalentStream(int variable) {
+        Set<Integer> groupIds = memberToGroup.entrySet().stream()
+                .filter(e -> variable == t.firstRealVariable(e.getKey()))
+                .flatMap(e -> e.getValue().stream())
+                .collect(Collectors.toCollection(LinkedHashSet::new)); // PORT: order (an unmodifiable set in the original)
+        return groupIds.stream().flatMap(g -> this.groups.getOrDefault(g, EMPTY).members.stream())
+                .map(t::firstRealVariable);
+    }
+
+    // the groups (with their nature, which carries the ☷ pass set) that 'variable' belongs to via its §m member
+    public Stream<Group> groupsOf(int variable) {
+        return memberToGroup.entrySet().stream()
+                .filter(e -> variable == t.firstRealVariable(e.getKey()))
+                .flatMap(e -> e.getValue().stream())
+                .distinct()
+                .map(g -> groups.getOrDefault(g, EMPTY));
+    }
+}

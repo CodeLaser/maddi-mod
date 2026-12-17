@@ -98,15 +98,20 @@ public class TestFieldOfElementOfLocalArray extends CommonTest {
         new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(x);
         new LinkComputerImpl(javaInspector).doPrimaryType(x);
 
-        assertEquals("[0:tokens.tokens[0]∈0:tokens.tokens] --> viaGetterAndLocal←0:tokens.tokens[0].ids",
+        assertEquals("[0:tokens.tokens[0]∈0:tokens.tokens] --> viaGetterAndLocal←0:tokens.tokens[0].ids"
+                     // as TestPrimaryOfElementOfCallResult.idsOfFirst
+                     + (!Gate.isSet("NOELEMSIB") ? ",viaGetterAndLocal≤0:tokens.tokens" : ""),
                 mlv(x, "viaGetterAndLocal", 1));
         assertEquals("[0:tokens.tokens[0]∈0:tokens.tokens] --> viaGetter←0:tokens.tokens[0].ids",
                 mlv(x, "viaGetter", 1));
-        assertEquals("[0:tokens.tokens[0]∈0:tokens.tokens] --> viaLocal←0:tokens.tokens[0].ids",
+        assertEquals("[0:tokens.tokens[0]∈0:tokens.tokens] --> viaLocal←0:tokens.tokens[0].ids"
+                     + (!Gate.isSet("NOELEMSIB") ? ",viaLocal≤0:tokens.tokens" : ""),
                 mlv(x, "viaLocal", 1));
         assertEquals("[0:aa[0][0]∈0:aa[0]] --> nested←0:aa[0][0].ids", mlv(x, "nested", 1));
         // a store through the element: the parameter's row names the field the value went to
-        assertEquals("[0:tokens.tokens*[0]∈0:tokens.tokens*, 1:ids→0:tokens.tokens*[0].ids] --> -",
+        assertEquals(!Gate.isSet("NOELEMSIB")
+                        ? "[0:tokens.tokens*≥1:ids,0:tokens.tokens*[0]∈0:tokens.tokens*, 1:ids→0:tokens.tokens*[0].ids,1:ids≤0:tokens.tokens*,1:ids≤0:tokens*] --> -"
+                        : "[0:tokens.tokens*[0]∈0:tokens.tokens*, 1:ids→0:tokens.tokens*[0].ids] --> -",
                 mlv(x, "store", 2));
 
         // the controls: an element of a parameter, fields of locals

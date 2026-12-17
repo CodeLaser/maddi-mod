@@ -22,4 +22,6 @@ module io.codelaser.maddi.modification.link {
     exports io.codelaser.maddi.modification.link.impl.translate;
     exports io.codelaser.maddi.modification.link.impl.graph;
     exports io.codelaser.maddi.modification.link.impl.linkgraph;
+    exports io.codelaser.maddi.modification.link.impl.vertex;
+    exports io.codelaser.maddi.modification.link.impl.idgraph;
 }

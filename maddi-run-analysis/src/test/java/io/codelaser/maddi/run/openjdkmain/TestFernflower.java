@@ -42,11 +42,14 @@ public class TestFernflower {
     @Test
     public void test() throws IOException, ParseException {
         assumeCorpus();
-        int exitValue = Main.execute(new String[]{
-                "--input-configuration=" + Corpora.oss("fernflower").config()
-                , "--analysis-steps=modification"
-                , "--preload-analysis-results-dirs=" + Main.PRELOAD_DEFAULT
-        });
-        assertEquals(Main.EXIT_OK, exitValue);
+        try (LinkCacheRatchet linkCache = new LinkCacheRatchet()) {
+            int exitValue = Main.execute(new String[]{
+                    "--input-configuration=" + Corpora.oss("fernflower").config()
+                    , "--analysis-steps=modification"
+                    , "--preload-analysis-results-dirs=" + Main.PRELOAD_DEFAULT
+            });
+            assertEquals(Main.EXIT_OK, exitValue);
+            linkCache.check(0.75); // 81% on 2026-12-16, 1% with the cache broken
+        }
     }
 }

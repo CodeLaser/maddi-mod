@@ -59,7 +59,10 @@ public class TestGuava {
                 // parse and nothing else.
                 , "--jdk-internals"));
         if (resultsDir != null) args.add("--analysis-results-dir=" + resultsDir);
-        int exitValue = Main.execute(args.toArray(new String[0]));
-        assertEquals(Main.EXIT_OK, exitValue);
+        try (LinkCacheRatchet linkCache = new LinkCacheRatchet()) {
+            int exitValue = Main.execute(args.toArray(new String[0]));
+            assertEquals(Main.EXIT_OK, exitValue);
+            linkCache.check(0.75); // 84% on 2026-12-16
+        }
     }
 }

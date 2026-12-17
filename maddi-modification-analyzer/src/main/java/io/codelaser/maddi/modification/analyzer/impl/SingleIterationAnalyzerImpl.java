@@ -270,10 +270,12 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
      */
     private static final boolean LINK_CACHE = !Gate.isSet("NOLINKCACHE");
     private static final boolean LINK_CACHE_CHECK = Gate.isSet("LINKCACHECHECK");
+    private static final String NOT_STORED = "not stored: ";
     private final Map<MethodInfo, AnalysisAccessRecorder.Recording> linkRecordings =
             new ConcurrentHashMap<>();
     private final AtomicInteger linkCacheHits = new AtomicInteger();
     private final Map<String, AtomicInteger> linkCacheMisses = new ConcurrentHashMap<>();
+    private LinkCacheStatistics linkCacheStatistics = LinkCacheStatistics.NONE; // the passes so far
     private final AtomicInteger linkCacheCheckFailures = new AtomicInteger();
     private final AtomicInteger linkCacheCheckMoved = new AtomicInteger();
     // per pass: why a method's links were computed rather than taken from the cache; shown on the slow-element line
@@ -501,6 +503,29 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         this.firstVisits = firstVisits == null ? Set.of() : Set.copyOf(firstVisits);
     }
 
+    /*
+     CodeLaser/maddi-mod#259. The annotations of an abstract type, written before any method is linked. Linking a
+     caller has ShallowMethodAnalyzer compute the called abstract method's values, once, and it reads the owner's
+     container, immutable and independent values. When the type was analyzed only at its first abstract method, those
+     depended on whether a caller came before it, which varies between runs on several threads. The type's analysis
+     reads nothing but its own annotations, so it can go first.
+     */
+    private void analyzeAbstractTypesFirst(List<Info> analysisOrder, boolean firstIteration, Set<TypeInfo> abstractTypes) {
+        Set<Info> visits = firstVisits;
+        if (!firstIteration && visits.isEmpty()) return;
+        for (Info info : analysisOrder) {
+            if (info instanceof MethodInfo methodInfo && methodInfo.isAbstract()
+                && (firstIteration || visits.contains(info)) && abstractTypes.add(info.typeInfo())) {
+                try {
+                    shallowTypeAnalyzer.analyze(info.typeInfo());
+                } catch (RuntimeException | AssertionError e) {
+                    // processElement tries again, and reports it at the method
+                    abstractTypes.remove(info.typeInfo());
+                }
+            }
+        }
+    }
+
     private void goInternal(List<Info> analysisOrder, boolean activateCycleBreaking, boolean firstIteration,
                             List<List<List<Info>>> firstIterationWaves) {
         if (firstIteration) {
@@ -520,6 +545,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         if (flattenVariableData && !flattenedMethods.isEmpty()) regenerateFlattened(analysisOrder);
         // first iteration only; concurrent for the strata-parallel path
         Set<TypeInfo> abstractTypes = ConcurrentHashMap.newKeySet();
+        analyzeAbstractTypesFirst(analysisOrder, firstIteration, abstractTypes);
 
         // CBSWEEP (#82): under cycle breaking, the per-element loop runs WITHOUT it, and the defaults are applied
         // afterwards in a sequential sweep over the fields and types, in analysis order, and only on a full pass
@@ -720,12 +746,19 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             linkCacheMisses.forEach((k, v) -> misses.put(k, v.get()));
             // INFO since 2026-12-06: on a large run the recordings were most of what still grew in the heap, and
             // whether they paid for it was invisible
+            int hits = linkCacheHits.getAndSet(0);
             long slots = linkRecordings.values().stream().mapToLong(AnalysisAccessRecorder.Recording::size).sum();
             LOGGER.info("Link cache: {} hit(s), {} check failure(s), {} moved input(s), {} recording(s) of {} slot(s) "
-                        + "kept; misses by first changed property {}", linkCacheHits.getAndSet(0),
+                        + "kept; misses by first changed property {}", hits,
                     linkCacheCheckFailures.getAndSet(0), linkCacheCheckMoved.getAndSet(0), linkRecordings.size(),
                     slots, misses);
             linkCacheMisses.clear();
+            Map<String, Integer> notStored = new TreeMap<>();
+            misses.forEach((k, v) -> {
+                if (k.startsWith(NOT_STORED)) notStored.put(k.substring(NOT_STORED.length()), v);
+            });
+            misses.keySet().removeIf(k -> k.startsWith(NOT_STORED));
+            linkCacheStatistics = linkCacheStatistics.plus(new LinkCacheStatistics(hits, misses, notStored));
         }
         unionInWriteTargets();
         if (SETTLE_OSCILLATION) settleOscillating();
@@ -860,6 +893,11 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         }
     }
 
+    /** the link cache over all passes of this analyzer */
+    LinkCacheStatistics linkCacheStatistics() {
+        return linkCacheStatistics;
+    }
+
     private boolean linkCacheEnabled() {
         return LINK_CACHE && !flattenVariableData;
     }
@@ -910,9 +948,9 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         AnalysisAccessRecorder.stop(recording);
         recording.setContext(linkCacheContext());
         if (recording.unusable() != null) {
-            linkCacheMisses.computeIfAbsent("not stored: " + recording.unusable(), _ -> new AtomicInteger())
+            linkCacheMisses.computeIfAbsent(NOT_STORED + recording.unusable(), _ -> new AtomicInteger())
                     .incrementAndGet();
-            linkOutcome.merge(methodInfo, "not stored: " + recording.unusable(), (a, b) -> a + ", " + b);
+            linkOutcome.merge(methodInfo, NOT_STORED + recording.unusable(), (a, b) -> a + ", " + b);
         }
         AnalysisAccessRecorder.Recording previous = recording.unusable() == null
                 ? linkRecordings.put(methodInfo, recording) : linkRecordings.remove(methodInfo);

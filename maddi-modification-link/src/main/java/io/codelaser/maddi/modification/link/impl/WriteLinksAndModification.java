@@ -1136,6 +1136,20 @@ class WriteLinksAndModification {
                            || !notLinkedToModified(builder, modifiedInThisEvaluation)));
         if (modifiedInEval && !direct && !Util.NO_VARIABLE_CAUSES) {
             linkedCauses.put(variable, causesThroughLinks(variable, builder, modifiedInThisEvaluation));
+        } else if (!NO_PREVIOUS_CAUSES && !Util.NO_VARIABLE_CAUSES && !direct && !modifiedInThisEvaluation.isEmpty()
+                   && previouslyModified.contains(variable) && !assignedInThisStatement(statement, vi)
+                   && (!notLinkedToModifiedVirtualModification(variable, modifiedInThisEvaluation)
+                       || !notLinkedToModified(builder, modifiedInThisEvaluation))) {
+            // a variable modified before is modified again through a link: its causes are recorded all the same, the
+            // verdict does not change. 'b.maybeSet(c, ..); b.add("x")' on a copy sharing this.box's list: this.box
+            // was marked at maybeSet (≈), and List.add, the cause through 'b.l.§m ≡ this.box.l.§m', went unrecorded
+            Set<MethodInfo> c = causesThroughLinks(variable, builder, modifiedInThisEvaluation);
+            c.remove(methodInfo);
+            if (!c.isEmpty()) linkedCauses.merge(variable, c, (x, y) -> {
+                Set<MethodInfo> u = new HashSet<>(x);
+                u.addAll(y);
+                return u;
+            });
         }
         boolean unmodified =
                 variable.isIgnoreModifications()
@@ -1918,6 +1932,9 @@ class WriteLinksAndModification {
      find, not only the first, collected without changing anything. None found: the method's own.
      */
     private Map<Variable, Set<MethodInfo>> linkedCauses = new HashMap<>();
+
+    // #218: the causes of a variable modified before and again through a link in this evaluation (gate NOPREVIOUSCAUSES)
+    private static final boolean NO_PREVIOUS_CAUSES = Gate.isSet("NOPREVIOUSCAUSES");
 
     private Set<MethodInfo> causesThroughLinks(Variable variable, Links.Builder builder,
                                                Map<Variable, Set<MethodInfo>> modified) {

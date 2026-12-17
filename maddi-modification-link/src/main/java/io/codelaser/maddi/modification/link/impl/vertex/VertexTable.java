@@ -1,0 +1,929 @@
+/*
+ * maddi: a modification analyzer for duplication detection and immutability.
+ * Copyright 2020-2026, CodeLaser BV, https://github.com/CodeLaser/maddi
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.codelaser.maddi.modification.link.impl.vertex;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.IntBinaryOperator;
+import java.util.function.IntPredicate;
+import java.util.function.IntUnaryOperator;
+
+/**
+ * The variables of one method's link graph as integer ids ("vertices"), with what the graph layer asks of a variable:
+ * its scope, field, index, type and the questions of {@code Util}, answered on ids without the CST. It also makes the
+ * derived vertices: a field of a vertex, an element of a vertex, a vertex re-scoped onto another.
+ * {@link VertexTableBuilder} fills it from {@link io.codelaser.maddi.cst.api.variable.Variable}s.
+ * <p>
+ * A vertex is identified by its key, which follows {@code Variable.equals}: the fully qualified name, except where the
+ * variable's chain holds a field with an identity ({@code FieldInfo.identity()}), whose part of the key is the field's
+ * identity, not its name: two fields of one name can be two variables, and two of different names one. Its name, the
+ * fully qualified name, is {@code Variable.compareTo}. A derived vertex's key and name are built from its parts by the
+ * rules of {@code FieldReferenceImpl} and {@code DependentVariableImpl}, so that a derivation finds the vertex of the
+ * variable the CST would have built.
+ * <p>
+ * Not thread-safe: one table per method computation.
+ */
+public final class VertexTable {
+
+    public static final int NONE = -1;
+
+    public enum Kind { THIS, PARAMETER, LOCAL, FIELD, ELEMENT, RETURN, SHARED, MARKER, INTERMEDIATE, OBJECT_CREATION,
+        FUNCTIONAL, APPLIED_FUNCTIONAL, OTHER }
+
+    // vertex flags
+    public static final int HAS_VIRTUAL_FIELDS = 1;   // Util.hasVirtualFields
+    public static final int NULL_CONSTANT = 2;        // a constant marker of 'null'
+    public static final int SOME_VALUE = 4;           // the someValue marker '$_v'
+    public static final int CONSTANT_MARKER = 8;      // MarkerVariable.isConstant
+    public static final int NEW_OBJECT = 16;          // IntermediateVariable.isNewObject
+    public static final int UNNAMED = 32;             // an unnamed parameter '_'
+
+    // field flags
+    public static final int F_VIRTUAL = 1;            // a virtual field: '§...'
+    public static final int F_MODIFICATION = 2;       // the modification field '§m' (an AtomicBoolean)
+    public static final int F_STATIC = 4;
+
+    // type flags
+    public static final int T_PRIMITIVE_STRING_CLASS = 1;
+    public static final int T_MUTABLE = 2;            // AnalysisHelper.typeImmutable(..).isMutable(), at build time
+    public static final int T_HAS_VIRTUAL_FIELDS = 4; // its type info is abstract or from a library
+    public static final int T_PRIMITIVE = 8;          // isPrimitiveExcludingVoid
+    public static final int T_STRING = 16;            // isJavaLangString
+
+    // ---- vertices
+    private final Map<String, Integer> byKey = new HashMap<>();
+    // the same answers as byKey for a field of a scope, and for an element at an index variable, by their ids
+    private final IdPairMap fieldOfScope = new IdPairMap();
+    private final IdPairMap elementAtIndex = new IdPairMap();
+    private final List<String> keys = new ArrayList<>();
+    private final List<String> names = new ArrayList<>();     // Variable.fullyQualifiedName: the order
+    private final List<String> printed = new ArrayList<>();   // LinkGraph.vertexPrinter
+    private final List<String> simple = new ArrayList<>();    // Variable.simpleName
+    private final List<Kind> kinds = new ArrayList<>();
+    private int[] parent = new int[64];      // field scope / element array, NONE
+    private int[] field = new int[64];       // FIELD: the field id
+    private int[] indexVertex = new int[64]; // ELEMENT: the index variable, NONE
+    private long[] indexConstant = new long[64]; // ELEMENT without index variable and an int constant index
+    private boolean[] hasIndexConstant = new boolean[64];
+    private final List<String> indexKey = new ArrayList<>(); // ELEMENT: the index's key part, for derived keys
+    private final List<String> indexName = new ArrayList<>(); // ELEMENT: the index's name part, for derived names
+    private final List<String> indexSimple = new ArrayList<>();
+    private int[] type = new int[64];
+    private int[] flags = new int[64];
+    private int[] parameterIndex = new int[64];
+    // FIELD: the type of the scope as this reference holds it, which can be more specific or other than the scope
+    // vertex's ('result.value' typed MyPojo inside 'result.value.name', where the vertex 'result.value' is a T)
+    private int[] scopeType = new int[64];
+
+    // ---- fields
+    private final Map<String, Integer> fieldByKey = new HashMap<>();
+    private final List<String> fieldKeys = new ArrayList<>(); // the field's part of a key: its identity, else its fqn
+    private final List<String> fieldFqns = new ArrayList<>();
+    private final List<String> fieldNames = new ArrayList<>();
+    // the name a variable of the field carries (FieldInfo.variableName: its position's under position identity, e.g.
+    // 'List.§es' for a field named '§$s'): its key and printed form; the simple name stays the field's own
+    private final List<String> fieldVariableNames = new ArrayList<>();
+    private final List<Integer> fieldFlags = new ArrayList<>();
+    private final List<Integer> fieldOwner = new ArrayList<>();          // type info id
+    private final List<Integer> fieldTypeParameter = new ArrayList<>();  // the field type's type parameter index, or NONE
+    private final List<Integer> fieldTypes = new ArrayList<>();          // the field's declared type
+
+    // ---- types (ParameterizedType) and type infos
+    private final List<Integer> typeInfoOf = new ArrayList<>();
+    private final List<Integer> typeArrays = new ArrayList<>();
+    private final List<Integer> typeFlags = new ArrayList<>();
+    private final List<int[]> typeParameterInfos = new ArrayList<>(); // type info id per type argument, NONE when none
+    private final List<Integer> typeOwner = new ArrayList<>(); // VariableTranslationMap.owner: the owner of its fields
+    private final Map<String, Integer> typeInfoByFqn = new HashMap<>();
+    private final List<String> typeInfoFqns = new ArrayList<>();
+    private final Map<Integer, List<Integer>> containerFields = new HashMap<>(); // a '§' container type info's fields
+    private int atomicBooleanType = NONE;
+
+    // ---------------------------------------------------------------- building (VertexTableBuilder calls these)
+
+    public int typeInfo(String fqn) {
+        return typeInfo(fqn, fqn);
+    }
+
+    /**
+     * @param key a key of the type info's identity where it has one ({@code TypeInfo.equals} follows it: two
+     *            virtual containers of one name can be two types, and one type can have two names), else its fqn
+     */
+    public int typeInfo(String key, String fqn) {
+        Integer known = typeInfoByFqn.get(key);
+        if (known != null) return known;
+        typeInfoByFqn.put(key, typeInfoFqns.size());
+        typeInfoFqns.add(fqn);
+        return typeInfoFqns.size() - 1;
+    }
+
+    /*
+     The order of two types, by their ids: negative when the first comes first (SharedVariables.typeOrder: the
+     more specific of two first, then by their detailed strings). The builder has the types and answers; without an
+     answer every pair is equal.
+     */
+    private IntBinaryOperator typeOrder = (a, b) -> 0;
+
+    public void setTypeOrder(IntBinaryOperator typeOrder) {
+        this.typeOrder = typeOrder;
+    }
+
+    public int typeOrder(int type1, int type2) {
+        return type1 == type2 ? 0 : typeOrder.applyAsInt(type1, type2);
+    }
+
+    /**
+     * @param owner the type info that owns a field read on a value of this type ({@code VariableTranslationMap.owner}:
+     *              a type parameter's declaring type, else the type's own, else {@code java.lang.Object})
+     */
+    public int addType(int typeInfo, int owner, int arrays, int flags, int[] parameterInfos) {
+        typeOwner.add(owner);
+        typeInfoOf.add(typeInfo);
+        typeArrays.add(arrays);
+        typeFlags.add(flags);
+        typeParameterInfos.add(parameterInfos);
+        return typeInfoOf.size() - 1;
+    }
+
+    public int addField(String fqn, String name, int flags, int ownerTypeInfo, int typeParameter, int fieldType) {
+        return addField(fqn, name, name, flags, ownerTypeInfo, typeParameter, fieldType);
+    }
+
+    /**
+     * @param fqn          the field's part of a variable's key ({@code FieldReferenceImpl.fieldFqn}): its owner's name
+     *                     and {@code variableName}
+     * @param variableName the name its variables print, {@code FieldInfo.variableName}
+     */
+    public int addField(String fqn, String name, String variableName, int flags, int ownerTypeInfo, int typeParameter,
+                        int fieldType) {
+        return addField(fqn, fqn, name, variableName, flags, ownerTypeInfo, typeParameter, fieldType);
+    }
+
+    /**
+     * @param key the field's part of a variable's key: for a field with an identity, a key of that identity (two
+     *            fields are one exactly when {@code FieldInfo.equals} says so), else {@code fqn}
+     */
+    public int addField(String key, String fqn, String name, String variableName, int flags, int ownerTypeInfo,
+                        int typeParameter, int fieldType) {
+        Integer known = fieldByKey.get(key);
+        if (known != null) {
+            if (clash != null && fieldTypes.get(known) != fieldType) fieldWithTwoTypes(known);
+            return known;
+        }
+        fieldTypes.add(fieldType);
+        int id = fieldFqns.size();
+        fieldByKey.put(key, id);
+        fieldKeys.add(key);
+        fieldFqns.add(fqn);
+        fieldNames.add(name);
+        fieldVariableNames.add(variableName);
+        fieldFlags.add(flags);
+        fieldOwner.add(ownerTypeInfo);
+        fieldTypeParameter.add(typeParameter);
+        return id;
+    }
+
+    /** A vertex the builder names: not a field or element of another vertex (those come with their parts). */
+    public int addRoot(String key, String simpleName, Kind kind, int type, int flags, int parameterIndex) {
+        Integer known = byKey.get(key);
+        if (known != null) return known;
+        int id = newVertex(key, key, kind, NONE, type, flags);
+        this.parameterIndex[id] = parameterIndex;
+        simple.set(id, simpleName);
+        printed.set(id, kind == Kind.PARAMETER ? ((flags & UNNAMED) != 0 ? "_" : parameterIndex + ":" + simpleName)
+                : simpleName);
+        return id;
+    }
+
+    /**
+     * A field reference whose key is not derivable (a static field, a field on a scope that is no variable): the key
+     * comes from the builder, as for a root, but it remembers its field.
+     */
+    public int addOpaqueField(String key, int field, int type, int flags) {
+        return addOpaqueField(key, key, field, type, flags);
+    }
+
+    /** As {@link #addOpaqueField(String, int, int, int)}, with a key other than the name (a field with an identity). */
+    public int addOpaqueField(String key, String name, int field, int type, int flags) {
+        Integer known = byKey.get(key);
+        if (known != null) return known;
+        int id = newVertex(key, name, Kind.FIELD, NONE, type, flags);
+        this.field[id] = field;
+        simple.set(id, fieldNames.get(field));
+        printed.set(id, fieldVariableNames.get(field));
+        return id;
+    }
+
+    /** An element whose array is no variable: opaque key, as {@link #addOpaqueField}. */
+    public int addOpaqueElement(String key, String simpleName, int indexVertex, String indexKey, String indexSimple,
+                                Long indexConstant, int type, int flags) {
+        Integer known = byKey.get(key);
+        if (known != null) return known;
+        int id = newVertex(key, key, Kind.ELEMENT, NONE, type, flags);
+        setIndex(id, indexVertex, indexKey, indexKey, indexSimple, indexConstant);
+        simple.set(id, simpleName);
+        printed.set(id, simpleName);
+        return id;
+    }
+
+    // ---------------------------------------------------------------- derived vertices (the graph layer calls these)
+
+    /**
+     * The field {@code field} of {@code scope}, typed {@code type}: {@code FieldReferenceImpl}'s naming, i.e. the
+     * field's own name on {@code this}, else {@code fieldFqn#scopeKey}.
+     */
+    public int field(int scope, int field, int type) {
+        return field(scope, field, type, this.type[scope]);
+    }
+
+    /** As {@link #field(int, int, int)}, with the type the reference gives its scope. */
+    public int field(int scope, int field, int type, int scopeTypeOfReference) {
+        int known = fieldOfScope.get(scope, field);
+        boolean plain = kinds.get(scope) == Kind.THIS;
+        String key = null;
+        if (known == NONE) {
+            key = plain ? fieldKeys.get(field) : fieldKeys.get(field) + "#" + keys.get(scope);
+            known = byKey.getOrDefault(key, NONE);
+            if (known != NONE) fieldOfScope.put(scope, field, known);
+        }
+        if (known != NONE) {
+            // a derivation makes a new instance in the CST; when its vertex is not in the graph, that instance is the
+            // one the graph keeps, with the type and the scope type this derivation gives it (see derivingIn)
+            if (absent != null && absent.test(known)) {
+                if (scopeTypeOfReference != NONE) scopeType[known] = scopeTypeOfReference;
+                if (this.type[known] != type) retype(known, type, flagsOfDerived(type));
+            }
+            return known;
+        }
+        String name = plain ? fieldFqns.get(field) : fieldFqns.get(field) + "#" + names.get(scope);
+        int f = flagsOfDerived(type);
+        int id = newVertex(key, name, Kind.FIELD, scope, type, f);
+        fieldOfScope.put(scope, field, id);
+        this.field[id] = field;
+        this.scopeType[id] = scopeTypeOfReference;
+        simple.set(id, fieldNames.get(field));
+        printed.set(id, printed.get(scope) + "." + fieldVariableNames.get(field));
+        return id;
+    }
+
+    /** The element of {@code array} at the index of {@code like} (an ELEMENT vertex), typed {@code type}. */
+    public int elementLike(int array, int like, int type) {
+        if (indexVertex[like] != NONE) return element(array, indexVertex[like], type);
+        return element(array, indexVertex[like], indexKey.get(like), indexName.get(like), indexSimple.get(like),
+                hasIndexConstant[like] ? indexConstant[like] : null, type);
+    }
+
+    /** The element of {@code array} at the variable {@code index}. */
+    public int element(int array, int index, int type) {
+        int known = elementAtIndex.get(array, index);
+        if (known != NONE && clash == null) {
+            if (absent != null && this.type[known] != type && absent.test(known)) {
+                retype(known, type, flagsOfDerived(type));
+            }
+            return known;
+        }
+        int id = element(array, index, keys.get(index), names.get(index), simple.get(index), null, type);
+        elementAtIndex.put(array, index, id);
+        return id;
+    }
+
+    /**
+     * The element of {@code array} at an index given by its key part: a variable ({@code index}), or an expression
+     * ({@code index} NONE), possibly an int constant ({@code constant}, a slice when negative).
+     */
+    public int elementAt(int array, int index, String indexKeyPart, String indexSimplePart, Long constant, int type) {
+        return element(array, index, index == NONE ? indexKeyPart : keys.get(index),
+                index == NONE ? indexKeyPart : names.get(index), indexSimplePart, constant, type);
+    }
+
+    private int element(int array, int index, String indexKeyPart, String indexNamePart, String indexSimplePart,
+                        Long constant, int type) {
+        String key = keys.get(array) + "[" + indexKeyPart + "]";
+        Integer known = byKey.get(key);
+        if (known != null) {
+            if (clash != null && kinds.get(known) != Kind.ELEMENT) clash.accept("kinds", key);
+            if (absent != null && this.type[known] != type && absent.test(known)) {
+                retype(known, type, flagsOfDerived(type));
+            }
+            return known;
+        }
+        String name = names.get(array) + "[" + indexNamePart + "]";
+        int id = newVertex(key, name, Kind.ELEMENT, array, type, flagsOfDerived(type));
+        setIndex(id, index, indexKeyPart, indexNamePart, indexSimplePart, constant);
+        String s = simple.get(array) + "[" + indexSimplePart + "]";
+        simple.set(id, s);
+        printed.set(id, s);
+        return id;
+    }
+
+    /** {@code field} as owned by {@code owner}: {@code CanonicalVirtuals.reowned}, i.e. {@code FieldInfo.withOwner}. */
+    public int reowned(int field, int owner) {
+        if (owner == NONE || fieldOwner.get(field) == owner) return field;
+        if (fieldMaker != null) {
+            int f = fieldMaker.reowned(field, owner);
+            if (f != NONE) return f;
+        }
+        Integer identity = containerIdentity.get(owner);
+        if (identity != null && identity.equals(containerIdentity.get(fieldOwner.get(field)))) return field;
+        return addField(typeInfoFqns.get(owner) + "." + fieldVariableNames.get(field), fieldNames.get(field),
+                fieldVariableNames.get(field),
+                fieldFlags.get(field), owner, fieldTypeParameter.get(field), fieldTypes.get(field));
+    }
+
+    /**
+     * {@code field} as owned by the owner of {@code type} ({@code VariableTranslationMap}'s re-owning onto a scope of
+     * that type). It re-owns unless the owner is the very object the field has: an owner equal by identity but
+     * another object (a container of one identity, typed another way) gets its own component, so the maker is
+     * asked with the type, which stands for the instance.
+     */
+    public int reownedForType(int field, int type) {
+        if (fieldMaker != null && type != NONE) {
+            int f = fieldMaker.reownedForType(field, type);
+            if (f != NONE) return f;
+        }
+        return reowned(field, type == NONE ? NONE : typeOwner.get(type));
+    }
+
+    /** {@code VirtualFieldComputer.newMField(VariableTranslationMap.owner(type))}, on the owner instance of the type */
+    public int mFieldForType(int type) {
+        if (fieldMaker != null) {
+            int f = fieldMaker.mFieldForType(type);
+            if (f != NONE) return f;
+        }
+        return mField(typeOwner.get(type));
+    }
+
+    /** {@code VirtualFieldComputer.newMField(owner)}: the modification field '§m' of a type, an AtomicBoolean. */
+    public int mField(int owner) {
+        if (fieldMaker != null) {
+            int f = fieldMaker.mField(owner);
+            if (f != NONE) return f;
+        }
+        return addField(typeInfoFqns.get(owner) + ".§m", "§m", F_VIRTUAL | F_MODIFICATION, owner, NONE,
+                atomicBooleanType());
+    }
+
+    /** The type of the '§m' fields; the builder sets it when it meets one, else a stand-in is made. */
+    public int atomicBooleanType() {
+        if (atomicBooleanType == NONE) {
+            int ti = typeInfo("java.util.concurrent.atomic.AtomicBoolean");
+            atomicBooleanType = addType(ti, ti, 0, 0, new int[0]);
+        }
+        return atomicBooleanType;
+    }
+
+    public void setAtomicBooleanType(int type) {
+        if (atomicBooleanType == NONE) atomicBooleanType = type;
+    }
+
+    /*
+     The fields a derivation makes, made with {@code CanonicalVirtuals}: which field a re-owning or a type's '§m' is,
+     and so its identity, depends on equivalences the table does not hold. Without a maker they are built by name.
+     */
+    public interface FieldMaker {
+        /** NONE when it cannot be made there */
+        int reowned(int field, int ownerTypeInfo);
+
+        /** {@code field} re-owned onto the owner of a value of {@code type}; NONE when it cannot be made there */
+        default int reownedForType(int field, int type) {
+            return NONE;
+        }
+
+        /** the '§m' of the owner of a value of {@code type}; NONE when it cannot be made there */
+        default int mFieldForType(int type) {
+            return NONE;
+        }
+
+        /** NONE when it cannot be made there */
+        int mField(int ownerTypeInfo);
+
+        /** the type of an element of an array of {@code type}; NONE when {@code type} is not an array */
+        default int elementType(int type) {
+            return NONE;
+        }
+
+        /** the type of the slice {@code x[negativeIndex]} of a field with container type {@code type}; NONE: no slice */
+        default int sliceType(int type, int negativeIndex) {
+            return NONE;
+        }
+    }
+
+    private FieldMaker fieldMaker;
+
+    public void setFieldMaker(FieldMaker fieldMaker) {
+        this.fieldMaker = fieldMaker;
+    }
+
+    private final Map<Integer, Integer> containerIdentity = new HashMap<>();
+
+    /**
+     * The identity of a container type info: containers of one identity are one owner (
+     * {@code TypeInfo.equals}), whatever type encloses them ('Map.Entry.§KV' and 'SimpleEntry.§KV').
+     */
+    public void setContainerIdentity(int typeInfo, int identity) {
+        containerIdentity.putIfAbsent(typeInfo, identity);
+    }
+
+    /** The fields of a container type info (a '§' type of the virtual-field machinery), in declaration order. */
+    public void setContainerFields(int typeInfo, List<Integer> fields) {
+        containerFields.putIfAbsent(typeInfo, List.copyOf(fields));
+    }
+
+    /**
+     * {@code variable} with {@code from} replaced by {@code to} on its scope chain and in its indexes:
+     * {@code VariableTranslationMap.translateVariableRecursively} with the single entry {@code from -> to}. A field on a
+     * changed scope is re-owned by the new scope's type; the modification face of a virtual field's scope
+     * ('x.§$s' becoming the scope of '§m') moves to the real variable ('x.§m').
+     */
+    public int rehome(int variable, int from, int to) {
+        return translate(variable, v -> v == from ? to : v);
+    }
+
+    /**
+     * {@code VariableTranslationMap.translateVariableRecursively}: {@code map} gives a vertex's replacement (itself
+     * when it has none), applied to the vertex as a whole first, else along its scope chain and indexes.
+     */
+    public int translate(int variable, IntUnaryOperator map) {
+        int direct = map.applyAsInt(variable);
+        if (direct != variable) return direct;
+        return switch (kinds.get(variable)) {
+            case FIELD -> {
+                int p = parent[variable];
+                if (p == NONE) yield variable;
+                int np = translate(p, map);
+                if (np == p) yield variable;
+                // the new scope's type: the replacement's own when the scope itself was replaced, else the type
+                // this reference gives its scope, which the rebuilt scope keeps (VariableTranslationMap)
+                boolean replaced = map.applyAsInt(p) != p;
+                int st = replaced || scopeType[variable] == NONE ? type[np]
+                        : kinds.get(p) == Kind.ELEMENT ? rebuiltElementType(p, scopeType[variable], map)
+                        : scopeType[variable];
+                if (virtual(np) && !isVirtualModification(np) && isVirtualModification(variable)) {
+                    np = firstRealVariable(np);
+                    st = type[np];
+                }
+                int f = reownedForType(field[variable], st);
+                yield field(np, f, type[variable], st);
+            }
+            case ELEMENT -> {
+                int p = parent[variable];
+                int ix = indexVertex[variable];
+                int np = p == NONE ? NONE : translate(p, map);
+                int nix = ix == NONE ? NONE : translate(ix, map);
+                if (np == p && nix == ix) yield variable;
+                if (np == NONE) yield variable; // an opaque array: no key to build on
+                int et = rebuiltElementType(variable, type[variable], map);
+                yield nix == ix ? elementLike(np, variable, et) : element(np, nix, et);
+            }
+            default -> variable;
+        };
+    }
+
+    /*
+     The type of an element translated along its array or index (VariableTranslationMap): a slice's of the new array
+     field, else what the new array holds ('a[0]', an Object, is an Entry once 'a' is replaced by an Entry[]), else,
+     the new array not being typed as one, its own.
+     */
+    private int rebuiltElementType(int element, int ownType, IntUnaryOperator map) {
+        if (fieldMaker == null) return ownType;
+        int array = parent[element];
+        int newArray = translate(array, map);
+        if (newArray == array && (indexVertex[element] == NONE
+                                  || translate(indexVertex[element], map) == indexVertex[element])) {
+            return ownType;
+        }
+        if (hasIndexConstant[element] && indexConstant[element] < 0 && kinds.get(newArray) == Kind.FIELD) {
+            int slice = fieldMaker.sliceType(type[newArray], (int) indexConstant[element]);
+            if (slice != NONE) return slice;
+        }
+        // a rebuilt array keeps the type it has in the original, whatever the vertex got from another derivation
+        int arrayType = newArray == array || map.applyAsInt(array) != array ? type[newArray]
+                : kinds.get(array) == Kind.ELEMENT ? rebuiltElementType(array, type[array], map) : type[array];
+        int elementType = fieldMaker.elementType(arrayType);
+        return elementType == NONE ? ownType : elementType;
+    }
+
+    /** A group representative the graph creates ({@code SharedVariables.create}): a local variable named {@code name}. */
+    public int addShared(String name, int type) {
+        Integer known = byKey.get(name);
+        if (known != null) {
+            if (clash != null && kinds.get(known) != Kind.SHARED) clash.accept("kinds", name);
+            // the name of an earlier group's representative, no longer in the graph: a new representative, with the
+            // type of the variable it is made for (it decides which fields the expansion derives)
+            if (absent != null && this.type[known] != type && absent.test(known)) {
+                retype(known, type, flagsOfDerived(type));
+            }
+            return known;
+        }
+        int id = newVertex(name, name, Kind.SHARED, NONE, type, flagsOfDerived(type));
+        simple.set(id, name);
+        printed.set(id, name);
+        return id;
+    }
+
+    private int flagsOfDerived(int type) {
+        return (typeFlags.get(type) & T_HAS_VIRTUAL_FIELDS) != 0 ? HAS_VIRTUAL_FIELDS : 0;
+    }
+
+    private void setIndex(int id, int index, String key, String name, String simpleName, Long constant) {
+        indexVertex[id] = index;
+        indexKey.set(id, key);
+        indexName.set(id, name);
+        indexSimple.set(id, simpleName);
+        hasIndexConstant[id] = constant != null;
+        indexConstant[id] = constant == null ? 0 : constant;
+    }
+
+    private int newVertex(String key, String name, Kind kind, int parentId, int typeId, int flagBits) {
+        int id = keys.size();
+        if (id == parent.length) grow();
+        byKey.put(key, id);
+        keys.add(key);
+        names.add(name);
+        printed.add(null);
+        simple.add(null);
+        kinds.add(kind);
+        indexKey.add(null);
+        indexName.add(null);
+        indexSimple.add(null);
+        parent[id] = parentId;
+        field[id] = NONE;
+        indexVertex[id] = NONE;
+        type[id] = typeId;
+        flags[id] = flagBits;
+        parameterIndex[id] = NONE;
+        scopeType[id] = NONE;
+        return id;
+    }
+
+    private void grow() {
+        int n = parent.length * 2;
+        parent = Arrays.copyOf(parent, n);
+        field = Arrays.copyOf(field, n);
+        indexVertex = Arrays.copyOf(indexVertex, n);
+        indexConstant = Arrays.copyOf(indexConstant, n);
+        hasIndexConstant = Arrays.copyOf(hasIndexConstant, n);
+        type = Arrays.copyOf(type, n);
+        flags = Arrays.copyOf(flags, n);
+        parameterIndex = Arrays.copyOf(parameterIndex, n);
+        scopeType = Arrays.copyOf(scopeType, n);
+    }
+
+    /**
+     * A vertex's type changes when its name is taken by a variable of another type (a local of a later block, the
+     * catch variable 'e' of the next clause): equality is by name, and the engine re-adds the vertex with the
+     * new instance. The builder reports the change; derived vertices made before keep theirs.
+     */
+    public void retype(int v, int type, int flagBits) {
+        this.type[v] = type;
+        this.flags[v] = flagBits;
+    }
+
+    private IntPredicate absent;
+
+    /**
+     * Told when a name is used for a second thing: 'kinds', a representative named as an element ('$__sv_a[0]'), 'fields',
+     * a field of one name with another type (a field re-owned to an interface), 'virtual' when it is a virtual field. For
+     * a check; null: nobody listens.
+     */
+    public void onClash(BiConsumer<String, String> clash) {
+        this.clash = clash;
+    }
+
+    boolean checksClashes() {
+        return clash != null;
+    }
+
+    void fieldWithTwoTypes(int field) {
+        clash.accept(fieldFlag(field, F_VIRTUAL) ? "virtual" : "fields", fieldKeys.get(field));
+    }
+
+    private BiConsumer<String, String> clash;
+
+    /**
+     * Which vertices are not in the graph that derives vertices here. A derived variable whose vertex is absent takes
+     * the type, and a field reference the scope type, of the derivation, as a new instance would: the type of one
+     * variable can differ per instance (a cast in one branch), and decides which '§m' a later derivation makes.
+     */
+    public void derivingIn(IntPredicate absent) {
+        this.absent = absent;
+    }
+
+    /** The type a field reference gives its scope, as the instance that brings the vertex into a graph has it. */
+    public void rescopeType(int v, int scopeTypeOfReference) {
+        if (kinds.get(v) == Kind.FIELD) this.scopeType[v] = scopeTypeOfReference;
+    }
+
+    public int flagsOfDerivedType(int type) {
+        return flagsOfDerived(type);
+    }
+
+    // ---------------------------------------------------------------- reading
+
+    public int size() {
+        return keys.size();
+    }
+
+    public Integer byKey(String key) {
+        return byKey.get(key);
+    }
+
+    public String key(int v) {
+        return keys.get(v);
+    }
+
+    /** the variable's fully qualified name, {@code Variable.compareTo} */
+    public String name(int v) {
+        return names.get(v);
+    }
+
+    public String fieldKey(int field) {
+        return fieldKeys.get(field);
+    }
+
+    public int fieldOwner(int field) {
+        return fieldOwner.get(field);
+    }
+
+    public String printed(int v) {
+        return printed.get(v);
+    }
+
+    public String simpleName(int v) {
+        return simple.get(v);
+    }
+
+    public Kind kind(int v) {
+        return kinds.get(v);
+    }
+
+    public int parent(int v) {
+        return parent[v];
+    }
+
+    public int fieldOf(int v) {
+        return field[v];
+    }
+
+    public int indexVertex(int v) {
+        return indexVertex[v];
+    }
+
+    public int type(int v) {
+        return type[v];
+    }
+
+    public int scopeType(int v) {
+        return scopeType[v];
+    }
+
+    public boolean flag(int v, int f) {
+        return (flags[v] & f) != 0;
+    }
+
+    public String fieldName(int f) {
+        return fieldNames.get(f);
+    }
+
+    public boolean fieldFlag(int f, int flag) {
+        return (fieldFlags.get(f) & flag) != 0;
+    }
+
+    public int typeOwner(int type) {
+        return typeOwner.get(type);
+    }
+
+    public int typeInfoOfType(int type) {
+        return typeInfoOf.get(type);
+    }
+
+    public String fieldFqn(int field) {
+        return fieldFqns.get(field);
+    }
+
+    public int fieldType(int field) {
+        return fieldTypes.get(field);
+    }
+
+    /** {@code Util.isContainerType}: the simple name of a virtual-field container type starts with '§'. */
+    public boolean isContainerTypeInfo(int typeInfo) {
+        String fqn = typeInfoFqns.get(typeInfo);
+        return fqn.substring(fqn.lastIndexOf('.') + 1).startsWith("§");
+    }
+
+    private final Map<Integer, List<Integer>> typeContainerFields = new HashMap<>();
+    private final Map<Integer, List<Integer>> typeContainerFieldTypes = new HashMap<>();
+
+    /**
+     * The components of a container type as this type has them: one per typing of the container's components. The
+     * components of two such types can be equal fields (one identity) with other types; {@code fieldTypes} are this
+     * type's.
+     */
+    public void setTypeContainerFields(int type, List<Integer> fields, List<Integer> fieldTypes) {
+        typeContainerFields.putIfAbsent(type, List.copyOf(fields));
+        typeContainerFieldTypes.putIfAbsent(type, List.copyOf(fieldTypes));
+    }
+
+    /** The types of a container type's components as that type has them; else the components' own types. */
+    public List<Integer> containerFieldTypesOfType(int type) {
+        List<Integer> own = type == NONE ? null : typeContainerFieldTypes.get(type);
+        if (own != null) return own;
+        List<Integer> fields = containerFieldsOfType(type);
+        return fields == null ? null : fields.stream().map(this::fieldType).toList();
+    }
+
+    /** A container type's components as that type has them, else its type info's; null when none were sent. */
+    public List<Integer> containerFieldsOfType(int type) {
+        if (type == NONE) return null;
+        List<Integer> own = typeContainerFields.get(type);
+        return own != null ? own : containerFields(typeInfoOfType(type));
+    }
+
+    /** A container type info's fields, or null when the builder did not send them. */
+    public List<Integer> containerFields(int typeInfo) {
+        return typeInfo == NONE ? null : containerFields.get(typeInfo);
+    }
+
+    /** An element's index when it is an int constant (no index variable), else null. */
+    /** the key part of an element's index */
+    public String indexKey(int v) {
+        return indexKey.get(v);
+    }
+
+    public Long indexConstantOrNull(int v) {
+        return kinds.get(v) == Kind.ELEMENT && hasIndexConstant[v] ? indexConstant[v] : null;
+    }
+
+    /** Two elements at one index: the same variable, or the same expression. */
+    public boolean sameIndex(int element1, int element2) {
+        return indexKey.get(element1).equals(indexKey.get(element2));
+    }
+
+    public String typeInfoFqn(int typeInfo) {
+        return typeInfoFqns.get(typeInfo);
+    }
+
+    public int arrays(int type) {
+        return typeArrays.get(type);
+    }
+
+    public boolean typeFlag(int type, int flag) {
+        return (typeFlags.get(type) & flag) != 0;
+    }
+
+    public int compare(int v1, int v2) {
+        return names.get(v1).compareTo(names.get(v2));
+    }
+
+    // ---------------------------------------------------------------- the questions of prepwork's Util, on ids
+
+    /** Util.virtual(Variable) */
+    public boolean virtual(int v) {
+        return switch (kinds.get(v)) {
+            case FIELD -> fieldFlag(field[v], F_VIRTUAL);
+            case ELEMENT -> parent[v] != NONE && virtual(parent[v]) || isSliceIndex(v);
+            default -> false;
+        };
+    }
+
+    /**
+     * {@code LinksImpl.LinkImpl.doNotStackMOnTopOfVirtualField}: false for a modification face '§m' whose scope is a
+     * virtual field ('x.§$s.§m'), which a link cannot carry.
+     */
+    public boolean doNotStackMOnTopOfVirtualField(int v) {
+        return !(isVirtualModification(v) && parent[v] != NONE && kinds.get(parent[v]) == Kind.FIELD
+                 && fieldFlag(field[parent[v]], F_VIRTUAL));
+    }
+
+    /** Util.isVirtualModification */
+    public boolean isVirtualModification(int v) {
+        return kinds.get(v) == Kind.FIELD && fieldFlag(field[v], F_MODIFICATION);
+    }
+
+    /** Util.isSlice */
+    public boolean isSlice(int v) {
+        return kinds.get(v) == Kind.ELEMENT && isSliceIndex(v);
+    }
+
+    private boolean isSliceIndex(int v) {
+        return indexVertex[v] == NONE && hasIndexConstant[v] && indexConstant[v] < 0;
+    }
+
+    /** Util.primary */
+    public int primary(int v) {
+        int x = v;
+        while (true) {
+            Kind k = kinds.get(x);
+            if (k == Kind.FIELD && parent[x] != NONE
+                && (kinds.get(parent[x]) != Kind.THIS || fieldFlag(field[x], F_VIRTUAL))) {
+                x = parent[x];
+            } else if (k == Kind.ELEMENT) {
+                if (parent[x] == NONE) return x; // 'f()[i]': no array variable, its own primary (#197)
+                x = parent[x];
+            } else {
+                return x;
+            }
+        }
+    }
+
+    /** Util.firstRealVariable */
+    public int firstRealVariable(int v) {
+        int x = v;
+        while (true) {
+            Kind k = kinds.get(x);
+            if (k == Kind.FIELD && parent[x] != NONE && fieldFlag(field[x], F_VIRTUAL)) {
+                x = parent[x];
+            } else if (k == Kind.ELEMENT && isSliceIndex(x)) {
+                if (parent[x] == NONE) return x;
+                x = parent[x];
+            } else {
+                return x;
+            }
+        }
+    }
+
+    /** Util.notOwnFieldPath: neither real variable is a real field path or array access of the other. */
+    public boolean notOwnFieldPath(int v1, int v2) {
+        int r1 = firstRealVariable(v1);
+        int r2 = firstRealVariable(v2);
+        if (r1 == r2) return true;
+        if (r1 == NONE || r2 == NONE) return true; // Util would fail on a null first real variable
+        return !isPartOf(r2, r1) && !isPartOf(r1, r2);
+    }
+
+    /** Util.isPartOf: {@code base} is {@code sub} or on its scope chain */
+    public boolean isPartOf(int base, int sub) {
+        for (int x = sub; x != NONE; x = parent[x]) {
+            if (x == base) return true;
+        }
+        return false;
+    }
+
+    /** Util.scopeVariables: the scope chain without the vertex itself */
+    public Set<Integer> scopeVariables(int v) {
+        Set<Integer> result = new LinkedHashSet<>();
+        for (int x = parent[v]; x != NONE; x = parent[x]) result.add(x);
+        return result;
+    }
+
+    /** Util.variableAndScopes: outermost scope first */
+    public List<Integer> variableAndScopes(int v) {
+        List<Integer> result = new ArrayList<>();
+        for (int x = v; x != NONE; x = parent[x]) result.add(x);
+        return result.reversed();
+    }
+
+    /** Util.fieldsOf: the fields on the chain of field scopes, outermost first */
+    public List<Integer> fieldsOf(int v) {
+        List<Integer> result = new ArrayList<>();
+        for (int x = v; x != NONE && kinds.get(x) == Kind.FIELD; x = parent[x]) result.add(field[x]);
+        return result.reversed();
+    }
+
+    /**
+     * Util.realTypeStream, as type info ids: per field on the chain, the field's owner, or the type argument its
+     * type parameter stands for in the scope's type; a virtual field contributes nothing.
+     */
+    public List<Integer> realTypes(int v) {
+        List<Integer> result = new ArrayList<>();
+        for (int x = v; x != NONE; x = parent[x]) {
+            Kind k = kinds.get(x);
+            if (k == Kind.FIELD) {
+                int f = field[x];
+                if (!fieldFlag(f, F_VIRTUAL)) {
+                    int tp = fieldTypeParameter.get(f);
+                    int[] args = parent[x] == NONE ? null : typeParameterInfos.get(type[parent[x]]);
+                    if (tp != NONE && args != null && tp < args.length) {
+                        if (args[tp] != NONE) result.add(args[tp]);
+                    } else {
+                        result.add(fieldOwner.get(f));
+                    }
+                }
+            } else if (k != Kind.ELEMENT) {
+                break;
+            }
+        }
+        return result;
+    }
+}

@@ -34,7 +34,6 @@ import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
-import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 import io.codelaser.maddi.modification.prepwork.io.LoadAnalysisResults;
@@ -80,7 +79,7 @@ public class TestLangchain4jCollections {
         PrepOutcome prep = engine.prep(new PrepRequest(javaInspector.runtime(), Set.copyOf(parseResult.primaryTypes()),
                 parseResult.sourceSetToModuleInfoMap().values(), _ -> false, true, true));
         List<Info> order = new ComputeAnalysisOrder().go(prep.callGraph().graph(), true);
-        IteratingAnalyzer analyzer = new IteratingAnalyzerImpl(javaInspector,
+        IteratingAnalyzerImpl analyzer = new IteratingAnalyzerImpl(javaInspector,
                 new IteratingAnalyzerImpl.ConfigurationBuilder()
                         .setMaxIterations(30)
                         .setStopWhenCycleDetectedAndNoImprovements(true)
@@ -168,6 +167,7 @@ public class TestLangchain4jCollections {
         out.addAll(lines);
         Files.write(Path.of("build/langchain4j-collections.txt"), out);
         assertFalse(lines.isEmpty());
+        LinkCacheRatchet.check(analyzer.linkCacheStatistics(), 0.75); // 82% on 2026-12-16
     }
 
     private static boolean isCollection(ParameterizedType pt) {

@@ -159,6 +159,7 @@ public final class IncrementalFixpointEngine<V, L> {
         currentOverlap = null;
     }
 
+    private static final boolean REBORN_DEAD = System.getenv("NOREBORNDEAD") == null;
     private Set<V> pendingDead = new HashSet<>();
     private Map<V, Map<V, L>> ghostRows = new HashMap<>();
 
@@ -709,7 +710,16 @@ public final class IncrementalFixpointEngine<V, L> {
         // nothing changed since the last refresh
         if (currentOverlap != null && refreshedAt == closure.modCount() && ghostRows.isEmpty()
             && pendingDead.isEmpty()) return;
-        Set<V> alive = graph.vertices();
+        Set<V> alive0 = graph.vertices();
+        if (REBORN_DEAD && !pendingDead.isEmpty()) {
+            // #175: a vertex removed since the last refresh and present again is a new variable of the same name (a
+            // reassigned local: 'r = of(elements[0]); r = construct(other)'): it survives nothing of the old one, or
+            // the old value's class froze into a group with it ('0:elements[0] ∩ r')
+            Set<V> live = new HashSet<>(alive0);
+            live.removeAll(pendingDead);
+            alive0 = live;
+        }
+        Set<V> alive = alive0;
         reversedRows = null;
         if (reachImplicit()) refreshReach();
         // with the frozen groups as they are: a group of a removed vertex still joins what that vertex linked
@@ -2245,7 +2255,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 if (split != null) predLabel = label; // 'predecessors' gives the label of 'p -> source' itself
                 L combined = restrict(combine.apply(predLabel, fact.label()), p, target, source);
                 if (combined == null) continue;
-                if (!derivable(combined)) detail(optimize, 'b', "label " + predLabel + " . " + fact.label() + " =", combined);
+                if (WORK_OPS && !derivable(combined)) detail(optimize, 'b', "label " + predLabel + " . " + fact.label() + " =", combined);
                 if (derivable(combined)) {
                     Fact<V, L> next = new Fact<>(p, target, combined);
                     if (split == null && !acceptComposite.test(next, source)) {

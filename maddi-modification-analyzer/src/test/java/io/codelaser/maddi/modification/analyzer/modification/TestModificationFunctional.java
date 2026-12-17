@@ -44,7 +44,7 @@ public class TestModificationFunctional extends CommonTest {
      that came from the rep names coinciding.
      */
     private static String elemsib(String expected) {
-        return Gate.isSet("ELEMSIB") ? expected.replace(",td.variables[0].§m≡td.variables.§m", "") : expected;
+        return !Gate.isSet("NOELEMSIB") ? expected.replace(",td.variables[0].§m≡td.variables.§m", "") : expected;
     }
 
     @Language("java")

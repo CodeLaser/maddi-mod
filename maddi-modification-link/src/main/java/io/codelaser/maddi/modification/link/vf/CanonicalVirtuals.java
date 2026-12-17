@@ -169,6 +169,10 @@ public final class CanonicalVirtuals {
     private record ReownedKey(Id field, Id owner) {
     }
 
+    /** a real field's copy on a type that does not have it: two declarations of one name are two fields there (#251) */
+    private record RealFieldIdentity(FieldInfo declaration, TypeInfo owner) {
+    }
+
     // the type exactly (equals) and by the identity of the types it names (typeId); a virtual field's slot follows
     // (SlottedKey)
     private record UnifiedFieldKey(Id owner, String name, int typeId, ParameterizedType type) {
@@ -765,13 +769,22 @@ public final class CanonicalVirtuals {
             // not see the modification of the superclass's field). On a type that does not have it (an interface
             // whose implementations each declare one) the copy is that type's one field, standing for them all.
             // REALFIELDKEEP=none: the copy on every owner, as before; =all: the declaration on every owner.
+            // =identity: as by default, but the copies of two declarations are not equal (#251).
             if ("all".equals(REAL_FIELD_KEEP)) return declaration;
             r = t.get(new ReownedKey(new Id(declaration), new Id(newOwner)), () -> {
                 if (!"none".equals(REAL_FIELD_KEEP)
                     && newOwner.superTypesExcludingJavaLangObject().contains(declaration.owner())) {
                     return declaration;
                 }
+                // the owner of a scope typed by a type parameter is the type that declares the parameter: in
+                // 'root.value.count', 'value' a T of Reference<T> holding a Node, 'count' became a field of Reference,
+                // a second variable beside the node's own. Only a supertype of the declaring type stands for it
+                if (REAL_FIELD_RELATED && !declaration.owner().superTypesExcludingJavaLangObject().contains(newOwner)
+                    && !newOwner.isJavaLangObject()) {
+                    return declaration;
+                }
                 FieldInfo copy = declaration.withOwner(newOwner);
+                if ("identity".equals(REAL_FIELD_KEEP)) copy.setIdentity(new RealFieldIdentity(declaration, newOwner));
                 t.declarations.put(new Id(copy), declaration);
                 return copy;
             });
@@ -781,6 +794,9 @@ public final class CanonicalVirtuals {
     }
 
     private static final String REAL_FIELD_KEEP = System.getenv("REALFIELDKEEP");
+    // gate REALFIELDRELATED: a real field on an owner unrelated to its declaring type stays its declaration
+    private static final boolean REAL_FIELD_RELATED =
+            io.codelaser.maddi.modification.link.impl.Gate.isSet("REALFIELDRELATED");
 
     private static FieldInfo field(Table t, char kind, TypeInfo owner, String name, ParameterizedType type,
                                    Object source, Supplier<FieldInfo> make) {

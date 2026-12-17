@@ -161,6 +161,12 @@ public class SourceContractMaterializer {
                     }
                 }
             }
+            if (methodInfo.isAbstract() && !pi.isIgnoreModifications()) {
+                // CodeLaser/maddi-mod#259: the parameter's contract, from itself, its type's @Container or an
+                // overridden declaration. The fold and the reachability pass leave a decided parameter alone, and the
+                // shallow method analyzer, which runs once, may have come before the overridden declaration had it.
+                materializeContractedUnmodified(pi);
+            }
         }
     }
 
@@ -234,6 +240,16 @@ public class SourceContractMaterializer {
         // disagreement, and the guard reports it.
         if (TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), property, value, methodInfo)) {
             CommonAnalyzerImpl.DECIDE.debug("SCM: Contracted {} of bodiless {} = {}", property, methodInfo, value);
+            propertyChanges.incrementAndGet();
+        }
+    }
+
+    // as materializeContracted, for a parameter: only TRUE is written
+    private void materializeContractedUnmodified(ParameterInfo pi) {
+        if (contractResolution.resolve(pi, PropertyImpl.UNMODIFIED_PARAMETER).value() instanceof Value.Bool bool
+            && bool.isTrue()
+            && TolerantWrite.setAllowControlledOverwrite(pi.analysis(), PropertyImpl.UNMODIFIED_PARAMETER, bool)) {
+            CommonAnalyzerImpl.DECIDE.debug("SCM: Contracted {} of {} = true", PropertyImpl.UNMODIFIED_PARAMETER, pi);
             propertyChanges.incrementAndGet();
         }
     }

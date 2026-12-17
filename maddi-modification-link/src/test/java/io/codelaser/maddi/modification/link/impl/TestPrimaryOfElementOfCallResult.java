@@ -178,7 +178,10 @@ public class TestPrimaryOfElementOfCallResult extends CommonTest {
         // without the local; with a local for the array
         assertEquals("[0:tokens.tokens*[0]*∈0:tokens.tokens*,0:tokens.tokens[0].ids*.§es∋$_ce1] --> -",
                 mlv(x, "addToFirstDirect"));
-        assertEquals("[0:tokens.tokens*[0]∈0:tokens.tokens*] --> -", mlv(x, "addToFirstViaLocal"));
+        // ELEMSIB: what addToFirst has
+        assertEquals("[0:tokens.tokens*[0]∈0:tokens.tokens*" + (!Gate.isSet("NOELEMSIB")
+                ? ",0:tokens.tokens*[0].ids.§es∋$_ce1,0:tokens.tokens*[0].ids.§es≤0:tokens.tokens*,"
+                  + "0:tokens.tokens*[0].ids.§es≺0:tokens.tokens*[0]" : "") + "] --> -", mlv(x, "addToFirstViaLocal"));
         // a field of a call result through a local
         assertEquals("[0:hs.holder.token*.ids.§es∋$_ce0,0:hs.holder.token*.ids.§es≺0:hs.holder.token*] --> -",
                 mlv(x, "addToHolder"));
