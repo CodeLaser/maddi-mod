@@ -199,6 +199,7 @@ public class SharedVariables {
         // group of 'iterable0.array' when 'iterables.element' and 'iterable0' are one object)
         SharedVariable g1 = groupOf(from, true);
         SharedVariable g2 = groupOf(to, true);
+        if (g2 == null) g2 = groupOfReadElement(to);
         if (g1 != null && g1 == g2) return false;
         Set<Variable> members = new HashSet<>();
         members.add(from);
@@ -269,6 +270,11 @@ public class SharedVariables {
         boolean joined1 = joinedBySpelling;
         joinedBySpelling = false;
         SharedVariable sv2 = groupOfWithSiblingSpelling(to);
+        if (sv2 == null && (sv2 = groupOfReadElement(to)) != null) {
+            takeSourcesOfSlot(sv2, from, (DependentVariable) to);
+            add(sv2, to);
+            joinedBySpelling = true;
+        }
         boolean joined2 = joinedBySpelling;
         if (sv1 == null && sv2 == null) {
             SharedVariable sv = Graph.GROUPS_DEPTH && typeOrder(to.parameterizedType(), from.parameterizedType()) < 0
@@ -358,6 +364,38 @@ public class SharedVariables {
     private SharedVariable groupOf(Variable v, boolean viaSibling) {
         SharedVariable direct = memberToGroup.get(v);
         return direct != null || !viaSibling ? direct : groupOfSibling(v);
+    }
+
+    /*
+     Gate ELEMSIB: the group of an element read through another name of the array. 'b.variables[1] = t', then
+     'r.variables = b.variables' and 'return r.variables[1]': the rep's element, a member of the group of
+     'b.variables[1]' (addElementFaces), leads to it. Only for what is read: an element written through another name
+     gets a new value, which must not join the group of the old one.
+     */
+    private SharedVariable groupOfReadElement(Variable v) {
+        if (!ELEMSIB || !(v instanceof DependentVariable dv) || dv.arrayVariable() == null) return null;
+        SharedVariable arrayGroup = memberToGroup.get(dv.arrayVariable());
+        if (arrayGroup == null) return null;
+        Variable face = new VariableTranslationMap(runtime).put(dv.arrayVariable(), arrayGroup)
+                .translateVariableRecursively(dv);
+        return memberToGroup.get(face);
+    }
+
+    /*
+     'from ← r[0]', where the slot has its value under another name, 'b[0] ← s': the reconstruction walks records, and
+     'r[0]' has none. What the slot holds is what 'r[0]' and 'from' hold, so both take its sources.
+     */
+    private void takeSourcesOfSlot(SharedVariable group, Variable from, DependentVariable read) {
+        SharedVariable arrayGroup = memberToGroup.get(read.arrayVariable());
+        for (SharedVariable.Assignment a : List.copyOf(group.assignments())) {
+            if (a.from() instanceof DependentVariable dv && dv.arrayVariable() != null
+                && memberToGroup.get(dv.arrayVariable()) == arrayGroup
+                && dv.indexExpression().equals(read.indexExpression())
+                && !a.to().equals(read) && !a.to().equals(from)) {
+                group.addAssignment(read, a.to(), a.statementIndex());
+                group.addAssignment(from, a.to(), a.statementIndex());
+            }
+        }
     }
 
     private SharedVariable groupOfSibling(Variable v) {
@@ -857,6 +895,11 @@ public class SharedVariables {
         // SLOTCONGRUENCE=canon: the vertex of a slot is its one spelling, a group's representative when it has one
         if (SLOT_CANON && translated instanceof FieldReference && !memberToGroup.isEmpty()) {
             return slotKey(translated, slotIndex());
+        }
+        // ELEMSIB: the element of an array's rep, when it is a member of the element's group (addElementFaces)
+        if (ELEMSIB && translated instanceof DependentVariable) {
+            SharedVariable group = memberToGroup.get(translated);
+            if (group != null) return group;
         }
         return translated;
     }

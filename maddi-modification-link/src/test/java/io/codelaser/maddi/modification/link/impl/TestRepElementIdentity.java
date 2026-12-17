@@ -18,9 +18,11 @@
 package io.codelaser.maddi.modification.link.impl;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.intellij.lang.annotations.Language;
@@ -106,6 +108,25 @@ public class TestRepElementIdentity extends CommonTest {
                     c[1] = c[0];
                     return c;
                 }
+                static Object alias(Object x) {
+                    Object[] a = new Object[1];
+                    a[0] = x;
+                    Object[] b = a;
+                    return b[0];
+                }
+                static Object aliasFirst(Object x) {
+                    Object[] a = new Object[1];
+                    Object[] b = a;
+                    a[0] = x;
+                    return b[0];
+                }
+                static Object aliasRewritten(Object x, Object y) {
+                    Object[] a = new Object[1];
+                    a[0] = x;
+                    Object[] b = a;
+                    b[0] = y;
+                    return b[0];
+                }
                 static Object chainOther(Object[] in, Object x) {
                     Object[] b = in;
                     Object[] a = b;
@@ -185,5 +206,16 @@ public class TestRepElementIdentity extends CommonTest {
         assertEquals("[0:in*[0]←0:in*[1],0:in*[1]←0:in*[0]] --> swapOther←0:in*,swapOther∋0:in*[0],swapOther∋0:in*[1],"
                      + "swapOther[0]←0:in*[0],swapOther[0]←0:in*[1],swapOther[1]←0:in*[0],swapOther[1]←0:in*[1]"
                      + "  MOD[a.b.C.swapOther(double[]):0:in]", mlv("swapOther"));
+    }
+
+    // a slot read through another name of the array has what the slot was given
+    @Test
+    public void readThroughAlias() {
+        Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
+        for (String name : List.of("alias", "aliasFirst")) {
+            assertTrue(mlv(name).contains(name + "←0:x"), mlv(name));
+        }
+        // written through the other name: not the old value
+        assertFalse(mlv("aliasRewritten").contains("aliasRewritten←0:x"), mlv("aliasRewritten"));
     }
 }
