@@ -1,6 +1,10 @@
 package io.codelaser.maddi.modification.link.impl.linkgraph;
 
 import java.util.ArrayList;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
+import java.util.function.UnaryOperator;
+import java.util.Comparator;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -405,15 +409,47 @@ public final class IdBackedGraph extends Graph {
         return ids.engine();
     }
 
-    // PORT: canonical names of the groups exist on Variables only; both give the groups' own names
     @Override
     public List<String> closureLines(boolean canonical) {
-        return ids.engine().closureLines();
+        return canonical ? ids.engine().closureLines(this::canonicalVertex, canonicalNames()) : ids.engine().closureLines();
     }
 
     @Override
     public String closureDigest(boolean canonical) {
-        return ids.engine().closureDigest();
+        return canonical ? ids.engine().closureDigest(this::canonicalVertex, canonicalNames())
+                : ids.engine().closureDigest();
+    }
+
+    private String canonicalVertex(int id) {
+        return LinkGraph.canonicalVertexPrinter(variable(id));
+    }
+
+    /*
+     SVCANONDIGEST (diagnostic, notes section 37): a group written by its members, not by its name, which is that
+     of the first assignment to arrive. '$__sv_x' becomes '$__SV{<first member by name>}'.
+     */
+    private UnaryOperator<String> canonicalNames() {
+        Map<String, Integer> groups = ids.sharedVariables().groupsByName();
+        List<String> names = new ArrayList<>(groups.keySet());
+        names.sort(Comparator.comparingInt(String::length).reversed().thenComparing(Comparator.naturalOrder()));
+        List<Map.Entry<Pattern, String>> patterns = new ArrayList<>();
+        for (String name : names) {
+            // a member spelled through no representative first: a name through another group's name follows the
+            // order again, and in a group that holds its own face it never ends
+            List<String> printed = ids.sharedVariables().groupVariables(groups.get(name)).stream()
+                    .map(this::canonicalVertex).sorted().toList();
+            String first = printed.stream().filter(p -> !p.contains(SharedVariable.PREFIX)).findFirst()
+                    .orElse(printed.isEmpty() ? "" : printed.getFirst());
+            patterns.add(Map.entry(Pattern.compile(Pattern.quote(name) + "(?![A-Za-z0-9_])"),
+                    Matcher.quoteReplacement("$__SV{" + first + "}")));
+        }
+        return s -> {
+            String now = s;
+            for (int round = 0; round < 4 && now.contains(SharedVariable.PREFIX); round++) {
+                for (Map.Entry<Pattern, String> p : patterns) now = p.getKey().matcher(now).replaceAll(p.getValue());
+            }
+            return now;
+        };
     }
 
     @Override

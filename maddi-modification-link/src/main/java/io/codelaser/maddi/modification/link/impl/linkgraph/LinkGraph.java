@@ -258,10 +258,7 @@ public class LinkGraph {
             LOGGER.debug("Bi-directional graph for local:\n{}\n{}", graph.engine().printClosure(),
                     graph.printEquivalence(LinkGraph::vertexPrinter));
         }
-        assert !checkDuplicateNames || duplicateNames().isEmpty() : duplicateNameReport();
-        if (io.codelaser.maddi.modification.link.vf.VirtualNameCensus.ON) {
-            io.codelaser.maddi.modification.link.vf.VirtualNameCensus.references(graph.variables());
-        }
+        checkNames();
     }
 
     /*
@@ -272,6 +269,13 @@ public class LinkGraph {
      entirely and 177,379 statements degraded, every one here, every one reported as `null`. An assertion
      that fires fifty thousand times and names nothing cannot be acted on, so it now names the collision.
      */
+    final void checkNames() {
+        assert !checkDuplicateNames || duplicateNames().isEmpty() : duplicateNameReport();
+        if (io.codelaser.maddi.modification.link.vf.VirtualNameCensus.ON) {
+            io.codelaser.maddi.modification.link.vf.VirtualNameCensus.references(graph.variables());
+        }
+    }
+
     private Map<String, List<Variable>> duplicateNames() {
         // stage 5: two of one name are two when their identities differ; the tokens tell them apart
         Map<String, List<Variable>> byName = graph.variables().stream()

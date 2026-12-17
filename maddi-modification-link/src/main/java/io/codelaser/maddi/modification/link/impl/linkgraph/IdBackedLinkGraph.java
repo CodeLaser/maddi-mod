@@ -22,6 +22,7 @@ import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTableBuilder;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
+import io.codelaser.maddi.modification.link.impl.Gate;
 
 /** {@link LinkGraph} with the computation on integer ids ({@link IdLinkGraph}); see {@link IdBackedGraph}. */
 public final class IdBackedLinkGraph extends LinkGraph {
@@ -57,6 +58,16 @@ public final class IdBackedLinkGraph extends LinkGraph {
         IncrementalFixpointEngine<Integer, LinkNature> engine = new IncrementalFixpointEngine<>(LinkNature::combine,
                 best, valid, LinkNature::score, LinkNature::reverse, table::printed, table::compare,
                 composite.acceptForComposite(), composite.acceptComposite());
+        if (LinkNatureImpl.COMBO_LABELS) {
+            engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::implied, LinkNatureImpl::outward);
+            if (!Gate.isSet("NOSELFEDGES")) {
+                engine.setLoopLabel(LinkNatureImpl::loop, !"raw".equals(Gate.get("SELFEDGES")));
+            }
+        }
+        if (implicit && (Gate.isSet("REACHCHECK") || Gate.isSet("REACHIMPLICIT"))) {
+            engine.setReachCheck(LinkNatureImpl.OBJECT_GRAPH_CONTAINS);
+        }
+        // CodeLaser/maddi-mod#92: '∩' is computed once per statement from the rest of the closure, not derived and stored
         if (implicit) {
             engine.setImplicitLabel(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS, composite.implicitMiddleOk(),
                     composite.implicitPairOk());
@@ -79,6 +90,7 @@ public final class IdBackedLinkGraph extends LinkGraph {
         try {
             ids.compute(statementIndex, in, backed.ids(toRemove), constants,
                     backed.ids(modifiedInThisEvaluation.keySet()));
+            checkNames();
         } catch (IdLinkGraph.ExpansionRounds e) {
             throw degraded(e);
         }

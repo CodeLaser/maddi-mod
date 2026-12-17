@@ -313,7 +313,8 @@ public class IdSharedVariables {
         }
         boolean joined2 = joinedBySpelling;
         if (sv1 == null && sv2 == null) {
-            IdSharedVariable sv = create(from, to);
+            IdSharedVariable sv = IdGraph.GROUPS_DEPTH && t.typeOrder(t.type(to), t.type(from)) < 0
+                    ? create(to, from) : create(from, to);
             sv.addAssignment(from, to, statementIndex);
             return sv;
         }
@@ -354,7 +355,9 @@ public class IdSharedVariables {
         }
         // merge 2 groups: sv2 folds into sv1; the caller must re-key sv2's graph vertices onto sv1
         // (Graph.mergeEdgeBi does, via lastMergedAway)
-        if (MERGE_OLDEST && olderThan(sv2, sv1)) {
+        int byType = IdGraph.GROUPS_DEPTH ? t.typeOrder(t.type(sv2.rep()), t.type(sv1.rep())) : 0;
+        if (byType < 0 || byType == 0 && MERGE_OLDEST && olderThan(sv2, sv1)) {
+            // the group that stays is the one whose type comes first, not the one on the assigned side
             merge(sv2, sv1, from, to, statementIndex);
             return sv2;
         }
@@ -365,8 +368,8 @@ public class IdSharedVariables {
     /*
      As SharedVariables (decision 28: both the default; gates NOGROUPTYPEMIN, NOMERGEOLDEST). A joining
      variable whose type comes first gets a representative of its own type, and the group merges into it; of two
-     groups that merge, the one made first stays. PORT: GROUPSFIRST=depth, the order by type at the making of a
-     group and at the merge of two, is not ported; without that gate the two types compare equal there.
+     groups that merge, the one made first stays. Under IdGraph.GROUPS_DEPTH the order by type also decides at the
+     making of a group and at the merge of two; without it the two types compare equal there.
      */
     private static final boolean GROUP_TYPE_MIN = !Gate.isSet("NOGROUPTYPEMIN");
     private static final boolean MERGE_OLDEST = !Gate.isSet("NOMERGEOLDEST");
@@ -1064,6 +1067,14 @@ public class IdSharedVariables {
         IdSharedVariable sv = reps.get(rep);
         return sv == null ? Set.of() : sv.variables();
     }
+
+    /** The names of the groups with their representatives' vertices, for the canonical digest. */
+    public Map<String, Integer> groupsByName() {
+        Map<String, Integer> result = new LinkedHashMap<>();
+        sharedVariablesByName.forEach((name, sv) -> result.put(name, sv.rep()));
+        return result;
+    }
+
     private int alternativeDepth;
 
     public void enterAlternatives() {

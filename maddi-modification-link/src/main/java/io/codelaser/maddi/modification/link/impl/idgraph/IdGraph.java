@@ -24,6 +24,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,6 +39,7 @@ import java.util.function.IntConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -870,6 +872,102 @@ public class IdGraph {
     private static final boolean NO_ALT_PRIMITIVE = Gate.isSet("NOALTPRIMITIVE");
     private static final boolean NO_ALT_FRESH = Gate.isSet("NOALTFRESH");
 
+    /*
+     EDGEORDER=reverse: the links of one statement, and the mirrors of one expansion round, enter the graph in the
+     reverse of their usual order; =links, =mirrors: one of the two only. The closure must not depend on it (the order
+     ratchet, notes/alias-faces-design.md section 29, scripts/link-ratchets.sh).
+     */
+    private static final String EDGE_ORDER = Gate.get("EDGEORDER");
+    static final boolean EDGE_ORDER_LINKS = "reverse".equals(EDGE_ORDER) || "links".equals(EDGE_ORDER);
+    static final boolean EDGE_ORDER_MIRRORS = "reverse".equals(EDGE_ORDER) || "mirrors".equals(EDGE_ORDER);
+
+    /*
+     Decisions 21 and 22 (notes, section 37), the default with COMBOLABELS: the assignments of a batch that can make
+     or join a group enter before every other link, so that a link names a variable by the group it ends the statement
+     in; among them, those between shallower variables first, as a field is written through the group of what it is a
+     field of, and a group has the more specific type of its members (GROUPS_DEPTH); and what an assigned variable does
+     to its group is decided once per batch (GROUPS_BATCH). NOGROUPSFIRST: without; GROUPSFIRST=1, =depth, =batch: up
+     to that step, also without COMBOLABELS.
+     */
+    private static final String GROUPS_FIRST_GATE = Gate.get("GROUPSFIRST");
+    static final boolean GROUPS_FIRST = GROUPS_FIRST_GATE != null
+                                        || LinkNatureImpl.COMBO_LABELS && !Gate.isSet("NOGROUPSFIRST");
+    static final boolean GROUPS_BATCH = "batch".equals(GROUPS_FIRST_GATE) || GROUPS_FIRST_GATE == null && GROUPS_FIRST;
+    static final boolean GROUPS_DEPTH = "depth".equals(GROUPS_FIRST_GATE) || GROUPS_BATCH;
+
+    /** {@code batch} in the order in which it enters the graph, see EDGEORDER and GROUPS_FIRST. */
+    <T> List<T> inBatchOrder(List<T> batch, boolean reversed, ToIntFunction<T> from, Function<T, LinkNature> nature,
+                             ToIntFunction<T> to, String statementIndex) {
+        List<T> result = batch;
+        if (reversed) {
+            result = new ArrayList<>(result);
+            Collections.reverse(result);
+        }
+        if (!GROUPS_FIRST) return result;
+        List<T> grouping = new ArrayList<>();
+        List<T> others = new ArrayList<>();
+        for (T link : result) {
+            (formsGroup(from.applyAsInt(link), nature.apply(link), to.applyAsInt(link)) ? grouping : others).add(link);
+        }
+        if (GROUPS_DEPTH) {
+            grouping.sort(Comparator.comparingInt(l -> Math.max(depth(from.applyAsInt(l)), depth(to.applyAsInt(l)))));
+        }
+        if (GROUPS_BATCH) beforeGroupForming(grouping.stream().mapToInt(from).toArray(), statementIndex);
+        grouping.addAll(others);
+        return grouping;
+    }
+
+    private int depth(int v) {
+        int d = 0;
+        for (int c = v; c != VertexTable.NONE; d++) {
+            c = t.kind(c) == Kind.ELEMENT || t.kind(c) == Kind.FIELD ? t.parent(c) : VertexTable.NONE;
+        }
+        return d;
+    }
+
+    // the test of mergeEdgeBi for an assignment that may collapse into a group, without the state of the groups
+    private boolean formsGroup(int from, LinkNature linkNature, int to) {
+        return !NOSV && linkNature.isAssignedFrom() && !isMarker(to) && !t.virtual(from) && !t.virtual(to)
+               && !multiValued.contains(from)
+               && !(CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to)));
+    }
+
+    /*
+     What an assigned variable does to the group it is in, read once for the whole batch against the groups as they are
+     before it: it leaves (a reassignment), its group lets it go (a source assigned anew), or its assignments of this
+     batch stay plain edges. mergeEdgeBi asked this of every assignment in turn, against what the one before had left.
+     */
+    private final Set<Integer> plainThisBatch = new HashSet<>();
+    private final Set<Integer> decidedThisBatch = new HashSet<>();
+
+    private void beforeGroupForming(int[] assigned, String statementIndex) {
+        afterBatch();
+        for (int from : assigned) {
+            if (!decidedThisBatch.add(from) || !sharedVariables.isKnown(from)) continue;
+            boolean leaves = t.kind(from) != Kind.RETURN && sharedVariables.isReassignment(from, statementIndex);
+            boolean source = sharedVariables.isSourceAtOtherStatement(from, statementIndex);
+            boolean evicted = !leaves && !NO_SRC_EVICT && source && t.kind(from) != Kind.PARAMETER
+                              && !sharedVariables.groupHoldsReturnValue(from);
+            if (leaves || evicted) {
+                clearRepExpansionCache();
+                touchVariable(from);
+                int oldRep = sharedVariables.translateForward(from);
+                if (oldRep != from) touchVariable(oldRep);
+                touchAll(sharedVariables.allShared(from));
+                if (leaves) sharedVariables.remove(from);
+                else sharedVariables.evictSource(from);
+            } else if (!Gate.isSet("NORSRC") && source) {
+                plainThisBatch.add(from);
+            }
+        }
+    }
+
+    /** After the batch given to {@link #inBatchOrder} has entered. */
+    void afterBatch() {
+        plainThisBatch.clear();
+        decidedThisBatch.clear();
+    }
+
     boolean mergeEdgeBi(int from, LinkNature linkNature, int to, String statementIndex) {
         boolean traced = Gate.isSet("TRACEVAR") && (t.printed(from).contains(Gate.get("TRACEVAR"))
                                                     || t.printed(to).contains(Gate.get("TRACEVAR")));
@@ -947,7 +1045,16 @@ public class IdGraph {
             touchAll(sharedVariables.allShared(from));
             touchAll(sharedVariables.allShared(to));
             boolean fromInGroups = sharedVariables.isKnown(from);
-            if (fromInGroups && t.kind(from) != Kind.RETURN && sharedVariables.isReassignment(from, statementIndex)) {
+            if (decidedThisBatch.contains(from)) {
+                // decided for the whole batch (beforeGroupForming)
+                if (plainThisBatch.contains(from)) {
+                    int tFromR = sharedVariables.translateForward(from);
+                    int tToR = sharedVariables.translateForward(to);
+                    if (tFromR == tToR) return engine.addVertex(tFromR);
+                    return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
+                }
+            } else if (fromInGroups && t.kind(from) != Kind.RETURN
+                       && sharedVariables.isReassignment(from, statementIndex)) {
                 // genuine reassignment: drop its old group membership
                 sharedVariables.remove(from);
             } else if (!NO_SRC_EVICT && fromInGroups && sharedVariables.isSourceAtOtherStatement(from, statementIndex)
@@ -1071,6 +1178,16 @@ public class IdGraph {
                 .sorted(t::compare)
                 .map(v -> new AbstractMap.SimpleEntry<>(v, edgesNow(v)))
                 .toList();
+        if (LinkNatureImpl.COMBO_LABELS) {
+            // a rename of the vertices, see IncrementalFixpointEngine.renameVertices
+            Map<Integer, Integer> rename = new LinkedHashMap<>();
+            for (var entry : forwardLinksList) {
+                rename.put(entry.getKey(), t.rehome(entry.getKey(), variable, sharedVariable));
+            }
+            engine.renameVertices(rename, statementIndex);
+            engine.addVertex(sharedVariable);
+            return;
+        }
         engine.removeVertices(variablesInGraph);
         engine.addVertex(sharedVariable);
         for (Map.Entry<Integer, Iterable<Map.Entry<Integer, LinkNature>>> forwardLinks : forwardLinksList) {

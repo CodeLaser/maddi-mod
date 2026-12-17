@@ -116,9 +116,11 @@ public class IdLinkGraph {
                 }
             }
         }
-        for (IdLink link : statementLinks) {
+        for (IdLink link : graph.inBatchOrder(statementLinks, IdGraph.EDGE_ORDER_LINKS, IdLink::from,
+                IdLink::linkNature, IdLink::to, statementIndex)) {
             graph.addStatementLink(link.from(), link.linkNature(), link.to(), statementIndex, link.mediated());
         }
+        graph.afterBatch();
 
         boolean change = true;
         int cycleProtection = 0;
@@ -137,7 +139,7 @@ public class IdLinkGraph {
             makeGraph.recording()[0] = cycleProtection == 30;
             change = makeGraph.expandGraph(statementIndex, modifiedInThisEvaluation);
         }
-        // PORT: the debug output and the duplicate-name assertion are left out
+        // PORT: the duplicate-name assertion is on variables, in LinkGraph
     }
 
     /** {@code LinkGraph.addBeforeBlock}: links that hold before a block inside an expression is linked. */

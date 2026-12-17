@@ -170,11 +170,13 @@ public record IdMakeGraph(VertexTable t, IdGraph graph, List<String> changes, bo
         }
         boolean change = false;
         for (IdEdge edge : directMirrors) graph.markDirect(edge.from(), edge.linkNature(), edge.to());
-        for (IdEdge edge : newLinks) {
+        for (IdEdge edge : graph.inBatchOrder(newLinks, IdGraph.EDGE_ORDER_MIRRORS, IdEdge::from, IdEdge::linkNature,
+                IdEdge::to, statementIndex)) {
             boolean c = graph.mergeEdgeBi(edge.from(), edge.linkNature(), edge.to(), statementIndex);
             record(c, edge);
             change |= c;
         }
+        graph.afterBatch();
         List<IdEdge> extra = new IdExpandSlice(graph).completeSliceInformation();
         for (IdEdge edge : extra) {
             boolean c = graph.simpleAddToGraph(edge.from(), edge.linkNature(), edge.to(), statementIndex);
