@@ -52,7 +52,7 @@ public record FollowGraph(Graph graph) {
             // too; we emit it keyed on the face->primary rehomed form ('$__sv_return.list1.§$s'), which the caller's
             // builder2 then rehomes to the real variable ('method1.list1.§$s').
             List<Variable> faces = primary instanceof SharedVariable sv
-                    ? List.copyOf(sv.variables()) : List.of(primary);
+                    ? List.copyOf(graph.groupMembers(sv)) : List.of(primary);
             // index lookup replaces the full graph.variables() scan (this method runs per variable, per
             // statement); same subset, same engine-insertion order
             for (Variable v : graph.verticesPartOf(primary)) {
@@ -90,7 +90,7 @@ public record FollowGraph(Graph graph) {
                     // on the recipient face. Only the source→recipient direction transfers (assignmentSources).
                     if (!Gate.isSet("NODFP")) {
                         for (Variable sibling : graph.allShared(e)) {
-                            if (sibling.equals(e) || !graph.assignmentSources(sibling).contains(e)) continue;
+                            if (sibling.equals(e) || !graph.isAssignmentSource(sibling, e)) continue;
                             for (Variable face : faces) {
                                 if (Util.isPartOf(face, sibling)) {
                                     Variable emit = face.equals(primary) ? sibling
@@ -129,7 +129,7 @@ public record FollowGraph(Graph graph) {
             // index lookup replaces the full graph.variables() scan + primary filter
             for (Variable v : graph.verticesWithReturnPrimary()) {
                 List<Variable> faces = primary instanceof SharedVariable sv
-                        ? List.copyOf(sv.variables()) : List.of(primary);
+                        ? List.copyOf(graph.groupMembers(sv)) : List.of(primary);
                 graph.closureStream(v).forEach(entry -> {
                     Variable to = entry.getKey();
                     Variable emit = null;
@@ -219,7 +219,7 @@ public record FollowGraph(Graph graph) {
                         ++emitted;
                         if (IncrementalFixpointEngine.WORK_OPS) {
                             // WORKOPS: what the extraction writes, per label and kind of ends (r real, v hidden content)
-                            graph.engine().countExtracted(linkNature + " " + (Util.virtual(from) ? 'v' : 'r')
+                            graph.workEngine().countExtracted(linkNature + " " + (Util.virtual(from) ? 'v' : 'r')
                                                           + (Util.virtual(to) ? 'v' : 'r'));
                         }
                         // A whole return value gets no §m companion; a real field of it does, as the write-out
@@ -267,7 +267,7 @@ public record FollowGraph(Graph graph) {
                 }
             }
         }
-        graph.engine().chargeExtraction(emitted);
+        graph.workEngine().chargeExtraction(emitted);
         // append the reversed return-targeted facts in canonical order (they were collected iterating
         // unordered graph.variables()); the main loop registered both directions of every emitted link
         // in 'block', so a plain add-check dedups against it

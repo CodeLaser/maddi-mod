@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -62,6 +63,8 @@ public class IdGraph {
     private final IdSharedVariables sharedVariables;
     // Graph.altSourcesOff(), a thread-local of the analysis: the caller hands it in
     private final BooleanSupplier altSourcesOff;
+    // Graph.alternativesMarked(n): whether a retry without them makes sense, and a test's count
+    private final IntConsumer alternativesMarked;
     private final LabeledGraph.VertexListener<Integer> vertexListener = new LabeledGraph.VertexListener<>() {
         @Override
         public void vertexAdded(Integer v) {
@@ -74,10 +77,12 @@ public class IdGraph {
         }
     };
 
-    public IdGraph(VertexTable t, IncrementalFixpointEngine<Integer, LinkNature> engine, BooleanSupplier altSourcesOff) {
+    public IdGraph(VertexTable t, IncrementalFixpointEngine<Integer, LinkNature> engine, BooleanSupplier altSourcesOff,
+                   IntConsumer alternativesMarked) {
         this.t = t;
         this.engine = engine;
         this.altSourcesOff = altSourcesOff;
+        this.alternativesMarked = alternativesMarked;
         this.virtualModificationIdenticals = new IdVirtualModificationIdenticals(t);
         // engine(): a restore and a join replace it
         t.derivingIn(v -> !engine().vertices().contains(v));
@@ -798,7 +803,7 @@ public class IdGraph {
         candidates.forEach((recipient, values) -> {
             if (values.stream().allMatch(v -> uses.get(v) == 1)) multiValued.add(recipient);
         });
-        // PORT: ALT_MARKS, ALT_SOURCES_USED and DEGRADE_ON_ALT_SOURCES_FOR_TESTING are the real graph's to set
+        if (!multiValued.isEmpty()) alternativesMarked.accept(multiValued.size());
     }
 
     // alternatives whose grouping claims nothing the method can observe keep their group (#89)
@@ -850,7 +855,7 @@ public class IdGraph {
      #158 (Graph.CONST_NO_FACES, default; opt-out KEEPCONSTFACES): no face of a constant marker enters the
      graph, neither through a merge nor through simpleAddToGraph. The edge to the bare marker stays.
      */
-    static boolean CONST_NO_FACES = !Gate.isSet("KEEPCONSTFACES");
+    public static boolean CONST_NO_FACES = !Gate.isSet("KEEPCONSTFACES");
 
     boolean isFaceOfConstant(int v) {
         int primary = t.primary(v);
@@ -1268,7 +1273,7 @@ public class IdGraph {
         return engine.sizeOfWitnesses();
     }
 
-    Set<Integer> variables() {
+    public Set<Integer> variables() {
         return engine.vertices();
     }
 
@@ -1278,7 +1283,7 @@ public class IdGraph {
     }
 
     // the closure row plus the implicit '∩' facts (#92)
-    Stream<Map.Entry<Integer, LinkNature>> closureStream(int variable) {
+    public Stream<Map.Entry<Integer, LinkNature>> closureStream(int variable) {
         Map<Integer, LinkNature> implicit = engine.implicitSuccessors(variable);
         if (implicit.isEmpty()) return engine.successorStream(variable);
         return Stream.concat(engine.successorStream(variable), implicit.entrySet().stream());

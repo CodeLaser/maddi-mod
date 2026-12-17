@@ -404,8 +404,8 @@ public final class VertexTable {
             return NONE;
         }
 
-        /** the type of the slice {@code field[negativeIndex]} ({@code SliceFactory}); NONE when there is none */
-        default int sliceType(int field, int negativeIndex) {
+        /** the type of the slice {@code x[negativeIndex]} of a field with container type {@code type}; NONE: no slice */
+        default int sliceType(int type, int negativeIndex) {
             return NONE;
         }
     }
@@ -495,7 +495,7 @@ public final class VertexTable {
             return ownType;
         }
         if (hasIndexConstant[element] && indexConstant[element] < 0 && kinds.get(newArray) == Kind.FIELD) {
-            int slice = fieldMaker.sliceType(field[newArray], (int) indexConstant[element]);
+            int slice = fieldMaker.sliceType(type[newArray], (int) indexConstant[element]);
             if (slice != NONE) return slice;
         }
         // a rebuilt array keeps the type it has in the original, whatever the vertex got from another derivation
@@ -747,6 +747,11 @@ public final class VertexTable {
     }
 
     /** An element's index when it is an int constant (no index variable), else null. */
+    /** the key part of an element's index */
+    public String indexKey(int v) {
+        return indexKey.get(v);
+    }
+
     public Long indexConstantOrNull(int v) {
         return kinds.get(v) == Kind.ELEMENT && hasIndexConstant[v] ? indexConstant[v] : null;
     }

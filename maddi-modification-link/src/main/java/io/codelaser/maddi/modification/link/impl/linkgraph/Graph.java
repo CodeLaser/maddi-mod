@@ -70,6 +70,12 @@ public class Graph {
         engine.setVertexListener(vertexListener);
     }
 
+    /** For {@link IdBackedGraph}, which keeps everything elsewhere. */
+    Graph(Runtime runtime) {
+        this.sharedVariables = new SharedVariables(runtime);
+        this.runtime = runtime;
+    }
+
     /*
      Everything the graph knows at one point of the method, detached from this object. A statement with
      alternative sub-blocks (if/else, switch cases, a loop body that may not run) links each alternative from its
@@ -78,7 +84,15 @@ public class Graph {
      itself stays: FollowGraph, MakeGraph and LinkGraph hold it, so a state is installed in place (restore).
      Caches and dirt tracking are not part of a state; restore drops the former and declares the latter global.
      */
-    public record State(IncrementalFixpointEngine<Variable, LinkNature> engine,
+    public interface State {
+        State copy();
+    }
+
+    private static EngineState own(State state) {
+        return (EngineState) state;
+    }
+
+    record EngineState(IncrementalFixpointEngine<Variable, LinkNature> engine,
                         VirtualModificationIdenticals virtualModificationIdenticals,
                         SharedVariables.State sharedVariables,
                         Map<Variable, Set<Variable>> verticesByScopePart,
@@ -87,7 +101,8 @@ public class Graph {
                         Set<Variable> freshObjectReturns,
                         Map<Variable, Set<Variable>> patternBindings,
                         Set<Set<Variable>> mediatedPairs,
-                        Map<List<Object>, LinkNature> directEdges) {
+                        Map<List<Object>, LinkNature> directEdges) implements State {
+        @Override
         public State copy() {
             State copy = copyWith(sharedVariables.copy());
             GraphTap.Factory factory = GraphTap.Install.factory();
@@ -101,7 +116,7 @@ public class Graph {
             verticesByScopePart.forEach((k, v) -> byScopePart.put(k, new LinkedHashSet<>(v)));
             Map<Variable, Set<Variable>> bindings = new HashMap<>();
             patternBindings.forEach((k, v) -> bindings.put(k, new HashSet<>(v)));
-            return new State(engine.copy(), virtualModificationIdenticals.copy(), sharedVariablesCopy, byScopePart, new LinkedHashSet<>(verticesWithRepInScope),
+            return new EngineState(engine.copy(), virtualModificationIdenticals.copy(), sharedVariablesCopy, byScopePart, new LinkedHashSet<>(verticesWithRepInScope),
                     new LinkedHashSet<>(verticesWithReturnPrimary), new HashSet<>(freshObjectReturns), bindings,
                     new HashSet<>(mediatedPairs), new HashMap<>(directEdges));
         }
@@ -109,7 +124,7 @@ public class Graph {
 
     /** An independent copy of the current state. */
     public State snapshot() {
-        State result = new State(engine, virtualModificationIdenticals, null, verticesByScopePart, verticesWithRepInScope,
+        State result = new EngineState(engine, virtualModificationIdenticals, null, verticesByScopePart, verticesWithRepInScope,
                 verticesWithReturnPrimary, freshObjectReturns, patternBindings, mediatedPairs, directEdges)
                 .copyWith(sharedVariables.snapshot());
         if (tap != null) tap.snapshot(result);
@@ -127,7 +142,7 @@ public class Graph {
     }
 
     private State detachState() {
-        return new State(engine, virtualModificationIdenticals, sharedVariables.detach(), verticesByScopePart,
+        return new EngineState(engine, virtualModificationIdenticals, sharedVariables.detach(), verticesByScopePart,
                 verticesWithRepInScope, verticesWithReturnPrimary, freshObjectReturns, patternBindings,
                 mediatedPairs, directEdges);
     }
@@ -138,7 +153,8 @@ public class Graph {
         restoreState(state);
     }
 
-    private void restoreState(State state) {
+    private void restoreState(State anyState) {
+        EngineState state = own(anyState);
         engine = state.engine();
         engine.setVertexListener(vertexListener);
         virtualModificationIdenticals = state.virtualModificationIdenticals();
@@ -164,7 +180,7 @@ public class Graph {
     public void join(List<State> alternatives, String statementIndex) {
         if (tap != null) tap.join(alternatives, statementIndex);
         SharedVariables.JoinPlan plan = sharedVariables.planJoin(alternatives.stream()
-                .map(State::sharedVariables).toList());
+                .map(s -> own(s).sharedVariables()).toList());
         List<State> linked = new ArrayList<>(alternatives.size());
         for (int i = 0; i < alternatives.size(); i++) {
             List<SharedVariables.JoinEdge> edges = plan.edgesPerAlternative().get(i);
@@ -173,7 +189,7 @@ public class Graph {
             // name stands for the group's vertex, and that vertex of its own is one the name no longer reaches
             Map<Variable, SharedVariable> strays = new LinkedHashMap<>();
             if (JOIN_RENAME) {
-                Map<Variable, SharedVariable> here = alternatives.get(i).sharedVariables().memberToGroup();
+                Map<Variable, SharedVariable> here = own(alternatives.get(i)).sharedVariables().memberToGroup();
                 plan.joined().memberToGroup().forEach((member, rep) -> {
                     if (!here.containsKey(member)) strays.put(member, rep);
                 });
@@ -194,7 +210,8 @@ public class Graph {
             }
         }
         restoreState(linked.getFirst());
-        for (State other : linked.subList(1, linked.size())) {
+        for (State otherState : linked.subList(1, linked.size())) {
+            EngineState other = own(otherState);
             engine.unionWith(other.engine());
             virtualModificationIdenticals.unionWith(other.virtualModificationIdenticals());
             freshObjectReturns.addAll(other.freshObjectReturns());
@@ -806,6 +823,32 @@ public class Graph {
 
     public IncrementalFixpointEngine<Variable, LinkNature> engine() {
         return engine;
+    }
+
+    /** The engine that does the work, for its counters and prints: on ids its vertices are no Variables. */
+    public IncrementalFixpointEngine<?, LinkNature> workEngine() {
+        return engine;
+    }
+
+    /** The closure's pairs, printed and sorted; canonical: names that do not follow the order of the edges. */
+    public List<String> closureLines(boolean canonical) {
+        return canonical ? engine.closureLines(LinkGraph::canonicalVertexPrinter, canonicalGroupNames())
+                : engine.closureLines();
+    }
+
+    public String closureDigest(boolean canonical) {
+        return canonical ? engine.closureDigest(LinkGraph::canonicalVertexPrinter, canonicalGroupNames())
+                : engine.closureDigest();
+    }
+
+    /** The members of the group of this representative. */
+    public Set<Variable> groupMembers(SharedVariable rep) {
+        return rep.variables();
+    }
+
+    /** Is {@code source} among {@link #assignmentSources} of {@code recipient}? */
+    public boolean isAssignmentSource(Variable recipient, Variable source) {
+        return assignmentSources(recipient).contains(source);
     }
 
     public boolean containsVariable(Variable primary) {
@@ -1669,12 +1712,14 @@ public class Graph {
                 IncrementalFixpointEngine.lt("altsources " + recipient + " ← " + set + " : " + verdict);
             });
         }
-        if (!multiValued.isEmpty()) {
-            ALT_MARKS.addAndGet(multiValued.size());
-            ALT_SOURCES_USED.set(true);
-            if (DEGRADE_ON_ALT_SOURCES_FOR_TESTING) {
-                throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
-            }
+        if (!multiValued.isEmpty()) alternativesMarked(multiValued.size());
+    }
+
+    static void alternativesMarked(int recipients) {
+        ALT_MARKS.addAndGet(recipients);
+        ALT_SOURCES_USED.set(true);
+        if (DEGRADE_ON_ALT_SOURCES_FOR_TESTING) {
+            throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
         }
     }
 
@@ -2604,7 +2649,7 @@ public class Graph {
         return engine.sizeOfWitnesses();
     }
 
-    Set<Variable> variables() {
+    public Set<Variable> variables() {
         return engine.vertices();
     }
 

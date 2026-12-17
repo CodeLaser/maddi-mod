@@ -17,6 +17,8 @@
 
 package io.codelaser.maddi.modification.link.impl.vertex;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -24,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.IntBinaryOperator;
 
+import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.expression.IntConstant;
 import io.codelaser.maddi.cst.api.expression.NullConstant;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
@@ -112,6 +115,90 @@ public final class VertexTableBuilder {
         };
     }
 
+    // per id the variable materialize() gave last, and the type the vertex had then
+    private Variable[] made = new Variable[256];
+    private int[] madeType = new int[256];
+    // an index that is no variable, by its key part: 'a[i+1]' rebuilt on another array
+    private final Map<String, Expression> indexExpressions = new HashMap<>();
+
+    /**
+     * The variable of this id, for a caller outside the graph: the instance given, or one built from the vertex's parts
+     * when a derivation made the vertex, a group representative included. One instance per id, as long as the vertex
+     * keeps its type.
+     */
+    public Variable materialize(int id, Runtime runtime) {
+        int type = table.type(id);
+        if (id < made.length && made[id] != null && madeType[id] == type) return made[id];
+        Variable given = variablesById.get(id);
+        Variable v = given != null && type(given.parameterizedType()) == type ? given : build(id, type, runtime);
+        if (v == null) v = given;
+        if (v == null) {
+            throw new IllegalStateException("No variable for vertex " + table.key(id) + ", " + table.kind(id));
+        }
+        if (given == null) {
+            variablesById.put(id, v);
+            ids.putIfAbsent(v, id);
+        }
+        remember(id, v, type);
+        return v;
+    }
+
+    private void remember(int id, Variable v, int type) {
+        if (id >= made.length) {
+            int size = Math.max(id + 1, 2 * made.length);
+            made = Arrays.copyOf(made, size);
+            madeType = Arrays.copyOf(madeType, size);
+        }
+        made[id] = v;
+        madeType[id] = type;
+    }
+
+    /** As {@link #retypeAs}, and {@link #materialize} gives this instance from now on. */
+    public int enterAs(Variable v) {
+        int id = retypeAs(v);
+        remember(id, v, table.type(id));
+        return id;
+    }
+
+    private Variable build(int id, int type, Runtime runtime) {
+        ParameterizedType pt = typeOfId.get(type);
+        if (table.kind(id) == Kind.SHARED) return new SharedVariable(table.name(id), pt, runtime);
+        int parent = table.parent(id);
+        if (parent == VertexTable.NONE) return null;
+        Expression scope = runtime.newVariableExpression(materialize(parent, runtime));
+        return switch (table.kind(id)) {
+            case FIELD -> runtime.newFieldReference(fieldInfo(table.fieldOf(id), type), scope, pt);
+            case ELEMENT -> {
+                int index = table.indexVertex(id);
+                Long constant = table.indexConstantOrNull(id);
+                Expression ix = index != VertexTable.NONE ? runtime.newVariableExpression(materialize(index, runtime))
+                        : constant != null ? runtime.newInt(constant.intValue())
+                        : indexExpressions.get(table.indexKey(id));
+                yield ix == null ? null : runtime.newDependentVariable(scope, ix, pt);
+            }
+            default -> null;
+        };
+    }
+
+    // the field infos of one field after the first: equal by identity, with another name and type ('§kvs', '§vks')
+    private final Map<Integer, List<FieldInfo>> otherFieldInfos = new HashMap<>();
+
+    private void otherInfo(int field, FieldInfo fi) {
+        if (fieldInfos.get(field) == fi) return;
+        List<FieldInfo> others = otherFieldInfos.computeIfAbsent(field, _ -> new ArrayList<>());
+        for (FieldInfo other : others) if (other == fi) return;
+        others.add(fi);
+    }
+
+    /** The field of this id whose own type is {@code type}; else the first one seen. */
+    private FieldInfo fieldInfo(int field, int type) {
+        FieldInfo first = fieldInfos.get(field);
+        List<FieldInfo> others = otherFieldInfos.get(field);
+        if (others == null || type(first.type()) == type) return first;
+        for (FieldInfo other : others) if (type(other.type()) == type) return other;
+        return first;
+    }
+
     /** whether an equal variable was given an id before */
     public boolean known(Variable variable) {
         return ids.containsKey(variable);
@@ -151,6 +238,7 @@ public final class VertexTableBuilder {
                 if (index != null) return table.element(a, id(index), t);
                 String fqn = v.fullyQualifiedName();
                 String indexKey = fqn.substring(array.fullyQualifiedName().length() + 1, fqn.length() - 1);
+                if (constant == null) indexExpressions.putIfAbsent(indexKey, dv.indexExpression());
                 String simple = v.simpleName();
                 String indexSimple = simple.substring(array.simpleName().length() + 1, simple.length() - 1);
                 return table.elementAt(a, VertexTable.NONE, indexKey, indexSimple, constant, t);
@@ -227,6 +315,7 @@ public final class VertexTableBuilder {
     public int field(FieldInfo fi) {
         Integer known = fields.get(fi);
         if (known != null) {
+            otherInfo(known, fi);
             if (table.checksClashes() && fieldInfos.get(known) != fi && type(fieldInfos.get(known).type()) != type(fi.type())) {
                 table.fieldWithTwoTypes(known);
             }
@@ -320,9 +409,11 @@ public final class VertexTableBuilder {
             }
 
             @Override
-            public int sliceType(int field, int negativeIndex) {
-                FieldInfo fi = fieldInfos.get(field);
-                TypeInfo container = fi == null ? null : fi.type().typeInfo();
+            public int sliceType(int type, int negativeIndex) {
+                // by the vertex's type, not its field's: one field has several names, each with its own container
+                // ('§kvs' and '§vks' of one map), and the id stands for all of them
+                ParameterizedType pt = typeOfId.get(type);
+                TypeInfo container = pt == null ? null : pt.typeInfo();
                 if (container == null || container.fields().size() < -negativeIndex) return VertexTable.NONE;
                 return VertexTableBuilder.this.type(container.fields().get(-1 - negativeIndex).type().copyWithOneMoreArray());
             }

@@ -140,6 +140,18 @@ public class IdLinkGraph {
         // PORT: the debug output and the duplicate-name assertion are left out
     }
 
+    /** {@code LinkGraph.addBeforeBlock}: links that hold before a block inside an expression is linked. */
+    public void addBeforeBlock(String statementIndex, IdLinks links) {
+        if (links.isEmpty()) return;
+        for (IdLink link : links.links()) {
+            graph.addStatementLink(link.from(), link.linkNature(), link.to(), statementIndex, link.mediated());
+        }
+        int rounds = 0;
+        while (makeGraph.expandGraph(statementIndex, Set.of())) {
+            if (++rounds > 30) throw new ExpansionRounds("", new int[0]);
+        }
+    }
+
     private final Set<Integer> intermediateVariablesRemoved = new HashSet<>();
 
     // 'n = n.next' arrives as 'n ← n.next': respell the right-hand side's spellings of n on a sibling of n's group

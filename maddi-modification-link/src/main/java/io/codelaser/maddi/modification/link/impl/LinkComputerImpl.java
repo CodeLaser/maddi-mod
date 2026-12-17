@@ -54,6 +54,8 @@ import io.codelaser.maddi.modification.link.impl.graph.Fact;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
 import io.codelaser.maddi.modification.link.impl.linkgraph.FollowGraph;
 import io.codelaser.maddi.modification.link.impl.linkgraph.Graph;
+import io.codelaser.maddi.modification.link.impl.linkgraph.IdBackedGraph;
+import io.codelaser.maddi.modification.link.impl.linkgraph.IdBackedLinkGraph;
 import io.codelaser.maddi.modification.link.impl.linkgraph.LinkGraph;
 import io.codelaser.maddi.modification.link.impl.linkgraph.MakeGraph;
 import io.codelaser.maddi.modification.link.impl.localvar.IntermediateVariable;
@@ -1118,7 +1120,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
 
     private void reportWork(MethodInfo methodInfo, SourceMethodComputer computer, boolean tripped) {
         Graph graph = computer.linkGraph.graph();
-        long work = graph.engine().work();
+        long work = graph.workEngine().work();
         Map<String, WorkOf> record = workOf;
         if (record != null) {
             record.merge(methodInfo.fullyQualifiedName(),
@@ -1132,21 +1134,21 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
         if (WORK_DUMP != null && methodInfo.fullyQualifiedName().contains(WORK_DUMP)) {
             LOGGER.info("LINKDUMP method={} work={} variables={}\n{}", methodInfo.fullyQualifiedName(), work,
-                    graph.size(), graph.engine().printClosure());
+                    graph.size(), graph.workEngine().printClosure());
         }
         if (IncrementalFixpointEngine.WORK_OPS && methodInfo.fullyQualifiedName().contains(System.getenv("WORKOPS"))) {
             LOGGER.info("WORKOPS {} work={} perOp={}", methodInfo.fullyQualifiedName(), work,
-                    graph.engine().workPerOp());
-            LOGGER.info("WORKOPS-EXTRACTED {} {}", methodInfo.fullyQualifiedName(), graph.engine().extracted());
-            LOGGER.info("WORKOPS-DETAIL {} {}", methodInfo.fullyQualifiedName(), graph.engine().workDetail());
-            graph.engine().expensiveEdges().forEach(e -> LOGGER.info("WORKOPS-EDGE {} {}",
+                    graph.workEngine().workPerOp());
+            LOGGER.info("WORKOPS-EXTRACTED {} {}", methodInfo.fullyQualifiedName(), graph.workEngine().extracted());
+            LOGGER.info("WORKOPS-DETAIL {} {}", methodInfo.fullyQualifiedName(), graph.workEngine().workDetail());
+            graph.workEngine().expensiveEdges().forEach(e -> LOGGER.info("WORKOPS-EDGE {} {}",
                     methodInfo.fullyQualifiedName(), e));
         }
         if (tripped || work >= WORK_REPORT) {
             LOGGER.info("LINKWORK {} work={} ceilingPct={} extractPct={} graph={} closure={} witnesses={} method={}",
                     tripped ? "TRIPPED" : "ok", work,
                     100 * work / Math.max(1, IncrementalFixpointEngine.workCeiling()),
-                    100 * graph.engine().extractionWork() / Math.max(1, work),
+                    100 * graph.workEngine().extractionWork() / Math.max(1, work),
                     graph.size(), graph.sizeOfClosure(), graph.sizeOfWitnesses(),
                     methodInfo.fullyQualifiedName());
         } else if (LOGGER.isDebugEnabled()) {
@@ -1216,6 +1218,15 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             Predicate<LinkNature> valid = options.objectGraphLinks() ? LinkNature::valid
                     : ln -> ln.valid() && ln != LinkNatureImpl.OBJECT_GRAPH_OVERLAPS
                             && ln != LinkNatureImpl.IS_IN_OBJECT_GRAPH && ln != LinkNatureImpl.OBJECT_GRAPH_CONTAINS;
+            if (IdBackedGraph.active()) {
+                this.linkGraph = IdBackedLinkGraph.create(javaInspector, options.checkDuplicateNames(),
+                        LinkNatureImpl.COMBO_LABELS ? LinkNatureImpl::join : LinkNature::best, valid, nullTerminal,
+                        options.objectGraphLinks());
+                this.followGraph = new FollowGraph(linkGraph.graph());
+                this.writeLinksAndModification = new WriteLinksAndModification(javaInspector, virtualFieldComputer,
+                        followGraph, methodInfo);
+                return;
+            }
             // the composite filter asks the graph, which is made from the engine
             Graph[] graphHolder = new Graph[1];
             IncrementalFixpointEngine<Variable, LinkNature> engine = new IncrementalFixpointEngine<>(LinkNature::combine,
@@ -2504,16 +2515,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 System.out.println("CLOSUREDIGEST\t" + methodInfo.fullyQualifiedName() + "\t" + statementIndex + "\t"
                                    + linkGraph.graph().size() + "\t" + linkGraph.graph().sizeOfClosure() + "\t"
                                    + (SV_CANON_DIGEST
-                        ? linkGraph.graph().engine().closureDigest(LinkGraph::canonicalVertexPrinter,
-                        linkGraph.graph().canonicalGroupNames())
-                        : linkGraph.graph().engine().closureDigest())
+                        ? linkGraph.graph().closureDigest(true) : linkGraph.graph().closureDigest(false))
                                    // 'C': a method was abandoned (work ceiling, ...) since this link computer began;
                                    // such a statement is reported, not compared (section 30, decision 12)
                                    + "\t" + (DegradedAnalysisException.THROWN.get() > degradedAtStart ? "C" : "-")
                                    // RAWDIGEST: one more column, a hash of the raw edges (sorted). Two runs that
                                    // agree on it and not on the closure differ inside the engine; the names of
                                    // the groups are as they are, not canonical, so a difference here says less
-                                   + (RAW_DIGEST ? "\t" + rawDigest(linkGraph.graph().engine().printEdges()) : ""));
+                                   + (RAW_DIGEST ? "\t" + rawDigest(linkGraph.graph().workEngine().printEdges()) : ""));
                 // CLOSUREDIGEST=<part of a method's name>[;<part>...]: the pairs themselves too, and the raw edges,
                 // after a line that names the method
                 String parts = Gate.get("CLOSUREDIGEST");
@@ -2521,15 +2530,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 if (parts.length() > 1 && java.util.Arrays.stream(parts.split(";")).anyMatch(fqn::contains)) {
                     StringBuilder sb = new StringBuilder();
                     sb.append("CLOSUREMETHOD\t").append(statementIndex).append("\t").append(fqn).append('\n');
-                    for (String line : SV_CANON_DIGEST
-                            ? linkGraph.graph().engine().closureLines(LinkGraph::canonicalVertexPrinter,
-                            linkGraph.graph().canonicalGroupNames())
-                            : linkGraph.graph().engine().closureLines()) {
+                    for (String line : linkGraph.graph().closureLines(SV_CANON_DIGEST)) {
                         sb.append("CLOSURELINE\t").append(statementIndex).append("\t").append(line).append('\n');
                     }
-                    linkGraph.graph().engine().loops().forEach((v, l) -> sb.append("LOOPLINE\t").append(statementIndex)
+                    linkGraph.graph().workEngine().loops().forEach((v, l) -> sb.append("LOOPLINE\t").append(statementIndex)
                             .append("\t").append(v).append(" ").append(l).append('\n'));
-                    for (String line : linkGraph.graph().engine().printEdges().split(" / |\n")) {
+                    for (String line : linkGraph.graph().workEngine().printEdges().split(" / |\n")) {
                         sb.append("RAWLINE\t").append(statementIndex).append("\t").append(line.strip()).append('\n');
                     }
                     System.out.print(sb);
@@ -2542,10 +2548,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 for (String line : linkGraph.graph().printShared(Object::toString).split("\n")) {
                     sb.append("GRAPHDUMP\t").append(statementIndex).append("\tG\t").append(line).append('\n');
                 }
-                for (Variable v : linkGraph.graph().engine().vertices()) {
+                for (Variable v : linkGraph.graph().variables()) {
                     sb.append("GRAPHDUMP\t").append(statementIndex).append("\tV\t").append(v).append('\n');
                 }
-                for (String line : linkGraph.graph().engine().printEdges().split("\n")) {
+                for (String line : linkGraph.graph().workEngine().printEdges().split("\n")) {
                     sb.append("GRAPHDUMP\t").append(statementIndex).append("\tE\t").append(line).append('\n');
                 }
                 sb.append("GRAPHDUMP\t").append(statementIndex).append("\tN\t").append(linkGraph.graph().size())

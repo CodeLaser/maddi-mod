@@ -239,7 +239,7 @@ public final class GraphShadow implements EngineTap.Factory, GraphTap.Factory {
         if (config.implicitLabel()[0] != null) {
             engine.setImplicitLabel(config.implicitLabel()[0], composite.implicitMiddleOk(), composite.implicitPairOk());
         }
-        IdGraph graph = new IdGraph(t, engine, Graph::altSourcesOff);
+        IdGraph graph = new IdGraph(t, engine, Graph::altSourcesOff, _ -> { });
         return new PerGraph(linkGraph, builder, new IdLinkGraph(t, graph));
     }
 
