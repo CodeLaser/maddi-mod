@@ -2,16 +2,19 @@
 
 Package `link.impl.idgraph` holds the classes of `impl/linkgraph` rewritten on the integer vertices of a
 `VertexTable` (package `link.impl.vertex`, one per method through `LinkGraph.vertexIds()`). Variables are hashed and
-compared once, at the translation; the graph itself works on ints. It is opt-in: the analysis still computes on
-`Graph`.
+compared once, at the translation; the graph itself works on ints. The analysis computes on it since 2026-12-17,
+through `IdBackedGraph`, which has the methods of `Graph` for callers that hold variables. `NOIDPRIMARY` in the
+environment goes back to `Graph`; that is temporary, `Graph` is to be removed.
 
-`IDGRAPH=<n>` in the environment runs the id graph next to the real one (`GraphShadow`, through `GraphTap`): every call
-from outside is replayed, and one statement in `n` is compared (edges, closure, assignment groups, '≡' groups), up to
+`IDGRAPH=<n>` in the environment computes on `Graph` and runs the id graph next to it (`GraphShadow`, through
+`GraphTap`; a tap always selects `Graph`): every call from outside is replayed, and one statement in `n` is compared (edges, closure, assignment groups, '≡' groups), up to
 a method's first divergence. The counts and the first examples are logged when the JVM exits; the analysis results do
 not change. `TRACEVAR=<part of a printed variable>` traces both sides: `TRACE` lines are the graph's, `CTRACE` the id
 graph's. `TestGraphShadow` (maddi-modification-analyzer) does the same on small inputs and allows no difference.
 
-State on 2026-12-16: no difference on langchain4j (99,717 method graphs); on Guava 8,260 of 1,029,880 (0.80%).
+State on 2026-12-17: the analysis verdicts are the same on either graph, on langchain4j (10,368 lines of `FPDUMP` with
+`FPDUMP_PARAMS`) and on Guava (73,189). The statement comparison was last run on 2026-12-16: no difference on
+langchain4j (99,717 method graphs), 8,260 of 1,029,880 (0.80%) on Guava.
 
 A class here reproduces the original's behaviour exactly, including its iteration orders; it is not a redesign. Where
 something cannot be reproduced, a comment starting with `PORT:` says so. A change to `Graph`, `SharedVariables` or

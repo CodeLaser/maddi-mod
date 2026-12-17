@@ -9,7 +9,7 @@ import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 /**
  * An inherited field is one variable, read as "token" (its default scope is the this of the type declaring it) and as
  * "this.token" in the subclass. Handler.this joins a group in reply.setHandler(this): its fields must be found there,
- * whichever "this" they came with first. Crashed on the id graph (gate IDPRIMARY) in FollowGraph.
+ * whichever "this" they came with first. Crashed on the id graph in FollowGraph.
  */
 public class TestInheritedFieldThroughThis extends CommonTest {
     @Language("java")

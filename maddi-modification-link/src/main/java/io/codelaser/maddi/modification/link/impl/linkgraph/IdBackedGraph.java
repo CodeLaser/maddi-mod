@@ -37,7 +37,7 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
  */
 public final class IdBackedGraph extends Graph {
 
-    private static final boolean ON = Gate.isSet("IDPRIMARY");
+    private static final boolean ON = !Gate.isSet("NOIDPRIMARY");
 
     /** Is the id graph the one that computes? Not under a tap, which observes or mirrors the graph on Variables. */
     public static boolean active() {
