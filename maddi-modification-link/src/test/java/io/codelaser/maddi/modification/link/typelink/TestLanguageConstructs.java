@@ -357,8 +357,9 @@ public class TestLanguageConstructs extends CommonTest {
                 }
                 """;
         // sv precision: the old 0:g[0]∋$_ce3 / 0:g∋∋$_ce3 merge faces (the null-comparison constant
-        // 'stored in' the array) are gone
-        assertEquals("[0:g[0][0]∈0:g[0]] -->"
+        // 'stored in' the array) are gone. Back with ELEMSIB (#257): 'm' is the slot's value or the constant, and the
+        // path through 'm' reads as if the slot could hold the constant, as it does already for 'return a[0]; .. return b'
+        assertEquals((System.getenv("ELEMSIB") != null ? "[0:g∋∋$_ce3,0:g[0]∋$_ce3," : "[") + "0:g[0][0]∈0:g[0]] -->"
                      + " m←$_ce3,m∈∈0:g,m∈0:g[0],m←0:g[0][0]", link("a.b.C", src, "m"));
     }
 

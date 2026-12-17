@@ -702,7 +702,7 @@ public class TestStaticValuesRecord extends CommonTest {
                     ? "r.variables[1]←b.variables[1],r.variables[1]→b.variables[1]," : "r.variables[1]←b.variables[1],")),
                     vi1r.linkedVariables().toString());
         }
-        assertEquals("[-] --> -", mlvMethod4.toString());
+        assertEquals(ELEMSIB ? "[-] --> method4←0:t*" : "[-] --> -", mlvMethod4.toString());
 
         MethodInfo method5 = X.findUniqueMethod("method5", 1);
         MethodLinkedVariables mlvMethod5 = method5.analysis().getOrCreate(METHOD_LINKS, () -> tlc.doMethod(method5));
@@ -712,7 +712,7 @@ public class TestStaticValuesRecord extends CommonTest {
             assertEquals(elemsib("r.function←Λ$_fi1,r.variables∋0:t,r.variables[1]∈r.variables,r.variables[1]←0:t,r.variables[1].§m≡r.variables.§m"),
                     vi0b.linkedVariables().toString());
         }
-        assertEquals("[-] --> -", mlvMethod5.toString());
+        assertEquals(ELEMSIB ? "[-] --> method5←0:t" : "[-] --> -", mlvMethod5.toString());
     }
 
     @Language("java")
@@ -786,7 +786,7 @@ public class TestStaticValuesRecord extends CommonTest {
         {
             VariableData vd1 = VariableDataImpl.of(method.methodBody().statements().get(1));
             VariableInfo bVi1 = vd1.variableInfo("b");
-            assertEquals("b.function←Λ$_fi1,b.variables[0]∈b.variables,b.variables[0]←0:s",
+            assertEquals("b.function←Λ$_fi1," + (ELEMSIB ? "b.variables∋0:s," : "") + "b.variables[0]∈b.variables,b.variables[0]←0:s",
                     bVi1.linkedVariables().toString());
         }
         {
@@ -799,7 +799,8 @@ public class TestStaticValuesRecord extends CommonTest {
                     r.variables[0]←b.variables[0],r.variables[0]∈r.variables,r.variables.§m≡b.variables.§m,\
                     r.variables.§m≡0:s.§m,r≈b\
                     """.replace("r.variables[0]←b.variables[0],", RECORD_SAME_GROUP
-                    ? "r.variables[0]≡b.variables[0],r.variables[0]←b.variables[0]," : "r.variables[0]←b.variables[0],")),
+                    ? "r.variables[0]≡b.variables[0],r.variables[0]←b.variables[0]," : "r.variables[0]←b.variables[0],"))
+                            .replace(ELEMSIB ? "r.variables.§m≡0:s.§m," : "-", ""),
                     rVi2.linkedVariables().toString());
         }
         // example of the use of VariableTranslationAllowHierarchy
@@ -839,11 +840,12 @@ public class TestStaticValuesRecord extends CommonTest {
             Statement s2 = method2.methodBody().statements().get(2);
             VariableData v2 = VariableDataImpl.of(s2);
             VariableInfo vi2Rv = v2.variableInfo("o");
-            assertEquals("""
+            assertEquals(ELEMSIB
+                    ? "o∈b.variables,o≡b.variables[0],o∈r.variables,o≡r.variables[0],o←r.variables[0],o≤r" : """
                     o∈?b.variables,o∈b.variables,o∩b.variables[0],o∈r.variables,o←r.variables[0],o∩0:s\
                     """, vi2Rv.linkedVariables().toString());
         }
-        assertEquals("[-] --> method2∩0:s*", mlvMethod2.toString());
+        assertEquals(ELEMSIB ? "[-] --> method2←0:s*" : "[-] --> method2∩0:s*", mlvMethod2.toString());
     }
 
     @Language("java")

@@ -161,7 +161,7 @@ public class TestRepElementIdentity extends CommonTest {
     @Test
     public void chain() {
         Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
-        assertEquals("[0:in*∋1:x,0:in*[0]←1:x, 1:x∈0:in*,1:x→0:in*[0]] --> chainOther∈0:in*,chainOther←0:in*[0]"
+        assertEquals("[0:in*∋1:x,0:in*[0]←1:x, 1:x∈0:in*,1:x→0:in*[0]] --> chainOther∈0:in*,chainOther←0:in*[0],chainOther←1:x"
                      + "  MOD[a.b.C.chainOther(Object[],Object):0:in]", mlv("chainOther"));
     }
 
@@ -176,11 +176,12 @@ public class TestRepElementIdentity extends CommonTest {
 
     // an array that holds itself: the array and its element in one group made the expansion mirror one element
     // deeper every round (guava IterablesTest.testMergeSorted_single); the identity stays a plain edge
+    // One pair has one link, and '∈' is kept: that the array itself is returned is lost (#256)
     @Test
     public void selfHolding() {
         Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
-        assertEquals("[0:a*[0][0]∈0:a*[0],0:a*[0][1]∈0:a*[0]] --> selfHolding←0:a*,selfHolding←0:a*[0],"
-                     + "selfHolding.§m≡0:a*.§m,selfHolding.§m≡0:a*[0].§m  MOD[a.b.C.selfHolding(Object[]):0:a]",
+        assertEquals("[0:a*[0][0]∈0:a*[0],0:a*[0][1]∈0:a*[0]] --> selfHolding∈0:a*,selfHolding←0:a*[0],"
+                     + "selfHolding∋0:a*[0][0],selfHolding∋0:a*[0][1],selfHolding[0]∈0:a*,selfHolding[1]∈0:a*,selfHolding.§m≡0:a*[0].§m  MOD[a.b.C.selfHolding(Object[]):0:a]",
                 mlv("selfHolding"));
     }
 
@@ -204,7 +205,7 @@ public class TestRepElementIdentity extends CommonTest {
     public void swap() {
         Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
         assertEquals("[0:in*[0]←0:in*[1],0:in*[1]←0:in*[0]] --> swapOther←0:in*,swapOther∋0:in*[0],swapOther∋0:in*[1],"
-                     + "swapOther[0]←0:in*[0],swapOther[0]←0:in*[1],swapOther[1]←0:in*[0],swapOther[1]←0:in*[1]"
+                     + "swapOther[0]←0:in*[1],swapOther[1]←0:in*[0]"
                      + "  MOD[a.b.C.swapOther(double[]):0:in]", mlv("swapOther"));
     }
 

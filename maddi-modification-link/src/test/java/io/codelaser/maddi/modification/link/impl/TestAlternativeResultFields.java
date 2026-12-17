@@ -169,17 +169,15 @@ public class TestAlternativeResultFields extends CommonTest {
             var mlv = lc.doMethod(m);
             lines.add(m.name() + " " + mlv + "  MOD[" + mlv.sortedModifiedString() + "]");
         });
-        check("write", "write [0:e*→X.EMPTYR.array,0:e*[0]≤X.EMPTYR,0:e*[0]←2:x, -, 2:x≤X.EMPTYR"
-                       // the value went into the argument's slot, read from the value's side
-                       + (Gate.isSet("ELEMSIB") ? ",2:x→0:e*[0]" : "") + "] --> -  MOD[a.b.X.write(Object[],boolean,Object):0:e]",
+        check("write", Gate.isSet("ELEMSIB") ? "write [0:e*→X.EMPTYR.array,0:e*∋2:x,0:e*[0]≤X.EMPTYR,0:e*[0]←2:x, -, 2:x≤X.EMPTYR,2:x∈X.EMPTYR.array,2:x∈0:e*,2:x→0:e*[0]] --> -  MOD[a.b.X.write(Object[],boolean,Object):0:e]" : "write [0:e*→X.EMPTYR.array,0:e*[0]≤X.EMPTYR,0:e*[0]←2:x, -, 2:x≤X.EMPTYR] --> -  MOD[a.b.X.write(Object[],boolean,Object):0:e]",
                 "write [0:e*∋2:x, -, 2:x∈X.EMPTYR.array,2:x∈0:e*] --> -  MOD[a.b.X.write(Object[],boolean,Object):0:e]", lines);
         check("read", "read [0:e→X.EMPTYR.array, -] --> read←X.EMPTYR.array,read←0:e,read.§m≡0:e.§m  MOD[]",
                 "read [-, -] --> read←X.EMPTYR.array,read←0:e,read.§m≡X.EMPTYR.array.§m,read.§m≡0:e.§m  MOD[]", lines);
-        check("writeLocal", "writeLocal [0:a*.array∋3:x,0:a*≈1:b*, 1:b*.array∋3:x,1:b*≈0:a*, -, 3:x∈0:a*.array,3:x∈1:b*.array,3:x≤0:a*,3:x≤1:b*] --> -  MOD[a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):0:a, a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):1:b]",
+        check("writeLocal", Gate.isSet("ELEMSIB") ? "writeLocal [0:a*.array∋1:b*.array[0],0:a*.array∋3:x,0:a*.array[0]∈0:a*.array,0:a*.array[0]∈1:b*.array,0:a*.array[0]≤1:b*,0:a*≈1:b*, 1:b*.array∋0:a*.array[0],1:b*.array∋3:x,1:b*.array[0]∈0:a*.array,1:b*.array[0]∈1:b*.array,1:b*.array[0]≤0:a*,1:b*≈0:a*, -, 3:x∈0:a*.array,3:x→0:a*.array[0],3:x∈1:b*.array,3:x→1:b*.array[0],3:x≤0:a*,3:x≤1:b*] --> -  MOD[a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):0:a, a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):1:b]" : "writeLocal [0:a*.array∋3:x,0:a*≈1:b*, 1:b*.array∋3:x,1:b*≈0:a*, -, 3:x∈0:a*.array,3:x∈1:b*.array,3:x≤0:a*,3:x≤1:b*] --> -  MOD[a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):0:a, a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):1:b]",
                 "writeLocal [0:a*.array∋3:x,0:a*≈1:b*, 1:b*.array∋3:x,1:b*≈0:a*, -, 3:x∈0:a*.array,3:x∈1:b*.array,3:x≤0:a*,3:x≤1:b*] --> -  MOD[a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):0:a, a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):1:b]", lines);
         // a conditional in the method itself ('r = c ? EMPTYR : new Reg(e)') is not covered: a value made in the
         // statement exempts the recipient (TestNullGraph countedFillGuava reads the group), so both arms agree
-        check("writeLocalNew", "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]",
+        check("writeLocalNew", Gate.isSet("ELEMSIB") ? "writeLocalNew [0:e*∋2:x,0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*,2:x∈0:e*,2:x→0:e*[0]] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]" : "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]",
                 "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]", lines);
         // since #243 (ExpressionVisitor, NOEXPRSCOPEPART) 'pick(e, c).array' is the call result's field that pick's
         // summary links, as 'r.array' after 'Reg r = pick(e, c)': read's summary, no longer 'X.pick(e,c)@33-16.array'

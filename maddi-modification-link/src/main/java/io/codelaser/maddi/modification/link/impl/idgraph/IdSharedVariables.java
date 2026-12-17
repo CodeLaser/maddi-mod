@@ -912,7 +912,7 @@ public class IdSharedVariables {
     }
 
     // REPNAMES, as SharedVariables.makeName
-    private static final boolean REP_NAMES = Gate.isSet("REPNAMES");
+    private static final boolean REP_NAMES = Gate.isSet("REPNAMES") || Gate.isSet("ELEMSIB");
 
     private String makeName(String s) {
         if (REP_NAMES) s = s.replace("[", "⟦").replace("]", "⟧").replace(".", "·");

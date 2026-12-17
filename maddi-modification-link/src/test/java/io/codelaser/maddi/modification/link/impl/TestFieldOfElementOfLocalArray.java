@@ -109,7 +109,9 @@ public class TestFieldOfElementOfLocalArray extends CommonTest {
                 mlv(x, "viaLocal", 1));
         assertEquals("[0:aa[0][0]∈0:aa[0]] --> nested←0:aa[0][0].ids", mlv(x, "nested", 1));
         // a store through the element: the parameter's row names the field the value went to
-        assertEquals("[0:tokens.tokens*[0]∈0:tokens.tokens*, 1:ids→0:tokens.tokens*[0].ids] --> -",
+        assertEquals(Gate.isSet("ELEMSIB")
+                        ? "[0:tokens.tokens*≥1:ids,0:tokens.tokens*[0]∈0:tokens.tokens*, 1:ids→0:tokens.tokens*[0].ids,1:ids≤0:tokens.tokens*,1:ids≤0:tokens*] --> -"
+                        : "[0:tokens.tokens*[0]∈0:tokens.tokens*, 1:ids→0:tokens.tokens*[0].ids] --> -",
                 mlv(x, "store", 2));
 
         // the controls: an element of a parameter, fields of locals

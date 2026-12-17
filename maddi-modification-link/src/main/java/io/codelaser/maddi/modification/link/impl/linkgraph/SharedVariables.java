@@ -1290,10 +1290,10 @@ public class SharedVariables {
     }
 
     /*
-     #175, gate REPNAMES (experiment): a rep's name keeps no '[', ']' or '.', so that the rep made for 'a[0]' cannot be
+     #175, gate REPNAMES, and part of ELEMSIB, which states the identity that the name coincidence stood for: a rep's name keeps no '[', ']' or '.', so that the rep made for 'a[0]' cannot be
      the spelling of element 0 of the rep of 'a' ('$__sv_a[0]'): variables of one name are one vertex.
      */
-    private static final boolean REP_NAMES = Gate.isSet("REPNAMES");
+    private static final boolean REP_NAMES = Gate.isSet("REPNAMES") || Gate.isSet("ELEMSIB");
 
     private String makeName(String s) {
         if (REP_NAMES) s = s.replace("[", "⟦").replace("]", "⟧").replace(".", "·");
