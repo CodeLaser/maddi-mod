@@ -1142,7 +1142,7 @@ final class Inputs {
     }
 
     /** Parse and prepare {@code a.b.X}; {@code beforeAnalysis} runs between the preparation and the analysis. */
-    static void analyze(String name, boolean nullability, Runnable beforeAnalysis) throws java.io.IOException {
+    static TypeInfo analyze(String name, boolean nullability, Runnable beforeAnalysis) throws java.io.IOException {
         SourceSet testProtocol = testProtocolSourceSet();
         JavaInspector ji = CommonTest.javaInspectorWithExtras(testProtocol, List.of(), List.of());
         ji.setParameterNames(true);
@@ -1155,5 +1155,6 @@ final class Inputs {
         new IteratingAnalyzerImpl(ji, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
                 .setNullability(nullability).setTrackObjectCreations(nullability).build())
                 .analyze(order);
+        return x;
     }
 }

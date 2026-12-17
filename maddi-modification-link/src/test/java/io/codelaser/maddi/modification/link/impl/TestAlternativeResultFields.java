@@ -169,7 +169,9 @@ public class TestAlternativeResultFields extends CommonTest {
             var mlv = lc.doMethod(m);
             lines.add(m.name() + " " + mlv + "  MOD[" + mlv.sortedModifiedString() + "]");
         });
-        check("write", "write [0:e*→X.EMPTYR.array,0:e*[0]≤X.EMPTYR,0:e*[0]←2:x, -, 2:x≤X.EMPTYR] --> -  MOD[a.b.X.write(Object[],boolean,Object):0:e]",
+        check("write", "write [0:e*→X.EMPTYR.array,0:e*[0]≤X.EMPTYR,0:e*[0]←2:x, -, 2:x≤X.EMPTYR"
+                       // the value went into the argument's slot, read from the value's side
+                       + (Gate.isSet("ELEMSIB") ? ",2:x→0:e*[0]" : "") + "] --> -  MOD[a.b.X.write(Object[],boolean,Object):0:e]",
                 "write [0:e*∋2:x, -, 2:x∈X.EMPTYR.array,2:x∈0:e*] --> -  MOD[a.b.X.write(Object[],boolean,Object):0:e]", lines);
         check("read", "read [0:e→X.EMPTYR.array, -] --> read←X.EMPTYR.array,read←0:e,read.§m≡0:e.§m  MOD[]",
                 "read [-, -] --> read←X.EMPTYR.array,read←0:e,read.§m≡X.EMPTYR.array.§m,read.§m≡0:e.§m  MOD[]", lines);

@@ -140,7 +140,7 @@ public class TestRepElementIdentity extends CommonTest {
     @Test
     public void chain() {
         Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
-        assertEquals("[0:in*[0]←1:x, 1:x∈0:in*,1:x→0:in*[0]] --> chainOther∈0:in*,chainOther←0:in*[0]"
+        assertEquals("[0:in*∋1:x,0:in*[0]←1:x, 1:x∈0:in*,1:x→0:in*[0]] --> chainOther∈0:in*,chainOther←0:in*[0]"
                      + "  MOD[a.b.C.chainOther(Object[],Object):0:in]", mlv("chainOther"));
     }
 
@@ -174,7 +174,7 @@ public class TestRepElementIdentity extends CommonTest {
     public void store() {
         Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
         // the returned array holds y = in[0] = x: it shares content with in, and holds in[0] and x
-        assertEquals("[0:in*∋1:x,0:in*[0]←1:x, 1:x∈0:in*,1:x→0:in*[0]] --> storeOther~0:in*,storeOther∋?0:in*[0],"
+        assertEquals("[0:in*∋1:x,0:in*[0]←1:x, 1:x∈0:in*,1:x→0:in*[0]] --> storeOther~0:in*,"
                      + "storeOther∋0:in*[0],storeOther∋1:x,storeOther[0]∈0:in*,storeOther[0]←0:in*[0]"
                      + "  MOD[a.b.C.storeOther(Object[],Object):0:in]", mlv("storeOther"));
     }
@@ -182,7 +182,7 @@ public class TestRepElementIdentity extends CommonTest {
     @Test
     public void swap() {
         Assumptions.assumeTrue(Gate.isSet("ELEMSIB"));
-        assertEquals("[0:in*[0]←0:in*[1],0:in*[1]←0:in*[0]] --> swapOther←0:in*,swapOther∋0:in*[1],"
+        assertEquals("[0:in*[0]←0:in*[1],0:in*[1]←0:in*[0]] --> swapOther←0:in*,swapOther∋0:in*[0],swapOther∋0:in*[1],"
                      + "swapOther[0]←0:in*[0],swapOther[0]←0:in*[1],swapOther[1]←0:in*[0],swapOther[1]←0:in*[1]"
                      + "  MOD[a.b.C.swapOther(double[]):0:in]", mlv("swapOther"));
     }
