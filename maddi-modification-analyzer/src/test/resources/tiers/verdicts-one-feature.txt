@@ -560,7 +560,7 @@ X immutableType=@Immutable(hc=true) independentType=@Independent
 X.addToFirst(X.Tokens) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 X.addToFirst(X.Tokens):0:tokens unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
 X.addToFirstDirect(X.Tokens) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
-X.addToFirstDirect(X.Tokens):0:tokens unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.addToFirstDirect(X.Tokens):0:tokens unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
 X.addToFirstViaLocal(X.Tokens) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 X.addToFirstViaLocal(X.Tokens):0:tokens unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
 X.addToHolder(X.Holders) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-

@@ -233,6 +233,50 @@ public class ShadowModificationPass {
     private Element currentSite;
     private MethodInfo currentSiteMethod;
 
+    /*
+     'class C extends P implements J', where P, which knows nothing of J, has the method that J declares: P's method
+     runs for a call to J's, but does not override it, so it is not among J's IMPLEMENTATIONS and no E6 edge came from
+     it. Without another implementation J's method was decided non-modifying, whatever P's does (a corpus:
+     IBlock.set_Line, implemented by MarkdownObject). Gate NOINHERITEDIMPLEMENTATION
+     */
+    private static final boolean NO_INHERITED_IMPLEMENTATION = Gate.isSet("NOINHERITEDIMPLEMENTATION");
+    private final Map<MethodInfo, Set<MethodInfo>> inheritedImplementations = new HashMap<>();
+    private final Map<MethodInfo, Set<MethodInfo>> implementsByInheritance = new HashMap<>();
+
+    // the implementations that are not E6-re-derivable: out of order, or without a relation that carries the edge
+    private boolean beyondE6(MethodInfo declared, MethodInfo implementation) {
+        boolean inherited = inheritedImplementations.getOrDefault(declared, Set.of()).contains(implementation);
+        // an inherited library method with a decided verdict: nothing is modified by it
+        if (inherited && !orderMethods.contains(implementation) && modifiesNothing(implementation)) return false;
+        return !orderMethods.contains(implementation) || !inherited && !implementation.overrides().contains(declared);
+    }
+
+    private static boolean modifiesNothing(MethodInfo mi) {
+        Value.Bool nm = mi.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+        return nm != null && nm.isTrue() && mi.parameters().stream().allMatch(pi -> {
+            Value.Bool um = pi.analysis().getOrNull(PropertyImpl.UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
+            return um != null && um.isTrue();
+        });
+    }
+
+    private Set<MethodInfo> implementationsOf(MethodInfo declared) {
+        Set<MethodInfo> inherited = inheritedImplementations.getOrDefault(declared, Set.of());
+        Value.SetOfMethodInfo impls = declared.analysis().getOrDefault(PropertyImpl.IMPLEMENTATIONS,
+                ValueImpl.SetOfMethodInfoImpl.EMPTY);
+        Set<MethodInfo> all = new LinkedHashSet<>();
+        impls.methodInfoSet().forEach(all::add);
+        all.addAll(inherited);
+        return all;
+    }
+
+    private Set<MethodInfo> overriddenBy(MethodInfo mi) {
+        Set<MethodInfo> inherited = implementsByInheritance.get(mi);
+        if (inherited == null) return mi.overrides();
+        Set<MethodInfo> all = new LinkedHashSet<>(mi.overrides());
+        all.addAll(inherited);
+        return all;
+    }
+
     public Report go(List<Info> analysisOrder) {
         List<MethodInfo> methodInfos = analysisOrder.stream()
                 .filter(i -> i instanceof MethodInfo).map(i -> (MethodInfo) i).toList();
@@ -240,6 +284,18 @@ public class ShadowModificationPass {
         analysisOrder.forEach(info -> orderPrimaryTypes.add(info.typeInfo().primaryType()));
         List<FieldInfo> fieldInfos = analysisOrder.stream()
                 .filter(i -> i instanceof FieldInfo).map(i -> (FieldInfo) i).toList();
+        if (!NO_INHERITED_IMPLEMENTATION) {
+            for (Info info : analysisOrder) {
+                if (info instanceof TypeInfo ti) {
+                    ti.inheritedImplementations().forEach((declared, inherited) -> {
+                        if (Util.unionOverImplementations(declared)) {
+                            inheritedImplementations.computeIfAbsent(declared, _ -> new LinkedHashSet<>()).add(inherited);
+                            implementsByInheritance.computeIfAbsent(inherited, _ -> new LinkedHashSet<>()).add(declared);
+                        }
+                    });
+                }
+            }
+        }
         for (MethodInfo mi : methodInfos) {
             buildForMethod(mi);
         }
@@ -317,7 +373,7 @@ public class ShadowModificationPass {
         // IMPLEMENTATIONS only on abstract overrides). Unrestricted edges made the shadow
         // stricter than the engine, downgrading e.g. Element.annotations() (default body
         // List.of()) to the dispatch union the engine deliberately does not compute.
-        for (MethodInfo overridden : mi.overrides()) {
+        for (MethodInfo overridden : overriddenBy(mi)) {
             // DISPATCHUNION=1: an overridden concrete source method takes the union too (Util.dispatchUnion); its
             // own body's evidence stays its own nodes', the edge adds the override's
             if (!Util.unionOverImplementations(overridden) && !Util.dispatchUnion(overridden)) continue;
@@ -375,16 +431,15 @@ public class ShadowModificationPass {
             // (the TypeInfo.packageName class). No implementations at all: only a frozen FALSE
             // (a materialized contract) seeds; an undecided no-impl abstract stays unseeded, which
             // is what lets the cutover decide it null->TRUE (the Codec class).
-            Value.SetOfMethodInfo impls = mi.analysis().getOrDefault(PropertyImpl.IMPLEMENTATIONS,
-                    ValueImpl.SetOfMethodInfoImpl.EMPTY);
+            Set<MethodInfo> impls = implementationsOf(mi);
             boolean anyImpl = !impls.isEmpty();
             // an implementation is E6-re-derivable only when it is in the analysis order AND its
             // overrides() actually carry the edge — a method-reference implementation
             // (this::methodBody registered on a SAM) is in IMPLEMENTATIONS but has no override
             // relation, so its aggregated verdict is invisible to the graph
             boolean outOfOrderImpl = false;
-            for (MethodInfo impl : impls.methodInfoSet()) {
-                if (!orderMethods.contains(impl) || !impl.overrides().contains(mi)) {
+            for (MethodInfo impl : impls) {
+                if (beyondE6(mi, impl)) {
                     outOfOrderImpl = true;
                     break;
                 }
@@ -1021,11 +1076,10 @@ public class ShadowModificationPass {
         if (!orderMethods.contains(method)
             || !Util.unionOverImplementations(method)
             || explicitlyContractedModified(method)) return false;
-        Value.SetOfMethodInfo impls = method.analysis().getOrDefault(PropertyImpl.IMPLEMENTATIONS,
-                ValueImpl.SetOfMethodInfoImpl.EMPTY);
+        Set<MethodInfo> impls = implementationsOf(method);
         if (impls.isEmpty()) return false;
-        for (MethodInfo impl : impls.methodInfoSet()) {
-            if (!orderMethods.contains(impl) || !impl.overrides().contains(method)) return false;
+        for (MethodInfo impl : impls) {
+            if (beyondE6(method, impl)) return false;
         }
         return true;
     }
@@ -1975,6 +2029,12 @@ public class ShadowModificationPass {
                     if (!pi.isIgnoreModifications() && ownParameter(mi, pi)) out.add(pi);
                 }
                 case DependentVariable dv -> {
+                    if (!NO_SHADOW_CALL_RESULT_ELEMENT && dv.arrayVariable() == null && dv.arrayExpression() != null) {
+                        // an element of an expression's result ('getLines()[i].slice.trim()'): what the result stands
+                        // for, as for a field of one above. seedAssignmentTarget has it for 'getLines()[i] = x' (#236)
+                        out.addAll(projectReceiverChain(mi, vd, dv.arrayExpression(), null));
+                        continue;
+                    }
                     pushT(todo, v, parents, dv.arrayVariable());
                     // an object in a slot of the method's own array parameter: that array's content
                     arrayContent(mi, dv.arrayVariable(), out);
@@ -2903,6 +2963,7 @@ public class ShadowModificationPass {
     private static final boolean NO_VIEW_LOCAL = Gate.isSet("NOVIEWLOCAL");
     // gate NOSHADOWCALLRESULTFIELD: the walk does not follow a call result that is part of the receiver (#80's mirror)
     private static final boolean NO_SHADOW_CALL_RESULT_FIELD = Gate.isSet("NOSHADOWCALLRESULTFIELD");
+    private static final boolean NO_SHADOW_CALL_RESULT_ELEMENT = Gate.isSet("NOSHADOWCALLRESULTELEMENT");
     // gate NOSHADOWCAST: a cast (or parentheses) as a call's receiver is not projected (the modification is lost)
     private static final boolean NO_SHADOW_CAST = Gate.isSet("NOSHADOWCAST");
 

@@ -915,8 +915,9 @@ public record ExpressionVisitor(Runtime runtime,
         // unmodified while the links had it right (TestStaticValues1.method2, found by the dynamic check). Gate
         // NOEVALASSIGNSCOPE
         Variable target = !NO_EVAL_ASSIGN_SCOPE && rTarget.getEvaluated() instanceof VariableExpression eve
-                          && eve.variable() instanceof FieldReference
-                          && a.variableTarget() instanceof FieldReference written && written.scopeVariable() == null
+                          && (eve.variable() instanceof FieldReference
+                              && a.variableTarget() instanceof FieldReference written && written.scopeVariable() == null
+                              || !NO_EVAL_ASSIGN_DEEP_SCOPE && expressionBelowScope(a.variableTarget()))
                 ? eve.variable() : a.variableTarget();
         Set<Variable> scopeVariables = target instanceof FieldReference fr
                                        && LazyCacheField.isMemoSlot(fr.fieldInfo())
@@ -955,6 +956,26 @@ public record ExpressionVisitor(Runtime runtime,
 
     private static final boolean NO_SLOT_ONLY_ASSIGN = Gate.isSet("NOSLOTONLYASSIGN");
     private static final boolean NO_EVAL_ASSIGN_SCOPE = Gate.isSet("NOEVALASSIGNSCOPE");
+    private static final boolean NO_EVAL_ASSIGN_DEEP_SCOPE = Gate.isSet("NOEVALASSIGNDEEPSCOPE");
+
+    /*
+     a write below an element or a field of an expression's result: 'getLines()[0].slice.start = 3', 'n.next().v.i = 3'.
+     The variable's scope chain stops at the call, so 'this.lines' and 'n' stayed unmodified
+     */
+    private static boolean expressionBelowScope(Variable target) {
+        Variable v = target;
+        boolean below = false;
+        while (true) {
+            Variable scope;
+            if (v instanceof FieldReference fr && !fr.isStatic()) scope = fr.scopeVariable();
+            else if (v instanceof DependentVariable dv) scope = dv.arrayVariable();
+            else return false;
+            if (scope == null) return below;
+            below = true;
+            v = scope;
+        }
+    }
+
     private static final boolean NO_REF_LOCAL_ALIAS = Gate.isSet("NOREFLOCALALIAS");
     private static final boolean NO_EXPRESSION_SCOPE_ARRAY = Gate.isSet("NOEXPRESSIONSCOPEARRAY");
 
