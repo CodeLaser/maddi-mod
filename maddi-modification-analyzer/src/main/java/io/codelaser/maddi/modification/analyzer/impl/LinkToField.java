@@ -207,6 +207,22 @@ class LinkToField {
     }
 
     /**
+     * FPDUMP_JUDGED: the links that decide a value's independence, each with the type it is judged by. Two links that
+     * print alike can end in variables of different types, and so give different verdicts.
+     */
+    static String judged(Iterable<Link> links, MethodInfo methodInfo, AnalysisHelper analysisHelper) {
+        java.util.TreeSet<String> result = new java.util.TreeSet<>();
+        for (Link link : links) {
+            ParameterizedType type = reachedFieldType(link, methodInfo);
+            if (type != null) {
+                result.add(link + " :: " + type.detailedString() + " = "
+                           + immutableOfLinkedField(link, methodInfo, analysisHelper));
+            }
+        }
+        return result.toString();
+    }
+
+    /**
      * The field's dynamic immutability, but only when the link reaches the field as a WHOLE object: a content-tier
      * link ({@code §es}, {@code ∋}, {@code ∈}) reaches an element, which a container-level promise says nothing
      * about. See {@link DynamicImmutability} for the rule.

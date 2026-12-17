@@ -478,7 +478,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                                 : " links=" + info.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                                 MethodLinkedVariablesImpl.class);
                         v = "method nonModifying=" + b + structMethod + getset + evNonMod + evMethod + indMethod + links
-                            + dumpCulprit(info);
+                            + dumpJudged((MethodInfo) info) + dumpCulprit(info);
                     } else if (info instanceof FieldInfo) {
                         var b = info.analysis().getOrNull(PropertyImpl.UNMODIFIED_FIELD,
                                 ValueImpl.BoolImpl.class);
@@ -1798,6 +1798,19 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
      FPDUMP_CULPRIT (with CULPRITS): the cause chain MODREACH recorded for a modified element, its steps as
      'file:line text' separated by ' | ', so that two runs can be compared on why, not only on what.
      */
+    // FPDUMP_JUDGED: what the independence of the method and of its parameters is decided on, see LinkToField.judged
+    private static String dumpJudged(MethodInfo methodInfo) {
+        if (System.getenv("FPDUMP_JUDGED") == null) return "";
+        var mlv = methodInfo.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        if (mlv == null) return "";
+        io.codelaser.maddi.modification.common.AnalysisHelper helper = new io.codelaser.maddi.modification.common.AnalysisHelper();
+        StringBuilder sb = new StringBuilder(" judged=");
+        if (mlv.ofReturnValue() != null) sb.append(LinkToField.judged(mlv.ofReturnValue(), methodInfo, helper));
+        for (var ofParameter : mlv.ofParameters()) sb.append(LinkToField.judged(ofParameter, methodInfo, helper));
+        return sb.toString();
+    }
+
     private static String dumpCulprit(Info info) {
         if (System.getenv("FPDUMP_CULPRIT") == null) return "";
         var culprit = info.analysis().getOrNull(PropertyImpl.MODIFIED_CULPRIT, ValueImpl.CulpritImpl.class);
