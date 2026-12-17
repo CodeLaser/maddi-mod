@@ -67,6 +67,11 @@
 # RegularImmutableMap.entries); "getting the linker to work solidly has priority over nullability". The slowTest gate
 # 49081241344 (laser1, maddi a9738885a / maddi-mod dc8412b9c) and an A/B on laser3 at maddi-mod 9d2f71e2e alike: 1,871;
 # with the three switched to =none, 1,766; with decision 28's two off instead, 1,872.
+# 2026-12-17, asked for by Bart: noise 1,871 -> 1,925, unsafe unchanged at 224. Devel at maddi 21d2b707f / maddi-mod
+# 2a1b4501b, twice on the Mac with identical rows; the gate of 12-15 (laser1, maddi-mod 8cba87e4f) had 1,925 as well,
+# so #175, #250 and #259 did not move it. The cause of the 54 rows is NOT known: it lies between maddi-mod 9d2f71e2e
+# and 8cba87e4f. Switching off that range's gated changes, in three groups (link and prep, reachability, independence),
+# made no difference; what remains is ungated: ec333ab77, 8cba87e4f and two commits with JDK hints in maddi.
 unsafe	224
-noise	1871
+noise	1925
 noiseSlack	20
