@@ -793,6 +793,37 @@ public final class CanonicalVirtuals {
         return r;
     }
 
+    /*
+     Gate CONTENTDECLARED (#251, option A for content; Bart, 2026-12-17): the content of a variable has one type, that
+     of the variable, whatever cast its value went through. A virtual field equals another by owner, slot and shape,
+     and 'type.§$' could hold the ParameterizedType of a cast where 'type' is declared a Type: one name, two types,
+     and independence is judged by the type at a link's end.
+     */
+    private static final boolean CONTENT_DECLARED =
+            io.codelaser.maddi.modification.link.impl.Gate.isSet("CONTENTDECLARED");
+
+    /**
+     * The field holding the whole content ('§$') of a value of type {@code scopeType}, when {@code field}, taken from
+     * another variable, is such a field: typed {@code scopeType}, as {@link VirtualFieldComputer} computes it. Null
+     * when there is nothing to change: a field of another kind (the content of a type parameter, a container's
+     * component, '§m', a real field), or a scope that has no such content (a type parameter, an array, a generic type).
+     */
+    public static FieldInfo ownContent(Runtime runtime, FieldInfo field, ParameterizedType scopeType) {
+        if (!CONTENT_DECLARED || !OWN_CONTENT.equals(field.name()) || !OWN_CONTENT.equals(field.variableName())) {
+            return null;
+        }
+        TypeInfo typeInfo = scopeType.typeInfo();
+        if (typeInfo == null || scopeType.arrays() > 0 || !scopeType.parameters().isEmpty()
+            || !typeInfo.typeParameters().isEmpty() || isContainerType(typeInfo)
+            || typeInfo.isPrimitiveExcludingVoid() || typeInfo.isVoid()) {
+            return null;
+        }
+        return field(runtime, typeInfo, OWN_CONTENT, scopeType,
+                () -> VirtualFieldComputer.newFieldKeepName(runtime, OWN_CONTENT, scopeType, typeInfo));
+    }
+
+    private static final String OWN_CONTENT = VirtualFieldComputer.VF_CHAR + VirtualFieldComputer.VF_CONCRETE;
+
     private static final String REAL_FIELD_KEEP = System.getenv("REALFIELDKEEP");
     // gate REALFIELDRELATED: a real field on an owner unrelated to its declaring type stays its declaration
     private static final boolean REAL_FIELD_RELATED =

@@ -365,6 +365,14 @@ public final class VertexTable {
         return reowned(field, type == NONE ? NONE : typeOwner.get(type));
     }
 
+    /**
+     * {@code CanonicalVirtuals.ownContent}: the whole content of a value of {@code type}, which is that field's type
+     * too, when {@code field} is the content of another variable; NONE when there is nothing to change.
+     */
+    public int ownContent(int field, int type) {
+        return fieldMaker == null || type == NONE ? NONE : fieldMaker.ownContent(field, type);
+    }
+
     /** {@code VirtualFieldComputer.newMField(VariableTranslationMap.owner(type))}, on the owner instance of the type */
     public int mFieldForType(int type) {
         if (fieldMaker != null) {
@@ -407,6 +415,11 @@ public final class VertexTable {
 
         /** {@code field} re-owned onto the owner of a value of {@code type}; NONE when it cannot be made there */
         default int reownedForType(int field, int type) {
+            return NONE;
+        }
+
+        /** see {@link VertexTable#ownContent}; NONE when there is nothing to change */
+        default int ownContent(int field, int type) {
             return NONE;
         }
 
@@ -483,6 +496,8 @@ public final class VertexTable {
                     np = firstRealVariable(np);
                     st = type[np];
                 }
+                int ownContent = ownContent(field[variable], st);
+                if (ownContent != NONE) yield field(np, ownContent, st, st);
                 int f = reownedForType(field[variable], st);
                 yield field(np, f, type[variable], st);
             }

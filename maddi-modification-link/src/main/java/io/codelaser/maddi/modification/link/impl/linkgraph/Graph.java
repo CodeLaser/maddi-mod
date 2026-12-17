@@ -2190,6 +2190,15 @@ public class Graph {
         return CanonicalVirtuals.reowned(runtime, field, VariableTranslationMap.owner(runtime, scope.parameterizedType()));
     }
 
+    private Variable expandedReference(FieldReference fr, Variable scope) {
+        var ownContent = CanonicalVirtuals.ownContent(runtime, fr.fieldInfo(), scope.parameterizedType());
+        if (ownContent != null) {
+            return runtime.newFieldReference(ownContent, runtime.newVariableExpression(scope), ownContent.type());
+        }
+        return runtime.newFieldReference(expandedField(fr.fieldInfo(), scope),
+                runtime.newVariableExpression(scope), fr.parameterizedType());
+    }
+
     private Stream<Variable> computeRepExpansion(Variable variable) {
         if (variable instanceof SharedVariable sv) {
             return SharedVariables.expandFaces(sv, this::expandRepToMembers);
@@ -2198,8 +2207,7 @@ public class Graph {
             return expandRepToMembers(fr.scopeVariable())
                     .map(scope -> scope.equals(fr.scopeVariable())
                             ? fr
-                            : runtime.newFieldReference(expandedField(fr.fieldInfo(), scope),
-                            runtime.newVariableExpression(scope), fr.parameterizedType()));
+                            : expandedReference(fr, scope));
         }
         if (variable instanceof DependentVariable dv && dv.arrayVariable() != null) {
             // an array-indexed rep, e.g. '$__sv_g[0]' -> 'g[0]'; rebuild the access on the expanded array member.

@@ -114,6 +114,8 @@ public class VariableTranslationMap implements TranslationMap {
             if (ttScope != fr.scope() || newField != fr.fieldInfo()) {
                 TypeInfo newOwner = owner(runtime, ttScope.parameterizedType());
                 FieldInfo changedOwner = CanonicalVirtuals.reowned(runtime, newField, newOwner);
+                FieldInfo ownContent = CanonicalVirtuals.ownContent(runtime, changedOwner, ttScope.parameterizedType());
+                if (ownContent != null) return runtime.newFieldReference(ownContent, ttScope, ownContent.type());
                 return runtime.newFieldReference(changedOwner, ttScope, fr.parameterizedType());
             }
         } else if (variable instanceof DependentVariable dv) {

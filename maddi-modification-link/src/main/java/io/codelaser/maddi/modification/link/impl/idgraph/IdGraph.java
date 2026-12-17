@@ -1137,6 +1137,12 @@ public class IdGraph {
         return t.reownedForType(field, t.type(scope));
     }
 
+    private int expandedReference(int variable, int scope) {
+        int ownContent = t.ownContent(t.fieldOf(variable), t.type(scope));
+        if (ownContent != VertexTable.NONE) return t.field(scope, ownContent, t.type(scope));
+        return t.field(scope, expandedField(t.fieldOf(variable), scope), t.type(variable));
+    }
+
     private Stream<Integer> computeRepExpansion(int variable) {
         Kind k = t.kind(variable);
         if (k == Kind.SHARED) {
@@ -1145,7 +1151,7 @@ public class IdGraph {
         if (k == Kind.FIELD && t.parent(variable) != VertexTable.NONE) {
             int scope0 = t.parent(variable);
             return expandRepToMembers(scope0)
-                    .map(scope -> scope == scope0 ? variable : t.field(scope, expandedField(t.fieldOf(variable), scope), t.type(variable)));
+                    .map(scope -> scope == scope0 ? variable : expandedReference(variable, scope));
         }
         if (k == Kind.ELEMENT && t.parent(variable) != VertexTable.NONE) {
             return expandDependent(variable, this::expandRepToMembers);

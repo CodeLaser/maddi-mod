@@ -387,6 +387,14 @@ public final class VertexTableBuilder {
             }
 
             @Override
+            public int ownContent(int field, int type) {
+                ParameterizedType pt = typeOfId.get(type);
+                if (pt == null) return VertexTable.NONE;
+                FieldInfo content = CanonicalVirtuals.ownContent(runtime, fieldInfos.get(field), pt);
+                return content == null ? VertexTable.NONE : VertexTableBuilder.this.field(content);
+            }
+
+            @Override
             public int mFieldForType(int type) {
                 ParameterizedType pt = typeOfId.get(type);
                 if (pt == null) return VertexTable.NONE;
