@@ -2077,6 +2077,35 @@ class WriteLinksAndModification {
         return pt == null || !new AnalysisHelper().typeImmutable(pt).isImmutable();
     }
 
+    private static final boolean NO_CO_ELEMENT_FIELD_IMMUTABLE = Gate.isSet("NOCOELEMENTFIELDIMMUTABLE");
+
+    /*
+     #260: an object that cannot be modified but for what a subclass might add ('class Currency { final Short id; }',
+     BigDecimal): immutable with hidden content, without a field or type argument that holds any. 'It is somewhere in
+     the object graph of a modified element' is no evidence that it is the one modified. A Money's currency, shared by
+     a loan and its installments, read modified with every installment's due date, and kept itself so through the
+     setters that a Money is passed to.
+     */
+    private static boolean immutableButForSubclass(Variable v) {
+        ParameterizedType pt = v == null ? null : v.parameterizedType();
+        return pt != null && immutableButForSubclass(pt, 0);
+    }
+
+    private static boolean immutableButForSubclass(ParameterizedType pt, int depth) {
+        TypeInfo ti = pt.typeInfo();
+        if (ti == null || depth > 3 || pt.arrays() > 0 || !pt.parameters().isEmpty() || !ti.typeParameters().isEmpty()
+            || ti.isJavaLangObject() || ti.isInterface() || ti.isAbstract()) {
+            return false;
+        }
+        if (ti.isPrimitiveExcludingVoid()) return true;
+        if (!new AnalysisHelper().typeImmutable(pt).isAtLeastImmutableHC()) return false;
+        // the fields of a library class are its own business: its contract says immutable
+        return ti.compilationUnit().externalLibrary()
+               || Stream.concat(Stream.of(ti), ti.superTypesExcludingJavaLangObject().stream())
+                       .flatMap(t -> t.fields().stream())
+                       .allMatch(f -> f.isStatic() || immutableButForSubclass(f.type(), depth + 1));
+    }
+
     // #134: an element set whose elements can be modified at all: not a String[]'s, not an enum list's
     private static boolean mutableElements(Variable elementSet) {
         if (Util.isSlice(elementSet)) return true; // its type is the slice's, see Util.elementsMayOverlap
@@ -2405,7 +2434,8 @@ class WriteLinksAndModification {
                 }
             }
             if (!structural && link.linkNature() == IS_IN_OBJECT_GRAPH && !modifiedElementFields.isEmpty()
-                && modifiedVariablesAndTheirCause == modifiedNow && canBeModified(builder.primary())) {
+                && modifiedVariablesAndTheirCause == modifiedNow && canBeModified(builder.primary())
+                && (NO_CO_ELEMENT_FIELD_IMMUTABLE || !immutableButForSubclass(Util.firstRealVariable(link.from())))) {
                 /*
                  #218 plan (a): 'put(a, o)' adds 'new Box(a)' to o in a callee, the caller then modifies 'o.get(0)' at
                  its field 'lines'. The caller knows only '0:a ≤ o.§es': a is somewhere in the object graph of o's

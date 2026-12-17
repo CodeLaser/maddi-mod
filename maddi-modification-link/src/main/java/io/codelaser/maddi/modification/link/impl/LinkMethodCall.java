@@ -521,8 +521,8 @@ public record LinkMethodCall(JavaInspector javaInspector,
      that a recursive method's summary does not grow. The price: two objects of one 'new' that reach a method through
      one call are one marker again.
      The same in what a call stores in its receiver; the links between arguments are not done.
-     Only for a callee whose result is the object of one 'new', whatever path it takes. A factory that returns one of
-     several objects (Guava's ImmutableBiMap.copyOf) keeps its markers: named per call as well, they multiply at
+     Only for a callee that creates its result in one 'new', or returns an object that exists already. A factory
+     that returns one of several new objects (Guava's ImmutableBiMap.copyOf) keeps its markers: named per call as well, they multiply at
      every call on the way up, and each of their faces with them (tens of thousands of links for one variable).
      Gate NOCALLSITEOC: the callee's marker, as before.
      */
@@ -539,7 +539,10 @@ public record LinkMethodCall(JavaInspector javaInspector,
         Variable created = null;
         for (Link link : ofReturnValue.linkSet()) {
             if (link.linkNature() != LinkNatureImpl.IS_ASSIGNED_FROM || !link.from().equals(returned)) continue;
-            if (created != null || !(link.to() instanceof ObjectCreationVariable)) return false;
+            // 'if (money == null) return this; return new Money(..)': what exists already (here the receiver, put in
+            // the place of 'this') has a name of its own
+            if (!(link.to() instanceof ObjectCreationVariable)) continue;
+            if (created != null) return false;
             created = link.to();
         }
         return created != null;

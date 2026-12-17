@@ -84,7 +84,123 @@ public class TestModificationThroughAdd extends CommonTest {
 
     @Test
     public void test() {
-        TypeInfo x = javaInspector.parse("a.b.X", INPUT);
+        run(INPUT);
+    }
+
+    // 'this', when there is nothing to add: the result is one of two objects, of which one is created
+    @Test
+    public void returnsThisOrNew() {
+        run(INPUT.replace("Money add(Money money) { return", "Money add(Money money) { if (money == null) return this; return"));
+    }
+
+    // closer to the method in Mifos: LoanBusinessService.applyDailyInterestRates
+    @Language("java")
+    private static final String MIFOS = """
+            package a.b;
+            import java.math.BigDecimal;
+            import java.util.Date;
+            import java.util.List;
+            class X {
+                static class Cur {
+                    private final Short id;
+                    Cur(Short id) { this.id = id; }
+                    Short getId() { return id; }
+                }
+                static final class Money {
+                    private final Cur currency;
+                    private final BigDecimal amount;
+                    Money(Cur currency) { this(currency, new BigDecimal(0)); }
+                    Money(Cur currency, Double amount) { this(currency, new BigDecimal(amount)); }
+                    Money(Cur currency, BigDecimal amount) {
+                        if (currency == null) throw new NullPointerException();
+                        this.currency = currency;
+                        this.amount = amount;
+                    }
+                    BigDecimal getAmount() { return amount; }
+                    Cur getCurrency() { return currency; }
+                    Money add(Money money) {
+                        if (money == null) return this;
+                        check(this, money);
+                        return new Money(currency, amount.add(money.getAmount()));
+                    }
+                    Money subtract(Money money) {
+                        if (money == null) return this;
+                        check(this, money);
+                        return new Money(money.getCurrency(), amount.subtract(money.getAmount()));
+                    }
+                    private static void check(Money m1, Money m2) {
+                        if (!m1.getCurrency().getId().equals(m2.getCurrency().getId())) throw new IllegalArgumentException();
+                    }
+                }
+                static class Installment {
+                    private Date due;
+                    private Money principal;
+                    private Money interest;
+                    private Money fees;
+                    private Money miscFees;
+                    private Money totalValue;
+                    Date getDue() { return due; }
+                    Money getFees() { return fees; }
+                    Money getMiscFees() { return miscFees; }
+                    Money getTotalValue() { return totalValue; }
+                    Cur getCurrency() { return principal.getCurrency(); }
+                    void setTotalValue(Money total) { this.totalValue = total; }
+                    void setPrincipal(Money principal) { this.principal = principal; }
+                    void setInterest(Money interest) { this.interest = interest; }
+                    void setPrincipalAndInterest(Money interest, Money principal) { setPrincipal(principal); setInterest(interest); }
+                }
+                static class Dto {
+                    private Date disbursement;
+                    private Money loan;
+                    private List<Installment> installments;
+                    Dto(Money loan, List<Installment> installments) { this.loan = loan; this.installments = installments; }
+                    Date getDisbursement() { return disbursement; }
+                    Money getLoan() { return loan; }
+                    List<Installment> getInstallments() { return installments; }
+                }
+                static long days(Date d1, Date d2) { d1.setTime(0L); d2.setTime(0L); return d1.getTime() - d2.getTime(); }
+                static void total(Dto dto, boolean flat) {
+                    Money outstanding = dto.getLoan();
+                    Money running = new Money(dto.getLoan().getCurrency());
+                    Date initial = dto.getDisbursement();
+                    int i, n;
+                    for (i = 0, n = dto.getInstallments().size(); i < n - 1; i++) {
+                        Installment installment = dto.getInstallments().get(i);
+                        Date current = installment.getDue();
+                        long duration = days(current, initial);
+                        Money fees = installment.getFees();
+                        Money interest = interest(outstanding, installment, duration);
+                        Money misc = installment.getMiscFees();
+                        Money total = installment.getTotalValue();
+                        Money principal = total.subtract(interest.add(fees).add(misc));
+                        installment.setPrincipalAndInterest(interest, principal);
+                        initial = current;
+                        if (!flat) outstanding = outstanding.subtract(principal);
+                        running = running.add(principal);
+                    }
+                    Installment last = dto.getInstallments().get(i);
+                    long duration = days(last.getDue(), initial);
+                    Money interest = interest(outstanding, last, duration);
+                    Money fees = last.getFees();
+                    Money principal = dto.getLoan().subtract(running);
+                    Money total = principal.add(interest).add(fees);
+                    last.setTotalValue(total);
+                    last.setPrincipalAndInterest(interest, principal);
+                }
+                private static Money interest(Money outstanding, Installment installment, long duration) {
+                    Double d = duration * outstanding.getAmount().doubleValue();
+                    return new Money(installment.getCurrency(), d);
+                }
+            }
+            """;
+
+    @Test
+    public void mifos() {
+        run(MIFOS);
+    }
+
+    private void run(String input) {
+        TypeInfo x = javaInspector.parse("a.b.X", input);
         List<Info> ao = prepWork(x);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(30)
                 .setModificationViaReachability(true).setFinishPessimistically(true).build()).analyze(ao);
