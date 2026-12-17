@@ -56,6 +56,10 @@ public class TestImpossibleFieldPaths extends CommonTest {
                 static Cls viaClassChained(Cls c) { return viaInterface(c); }
                 static class Open implements Ty { }
                 static Cls viaOpen(Open o) { return rawOf(o); }
+                static class Base { }
+                static class Derived extends Base { Cls extra; }
+                static Cls extraOf(Object o) { return ((Derived) o).extra; }
+                static Cls viaBase(Base b) { return extraOf(b); }
             }
             """;
 
@@ -72,8 +76,10 @@ public class TestImpossibleFieldPaths extends CommonTest {
         // translated into the caller, the field is re-owned onto the scope's type, which does not declare it: no cast
         assertTrue(summary(T, "viaInterface").contains("0:t.raw"), summary(T, "viaInterface"));
         assertTrue(summary(T, "viaHolder").contains("0:h.held.owner"), summary(T, "viaHolder"));
-        // a non-final class may have a subclass declaring the field
-        assertTrue(summary(T, "viaOpen").contains("0:o.raw"), summary(T, "viaOpen"));
+        // an Open is not a ParamTy, and no subclass of Open is: both are classes, 'raw' is declared in the other
+        assertFalse(summary(T, "viaOpen").contains("0:o.raw"), summary(T, "viaOpen"));
+        // a subclass may be the class that declares the field
+        assertTrue(summary(T, "viaBase").contains("0:b.extra"), summary(T, "viaBase"));
         // a Cls is final and declares no 'raw': 'c.raw' names no object, directly or through 'viaInterface',
         // whose 't.raw' is already re-owned to Ty
         assertFalse(summary(T, "viaClass").contains("0:c.raw"), summary(T, "viaClass"));

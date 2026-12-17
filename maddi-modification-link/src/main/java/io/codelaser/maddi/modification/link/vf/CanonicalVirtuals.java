@@ -793,6 +793,11 @@ public final class CanonicalVirtuals {
         return r;
     }
 
+    /** the declaration that a real field is a re-owned copy of ({@link #reowned}), or the field itself */
+    public static FieldInfo declaration(Runtime runtime, FieldInfo field) {
+        return table(runtime).declarations.getOrDefault(new Id(field), field);
+    }
+
     /*
      #251, option A for content (Bart, 2026-12-17): the content of a variable has one type, that
      of the variable, whatever cast its value went through. A virtual field equals another by owner, slot and shape,

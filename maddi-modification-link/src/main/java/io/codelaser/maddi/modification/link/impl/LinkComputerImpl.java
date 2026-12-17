@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.link.impl;
 
+import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import static io.codelaser.maddi.modification.link.impl.ExpressionVisitor.EMPTY;
 import static io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl.METHOD_LINKS;
 import static io.codelaser.maddi.modification.prepwork.variable.impl.VariableInfoImpl.DOWNCAST_VARIABLE;
@@ -910,18 +911,20 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      new scope's type (VariableTranslationMap.translateVariableRecursively, deliberately: getters became field reads,
      and getters are inherited), so 'c.raw' reads a synthesized 'Cls.raw'. What can tell is the scope's type: when
      it is a final class, every object it holds is of exactly that class, whose fields are known. A non-virtual
-     field that neither it nor any of its supertypes declares names no object. A non-final scope type is never
-     judged (a subclass may declare the field), nor are type parameters, arrays and virtual fields ('§...').
+     field that neither it nor any of its supertypes declares names no object. Of a
+     non-final scope type a subclass may declare the field: it is judged by the field's declaration
+     (ofUnrelatedClass). Never judged are type parameters, arrays and virtual fields ('§...').
      Gate KEEPIMPOSSIBLEFIELDS exports them, for A/B.
      */
     static final boolean KEEP_IMPOSSIBLE_FIELDS = Gate.isSet("KEEPIMPOSSIBLEFIELDS");
 
-    static boolean readsAnImpossibleField(Variable v) {
+    boolean readsAnImpossibleField(Variable v) {
         Variable w = v;
         while (true) {
             if (w instanceof FieldReference fr && fr.scopeVariable() != null) {
                 if (!Util.virtual(fr.fieldInfo()) && !fr.fieldInfo().isStatic()
-                    && cannotHold(fr.scopeVariable().parameterizedType(), fr.fieldInfo().name())) {
+                    && (cannotHold(fr.scopeVariable().parameterizedType(), fr.fieldInfo().name())
+                        || ofUnrelatedClass(fr.scopeVariable().parameterizedType(), fr.fieldInfo()))) {
                     return true;
                 }
                 w = fr.scopeVariable();
@@ -952,9 +955,34 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         return false;
     }
 
-    private static Links withoutImpossibleFields(Links links) {
+    /*
+     The declaration can tell for a scope of a non-final class too: its objects, and those of its subclasses, have no
+     field of a class that is neither its ancestor nor its descendant. Generated XML binding code: each message's parse
+     method hands over to one 'Object make(type)' for a type that is not its own, and casts the result; 'make' calls
+     every parse method. So '(Address) make(type)' had the fields of a Person, an address with again..., one level
+     more with each iteration: three small messages took 80 s (TestImpossibleFieldPath). Nothing is known when one of
+     the two is an interface, a type parameter or Object. Gate NOUNRELATEDCLASS: final classes only.
+     */
+    private static final boolean NO_UNRELATED_CLASS = Gate.isSet("NOUNRELATEDCLASS");
+
+    private boolean ofUnrelatedClass(ParameterizedType scopeType, FieldInfo fieldInfo) {
+        if (NO_UNRELATED_CLASS || scopeType == null || scopeType.arrays() > 0) return false;
+        TypeInfo scope = scopeType.typeInfo();
+        TypeInfo owner = CanonicalVirtuals.declaration(javaInspector.runtime(), fieldInfo).owner();
+        return scope != null && !scope.isInterface() && !owner.isInterface()
+               && !extendsClass(scope, owner) && !extendsClass(owner, scope);
+    }
+
+    private static boolean extendsClass(TypeInfo sub, TypeInfo ancestor) {
+        if (ancestor.isJavaLangObject()) return true;
+        TypeInfo ti = sub;
+        while (ti != null && !ti.equals(ancestor)) ti = ti.parentClass() == null ? null : ti.parentClass().typeInfo();
+        return ti != null;
+    }
+
+    private Links withoutImpossibleFields(Links links) {
         return KEEP_IMPOSSIBLE_FIELDS || links.primary() == null ? links
-                : links.removeIfFromTo(LinkComputerImpl::readsAnImpossibleField);
+                : links.removeIfFromTo(this::readsAnImpossibleField);
     }
 
     // 'oc:N.f', 'oc:N.§$s', 'oc:N.f.g': a field or virtual-field face rooted at an object-creation marker; the
