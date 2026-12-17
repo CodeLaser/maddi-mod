@@ -2255,7 +2255,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 if (split != null) predLabel = label; // 'predecessors' gives the label of 'p -> source' itself
                 L combined = restrict(combine.apply(predLabel, fact.label()), p, target, source);
                 if (combined == null) continue;
-                if (!derivable(combined)) detail(optimize, 'b', "label " + predLabel + " . " + fact.label() + " =", combined);
+                if (WORK_OPS && !derivable(combined)) detail(optimize, 'b', "label " + predLabel + " . " + fact.label() + " =", combined);
                 if (derivable(combined)) {
                     Fact<V, L> next = new Fact<>(p, target, combined);
                     if (split == null && !acceptComposite.test(next, source)) {

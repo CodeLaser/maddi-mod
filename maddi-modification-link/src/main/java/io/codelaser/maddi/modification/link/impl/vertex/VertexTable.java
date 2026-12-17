@@ -73,6 +73,9 @@ public final class VertexTable {
 
     // ---- vertices
     private final Map<String, Integer> byKey = new HashMap<>();
+    // the same answers as byKey for a field of a scope, and for an element at an index variable, by their ids
+    private final IdPairMap fieldOfScope = new IdPairMap();
+    private final IdPairMap elementAtIndex = new IdPairMap();
     private final List<String> keys = new ArrayList<>();
     private final List<String> names = new ArrayList<>();     // Variable.fullyQualifiedName: the order
     private final List<String> printed = new ArrayList<>();   // LinkGraph.vertexPrinter
@@ -256,11 +259,15 @@ public final class VertexTable {
 
     /** As {@link #field(int, int, int)}, with the type the reference gives its scope. */
     public int field(int scope, int field, int type, int scopeTypeOfReference) {
+        int known = fieldOfScope.get(scope, field);
         boolean plain = kinds.get(scope) == Kind.THIS;
-        String key = plain ? fieldKeys.get(field) : fieldKeys.get(field) + "#" + keys.get(scope);
-        String name = plain ? fieldFqns.get(field) : fieldFqns.get(field) + "#" + names.get(scope);
-        Integer known = byKey.get(key);
-        if (known != null) {
+        String key = null;
+        if (known == NONE) {
+            key = plain ? fieldKeys.get(field) : fieldKeys.get(field) + "#" + keys.get(scope);
+            known = byKey.getOrDefault(key, NONE);
+            if (known != NONE) fieldOfScope.put(scope, field, known);
+        }
+        if (known != NONE) {
             // a derivation makes a new instance in the CST; when its vertex is not in the graph, that instance is the
             // one the graph keeps, with the type and the scope type this derivation gives it (see derivingIn)
             if (absent != null && absent.test(known)) {
@@ -269,8 +276,10 @@ public final class VertexTable {
             }
             return known;
         }
+        String name = plain ? fieldFqns.get(field) : fieldFqns.get(field) + "#" + names.get(scope);
         int f = flagsOfDerived(type);
         int id = newVertex(key, name, Kind.FIELD, scope, type, f);
+        fieldOfScope.put(scope, field, id);
         this.field[id] = field;
         this.scopeType[id] = scopeTypeOfReference;
         simple.set(id, fieldNames.get(field));
@@ -280,13 +289,23 @@ public final class VertexTable {
 
     /** The element of {@code array} at the index of {@code like} (an ELEMENT vertex), typed {@code type}. */
     public int elementLike(int array, int like, int type) {
+        if (indexVertex[like] != NONE) return element(array, indexVertex[like], type);
         return element(array, indexVertex[like], indexKey.get(like), indexName.get(like), indexSimple.get(like),
                 hasIndexConstant[like] ? indexConstant[like] : null, type);
     }
 
     /** The element of {@code array} at the variable {@code index}. */
     public int element(int array, int index, int type) {
-        return element(array, index, keys.get(index), names.get(index), simple.get(index), null, type);
+        int known = elementAtIndex.get(array, index);
+        if (known != NONE && clash == null) {
+            if (absent != null && this.type[known] != type && absent.test(known)) {
+                retype(known, type, flagsOfDerived(type));
+            }
+            return known;
+        }
+        int id = element(array, index, keys.get(index), names.get(index), simple.get(index), null, type);
+        elementAtIndex.put(array, index, id);
+        return id;
     }
 
     /**
@@ -850,7 +869,7 @@ public final class VertexTable {
         int r2 = firstRealVariable(v2);
         if (r1 == r2) return true;
         if (r1 == NONE || r2 == NONE) return true; // Util would fail on a null first real variable
-        return !scopeVariables(r1).contains(r2) && !scopeVariables(r2).contains(r1);
+        return !isPartOf(r2, r1) && !isPartOf(r1, r2);
     }
 
     /** Util.isPartOf: {@code base} is {@code sub} or on its scope chain */
