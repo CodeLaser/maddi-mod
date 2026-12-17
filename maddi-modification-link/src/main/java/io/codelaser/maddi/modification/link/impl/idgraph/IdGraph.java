@@ -886,7 +886,7 @@ public class IdGraph {
     }
 
     // the method being linked, for traces: set by the side that knows it (GraphShadow)
-    static String methodName() {
+    public static String methodName() {
         MethodInfo methodInfo = LinkComputerImpl.currentMethod();
         return methodInfo == null ? "?" : methodInfo.fullyQualifiedName();
     }

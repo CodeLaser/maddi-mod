@@ -25,6 +25,8 @@ import io.codelaser.maddi.modification.prepwork.variable.Links;
 
 /** {@link LinkGraph} with the computation on integer ids ({@link IdLinkGraph}); see {@link IdBackedGraph}. */
 public final class IdBackedLinkGraph extends LinkGraph {
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(IdBackedLinkGraph.class);
+
 
     private final IdBackedGraph backed;
     private final IdLinkGraph ids;
@@ -78,7 +80,7 @@ public final class IdBackedLinkGraph extends LinkGraph {
             ids.compute(statementIndex, in, backed.ids(toRemove), constants,
                     backed.ids(modifiedInThisEvaluation.keySet()));
         } catch (IdLinkGraph.ExpansionRounds e) {
-            throw new DegradedAnalysisException(DegradedAnalysisException.Reason.EXPANSION_ROUNDS);
+            throw degraded(e);
         }
     }
 
@@ -88,8 +90,14 @@ public final class IdBackedLinkGraph extends LinkGraph {
         try {
             ids.addBeforeBlock(statementIndex, backed.idLinks(links));
         } catch (IdLinkGraph.ExpansionRounds e) {
-            throw new DegradedAnalysisException(DegradedAnalysisException.Reason.EXPANSION_ROUNDS);
+            throw degraded(e);
         }
+    }
+
+    // the links that still change are what tells a cause; the exception itself is reported without them
+    private static DegradedAnalysisException degraded(IdLinkGraph.ExpansionRounds e) {
+        LOGGER.info("Expansion does not settle: expansion-rounds in {}: {}", IdGraph.methodName(), e.getMessage());
+        return new DegradedAnalysisException(DegradedAnalysisException.Reason.EXPANSION_ROUNDS);
     }
 
     @Override
