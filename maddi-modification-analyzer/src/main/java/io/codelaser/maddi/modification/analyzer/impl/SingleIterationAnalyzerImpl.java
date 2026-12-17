@@ -503,6 +503,29 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         this.firstVisits = firstVisits == null ? Set.of() : Set.copyOf(firstVisits);
     }
 
+    /*
+     CodeLaser/maddi-mod#259. The annotations of an abstract type, written before any method is linked. Linking a
+     caller has ShallowMethodAnalyzer compute the called abstract method's values, once, and it reads the owner's
+     container, immutable and independent values. When the type was analyzed only at its first abstract method, those
+     depended on whether a caller came before it, which varies between runs on several threads. The type's analysis
+     reads nothing but its own annotations, so it can go first.
+     */
+    private void analyzeAbstractTypesFirst(List<Info> analysisOrder, boolean firstIteration, Set<TypeInfo> abstractTypes) {
+        Set<Info> visits = firstVisits;
+        if (!firstIteration && visits.isEmpty()) return;
+        for (Info info : analysisOrder) {
+            if (info instanceof MethodInfo methodInfo && methodInfo.isAbstract()
+                && (firstIteration || visits.contains(info)) && abstractTypes.add(info.typeInfo())) {
+                try {
+                    shallowTypeAnalyzer.analyze(info.typeInfo());
+                } catch (RuntimeException | AssertionError e) {
+                    // processElement tries again, and reports it at the method
+                    abstractTypes.remove(info.typeInfo());
+                }
+            }
+        }
+    }
+
     private void goInternal(List<Info> analysisOrder, boolean activateCycleBreaking, boolean firstIteration,
                             List<List<List<Info>>> firstIterationWaves) {
         if (firstIteration) {
@@ -522,6 +545,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         if (flattenVariableData && !flattenedMethods.isEmpty()) regenerateFlattened(analysisOrder);
         // first iteration only; concurrent for the strata-parallel path
         Set<TypeInfo> abstractTypes = ConcurrentHashMap.newKeySet();
+        analyzeAbstractTypesFirst(analysisOrder, firstIteration, abstractTypes);
 
         // CBSWEEP (#82): under cycle breaking, the per-element loop runs WITHOUT it, and the defaults are applied
         // afterwards in a sequential sweep over the fields and types, in analysis order, and only on a full pass
