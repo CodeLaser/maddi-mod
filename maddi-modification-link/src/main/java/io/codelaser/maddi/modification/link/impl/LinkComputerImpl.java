@@ -86,6 +86,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private static final Logger LOGGER = LoggerFactory.getLogger(LinkComputerImpl.class);
     private static final TimedLogger TIMED = new TimedLogger(LOGGER, 1000L);
     private static final String GRAPH_DUMP = Gate.get("GRAPHDUMP");
+
+    // GRAPHDUMP=<part of a method's name>[;<part>]
+    private static boolean graphDump(MethodInfo methodInfo) {
+        if (GRAPH_DUMP == null) return false;
+        String fqn = methodInfo.fullyQualifiedName();
+        return Arrays.stream(GRAPH_DUMP.split(";")).anyMatch(fqn::contains);
+    }
     private static final boolean CLOSURE_DIGEST = Gate.isSet("CLOSUREDIGEST");
     private static final boolean SV_CANON_DIGEST = Gate.isSet("SVCANONDIGEST");
     private final long degradedAtStart = DegradedAnalysisException.THROWN.get();
@@ -1481,6 +1488,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             MethodLinkedVariables mlv = new MethodLinkedVariablesImpl(ofReturnValue, ofParameters, summaryModified,
                     assignedOwnFields, summaryDeepOnly);
+            if (graphDump(methodInfo)) {
+                System.out.println("GRAPHDUMP\tR\t" + methodInfo.fullyQualifiedName() + "\t" + mlv);
+            }
             if (Gate.isSet("BTRACE") && methodInfo.name().contains(Gate.get("BTRACE"))) {
                 System.out.println("BTRACE go() mlv=" + mlv);
             }
@@ -2525,9 +2535,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     System.out.print(sb);
                 }
             }
-            if (GRAPH_DUMP != null && methodInfo.fullyQualifiedName().contains(GRAPH_DUMP)) {
-                // GRAPHDUMP=<part of a method's name>: the vertices and the raw edges at the end of each statement
+            if (graphDump(methodInfo)) {
+                // the groups, the vertices and the raw edges at the end of each statement; the summary follows (R)
                 StringBuilder sb = new StringBuilder();
+                sb.append("GRAPHDUMP\tM\t").append(methodInfo.fullyQualifiedName()).append('\n');
+                for (String line : linkGraph.graph().printShared(Object::toString).split("\n")) {
+                    sb.append("GRAPHDUMP\t").append(statementIndex).append("\tG\t").append(line).append('\n');
+                }
                 for (Variable v : linkGraph.graph().engine().vertices()) {
                     sb.append("GRAPHDUMP\t").append(statementIndex).append("\tV\t").append(v).append('\n');
                 }
