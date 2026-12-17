@@ -911,6 +911,13 @@ public class IdGraph {
                 if (tFromR == tToR) return engine.addVertex(tFromR);
                 return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
             }
+            if (sharedVariables.wouldHoldOwnElement(from, to)) {
+                // ELEMSIB: an object and its own element in one group: a plain edge onto the reps, no group
+                int tFromR = sharedVariables.translateForward(from);
+                int tToR = sharedVariables.translateForward(to);
+                if (tFromR == tToR) return engine.addVertex(tFromR);
+                return engine.addSymmetricEdge(tFromR, tToR, linkNature, statementIndex) > 0;
+            }
             IdSharedVariable sv = sharedVariables.isAssignedFrom(from, to, statementIndex);
             IdSharedVariable mergedAway = sharedVariables.consumeLastMergedAway();
             if (sv != null) {
@@ -921,6 +928,7 @@ public class IdGraph {
                 touchVariable(mergedAway.rep());
                 touchAll(mergedAway.variables());
             }
+            rekeyFaces(statementIndex);
             if (mergedAway != null && sv != null) {
                 // two existing groups were bridged: re-key the discarded rep's graph vertices onto the survivor
                 Set<Integer> inGraph = isKnownInGraph(mergedAway.rep());
@@ -966,6 +974,19 @@ public class IdGraph {
             return engine.addVertex(tFrom);
         }
         return engine.addSymmetricEdge(tFrom, tTo, linkNature, statementIndex) > 0;
+    }
+
+    // see IdSharedVariables.consumeFacesToRekey
+    private void rekeyFaces(String statementIndex) {
+        for (int face : sharedVariables.consumeFacesToRekey()) {
+            IdSharedVariable group = sharedVariables.groupOf(face);
+            if (group == null || face == group.rep()) continue;
+            Set<Integer> inGraph = isKnownInGraph(face);
+            if (inGraph.isEmpty()) continue;
+            touchVariable(face);
+            touchVariable(group.rep());
+            transformToSharedVariable(face, inGraph, group.rep(), statementIndex);
+        }
     }
 
     private Set<Integer> isKnownInGraph(int variable) {
@@ -1020,7 +1041,7 @@ public class IdGraph {
     public Stream<Integer> expandRepToMembers(int variable) {
         Kind k = t.kind(variable);
         if (k == Kind.SHARED) {
-            return sharedVariables.groupVariables(variable).stream();
+            return sharedVariables.expandFaces(variable, this::expandRepToMembers);
         }
         if (k == Kind.FIELD && t.parent(variable) != VertexTable.NONE) {
             int scope0 = t.parent(variable);

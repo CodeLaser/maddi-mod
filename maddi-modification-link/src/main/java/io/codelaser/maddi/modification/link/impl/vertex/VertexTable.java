@@ -751,6 +751,11 @@ public final class VertexTable {
         return kinds.get(v) == Kind.ELEMENT && hasIndexConstant[v] ? indexConstant[v] : null;
     }
 
+    /** Two elements at one index: the same variable, or the same expression. */
+    public boolean sameIndex(int element1, int element2) {
+        return indexKey.get(element1).equals(indexKey.get(element2));
+    }
+
     public String typeInfoFqn(int typeInfo) {
         return typeInfoFqns.get(typeInfo);
     }

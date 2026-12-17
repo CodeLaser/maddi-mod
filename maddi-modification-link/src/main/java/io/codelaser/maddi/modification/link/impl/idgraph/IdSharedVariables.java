@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -151,12 +152,155 @@ public class IdSharedVariables {
         return sv.variables();
     }
 
+    /*
+     Gate ELEMSIB, as SharedVariables: the element face of an array's rep and the group of the array's element are one
+     slot. Every part is the original's, under its name: see there for the reasons.
+     */
+    private static final boolean ELEMSIB = Gate.isSet("ELEMSIB");
+
+    // would joining 'from' and 'to' make one group hold both an object and an element of it?
+    boolean wouldHoldOwnElement(int from, int to) {
+        if (!ELEMSIB) return false;
+        IdSharedVariable g1 = memberToGroup.get(from);
+        if (g1 == null) g1 = groupOfSibling(from);
+        IdSharedVariable g2 = memberToGroup.get(to);
+        if (g2 == null) g2 = groupOfSibling(to);
+        if (g2 == null) g2 = groupOfReadElement(to);
+        if (g1 != null && g1 == g2) return false;
+        Set<Integer> members = new LinkedHashSet<>();
+        members.add(from);
+        members.add(to);
+        if (g1 != null) members.addAll(g1.variables());
+        if (g2 != null) members.addAll(g2.variables());
+        Set<Integer> spellings = new HashSet<>();
+        for (int m : members) spellings.add(translateForward(m));
+        for (int m : members) {
+            boolean belowElement = false;
+            for (int c = m; ; ) {
+                if (t.kind(c) == Kind.ELEMENT) belowElement = true;
+                int next = t.kind(c) == Kind.ELEMENT || t.kind(c) == Kind.FIELD ? t.parent(c) : NONE;
+                if (next == NONE) break;
+                if (belowElement && (members.contains(next) || spellings.contains(translateForward(next)))) {
+                    return true;
+                }
+                c = next;
+            }
+        }
+        return false;
+    }
+
+    private boolean isElementOfVariable(int v) {
+        return t.kind(v) == Kind.ELEMENT && t.parent(v) != NONE;
+    }
+
+    // the group of an element read through another name of the array
+    private IdSharedVariable groupOfReadElement(int v) {
+        if (!ELEMSIB || !isElementOfVariable(v)) return null;
+        IdSharedVariable arrayGroup = memberToGroup.get(t.parent(v));
+        return arrayGroup == null ? null : memberToGroup.get(t.rehome(v, t.parent(v), arrayGroup.rep()));
+    }
+
+    private void takeSourcesOfSlot(IdSharedVariable group, int from, int read) {
+        IdSharedVariable arrayGroup = memberToGroup.get(t.parent(read));
+        for (IdSharedVariable.Assignment a : List.copyOf(group.assignments())) {
+            if (isElementOfVariable(a.from()) && memberToGroup.get(t.parent(a.from())) == arrayGroup
+                && t.sameIndex(a.from(), read) && a.to() != read && a.to() != from) {
+                group.addAssignment(read, a.to(), a.statementIndex());
+                group.addAssignment(from, a.to(), a.statementIndex());
+            }
+        }
+    }
+
+    private void addElementFaces(IdSharedVariable joined, int member) {
+        if (isElementOfVariable(member)) {
+            IdSharedVariable arrayGroup = memberToGroup.get(t.parent(member));
+            if (arrayGroup != null && arrayGroup != joined) addFace(joined, member, arrayGroup);
+        }
+        for (int e : List.copyOf(membersByPrefix.getOrDefault(member, Set.of()))) {
+            if (t.kind(e) == Kind.ELEMENT && t.parent(e) == member) {
+                IdSharedVariable elementGroup = memberToGroup.get(e);
+                if (elementGroup != null && elementGroup != joined) addFace(elementGroup, e, joined);
+            }
+        }
+    }
+
+    private void addFace(IdSharedVariable group, int element, IdSharedVariable arrayGroup) {
+        int face = t.rehome(element, t.parent(element), arrayGroup.rep());
+        if (face == element || memberToGroup.containsKey(face)) return;
+        group.add(face);
+        memberToGroup.put(face, group);
+        indexMember(face);
+        variableTranslationMap.put(face, group.rep());
+        facesToRekey.add(face);
+    }
+
+    // the faces added since the last call: one that is a vertex already moves onto its group's rep
+    private final List<Integer> facesToRekey = new ArrayList<>();
+
+    List<Integer> consumeFacesToRekey() {
+        if (facesToRekey.isEmpty()) return List.of();
+        List<Integer> list = List.copyOf(facesToRekey);
+        facesToRekey.clear();
+        return list;
+    }
+
+    private void dropOwnFaces(IdSharedVariable sv1, IdSharedVariable sv2) {
+        for (IdSharedVariable group : List.of(sv1, sv2)) {
+            for (int v : List.copyOf(group.variables())) {
+                if (t.kind(v) == Kind.ELEMENT && (t.parent(v) == sv1.rep() || t.parent(v) == sv2.rep())) {
+                    group.removeMemberKeepSourceRecords(v);
+                    if (memberToGroup.remove(v) != null) unindexMember(v);
+                    variableTranslationMap.remove(v);
+                }
+            }
+        }
+    }
+
+    private boolean isElementFaceOfRep(int v) {
+        if (t.kind(v) != Kind.ELEMENT) return false;
+        for (int a = t.parent(v); a != NONE; ) {
+            if (t.kind(a) == Kind.SHARED) return true;
+            a = t.kind(a) == Kind.ELEMENT || t.kind(a) == Kind.FIELD ? t.parent(a) : NONE;
+        }
+        return false;
+    }
+
+    // the reps whose faces are being expanded: two groups can hold each other's element faces
+    private final Set<Integer> expanding = new HashSet<>();
+
+    /** The members of the group of {@code rep}, with the element faces of other reps as their members' spellings. */
+    Stream<Integer> expandFaces(int rep, Function<Integer, Stream<Integer>> expand) {
+        Set<Integer> members = groupVariables(rep);
+        if (!ELEMSIB) return members.stream();
+        if (!expanding.add(rep)) return members.stream().filter(m -> !isElementFaceOfRep(m));
+        try {
+            return members.stream().flatMap(m -> isElementFaceOfRep(m) ? expand.apply(m) : Stream.of(m))
+                    .distinct().toList().stream();
+        } finally {
+            expanding.remove(rep);
+        }
+    }
+
+    // assignmentSources along the whole chain of assignments, for every member
+    private Set<Integer> assignmentSourcesDeep(int variable) {
+        IdSharedVariable sv = memberToGroup.get(variable);
+        if (sv == null) return Set.of();
+        Set<Integer> result = new LinkedHashSet<>(reachable(variable, sv.forwardAssignments(), true));
+        result.retainAll(sv.variables());
+        return result;
+    }
+
     public IdSharedVariable isAssignedFrom(int from, int to, String statementIndex) {
         joinedBySpelling = false;
         IdSharedVariable sv1 = groupOfWithSiblingSpelling(from);
         boolean joined1 = joinedBySpelling;
         joinedBySpelling = false;
         IdSharedVariable sv2 = groupOfWithSiblingSpelling(to);
+        if (sv2 == null && (sv2 = groupOfReadElement(to)) != null) {
+            takeSourcesOfSlot(sv2, from, to);
+            add(sv2, to);
+            joinedBySpelling = true;
+        }
         boolean joined2 = joinedBySpelling;
         if (sv1 == null && sv2 == null) {
             IdSharedVariable sv = create(from, to);
@@ -257,7 +401,18 @@ public class IdSharedVariables {
 
     private IdSharedVariable groupOfWithSiblingSpelling(int v) {
         IdSharedVariable direct = memberToGroup.get(v);
-        if (direct != null || Gate.isSet("NOSIBFACE")) return direct;
+        if (direct != null) return direct;
+        IdSharedVariable g = groupOfSibling(v);
+        if (g != null) {
+            add(g, v);
+            joinedBySpelling = true;
+        }
+        return g;
+    }
+
+    // the lookup by sibling spelling, without the join
+    private IdSharedVariable groupOfSibling(int v) {
+        if (Gate.isSet("NOSIBFACE")) return null;
         if (t.kind(v) == Kind.FIELD && t.parent(v) != NONE) {
             int scope = t.parent(v);
             IdSharedVariable scopeGroup = memberToGroup.get(scope);
@@ -266,11 +421,7 @@ public class IdSharedVariables {
                     if (sib == scope) continue;
                     int spelled = t.rehome(v, scope, sib);
                     IdSharedVariable g = memberToGroup.get(spelled);
-                    if (g != null) {
-                        add(g, v);
-                        joinedBySpelling = true;
-                        return g;
-                    }
+                    if (g != null) return g;
                 }
             }
         }
@@ -359,7 +510,7 @@ public class IdSharedVariables {
                         // for-each row 'r ← g[0]' equally holds as 'm ← 0:g[0][0]'. Sources only.
                         if (t.kind(target) == Kind.ELEMENT && t.parent(target) != NONE) {
                             int array = t.parent(target);
-                            for (int src : assignmentSources(array)) {
+                            for (int src : ELEMSIB ? assignmentSourcesDeep(array) : assignmentSources(array)) {
                                 int tAlt = t.rehome(target, array, src);
                                 if (tAlt != target && emitM != tAlt) {
                                     builder.add(new IdLink(emitM, LinkNatureImpl.IS_ASSIGNED_FROM, tAlt, mediatedT));
@@ -381,6 +532,15 @@ public class IdSharedVariables {
                     if (emitM != target) {
                         boolean mediatedT = !bwdReachU.contains(target);
                         builder.add(new IdLink(emitM, LinkNatureImpl.IS_ASSIGNED_TO, target, mediatedT));
+                        // ELEMSIB: the element face aliasing of the forward side, for a recipient element
+                        if (ELEMSIB && isElementOfVariable(target)) {
+                            for (int src : assignmentSourcesDeep(t.parent(target))) {
+                                int tAlt = t.rehome(target, t.parent(target), src);
+                                if (tAlt != target && emitM != tAlt) {
+                                    builder.add(new IdLink(emitM, LinkNatureImpl.IS_ASSIGNED_TO, tAlt, mediatedT));
+                                }
+                            }
+                        }
                         // RETURN-SPELLING SIBLINGS (gate NORVSP): when the recipient is a RETURN's FIELD FACE, the
                         // same slot's non-return spellings hold the same fact. FIELD FACES only.
                         if (!Gate.isSet("NORVSP")
@@ -662,7 +822,13 @@ public class IdSharedVariables {
     }
 
     public int translateForward(int variable) {
-        return t.translate(variable, x -> variableTranslationMap.getOrDefault(x, x));
+        int translated = t.translate(variable, x -> variableTranslationMap.getOrDefault(x, x));
+        // ELEMSIB: the element of an array's rep, when it is a member of the element's group (addElementFaces)
+        if (ELEMSIB && t.kind(translated) == Kind.ELEMENT) {
+            IdSharedVariable group = memberToGroup.get(translated);
+            if (group != null) return group.rep();
+        }
+        return translated;
     }
 
     public String print() {
@@ -935,6 +1101,7 @@ public class IdSharedVariables {
             indexMember(variable); // first-time membership; a member's prefixes never change
         }
         variableTranslationMap.put(variable, sharedVariable.rep());
+        if (ELEMSIB) addElementFaces(sharedVariable, variable);
     }
 
     // 'x = y; ...; x = z' style bridging of two existing groups: fold sv2 into sv1. Members, assignments and
@@ -945,6 +1112,10 @@ public class IdSharedVariables {
             sv1.add(v);
             memberToGroup.put(v, sv1);
             variableTranslationMap.put(v, sv1.rep());
+        }
+        if (ELEMSIB) {
+            dropOwnFaces(sv1, sv2);
+            for (int v : List.copyOf(sv2.variables())) addElementFaces(sv1, v);
         }
         sv1.addAssignments(sv2.assignments());
         sv1.addAssignment(from, to, statementIndex);
