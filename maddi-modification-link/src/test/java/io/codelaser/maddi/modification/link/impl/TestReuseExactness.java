@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -86,7 +85,6 @@ public class TestReuseExactness extends CommonTest {
 
     // from TestVertexIds: at 'count = i' the reused links of array[i] keep an '∩' and three '∈' links the full
     // computation does not give
-    @Disabled("CodeLaser/maddi-mod#262: fails until reuse is exact")
     @Test
     public void push() {
         assertEquals(List.of(), mismatches("a.b.X", INPUT, "push", 4));
@@ -94,7 +92,6 @@ public class TestReuseExactness extends CommonTest {
 
     // from TestRecursiveMethodSummary: in the loop of a recursive method, the reused links of c and t.children keep
     // '≤ this.indices' links the full computation does not give
-    @Disabled("CodeLaser/maddi-mod#262: fails until reuse is exact")
     @Test
     public void recursiveLoop() {
         assertEquals(List.of(), mismatches("a.b.Scc", SCC, null, 0));

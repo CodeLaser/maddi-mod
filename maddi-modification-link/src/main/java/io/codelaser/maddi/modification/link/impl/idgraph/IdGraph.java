@@ -1247,7 +1247,7 @@ public class IdGraph {
             rekeyFaces(statementIndex);
             if (mergedAway != null && sv != null) {
                 // two existing groups were bridged: re-key the discarded rep's graph vertices onto the survivor
-                Set<Integer> inGraph = isKnownInGraph(mergedAway.rep());
+                Set<Integer> inGraph = toRekey(mergedAway.rep());
                 if (!inGraph.isEmpty()) {
                     transformToSharedVariable(mergedAway.rep(), inGraph, sv.rep(), statementIndex);
                 }
@@ -1255,8 +1255,8 @@ public class IdGraph {
                 // own vertices are re-keyed below, as for any joining variable
                 if (!sharedVariables.consumeMemberStillToRekey()) return true;
             }
-            Set<Integer> fromInGraph = isKnownInGraph(from);
-            Set<Integer> toInGraph = isKnownInGraph(to);
+            Set<Integer> fromInGraph = toRekey(from);
+            Set<Integer> toInGraph = toRekey(to);
             if (sv == null) {
                 // both sides are already members of the same group: re-key residual vertices onto the rep
                 IdSharedVariable group = sharedVariables.groupOf(from) != null
@@ -1268,7 +1268,7 @@ public class IdGraph {
                     transformToSharedVariable(from, fromInGraph, group.rep(), statementIndex);
                     change = true;
                 }
-                Set<Integer> toResidue = isKnownInGraph(to);
+                Set<Integer> toResidue = toRekey(to);
                 if (!toResidue.isEmpty() && (NO_SELF_REKEY || to != group.rep())) {
                     transformToSharedVariable(to, toResidue, group.rep(), statementIndex);
                     change = true;
@@ -1278,7 +1278,7 @@ public class IdGraph {
             if (!fromInGraph.isEmpty()) {
                 transformToSharedVariable(from, fromInGraph, sv.rep(), statementIndex);
             }
-            Set<Integer> toInGraphAfter = isKnownInGraph(to);
+            Set<Integer> toInGraphAfter = toRekey(to);
             if (!toInGraphAfter.isEmpty()) {
                 transformToSharedVariable(to, toInGraphAfter, sv.rep(), statementIndex);
             }
@@ -1298,7 +1298,7 @@ public class IdGraph {
         for (int face : sharedVariables.consumeFacesToRekey()) {
             IdSharedVariable group = sharedVariables.groupOf(face);
             if (group == null || face == group.rep()) continue;
-            Set<Integer> inGraph = isKnownInGraph(face);
+            Set<Integer> inGraph = toRekey(face);
             if (inGraph.isEmpty()) continue;
             touchVariable(face);
             touchVariable(group.rep());
@@ -1309,6 +1309,23 @@ public class IdGraph {
     private Set<Integer> isKnownInGraph(int variable) {
         // a copy, not the view: callers remove these vertices
         return Collections.unmodifiableSet(new LinkedHashSet<>(verticesPartOf(variable)));
+    }
+
+    /*
+     What moves under the representative when 'variable' joins a group: the vertices spelled through it, in their
+     scope chain and, CodeLaser/maddi-mod#262, in the index of an element on it. 'count = i' grouped 'i' with
+     'this.count', translateForward then spelled 'array[i]' as 'array[$__sv_count]', but the graph kept the
+     vertex 'array[i]': two names for one element, and the extraction of array[i] found none of its links.
+     Gate NOINDEXREKEY: the scope chain only.
+     */
+    private static final boolean NO_INDEX_REKEY = Gate.isSet("NOINDEXREKEY");
+
+    private Set<Integer> toRekey(int variable) {
+        List<Integer> elements = NO_INDEX_REKEY ? List.of() : t.elementsIndexedThrough(variable);
+        if (elements.isEmpty()) return isKnownInGraph(variable);
+        Set<Integer> result = new LinkedHashSet<>(verticesPartOf(variable));
+        for (int element : elements) result.addAll(verticesPartOf(element));
+        return Collections.unmodifiableSet(result);
     }
 
     /*

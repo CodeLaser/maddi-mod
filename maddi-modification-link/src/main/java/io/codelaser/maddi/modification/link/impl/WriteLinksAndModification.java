@@ -95,6 +95,24 @@ class WriteLinksAndModification {
     private static final boolean NO_VMIDIR_EXPAND = Gate.isSet("NOVMIDIREXPAND");
     private static final boolean NO_PARAM_FACE = Gate.isSet("NOPARAMFACE");
     private final Map<Variable, Links> lastExtracted = new HashMap<>();
+    /*
+     CodeLaser/maddi-mod#262: the links as ASSEMBLED (followGraph to dedupReversePairs, all read off the graph), not
+     as written. A reused variable starts from these and runs the statement-local rest like any other: the
+     redundancy suppression prunes against the variables before it in THIS statement, which a reused final copy
+     carried from another statement (with other variables, in another order), and it registers its links for the
+     variables after it. Gate NOREUSETAIL: reuse the written links and skip the rest, as before.
+     */
+    private static final boolean NO_REUSE_TAIL = Gate.isSet("NOREUSETAIL");
+    private final Map<Variable, Links> lastAssembled = new HashMap<>();
+
+    private static boolean sameLinks(Links.Builder builder, Links links) {
+        if (builder.size() != links.size()) return false;
+        int i = 0;
+        for (Link l : builder.linkSet()) {
+            if (!l.equals(links.link(i++))) return false;
+        }
+        return true;
+    }
 
     // REUSESTATS=1: per variable extraction, reused or why not; printed at shutdown
     static final boolean REUSE_STATS = Gate.isSet("REUSESTATS");
@@ -153,9 +171,11 @@ class WriteLinksAndModification {
         if (dirty == null) {
             // global dirt (return rows changed): every cached extraction is suspect
             lastExtracted.clear();
+            lastAssembled.clear();
             return null;
         }
         lastExtracted.keySet().removeAll(dirty);
+        lastAssembled.keySet().removeAll(dirty);
         return new ReuseContext(dirty);
     }
 
@@ -819,10 +839,12 @@ class WriteLinksAndModification {
         // while cached links carry the redundancy suppression (see the NORL guard below).
         Set<SharedVariable> detachedReps =
                 followGraph.graph().detachedReps(variable);
+        Links assembledPrev = null; // the links as assembled at the previous extraction, when reused
+        Links finalPrev = null;
         if (REUSE_STATS) {
             reuseStat(reuse == null ? 8 : !detachedReps.isEmpty() ? 3 : variable instanceof ReturnVariable ? 4
                     : lastStatement && variable instanceof ParameterInfo ? 5 : reuse.dirty.contains(variable) ? 6
-                    : lastExtracted.get(variable) == null ? 7 : 2);
+                    : (NO_REUSE_TAIL ? lastExtracted : lastAssembled).get(variable) == null ? 7 : 2);
         }
         if (reuse != null
             && detachedReps.isEmpty() // what they carry changes without touching the variable
@@ -830,7 +852,10 @@ class WriteLinksAndModification {
             && !(lastStatement && variable instanceof ParameterInfo)
             && !reuse.dirty.contains(variable)) {
             Links prev = lastExtracted.get(variable);
-            if (prev != null && checkReuse) {
+            if (!NO_REUSE_TAIL) {
+                assembledPrev = lastAssembled.get(variable);
+                finalPrev = prev;
+            } else if (prev != null && checkReuse) {
                 reuseCheckPrev = prev; // compute in full, compare at the end
             } else if (prev != null) {
                 Links.Builder fastBuilder = new LinksImpl.Builder(prev);
@@ -846,6 +871,15 @@ class WriteLinksAndModification {
             }
         }
 
+        Links.Builder builder;
+        boolean rvTrace = false;
+        boolean largeWrite = false;
+        assembly:
+        {
+        if (assembledPrev != null && !checkReuse) {
+            builder = new LinksImpl.Builder(assembledPrev);
+            break assembly;
+        }
         Links.Builder builder2;
         // step one, multiple real variables map onto a single shared variable
         Variable toFollow = followGraph.graph().translateForward(variable);
@@ -891,7 +925,7 @@ class WriteLinksAndModification {
             }
         }
 
-        Links.Builder builder = new LinksImpl.Builder(builder2.primary());
+        builder = new LinksImpl.Builder(builder2.primary());
         // components of the variable can also be part of the shared variables...
         for (Link link : builder2.linkSet()) {
             // Directionality: on an assignment edge the recipient side (the 'from' of ←, the 'to' of →) must expand
@@ -996,14 +1030,13 @@ class WriteLinksAndModification {
                 .forEach(link -> builder.add(link.from(), link.linkNature(), link.to()));
 
         // RVTRACE=1: every return variable; RVTRACE=<fqn substring>: those of the matching methods (#23)
-        boolean rvTrace = variable instanceof ReturnVariable rvt && rvTrace(rvt);
+        rvTrace = variable instanceof ReturnVariable rvt && rvTrace(rvt);
         if (rvTrace) {
             System.out.println("RVTRACE " + variable + " b1=" + builder1.linkSet() + " b2=" + builder2.linkSet()
                                + " b=" + builder.linkSet());
             System.out.println("RVTRACE groups " + followGraph.graph().printShared().replace("\n", " | "));
         }
         int beforeScopeAliases = builder.linkSet().size();
-        boolean largeWrite = false;
         if (!NO_SCOPE_ALIAS) addScopeAliases(variable, builder);
         checkLinkVolume(builder, variable, "scope aliases", builder2.size());
         if (builder.linkSet().size() > LARGE_LINK_SET) {
@@ -1016,6 +1049,14 @@ class WriteLinksAndModification {
             largeWrite = true;
         }
         dedupReversePairs(builder);
+        if (assembledPrev != null) reuseCheck(statement, variable, assembledPrev, builder);
+        }
+        // everything above reads the graph, which the dirt tracks; everything below is statement-local (the
+        // redundancy suppression against the variables before this one, the verdict) and runs for a reused variable
+        // too (CodeLaser/maddi-mod#262)
+        if (!NO_REUSE && !NO_REUSE_TAIL && !(variable instanceof ReturnVariable)) {
+            lastAssembled.put(variable, builder.build());
+        }
         List<Link> toRemove = new ArrayList<>();
         if (variable instanceof ReturnVariable rv) {
             // A coarse scope-up link (copy ≈ 0:pair) is redundant once the finer link (copy.f ← 0:pair.f) exists.
@@ -1114,6 +1155,10 @@ class WriteLinksAndModification {
         if (reuseCheckPrev != null) {
             reuseCheck(statement, variable, reuseCheckPrev, builder);
             reuseCheckPrev = null;
+        }
+        // the previous instance is shared only when the content is the same (see the build in go())
+        if (assembledPrev != null && finalPrev != null && sameLinks(builder, finalPrev)) {
+            reuse.untouched.put(variable, finalPrev);
         }
         if (newLinkedVariables.put(variable, builder) != null) {
             throw new UnsupportedOperationException("Each real variable must be a primary");
