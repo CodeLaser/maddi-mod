@@ -68,6 +68,19 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
     @Override
     public void go(boolean firstIteration, List<MethodInfo> abstractMethods) {
         for (MethodInfo methodInfo : abstractMethods) {
+            io.codelaser.maddi.cst.impl.analysis.AnalysisAccessRecorder.Recording unit = DerivedScopeMeasure.begin();
+            boolean done = false;
+            try {
+                goMethod(firstIteration, methodInfo);
+                done = true;
+            } finally {
+                DerivedScopeMeasure.end(unit, 'A', methodInfo, done);
+            }
+        }
+    }
+
+    private void goMethod(boolean firstIteration, MethodInfo methodInfo) {
+        {
             Value.SetOfMethodInfo implementations = methodInfo.analysis().getOrDefault(IMPLEMENTATIONS,
                     ValueImpl.SetOfMethodInfoImpl.EMPTY);
             boolean queryByContract = isObjectQueryRedeclaration(methodInfo);
