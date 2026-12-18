@@ -185,6 +185,15 @@ public final class Graph {
         ids.liftElementsLeavingScope(ids(toRemove), statementIndex);
     }
 
+    // see IdGraph.temporaries
+    public Set<Integer> temporaries() {
+        return ids.temporaries();
+    }
+
+    public void dropTemporaries(Set<Integer> before) {
+        ids.dropTemporaries(before);
+    }
+
     public void remove(Set<Variable> toRemove) {
         ids.remove(ids(toRemove));
     }
@@ -244,6 +253,22 @@ public final class Graph {
 
     public Set<Variable> assignmentSources(Variable variable) {
         return variables(ids.assignmentSources(id(variable)));
+    }
+
+    /*
+     The group siblings 'source' is an assignment source of, in allShared order: allShared(source) filtered on
+     isAssignmentSource(sibling, source), on ids. FollowGraph asked it per sibling, materializing each one and
+     looking its id up again: quadratic in a group that a chain of inline conditionals builds (#268).
+     */
+    public List<Variable> assignmentRecipients(Variable source) {
+        int s = id(source);
+        List<Variable> result = null;
+        for (int sibling : ids.allShared(s)) {
+            if (sibling == s || !ids.assignmentSources(sibling).contains(s)) continue;
+            if (result == null) result = new ArrayList<>();
+            result.add(variable(sibling));
+        }
+        return result == null ? List.of() : result;
     }
 
     public boolean isAssignmentSource(Variable recipient, Variable source) {

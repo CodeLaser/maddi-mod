@@ -617,6 +617,7 @@ public class IdGraph {
     private void putDirect(DirectKey key, LinkNature linkNature) {
         Map<Integer, List<DirectKey>> index = directOut();
         if (directEdges.put(key, linkNature) == null) {
+            if (directLog != null) directLog.add(key);
             index.computeIfAbsent(key.from, _ -> new ArrayList<>()).add(key);
             directOutSize = directEdges.size();
         }
@@ -660,11 +661,41 @@ public class IdGraph {
      'y = x' when 'x = a' is overwritten.
      */
     private void forgetDirect(Set<Integer> gone) {
+        if (directEdges.isEmpty()) return;
+        /*
+         One pass over the edges, indexed by the vanishing end, in the map's order, plus what the compositions add
+         while they run (directLog): what one scan of the whole map per vanishing vertex saw, without being quadratic
+         when a statement's temporaries leave (#268).
+         */
+        Map<Integer, List<Map.Entry<DirectKey, LinkNature>>> intoByGone = new HashMap<>();
+        Map<Integer, List<Map.Entry<DirectKey, LinkNature>>> outOfByGone = new HashMap<>();
+        for (Map.Entry<DirectKey, LinkNature> e : directEdges.entrySet()) {
+            DirectKey k = e.getKey();
+            if (gone.contains(k.to()) && !gone.contains(k.from())) {
+                intoByGone.computeIfAbsent(k.to(), _ -> new ArrayList<>()).add(Map.entry(k, e.getValue()));
+            }
+            if (gone.contains(k.from()) && !gone.contains(k.to())) {
+                outOfByGone.computeIfAbsent(k.from(), _ -> new ArrayList<>()).add(Map.entry(k, e.getValue()));
+            }
+        }
+        // markDirect composes through a surviving intermediate, possibly onto a vanishing vertex: those edges, added
+        // while the loop runs, count as well
+        directLog = new ArrayList<>();
+        try {
+            forgetDirect(gone, intoByGone, outOfByGone);
+        } finally {
+            directLog = null;
+        }
+        directEdges.keySet().removeIf(key -> gone.contains(key.from()) || gone.contains(key.to()));
+    }
+
+    private List<DirectKey> directLog;
+
+    private void forgetDirect(Set<Integer> gone, Map<Integer, List<Map.Entry<DirectKey, LinkNature>>> intoByGone,
+                              Map<Integer, List<Map.Entry<DirectKey, LinkNature>>> outOfByGone) {
         for (int g : gone) {
-            List<Map.Entry<DirectKey, LinkNature>> into = directEdges.entrySet().stream()
-                    .filter(e -> g == e.getKey().to() && !gone.contains(e.getKey().from())).toList();
-            List<Map.Entry<DirectKey, LinkNature>> outOf = directEdges.entrySet().stream()
-                    .filter(e -> g == e.getKey().from() && !gone.contains(e.getKey().to())).toList();
+            List<Map.Entry<DirectKey, LinkNature>> into = withLogged(intoByGone.get(g), gone, g, true);
+            List<Map.Entry<DirectKey, LinkNature>> outOf = withLogged(outOfByGone.get(g), gone, g, false);
             for (Map.Entry<DirectKey, LinkNature> in : into) {
                 for (Map.Entry<DirectKey, LinkNature> out : outOf) {
                     int a = in.getKey().from();
@@ -675,7 +706,19 @@ public class IdGraph {
                 }
             }
         }
-        directEdges.keySet().removeIf(key -> gone.contains(key.from()) || gone.contains(key.to()));
+    }
+
+    private List<Map.Entry<DirectKey, LinkNature>> withLogged(List<Map.Entry<DirectKey, LinkNature>> indexed,
+                                                              Set<Integer> gone, int g, boolean into) {
+        List<Map.Entry<DirectKey, LinkNature>> result = indexed == null ? List.of() : indexed;
+        for (DirectKey k : directLog) {
+            int here = into ? k.to() : k.from();
+            int there = into ? k.from() : k.to();
+            if (here != g || gone.contains(there)) continue;
+            if (result == indexed || result.isEmpty()) result = new ArrayList<>(result);
+            result.add(Map.entry(k, directEdges.get(k)));
+        }
+        return result;
     }
 
     public void markFreshObjectReturn(int returnVariable) {
@@ -1678,6 +1721,43 @@ public class IdGraph {
             } else cur = VertexTable.NONE;
         }
         return false;
+    }
+
+    /*
+     The temporary of an inline conditional or a switch expression ('$__ic') is statement-local: no summary carries
+     it (LinkComputerImpl). Left in the graph and in the groups,
+     they piled up over the statements of a method, and a join turned each one's group membership back into an edge:
+     nested inline conditionals in a loop took time cubic in their depth (CodeLaser/maddi-mod#268). At the end of
+     its statement, each temporary that was not there when the statement began leaves its group and the graph; the
+     removal keeps what the survivors held through it. Gate NOTEMPDROP.
+     */
+    public Set<Integer> temporaries() {
+        Set<Integer> result = new HashSet<>();
+        for (int v : variables()) if (isTemporary(v)) result.add(v);
+        for (int m : sharedVariables.members()) if (isTemporary(m)) result.add(m);
+        return result;
+    }
+
+    private boolean isTemporary(int v) {
+        int primary = t.primary(v);
+        return primary != VertexTable.NONE && t.flag(primary, VertexTable.INLINE_CONDITION);
+    }
+
+    public void dropTemporaries(Set<Integer> before) {
+        Set<Integer> drop = temporaries();
+        drop.removeAll(before);
+        if (drop.isEmpty()) return;
+        clearRepExpansionCache();
+        for (int v : drop) {
+            if (!sharedVariables.isKnown(v)) continue;
+            touchVariable(v);
+            int rep = sharedVariables.translateForward(v);
+            if (rep != v) touchVariable(rep);
+            touchAll(sharedVariables.allShared(v));
+            sharedVariables.remove(v);
+        }
+        drop.retainAll(variables());
+        if (!drop.isEmpty()) remove(drop);
     }
 
     public void remove(Set<Integer> toRemove) {

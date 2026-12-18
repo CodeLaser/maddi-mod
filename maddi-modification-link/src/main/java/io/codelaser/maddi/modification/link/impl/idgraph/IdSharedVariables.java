@@ -23,6 +23,7 @@ import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -514,8 +515,7 @@ public class IdSharedVariables {
     // 'method ← 0:amb' collapse into an identity pool with the parameter's original value; @Identity verdicts).
     public boolean isSourceAtOtherStatement(int from, String statementIndex) {
         IdSharedVariable sv = memberToGroup.get(from);
-        return sv != null && sv.assignments().stream()
-                .anyMatch(a -> a.to() == from && !a.statementIndex().equals(statementIndex));
+        return sv != null && sv.sourceAtOtherStatement(from, statementIndex);
     }
 
     /*
@@ -1016,6 +1016,10 @@ public class IdSharedVariables {
         return sv != null && sv.variables().stream().anyMatch(v -> isKind(t.primary(v), Kind.RETURN));
     }
 
+    public Set<Integer> members() {
+        return memberToGroup.keySet();
+    }
+
     public void remove(int variable) {
         dropDetached(variable);
         if (memberToGroup.remove(variable) != null) {
@@ -1104,6 +1108,8 @@ public class IdSharedVariables {
                 if (rep != null) evictedFrom.computeIfAbsent(member, _ -> new LinkedHashSet<>()).add(rep);
             }
         });
+        // what each joined group holds already: a list scan per assignment was quadratic (#268)
+        Map<IdSharedVariable.Data, Set<IdSharedVariable.Assignment>> joinedAssignments = new IdentityHashMap<>();
         for (State alternative : alternatives) {
             alternative.sharedVariablesByName().forEach((name, rep) -> {
                 byName.putIfAbsent(name, rep);
@@ -1113,8 +1119,10 @@ public class IdSharedVariables {
                 for (int v : d.variables()) {
                     if (kept.get(v) == rep) joined.variables().add(v);
                 }
+                Set<IdSharedVariable.Assignment> present = joinedAssignments.computeIfAbsent(joined,
+                        _ -> new HashSet<>(joined.assignments()));
                 for (IdSharedVariable.Assignment a : d.assignments()) {
-                    if (!joined.assignments().contains(a)) joined.assignments().add(a);
+                    if (present.add(a)) joined.assignments().add(a);
                     if (evicted.contains(a.from())) {
                         detached.computeIfAbsent(a.from(), _ -> new LinkedHashSet<>()).add(rep);
                     }
