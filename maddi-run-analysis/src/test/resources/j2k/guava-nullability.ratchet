@@ -69,12 +69,14 @@
 # (861,706), from the link defaults of decisions 26-28 (maddi-mod 8c0917f7f and 2553c1eba; with all five switched off
 # the test passes at 861,748 on laser3, maddi-mod 9d2f71e2e). The slowTest gate 49081241344 on laser1 (maddi a9738885a
 # / maddi-mod dc8412b9c) measured the values below; the linker's soundness has priority over the translation's tests.
+# 2026-12-18, the slowTest gate 50305724171 on laser1 (maddi 2a1a10b17, maddi-mod 88958cb8c): bytecodeFiles 494 -> 497;
+# not bisected.
 types	610
 printerCrashes	0
 syntaxErrors	0
 syntaxCleanFiles	610
 compilingFiles	610
-bytecodeFiles	494
+bytecodeFiles	497
 testsPassing	861733
 testBytecodeFiles	342
 translatedTestsPassing	861706

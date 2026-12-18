@@ -102,11 +102,13 @@
 # 2026-12-08, 22b077bb2: errors 26 -> 25: likely the entrySet view (FastExtendedPostdominanceHelper); not bisected.
 # 2026-12-08, 5e457e740: compilingFiles 187 -> 188, errors 25 -> 23: likely a third pattern variable of the same name (514e3a7a9); not bisected.
 # 2026-12-08, 0b8656c38: compilingFiles 188 -> 189, errors 23 -> 22: likely the enum constant ARRAY's System.Array.Find (1b6768d65); not bisected.
+# 2026-12-18, the slowTest gate 50305724171 on laser1 (maddi 2a1a10b17, maddi-mod 88958cb8c): compilingFiles 189 -> 199
+# (all files), unmappedJdkUses 10 -> 0, errors 22 -> 0, nullableWarnings 9 -> 8; not bisected.
 types	199
 printerCrashes	0
 syntaxErrors	0
 syntaxCleanFiles	199
-compilingFiles	189
-unmappedJdkUses	10
-nullableWarnings	9
-errors	22
+compilingFiles	199
+unmappedJdkUses	0
+nullableWarnings	8
+errors	0

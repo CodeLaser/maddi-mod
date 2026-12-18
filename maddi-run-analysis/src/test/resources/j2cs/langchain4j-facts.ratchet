@@ -108,11 +108,13 @@
 # 2026-12-08, 1642a1eba: compilingFiles 308 -> 321, nullableWarnings 12 -> 10, errors 142 -> 112: likely a type named as a namespace segment (Exceptions, 2041692e8), ResultValue of a hoisted nested type,
 # Objects.hash of more than eight values, Supplier::get through a program interface and the unboxed lambda result;
 # not bisected.
+# 2026-12-18, the slowTest gate 50305724171 on laser1 (maddi 2a1a10b17, maddi-mod 88958cb8c): compilingFiles 321 -> 323,
+# errors 112 -> 110; not bisected.
 types	346
 printerCrashes	0
 syntaxErrors	0
 syntaxCleanFiles	346
-compilingFiles	321
+compilingFiles	323
 unmappedJdkUses	135
 nullableWarnings	10
-errors	112
+errors	110
