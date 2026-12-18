@@ -1092,6 +1092,10 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                                 relinkSameNanos.addAndGet(relinkTime);
                             }
                             String cause = linkOutcome.getOrDefault(methodInfo, "?");
+                            // MISSTRACE: the outcome of each traced miss, to pair with its MISSTRACE line
+                            if (MISS_TRACE != null && MISS_TRACE.contains(cause)) {
+                                LOGGER.info("MISSOUTCOME {} {} {}", methodInfo, cause, written ? "differs" : "same");
+                            }
                             if (cause.equals("new")) cause = "new after " + relinkLastNotStored.getOrDefault(methodInfo, "?");
                             if (relinkPass.get() == 1) cause = "pass2 " + cause;
                             java.util.concurrent.atomic.AtomicLongArray a = relinkByCause.computeIfAbsent(cause,
