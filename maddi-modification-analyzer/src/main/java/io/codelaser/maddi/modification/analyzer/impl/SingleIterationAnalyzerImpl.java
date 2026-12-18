@@ -280,6 +280,8 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
      Diagnostic only.
      */
     private static final boolean RELINK_STATS = Gate.isSet("RELINKSTATS");
+    // MISSTRACE=<property>: a link cache miss on that property prints the slot, its recorded and its current value
+    private static final String MISS_TRACE = System.getenv("MISSTRACE");
     private final java.util.concurrent.atomic.AtomicLong relinkCount = new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.atomic.AtomicLong relinkNanos = new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.atomic.AtomicLong relinkSameCount = new java.util.concurrent.atomic.AtomicLong();
@@ -934,6 +936,9 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         AnalysisAccessRecorder.Recording previous = linkRecordings.get(methodInfo);
         String change = previous == null ? "new" : previous.firstChange(linkCacheContext());
         if (change != null) {
+            if (MISS_TRACE != null && change.equals(MISS_TRACE)) {
+                LOGGER.info("MISSTRACE {} {}", methodInfo, previous.firstChangeDetail(linkCacheContext()));
+            }
             linkCacheMisses.computeIfAbsent(change, _ -> new AtomicInteger()).incrementAndGet();
             linkOutcome.put(methodInfo, change);
             return false;
