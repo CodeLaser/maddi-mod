@@ -95,7 +95,7 @@ final class DynamicImmutability {
     private static boolean argumentsImmutableForHolder(ParameterizedType type, int depth) {
         for (ParameterizedType arg : type.parameters()) {
             if (arg.isTypeParameter() || arg.bestTypeInfo() == null
-                || arg.arrays() == 0 && arg.bestTypeInfo().isJavaLangObject()) {
+                || arg.arrays() == 0 && AnalysisHelper.isPlainObjectBestType(arg)) {
                 continue; // hidden content of the holder too
             }
             Value.Immutable immutable = ANALYSIS_HELPER.typeImmutable(arg);

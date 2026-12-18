@@ -385,7 +385,7 @@ class LinkToField {
         Variable array = realArray(from) && elementSet(to) ? from : elementSet(from) && realArray(to) ? to : null;
         if (array == null) return null;
         ParameterizedType component = array.parameterizedType().copyWithoutArrays();
-        return component.isTypeParameter() || component.isJavaLangObject() ? component : null;
+        return component.isTypeParameter() || AnalysisHelper.isPlainObject(component) ? component : null;
     }
 
     private static boolean realArray(Variable v) {

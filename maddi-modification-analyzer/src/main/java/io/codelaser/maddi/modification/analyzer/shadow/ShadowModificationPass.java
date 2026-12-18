@@ -1916,7 +1916,7 @@ public class ShadowModificationPass {
         List<Written> out = new ArrayList<>();
         for (ParameterizedType arg : receiver.parameters()) {
             if (arg.isTypeParameter() || arg.wildcard() != null || arg.bestTypeInfo() == null
-                || arg.bestTypeInfo().isJavaLangObject()) continue;
+                || AnalysisHelper.isPlainObjectBestType(arg)) continue;
             out.add(new Written(arg, false));
         }
         return out;
@@ -2253,7 +2253,7 @@ public class ShadowModificationPass {
         if (depth > 3) return;
         for (ParameterizedType arg : type.parameters()) {
             if (arg.isTypeParameter() || arg.wildcard() != null || arg.bestTypeInfo() == null
-                || arg.bestTypeInfo().isJavaLangObject()) continue;
+                || AnalysisHelper.isPlainObjectBestType(arg)) continue;
             if (!analysisHelper.typeImmutable(arg.copyWithoutArrays()).isAtLeastImmutableHC()) out.add(arg);
             collectMutableTypeArguments(arg, out, depth + 1);
         }
@@ -2313,7 +2313,7 @@ public class ShadowModificationPass {
 
     private static boolean downcastExcludes(ParameterInfo pi, List<Expression> argumentExpressions) {
         if (NO_DOWNCAST_TO || pi.isVarArgs() || pi.index() >= argumentExpressions.size()
-            || !pi.parameterizedType().isJavaLangObject()) {
+            || !AnalysisHelper.isPlainObject(pi.parameterizedType())) {
             return false;
         }
         Value.VariableToTypeInfoSet casts = pi.analysis().getOrNull(PropertyImpl.DOWNCAST_PARAMETER,
@@ -2325,7 +2325,8 @@ public class ShadowModificationPass {
         }
         if (targets == null || targets.isEmpty()) return false;
         ParameterizedType argType = argumentExpressions.get(pi.index()).parameterizedType();
-        TypeInfo a = argType == null || argType.arrays() > 0 || argType.isTypeParameter() ? null : argType.typeInfo();
+        TypeInfo a = argType == null || argType.arrays() > 0 || argType.isTypeParameter() || argType.isUnionType()
+                ? null : argType.typeInfo();
         if (a == null || a.isJavaLangObject()) return false;
         for (TypeInfo t : targets) {
             if (castable(a, t)) return false;
@@ -2350,8 +2351,8 @@ public class ShadowModificationPass {
         if (to instanceof ParameterInfo && !DOWNCAST_CUT_PARAMS) return false;
         ParameterizedType toType = to.parameterizedType();
         ParameterizedType fromType = from.parameterizedType();
-        return toType != null && fromType != null && toType.isJavaLangObject() && toType.arrays() == 0
-               && (!fromType.isJavaLangObject() || !NO_OBJECT_SOURCE_CUT && writtenDowncast(from));
+        return toType != null && fromType != null && AnalysisHelper.isPlainObject(toType) && toType.arrays() == 0
+               && (!AnalysisHelper.isPlainObject(fromType) || !NO_OBJECT_SOURCE_CUT && writtenDowncast(from));
     }
 
     /*
@@ -2395,7 +2396,7 @@ public class ShadowModificationPass {
     private static boolean objectFieldSeedCut(FieldReference fr) {
         if (NO_OBJECT_FIELD_SEED || NO_DOWNCAST_CUT) return false;
         ParameterizedType pt = fr.fieldInfo().type();
-        return pt != null && pt.arrays() == 0 && pt.isJavaLangObject();
+        return pt != null && pt.arrays() == 0 && AnalysisHelper.isPlainObject(pt);
     }
 
     /*

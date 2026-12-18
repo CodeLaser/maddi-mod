@@ -23,6 +23,7 @@ import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.IndependentImpl.*;
 
 import java.util.AbstractMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -34,6 +35,40 @@ import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 
 public class AnalysisHelper {
+
+    /*
+     maddi#258: a declared union A | B or intersection A & B is as weak as its weakest part, for immutability,
+     independence and container alike. A union holds an object of one of its alternatives, not known which. An
+     intersection's object is all of its parts at once: what one part hides as hidden content (an @Immutable(hc=true)
+     interface allows a mutable implementation) another part may expose through its methods. Without this, a union
+     read as its common supertype, often java.lang.Object, which is pure hidden content; an intersection has no type of
+     its own and read as an unbound type parameter. Arrays and pointers of either are decided before, by their cells.
+     Gate NOCOMPOUNDTYPES: the old reading.
+     */
+    private static final boolean NO_COMPOUND_TYPES = System.getenv("NOCOMPOUNDTYPES") != null;
+
+    /** The alternatives of a union, the parts of an intersection; null for every other type, and for arrays. */
+    public static List<ParameterizedType> compoundParts(ParameterizedType pt) {
+        if (NO_COMPOUND_TYPES || pt.arrays() > 0 || pt.pointers() > 0) return null;
+        if (pt.isUnionType()) return pt.alternatives();
+        if (pt.isIntersectionType()) return pt.parameters();
+        return null;
+    }
+
+    /*
+     maddi#258: the declared type is java.lang.Object itself, and not a union, whose typeInfo() is its common supertype,
+     often Object. The rulings that say "an Object has no modification surface" ask this: an object of a union type
+     has the surface of its alternative. Arrays are left to the caller.
+     */
+    public static boolean isPlainObject(ParameterizedType pt) {
+        return pt.isJavaLangObject() && (NO_COMPOUND_TYPES || !pt.isUnionType());
+    }
+
+    /** As {@link #isPlainObject(ParameterizedType)}, for code that asks {@code bestTypeInfo()}. */
+    public static boolean isPlainObjectBestType(ParameterizedType pt) {
+        TypeInfo best = pt.bestTypeInfo();
+        return best != null && best.isJavaLangObject() && (NO_COMPOUND_TYPES || !pt.isUnionType());
+    }
 
     public Value.Immutable typeImmutableNullIfUndecided(ParameterizedType parameterizedType) {
         return typeImmutable(parameterizedType, Map.of(), true);
@@ -62,6 +97,16 @@ public class AnalysisHelper {
         }
         if (parameterizedType.isTypeOfNullConstant() || parameterizedType.isVoid()) {
             return ValueImpl.ImmutableImpl.NO_VALUE;
+        }
+        List<ParameterizedType> parts = compoundParts(parameterizedType);
+        if (parts != null) {
+            Value.Immutable result = ValueImpl.ImmutableImpl.IMMUTABLE;
+            for (ParameterizedType part : parts) {
+                Value.Immutable immutable = typeImmutable(part, dynamicValues, nullIfUndecided);
+                if (immutable == null) return null;
+                result = result.min(immutable);
+            }
+            return result;
         }
         TypeInfo bestType = parameterizedType.bestTypeInfo();
         if (bestType == null) {
@@ -185,6 +230,11 @@ public class AnalysisHelper {
     }
 
     public Value.Immutable typeImmutable(TypeInfo currentType, ParameterizedType type) {
+        List<ParameterizedType> parts = compoundParts(type);
+        if (parts != null) {
+            return parts.stream().map(part -> typeImmutable(currentType, part))
+                    .reduce(ValueImpl.ImmutableImpl.IMMUTABLE, Value.Immutable::min);
+        }
         if (type.typeInfo() == null) {
             return ValueImpl.ImmutableImpl.IMMUTABLE_HC;
         }
@@ -199,6 +249,11 @@ public class AnalysisHelper {
         if (parameterizedType.arrays() > 0 || parameterizedType.pointers() > 0) {
             // because the "fields" of the array, i.e. the cells, can be mutated
             return ValueImpl.IndependentImpl.DEPENDENT;
+        }
+        List<ParameterizedType> parts = compoundParts(parameterizedType);
+        if (parts != null) {
+            return parts.stream().map(this::typeIndependent)
+                    .reduce(ValueImpl.IndependentImpl.INDEPENDENT, Value.Independent::min);
         }
         TypeInfo bestType = parameterizedType.bestTypeInfo();
         if (bestType == null) {
@@ -245,6 +300,13 @@ public class AnalysisHelper {
         }
         if (parameterizedType.isTypeOfNullConstant()) {
             return FALSE;
+        }
+        List<ParameterizedType> parts = compoundParts(parameterizedType);
+        if (parts != null) {
+            for (ParameterizedType part : parts) {
+                if (!typeContainer(part).isTrue()) return FALSE;
+            }
+            return TRUE;
         }
         if (parameterizedType.isUnboundTypeParameter()) {
             return TRUE;

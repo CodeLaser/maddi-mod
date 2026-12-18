@@ -601,7 +601,7 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
             Value.Independent result = INDEPENDENT;
             for (ParameterizedType content : contents) {
                 if (content.isTypeParameter() || content.bestTypeInfo() == null
-                    || content.arrays() == 0 && content.bestTypeInfo().isJavaLangObject()) {
+                    || content.arrays() == 0 && AnalysisHelper.isPlainObjectBestType(content)) {
                     result = result.min(ValueImpl.IndependentImpl.INDEPENDENT_HC);
                     continue;
                 }

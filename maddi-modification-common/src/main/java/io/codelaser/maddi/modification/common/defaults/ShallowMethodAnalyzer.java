@@ -373,11 +373,12 @@ public class ShallowMethodAnalyzer extends AnnotationToProperty {
             return DEPENDENT_DEFAULT;
         }
         TypeInfo bestType = pt.bestTypeInfo();
-        if (bestType == null || bestType.isJavaLangObject()) {
+        // maddi#258: a union or intersection is decided by its parts, through IMMUTABLE_METHOD below
+        if (AnalysisHelper.compoundParts(pt) == null && (bestType == null || bestType.isJavaLangObject())) {
             // unbound type parameter T, or unbound with array T[], T[][]
             return INDEPENDENT_HC_FROM_TYPE;
         }
-        if (bestType.isPrimitiveExcludingVoid()) {
+        if (bestType != null && bestType.isPrimitiveExcludingVoid()) {
             return INDEPENDENT_FROM_TYPE;
         }
         Value.Immutable imm = (Immutable) map.get(IMMUTABLE_METHOD).value();

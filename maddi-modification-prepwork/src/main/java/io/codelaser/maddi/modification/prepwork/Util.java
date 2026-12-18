@@ -48,6 +48,7 @@ import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
+import io.codelaser.maddi.modification.common.AnalysisHelper;
 
 public class Util {
 
@@ -214,7 +215,7 @@ public class Util {
     }
 
     private static boolean hiddenFieldType(ParameterizedType ft) {
-        return ft.isTypeParameter() || ft.arrays() == 0 && ft.isJavaLangObject() || ft.bestTypeInfo() == null;
+        return ft.isTypeParameter() || ft.arrays() == 0 && AnalysisHelper.isPlainObject(ft) || ft.bestTypeInfo() == null;
     }
 
     // on the fully qualified name: packageName() is null for a nested type
@@ -396,7 +397,7 @@ public class Util {
         if (NO_ELEMENTS_MAY_HOLD || depth > 3) return false;
         for (ParameterizedType arg : holder.parameters()) {
             if (arg.isTypeParameter() || arg.wildcard() != null || arg.bestTypeInfo() == null) continue;
-            if (arg.bestTypeInfo().isJavaLangObject()) continue;
+            if (AnalysisHelper.isPlainObjectBestType(arg)) continue;
             if (arg.arrays() == element.arrays() && mayBeSameObject(arg, element)) return true;
             if (argumentMayBe(arg, element, depth + 1)) return true;
         }
