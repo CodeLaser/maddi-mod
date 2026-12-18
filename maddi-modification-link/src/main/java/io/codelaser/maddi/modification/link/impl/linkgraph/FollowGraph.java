@@ -89,8 +89,7 @@ public record FollowGraph(Graph graph) {
                     // chain rep's field face (the ←Λ$_fi method-reference edge): read v's closure, emit keyed
                     // on the recipient face. Only the source→recipient direction transfers (assignmentSources).
                     if (!Gate.isSet("NODFP")) {
-                        for (Variable sibling : graph.allShared(e)) {
-                            if (sibling.equals(e) || !graph.isAssignmentSource(sibling, e)) continue;
+                        for (Variable sibling : graph.assignmentRecipients(e)) {
                             for (Variable face : faces) {
                                 if (Util.isPartOf(face, sibling)) {
                                     Variable emit = face.equals(primary) ? sibling

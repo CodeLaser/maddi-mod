@@ -17,6 +17,7 @@
 
 package io.codelaser.maddi.modification.link.impl.idgraph;
 
+import java.util.HashSet;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -97,6 +98,10 @@ public final class IdSharedVariable {
         private final List<Assignment> assignments;
         private final Map<Integer, Set<Integer>> assignmentSourcesCache = new HashMap<>();
         private Map<Integer, List<Integer>> forwardAssignments;
+        // per member, the statement indices of the assignments it receives (asFrom) and gives (asTo), counted;
+        // kept up to date on an addition, rebuilt after any other change (see statementIndex)
+        private Map<Integer, Map<String, Integer>> asFrom;
+        private Map<Integer, Map<String, Integer>> asTo;
 
         public Data() {
             this(new LinkedHashSet<>(), new ArrayList<>());
@@ -190,33 +195,86 @@ public final class IdSharedVariable {
     private void invalidate() {
         data.assignmentSourcesCache.clear();
         data.forwardAssignments = null;
+        data.asFrom = null;
+        data.asTo = null;
+    }
+
+    /*
+     The statement-index questions below scanned every assignment of the group, for each edge a statement adds:
+     quadratic in the size of a group that a long chain of inline conditionals builds (#268). An addition keeps the
+     index; any other change drops it.
+     */
+    private void indexAssignments() {
+        if (data.asFrom != null) return;
+        data.asFrom = new HashMap<>();
+        data.asTo = new HashMap<>();
+        for (Assignment a : data.assignments) indexAssignment(a);
+    }
+
+    private void indexAssignment(Assignment a) {
+        data.asFrom.computeIfAbsent(a.from(), _ -> new HashMap<>()).merge(a.statementIndex(), 1, Integer::sum);
+        data.asTo.computeIfAbsent(a.to(), _ -> new HashMap<>()).merge(a.statementIndex(), 1, Integer::sum);
+    }
+
+    private void unindexAssignment(Assignment a) {
+        decrement(data.asFrom, a.from(), a.statementIndex());
+        decrement(data.asTo, a.to(), a.statementIndex());
+    }
+
+    private static void decrement(Map<Integer, Map<String, Integer>> index, int variable, String statementIndex) {
+        Map<String, Integer> counts = index.get(variable);
+        if (counts.merge(statementIndex, -1, Integer::sum) == 0) counts.remove(statementIndex);
+        if (counts.isEmpty()) index.remove(variable);
+    }
+
+    private static boolean atOtherStatement(Map<String, Integer> indices, String statementIndex) {
+        return indices != null && (indices.size() > 1 || !indices.containsKey(statementIndex));
+    }
+
+    // 'variable' is the source of an assignment recorded at a statement other than 'statementIndex'
+    public boolean sourceAtOtherStatement(int variable, String statementIndex) {
+        indexAssignments();
+        return atOtherStatement(data.asTo.get(variable), statementIndex);
     }
 
     public boolean add(int variable) {
         boolean added = data.variables.add(variable);
         if (added) {
             membershipVersion[0]++;
-            invalidate();
+            keepIndexInvalidateRest(List.of()); // a member, no assignment: the statement index stays
         }
         return added;
     }
 
     public void addAssignment(int from, int to, String statementIndex) {
-        data.assignments.add(new Assignment(from, to, statementIndex));
+        Assignment a = new Assignment(from, to, statementIndex);
+        data.assignments.add(a);
+        keepIndexInvalidateRest(List.of(a));
+    }
+
+    private void keepIndexInvalidateRest(List<Assignment> added) {
+        Map<Integer, Map<String, Integer>> asFrom = data.asFrom;
+        Map<Integer, Map<String, Integer>> asTo = data.asTo;
         invalidate();
+        if (asFrom != null) {
+            data.asFrom = asFrom;
+            data.asTo = asTo;
+            added.forEach(this::indexAssignment);
+        }
     }
 
     /** Fold another group's assignments in; goes through here so the memo is dropped. */
     public void addAssignments(List<Assignment> toAdd) {
         if (toAdd.isEmpty()) return;
         data.assignments.addAll(toAdd);
-        invalidate();
+        keepIndexInvalidateRest(toAdd);
     }
 
     // 'from' is the recipient of an assignment recorded at a statement OTHER than 'statementIndex': a genuine
     // reassignment, as opposed to a second arm of the same (multi-valued) assignment.
     public boolean recipientAtOtherStatement(int from, String statementIndex) {
-        return data.assignments.stream().anyMatch(a -> a.from() == from && !a.statementIndex().equals(statementIndex));
+        indexAssignments();
+        return atOtherStatement(data.asFrom.get(from), statementIndex);
     }
 
     public List<Assignment> assignments() {
@@ -244,25 +302,50 @@ public final class IdSharedVariable {
     private static final boolean NO_BRIDGE = Gate.isSet("NOBRIDGE");
 
     public void remove(int variable) {
+        // neither a member nor in an assignment: nothing changes (IdSharedVariables.remove asks every group)
+        indexAssignments();
+        if (!data.variables.contains(variable) && !data.asFrom.containsKey(variable)
+            && !data.asTo.containsKey(variable)) {
+            return;
+        }
         membershipVersion[0]++;
         data.variables.remove(variable);
         List<Assignment> bridges = new ArrayList<>();
         if (!NO_BRIDGE) {
-            for (Assignment into : data.assignments) {
-                if (variable != into.to() || variable == into.from()) continue;
-                for (Assignment outOf : data.assignments) {
-                    if (variable == outOf.from() && variable != outOf.to()
-                        && outOf.to() != into.from()) {
+            // one pass, in the list's order (a nested scan was quadratic in a large group, #268)
+            List<Assignment> intos = new ArrayList<>();
+            List<Assignment> outOfs = new ArrayList<>();
+            for (Assignment a : data.assignments) {
+                if (variable == a.to() && variable != a.from()) intos.add(a);
+                if (variable == a.from() && variable != a.to()) outOfs.add(a);
+            }
+            for (Assignment into : intos) {
+                for (Assignment outOf : outOfs) {
+                    if (outOf.to() != into.from()) {
                         bridges.add(new Assignment(into.from(), outOf.to(), into.statementIndex()));
                     }
                 }
             }
         }
-        data.assignments.removeIf(a -> variable == a.from() || variable == a.to());
-        for (Assignment bridge : bridges) {
-            if (!data.assignments.contains(bridge)) data.assignments.add(bridge);
+        List<Assignment> removed = new ArrayList<>();
+        data.assignments.removeIf(a -> {
+            boolean r = variable == a.from() || variable == a.to();
+            if (r) removed.add(a);
+            return r;
+        });
+        List<Assignment> added = new ArrayList<>();
+        if (!bridges.isEmpty()) {
+            Set<Assignment> present = new HashSet<>(data.assignments);
+            for (Assignment bridge : bridges) {
+                if (present.add(bridge)) {
+                    data.assignments.add(bridge);
+                    added.add(bridge);
+                }
+            }
         }
-        invalidate();
+        // the statement index stays, updated; the other memos go
+        removed.forEach(this::unindexAssignment);
+        keepIndexInvalidateRest(added);
     }
 
     // see IdSharedVariables.evictSource: the records it received go, those it was the source of stay
