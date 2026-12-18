@@ -55,8 +55,11 @@ class WriteLinksAndModification {
     WriteLinksAndModification(JavaInspector javaInspector,
                               VirtualFieldComputer virtualFieldComputer,
                               FollowGraph followGraph,
-                              MethodInfo methodInfo) {
+                              MethodInfo methodInfo,
+                              java.util.function.Consumer<String> reuseMismatchSink) {
         this.methodInfo = methodInfo;
+        this.reuseMismatchSink = reuseMismatchSink;
+        this.checkReuse = REUSE_CHECK || reuseMismatchSink != null;
         this.runtime = javaInspector.runtime();
         this.virtualFieldComputer = virtualFieldComputer;
         this.followGraph = followGraph;
@@ -827,7 +830,7 @@ class WriteLinksAndModification {
             && !(lastStatement && variable instanceof ParameterInfo)
             && !reuse.dirty.contains(variable)) {
             Links prev = lastExtracted.get(variable);
-            if (prev != null && REUSE_CHECK) {
+            if (prev != null && checkReuse) {
                 reuseCheckPrev = prev; // compute in full, compare at the end
             } else if (prev != null) {
                 Links.Builder fastBuilder = new LinksImpl.Builder(prev);
@@ -1123,6 +1126,8 @@ class WriteLinksAndModification {
      compared; a difference is logged as 'REUSECHECK mismatch'. The run's results are those of NOREUSE=1.
      */
     static final boolean REUSE_CHECK = Gate.isSet("REUSECHECK");
+    private final boolean checkReuse;
+    private final java.util.function.Consumer<String> reuseMismatchSink; // Options.checkReuse; null without
     private Links reuseCheckPrev;
 
     private void reuseCheck(Statement statement, Variable variable, Links prev, Links.Builder full) {
@@ -1134,8 +1139,11 @@ class WriteLinksAndModification {
         onlyReused.removeAll(computed);
         Set<Link> onlyComputed = new java.util.LinkedHashSet<>(computed);
         onlyComputed.removeAll(reused);
-        LOGGER.warn("REUSECHECK mismatch in {} at {}: {} reused-only {} computed-only {}", methodInfo == null ? "?" : methodInfo.fullyQualifiedName(),
-                statement.source().index(), variable, onlyReused, onlyComputed);
+        String message = (methodInfo == null ? "?" : methodInfo.fullyQualifiedName()) + " at "
+                         + statement.source().index() + ": " + variable + " reused-only " + onlyReused
+                         + " computed-only " + onlyComputed;
+        LOGGER.warn("REUSECHECK mismatch in {}", message);
+        if (reuseMismatchSink != null) reuseMismatchSink.accept(message);
     }
 
     /*

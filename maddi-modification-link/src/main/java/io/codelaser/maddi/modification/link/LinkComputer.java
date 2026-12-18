@@ -82,6 +82,15 @@ public interface LinkComputer {
     void reset();
 
     /**
+     * With {@code Options.checkReuse} (or the gate REUSECHECK): every extraction that would have reused a variable's
+     * previous links is computed in full instead, and each difference is recorded here (CodeLaser/maddi-mod#262).
+     * Empty without the option.
+     */
+    default List<String> reuseMismatches() {
+        return List.of();
+    }
+
+    /**
      * Vestigial. There is one fixpoint engine, the witness-based incremental one ({@code impl.graph.IncrementalFixpointEngine},
      * the former 'sv' engine); the legacy engine was deleted when the port completed (2026-07). The option is kept
      * for source compatibility and is read by nothing.
@@ -103,13 +112,13 @@ public interface LinkComputer {
      so it waits for an FPDUMP A/B before it can be on in PRODUCTION; TestNullFlowProbe pins both settings.
      */
     record Options(boolean recurse, boolean forceShallow, boolean checkDuplicateNames, boolean trackObjectCreations,
-                   boolean objectGraphLinks, Engine engine, boolean nullConstantReturns) {
+                   boolean objectGraphLinks, Engine engine, boolean nullConstantReturns, boolean checkReuse) {
         public static final Options TEST = new Options(true, false, true,
-                false, true, Engine.LEGACY, false);
+                false, true, Engine.LEGACY, false, false);
         public static final Options PRODUCTION = new Options(true, false, false,
-                true, false, Engine.LEGACY, false);
+                true, false, Engine.LEGACY, false, false);
         public static final Options FORCE_SHALLOW = new Options(true, true, true,
-                false, true, Engine.LEGACY, false);
+                false, true, Engine.LEGACY, false, false);
 
         public static class Builder {
             boolean recurse;
@@ -119,6 +128,13 @@ public interface LinkComputer {
             boolean objectGraphLinks = true;
             Engine engine = Engine.LEGACY;
             boolean nullConstantReturns;
+            boolean checkReuse;
+
+            /** See {@link LinkComputer#reuseMismatches()}. */
+            public Builder setCheckReuse(boolean checkReuse) {
+                this.checkReuse = checkReuse;
+                return this;
+            }
 
             public Builder setObjectGraphLinks(boolean objectGraphLinks) {
                 this.objectGraphLinks = objectGraphLinks;
@@ -157,7 +173,7 @@ public interface LinkComputer {
 
             public Options build() {
                 return new Options(recurse, forceShallow, checkDuplicateNames, trackObjectCreations,
-                        objectGraphLinks, engine, nullConstantReturns);
+                        objectGraphLinks, engine, nullConstantReturns, checkReuse);
             }
         }
 

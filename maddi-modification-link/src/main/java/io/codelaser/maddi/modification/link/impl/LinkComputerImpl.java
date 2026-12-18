@@ -284,6 +284,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     }
 
     @Override
+    public List<String> reuseMismatches() {
+        return List.copyOf(reuseMismatches);
+    }
+
+    // Options.checkReuse: what the reuse check found, over all methods (#262)
+    private final List<String> reuseMismatches = java.util.Collections.synchronizedList(new ArrayList<>());
+
+    @Override
     public void reset() {
         this.diagPass.incrementAndGet();
         this.provisionalDemand.clear();
@@ -1243,7 +1251,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     options.objectGraphLinks());
             this.followGraph = new FollowGraph(linkGraph.graph());
             this.writeLinksAndModification = new WriteLinksAndModification(javaInspector, virtualFieldComputer,
-                    followGraph, methodInfo);
+                    followGraph, methodInfo, options.checkReuse() ? reuseMismatches::add : null);
         }
 
         // both methods called from ExpressionVisitor.evaluateSwitchEntry
