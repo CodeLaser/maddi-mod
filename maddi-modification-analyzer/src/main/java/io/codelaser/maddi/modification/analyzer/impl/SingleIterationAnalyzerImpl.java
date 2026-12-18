@@ -761,6 +761,9 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                     relinkPass.incrementAndGet(), relinkCount.getAndSet(0), relinkNanos.getAndSet(0) / 1_000_000,
                     relinkSameCount.getAndSet(0), relinkSameNanos.getAndSet(0) / 1_000_000,
                     linkCacheEnabled() ? linkCacheHits.get() : -1);
+            io.codelaser.maddi.cst.impl.analysis.AnalysisAccessRecorder.drainReadSites().entrySet().stream()
+                    .sorted(Map.Entry.<String, Long>comparingByValue().reversed()).limit(25)
+                    .forEach(e -> LOGGER.info("READSITE pass={} {} {}", relinkPass.get(), e.getValue(), e.getKey()));
         }
         if (linkCacheEnabled()) {
             Map<String, Integer> misses = new TreeMap<>();
