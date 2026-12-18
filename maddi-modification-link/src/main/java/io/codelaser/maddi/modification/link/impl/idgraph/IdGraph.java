@@ -478,6 +478,13 @@ public class IdGraph {
             }
             closureStream(d).forEach(e -> push.accept(e.getKey()));
             verticesByScopePart.getOrDefault(d, Set.of()).forEach(push);
+            // an element indexed through d names another slot once d changes ('this.queue[this.size]' after
+            // 'size--'): it and what is spelled through it are dirty too (CodeLaser/maddi-mod#262; gate NOINDEXDIRT)
+            if (!NO_INDEX_DIRT) {
+                for (int element : t.elementsIndexedThrough(d)) {
+                    verticesByScopePart.getOrDefault(element, Set.of()).forEach(push);
+                }
+            }
             if (hasRepInChain(d)) {
                 for (int m : cachedRepExpansion(d)) {
                     push.accept(m);
@@ -1319,6 +1326,7 @@ public class IdGraph {
      Gate NOINDEXREKEY: the scope chain only.
      */
     private static final boolean NO_INDEX_REKEY = Gate.isSet("NOINDEXREKEY");
+    private static final boolean NO_INDEX_DIRT = Gate.isSet("NOINDEXDIRT");
 
     private Set<Integer> toRekey(int variable) {
         List<Integer> elements = NO_INDEX_REKEY ? List.of() : t.elementsIndexedThrough(variable);
