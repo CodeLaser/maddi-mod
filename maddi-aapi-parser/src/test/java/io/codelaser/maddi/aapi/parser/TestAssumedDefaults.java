@@ -68,12 +68,12 @@ public class TestAssumedDefaults extends CommonTest {
             Map.entry("java.nio.file", List.of(8, 34)),
             Map.entry("java.security", List.of(80, 108)),
             Map.entry("java.sql", List.of(147, 68)), // #56: ResultSet; cursor moves, updaters, streams
-            Map.entry("java.text", List.of(23, 14)), // #56: MessageFormat, Format
+            Map.entry("java.text", List.of(39, 24)), // #56: MessageFormat, Format
             Map.entry("java.time", List.of(9, 4)),
             Map.entry("java.time.chrono", List.of(24, 8)),
             Map.entry("java.time.format", List.of(9, 6)),
             Map.entry("java.time.temporal", List.of(10, 1)),
-            Map.entry("java.util", List.of(153, 320)), // Calendar.setTime, getInstance(TimeZone[, Locale])
+            Map.entry("java.util", List.of(152, 320)), // Calendar.setTime, getInstance(TimeZone[, Locale])
             Map.entry("java.util.concurrent", List.of(186, 73)),
             Map.entry("java.util.concurrent.atomic", List.of(0, 1)),
             Map.entry("java.util.function", List.of(41, 0)),
