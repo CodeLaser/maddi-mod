@@ -442,6 +442,15 @@ public class IdGraph {
         dirtyEverything = false;
     }
 
+    /*
+     A return vertex in the web used to make everything dirty: FollowGraph's reverse-return block gives every primary
+     the reverse of the return rows' facts that end in it. But a fact that changes touches both its ends, so the
+     primary such a fact ends in is a seed already, and the walk below closes over it like over any other vertex: the
+     return's own row needs no global answer (optimization 2, 2026-12-18; REUSECHECK=1 verifies the reuse).
+     Gate RETURNDIRTGLOBAL: the global answer, as before.
+     */
+    private static final boolean RETURN_DIRT_GLOBAL = Gate.isSet("RETURNDIRTGLOBAL");
+
     // REUSESTATS: why a drain made everything dirty -- [0] dirtyEverything, [1] budget, [2] a return in the web
     public static final java.util.concurrent.atomic.AtomicLong[] DRAIN_STATS = {
             new java.util.concurrent.atomic.AtomicLong(), new java.util.concurrent.atomic.AtomicLong(),
@@ -472,7 +481,7 @@ public class IdGraph {
                 return null; // dirty-all
             }
             int d = work.pop();
-            if (isReturn(d) || isReturn(t.primary(d))) {
+            if (RETURN_DIRT_GLOBAL && (isReturn(d) || isReturn(t.primary(d)))) {
                 DRAIN_STATS[2].incrementAndGet();
                 return null; // global dirt
             }
