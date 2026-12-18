@@ -287,6 +287,10 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     private final java.util.concurrent.atomic.AtomicLong relinkSameCount = new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.atomic.AtomicLong relinkSameNanos = new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.atomic.AtomicLong relinkPass = new java.util.concurrent.atomic.AtomicLong();
+    // RELINKSTATS: per miss reason ("new" with the reason the previous recording was not stored): computations,
+    // unchanged summaries, their CPU nanoseconds; cumulative, printed at the end of each pass
+    private final Map<String, java.util.concurrent.atomic.AtomicLongArray> relinkByCause = new ConcurrentHashMap<>();
+    private final Map<Info, String> relinkLastNotStored = new ConcurrentHashMap<>();
     private static final java.lang.management.ThreadMXBean RELINK_MX =
             RELINK_STATS ? java.lang.management.ManagementFactory.getThreadMXBean() : null;
     private final Map<String, AtomicInteger> linkCacheMisses = new ConcurrentHashMap<>();
@@ -761,6 +765,11 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                     relinkPass.incrementAndGet(), relinkCount.getAndSet(0), relinkNanos.getAndSet(0) / 1_000_000,
                     relinkSameCount.getAndSet(0), relinkSameNanos.getAndSet(0) / 1_000_000,
                     linkCacheEnabled() ? linkCacheHits.get() : -1);
+            relinkByCause.entrySet().stream()
+                    .sorted((x, y) -> Long.compare(y.getValue().get(3), x.getValue().get(3))).limit(40)
+                    .forEach(e -> LOGGER.info("RELINKCAUSE pass={} cause={} computed={} same={} cpuMs={} sameCpuMs={}",
+                            relinkPass.get(), e.getKey(), e.getValue().get(0), e.getValue().get(1),
+                            e.getValue().get(2) / 1_000_000, e.getValue().get(3) / 1_000_000));
             io.codelaser.maddi.cst.impl.analysis.AnalysisAccessRecorder.drainReadSites().entrySet().stream()
                     .sorted(Map.Entry.<String, Long>comparingByValue().reversed()).limit(25)
                     .forEach(e -> LOGGER.info("READSITE pass={} {} {}", relinkPass.get(), e.getValue(), e.getKey()));
@@ -978,6 +987,9 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             linkCacheMisses.computeIfAbsent(NOT_STORED + recording.unusable(), _ -> new AtomicInteger())
                     .incrementAndGet();
             linkOutcome.merge(methodInfo, NOT_STORED + recording.unusable(), (a, b) -> a + ", " + b);
+            if (RELINK_STATS) relinkLastNotStored.put(methodInfo, recording.unusable());
+        } else if (RELINK_STATS) {
+            relinkLastNotStored.remove(methodInfo);
         }
         AnalysisAccessRecorder.Recording previous = recording.unusable() == null
                 ? linkRecordings.put(methodInfo, recording) : linkRecordings.remove(methodInfo);
@@ -1076,6 +1088,17 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                             if (!written) {
                                 relinkSameCount.incrementAndGet();
                                 relinkSameNanos.addAndGet(relinkTime);
+                            }
+                            String cause = linkOutcome.getOrDefault(methodInfo, "?");
+                            if (cause.equals("new")) cause = "new after " + relinkLastNotStored.getOrDefault(methodInfo, "?");
+                            if (relinkPass.get() == 1) cause = "pass2 " + cause;
+                            java.util.concurrent.atomic.AtomicLongArray a = relinkByCause.computeIfAbsent(cause,
+                                    _ -> new java.util.concurrent.atomic.AtomicLongArray(4));
+                            a.incrementAndGet(0);
+                            a.addAndGet(2, relinkTime);
+                            if (!written) {
+                                a.incrementAndGet(1);
+                                a.addAndGet(3, relinkTime);
                             }
                         }
                         if (written && LINK_CHURN > 0 && churnPass.get() >= LINK_CHURN) {
