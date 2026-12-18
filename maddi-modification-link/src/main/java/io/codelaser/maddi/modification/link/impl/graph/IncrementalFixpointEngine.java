@@ -2237,9 +2237,14 @@ public final class IncrementalFixpointEngine<V, L> {
         return list;
     }
 
+    private static final boolean NO_BWD_ORDER = Gate.isSet("NOBWDORDER");
+
     private void propagateBackward(Fact<V, L> fact, Deque<Fact<V, L>> queue, boolean optimize, Set<Fact<V, L>> history) {
         if (isImplicit(fact.label())) return;
         V source = fact.source();
+        // the fact's own witness, and the closure lookup for a stronger stored label before the other witness and
+        // the cycle check: pure tests, reordered (optimization 3; gate NOBWDORDER keeps the old order)
+        Witness<V, L> factWitness = NO_BWD_ORDER ? null : witnessIndex.get(fact);
         for (Map.Entry<V, L> edge : ordered(split != null ? predecessors(source) : closure.successors(source))) {
             if (isImplicit(edge.getValue())) continue;
             countWork();
@@ -2263,9 +2268,13 @@ public final class IncrementalFixpointEngine<V, L> {
                     }
                     if (history != null && history.contains(next)) detail(optimize, 'b', "history", null);
                     if (history == null || addToHistory(history, next)) {
+                        if (!NO_BWD_ORDER && (factWitness == null || weakerThanStored(next))) {
+                            detail(optimize, 'b', factWitness == null ? "witness" : "weaker", next.label());
+                            continue;
+                        }
                         Fact<V, L> newFact = new Fact<>(p, source, predLabel);
                         Witness<V, L> leftW = witnessIndex.get(newFact);
-                        Witness<V, L> rightW = witnessIndex.get(fact);
+                        Witness<V, L> rightW = NO_BWD_ORDER ? witnessIndex.get(fact) : factWitness;
                         if (WORK_OPS && !(leftW != null && rightW != null && doesNotCreateCycle(next, leftW, rightW))) {
                             detail(optimize, 'b', "witness", null);
                         }

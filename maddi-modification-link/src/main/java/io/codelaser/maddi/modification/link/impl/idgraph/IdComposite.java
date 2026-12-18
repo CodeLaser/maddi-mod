@@ -83,10 +83,11 @@ public record IdComposite(VertexTable t, boolean nullTerminal) {
         return (fact, middle) -> !isConstantMarker(middle)
                                  && (!nullTerminal || nullOnlyAssigned(fact))
                                  && sharesAtElementDepth(fact, middle)
-                                 && (t.notOwnFieldPath(fact.source(), fact.target())
-                                     || !(fact.label().isIdenticalTo() || fact.label() == LinkNatureImpl.IS_ASSIGNED_FROM
-                                          || fact.label() == LinkNatureImpl.IS_ASSIGNED_TO
-                                          || fact.label() == LinkNatureImpl.MAY_BE_SAME));
+                                 // the label first: the path walk is the expensive half (optimization 3)
+                                 && (!(fact.label().isIdenticalTo() || fact.label() == LinkNatureImpl.IS_ASSIGNED_FROM
+                                       || fact.label() == LinkNatureImpl.IS_ASSIGNED_TO
+                                       || fact.label() == LinkNatureImpl.MAY_BE_SAME)
+                                     || t.notOwnFieldPath(fact.source(), fact.target()));
     }
 
     // the implicit '∩' (#92) has the same filters: a constant marker is never the middle of a composition, and under

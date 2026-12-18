@@ -489,7 +489,7 @@ public final class VertexTableBuilder {
         if (pt.isPrimitiveExcludingVoid()) flags |= VertexTable.T_PRIMITIVE;
         if (pt.isJavaLangString()) flags |= VertexTable.T_STRING;
         try {
-            if (analysisHelper.typeImmutable(pt).isMutable()) flags |= VertexTable.T_MUTABLE;
+            if (analysisHelper.typeImmutableClass(pt).isMutable()) flags |= VertexTable.T_MUTABLE;
         } catch (RuntimeException | AssertionError e) {
             // no verdict for this type
         }

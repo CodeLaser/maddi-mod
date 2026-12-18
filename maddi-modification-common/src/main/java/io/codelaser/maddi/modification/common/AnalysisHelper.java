@@ -88,9 +88,45 @@ public class AnalysisHelper {
         return typeImmutable(parameterizedType, dynamicValues, false);
     }
 
+    /*
+     The class of an immutability value, as the link computation asks it: mutable (@Mutable and @FinalFields, and an
+     absent value, read as @Mutable), @Immutable(hc=true), @Immutable; NO_VALUE stays itself. min() of two values
+     falls in the min of their classes, so typeImmutable's result has a class determined by the classes it reads.
+     Through PropertyValueMap.getOrNullAs, a link cache recording keeps only the class: a type decided
+     @FinalFields after a method read it undecided is no change for that method (optimization, 2026-12-18; gate
+     NOIMMUTABLECLASS reads the full value).
+     */
+    public static final boolean NO_IMMUTABLE_CLASS = System.getenv("NOIMMUTABLECLASS") != null;
+
+    public static Value.Immutable immutableClass(Value.Immutable v) {
+        if (v == null || v.isMutable()) return ValueImpl.ImmutableImpl.MUTABLE;
+        if (v.isImmutableHC()) return ValueImpl.ImmutableImpl.IMMUTABLE_HC;
+        if (v.isImmutable()) return ValueImpl.ImmutableImpl.IMMUTABLE;
+        return v;
+    }
+
+    public static final java.util.function.Function<Object, Object> IMMUTABLE_CLASS_VIEW =
+            v -> immutableClass((Value.Immutable) v);
+
+    /**
+     * typeImmutable for a caller that only asks isMutable(), isAtLeastImmutableHC(), isImmutableHC(), isImmutable()
+     * or compares with NO_VALUE: the result is the class representative (@FinalFields comes back as @Mutable).
+     */
+    public Value.Immutable typeImmutableClass(ParameterizedType parameterizedType) {
+        if (NO_IMMUTABLE_CLASS) return typeImmutable(parameterizedType);
+        Value.Immutable v = typeImmutable(parameterizedType, Map.of(), false, true);
+        return v == null ? null : immutableClass(v);
+    }
+
     private Value.Immutable typeImmutable(ParameterizedType parameterizedType,
                                           Map<ParameterizedType, Value.Immutable> dynamicValues,
                                           boolean nullIfUndecided) {
+        return typeImmutable(parameterizedType, dynamicValues, nullIfUndecided, false);
+    }
+
+    private Value.Immutable typeImmutable(ParameterizedType parameterizedType,
+                                          Map<ParameterizedType, Value.Immutable> dynamicValues,
+                                          boolean nullIfUndecided, boolean byClass) {
         // a C# pointer (maddi#239) as an array: its cells can be written, whatever it points at
         if (parameterizedType.arrays() > 0 || parameterizedType.pointers() > 0) {
             return ValueImpl.ImmutableImpl.FINAL_FIELDS;
@@ -121,13 +157,19 @@ public class AnalysisHelper {
         if (immutableOfCurrent != null) {
             dynamicBaseValue = immutableOfCurrent;
         } else {
-            Value.Immutable inMap = bestType.analysis().getOrNull(PropertyImpl.IMMUTABLE_TYPE, ValueImpl.ImmutableImpl.class);
+            // by class: only where an absent value reads as @Mutable (not Object, not a § container)
+            boolean viewed = byClass && !nullIfUndecided && !bestType.isJavaLangObject()
+                             && !(bestType.isSynthetic() && bestType.simpleName().startsWith("§"));
+            Value.Immutable inMap = viewed
+                    ? immutableClassOrNull(bestType.analysis().getOrNullAs(PropertyImpl.IMMUTABLE_TYPE,
+                    ValueImpl.ImmutableImpl.class, IMMUTABLE_CLASS_VIEW))
+                    : bestType.analysis().getOrNull(PropertyImpl.IMMUTABLE_TYPE, ValueImpl.ImmutableImpl.class);
             if (inMap == null) {
                 if (bestType.isSynthetic() && bestType.simpleName().startsWith("§")) {
                     // the virtual-field container of a multi-parameter type (Map's key/value pair §KV, §$$): final
                     // fields, nothing else, so as immutable as its components. Without analysis it defaulted to
                     // MUTABLE, and new HashMap<>(field) over String/Integer was dependent (CodeLaser/maddi-mod#64)
-                    return containerTypeImmutable(bestType, dynamicValues, nullIfUndecided);
+                    return containerTypeImmutable(bestType, dynamicValues, nullIfUndecided, byClass);
                 }
                 if (nullIfUndecided && isPartOfSourceCode(bestType)) return null;
                 // java.lang.Object is pure hidden content, like an unbound type parameter: the shallow analyzer
@@ -149,7 +191,7 @@ public class AnalysisHelper {
                     FALSE);
             if (ignoreTypeParameters.isFalse()) {
                 Value.Immutable ofArguments = parameterizedType.parameters().stream()
-                        .map(pt -> typeImmutable(pt, dynamicValues))
+                        .map(pt -> typeImmutable(pt, dynamicValues, false, byClass))
                         .reduce(ValueImpl.ImmutableImpl.IMMUTABLE, Value.Immutable::min);
                 // #81: hidden content beyond the type parameters stays, but a mutable type argument still lowers
                 // the value (Lazy<StringBuilder>: the StringBuilder is reachable, and not hidden from the holder)
@@ -208,12 +250,17 @@ public class AnalysisHelper {
         }
     }
 
+    // the class of the result: only its class is used when read by class
+    private static Value.Immutable immutableClassOrNull(Value.Immutable v) {
+        return v == null ? null : immutableClass(v);
+    }
+
     private Value.Immutable containerTypeImmutable(TypeInfo containerType,
                                                    Map<ParameterizedType, Value.Immutable> dynamicValues,
-                                                   boolean nullIfUndecided) {
+                                                   boolean nullIfUndecided, boolean byClass) {
         Value.Immutable result = ValueImpl.ImmutableImpl.IMMUTABLE;
         for (var fieldInfo : containerType.fields()) {
-            Value.Immutable component = typeImmutable(fieldInfo.type(), dynamicValues, nullIfUndecided);
+            Value.Immutable component = typeImmutable(fieldInfo.type(), dynamicValues, nullIfUndecided, byClass);
             if (component == null) return null;
             result = result.min(component);
         }

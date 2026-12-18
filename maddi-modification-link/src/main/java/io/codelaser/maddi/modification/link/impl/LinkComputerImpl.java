@@ -1910,10 +1910,29 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
 
         // not acceptable for the summary, but below an array element whose index is (part of) the reason
         private static boolean locallyIndexed(Variable v) {
+            if (!NO_RETURN_INDEX && indexedByReturnValue(v)) return true;
             if (LinkVariable.acceptForLinkedVariables(v)) return false;
             for (Variable x = v; x != null; x = upVariable(x)) {
                 if (x instanceof DependentVariable dv && dv.arrayVariable() != null
                     && LinkVariable.acceptForLinkedVariables(dv.arrayVariable())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /*
+         An element whose index is the return value ('dst[copyLocal]'): 'return i' grouped the loop index with the return
+         value, so the element no longer leaves with 'i' (CodeLaser/maddi-mod#262), but a caller can resolve it no
+         better than a local index, and after the loop the slot at the returned index was never written. Lifted to the
+         array like a local index (Bart, 2026-12-18: drop those elements). Gate NORETURNINDEX: exported as the element.
+         */
+        private static final boolean NO_RETURN_INDEX = Gate.isSet("NORETURNINDEX");
+
+        private static boolean indexedByReturnValue(Variable v) {
+            for (Variable x = v; x != null; x = upVariable(x)) {
+                if (x instanceof DependentVariable dv && dv.arrayVariable() != null
+                    && dv.indexVariable() instanceof ReturnVariable) {
                     return true;
                 }
             }

@@ -604,7 +604,21 @@ public final class VertexTable {
         return (typeFlags.get(type) & T_HAS_VIRTUAL_FIELDS) != 0 ? HAS_VIRTUAL_FIELDS : 0;
     }
 
+    // an index's scope-chain parts -> the elements indexed through them ('a[i]', 'a[this.k]'): IdGraph re-keys them
+    // with the part when it joins a group (CodeLaser/maddi-mod#262)
+    private final Map<Integer, List<Integer>> elementsByIndexPart = new HashMap<>();
+
+    /** The elements whose index is {@code part} or is spelled through it. */
+    public List<Integer> elementsIndexedThrough(int part) {
+        return elementsByIndexPart.getOrDefault(part, List.of());
+    }
+
     private void setIndex(int id, int index, String key, String name, String simpleName, Long constant) {
+        if (index != NONE) {
+            for (int part : variableAndScopes(index)) {
+                elementsByIndexPart.computeIfAbsent(part, _ -> new ArrayList<>()).add(id);
+            }
+        }
         indexVertex[id] = index;
         indexKey.set(id, key);
         indexName.set(id, name);
