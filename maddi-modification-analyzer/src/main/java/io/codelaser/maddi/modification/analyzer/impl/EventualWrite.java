@@ -20,6 +20,7 @@ package io.codelaser.maddi.modification.analyzer.impl;
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.analysis.PropertyValueMap;
 import io.codelaser.maddi.cst.api.analysis.Value;
+import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.modification.common.util.TolerantWrite;
 import io.codelaser.maddi.modification.link.impl.Gate;
 
@@ -38,11 +39,14 @@ final class EventualWrite {
     static <V extends Value> void setOnce(PropertyValueMap analysis, Property property, V value, Object context) {
         if (NO_WAKE) analysis.set(property, value);
         else TolerantWrite.setOnce(analysis, property, value, context);
+        // after the write: a search that read the old version and missed this mark must not be remembered
+        if (property == PropertyImpl.EVENTUAL_METHOD) EventualCluster.groundingMayHaveChanged();
     }
 
     static <V extends Value> void setAllowControlledOverwrite(PropertyValueMap analysis, Property property, V value,
                                                               Object context) {
         if (NO_WAKE) analysis.setAllowControlledOverwrite(property, value);
         else TolerantWrite.setAllowControlledOverwrite(analysis, property, value, context);
+        if (property == PropertyImpl.EVENTUAL_METHOD) EventualCluster.groundingMayHaveChanged();
     }
 }

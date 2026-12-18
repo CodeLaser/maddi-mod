@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -135,14 +136,18 @@ public class EventualCluster {
         ParameterizedType parent = typeInfo.parentClass();
         TypeInfo parentType = parent == null ? null : parent.typeInfo();
         if (parentType != null && !parentType.isJavaLangObject()) {
-            subclassesByParent.computeIfAbsent(parentType, k -> ConcurrentHashMap.newKeySet()).add(typeInfo);
+            if (subclassesByParent.computeIfAbsent(parentType, k -> ConcurrentHashMap.newKeySet()).add(typeInfo)) {
+                groundingMayHaveChanged();
+            }
         }
         // the interface twin (Part A''): interface -> analyzed direct implementors, for the
         // implementation -> interface label inheritance (the FieldInspection <-> FieldInspectionImpl circle)
         for (ParameterizedType itf : typeInfo.interfacesImplemented()) {
             TypeInfo it = itf.typeInfo();
             if (it != null) {
-                implementorsByInterface.computeIfAbsent(it, k -> ConcurrentHashMap.newKeySet()).add(typeInfo);
+                if (implementorsByInterface.computeIfAbsent(it, k -> ConcurrentHashMap.newKeySet()).add(typeInfo)) {
+                    groundingMayHaveChanged();
+                }
             }
         }
     }
@@ -162,12 +167,66 @@ public class EventualCluster {
      */
     public boolean isGroundedInMark(TypeInfo start) {
         if (!ENABLED || groundedCache.contains(start)) return true;
+        if (NO_GROUNDED_NEGATIVE) return searchMark(start, null);
+        long version = groundedVersion.get();
+        int iteration = ITERATION;
+        NotGrounded known = notGrounded.get(start);
+        if (known != null && known.version == version && known.iteration == iteration
+            && known.compiledStillUnmarked()) {
+            if (GROUNDED_CHECK && searchMark(start, null)) {
+                LOGGER.error("GROUNDCHECK mismatch: {} is grounded, the negative memo said not", start);
+                return true;
+            }
+            return false;
+        }
+        List<TypeInfo> seen = new ArrayList<>();
+        if (searchMark(start, seen)) return true;
+        // nothing reachable from start carries a mark, so nothing reachable from any type seen on the way does
+        // either: every one of them is reached by a subset of the same edges
+        TypeInfo[] compiled = seen.stream().filter(EventualCluster::compiled).toArray(TypeInfo[]::new);
+        NotGrounded entry = new NotGrounded(version, iteration, compiled);
+        for (TypeInfo t : seen) notGrounded.put(t, entry);
+        return false;
+    }
+
+    /*
+     The negative memo of isGroundedInMark (optimization 1, 2026-12-18: the search took 9% of the CPU on Guava,
+     mostly in hasMark). A "no" stays right until a mark appears or an edge is added somewhere. Marks of analyzed
+     types are written only through EventualWrite, which bumps groundedVersion after the write; noteHierarchy bumps
+     it after a new edge. Compiled types get theirs lazily from annotations, by nobody we can hear, so the types of
+     a library are checked again on every use of the memo. An entry also lives only within one iteration, and a
+     reset or a new analyze() bumps the version. Results are identical: GROUNDCHECK=1 recomputes every "no" taken
+     from the memo and logs a mismatch; NOGROUNDEDNEGATIVE=1 switches the memo off.
+     */
+    private static final boolean NO_GROUNDED_NEGATIVE = System.getenv("NOGROUNDEDNEGATIVE") != null;
+    private static final boolean GROUNDED_CHECK = System.getenv("GROUNDCHECK") != null;
+    private static final AtomicLong groundedVersion = new AtomicLong();
+    private final Map<TypeInfo, NotGrounded> notGrounded = new ConcurrentHashMap<>();
+
+    private record NotGrounded(long version, int iteration, TypeInfo[] compiledTypes) {
+        boolean compiledStillUnmarked() {
+            for (TypeInfo t : compiledTypes) if (hasMark(t)) return false;
+            return true;
+        }
+    }
+
+    /** Called after a write that can create a mark, or anything else that may turn a "not grounded" into a "grounded". */
+    static void groundingMayHaveChanged() {
+        groundedVersion.incrementAndGet();
+    }
+
+    private static boolean compiled(TypeInfo t) {
+        return !t.compilationUnit().sourceSet().parsedFromSource();
+    }
+
+    private boolean searchMark(TypeInfo start, List<TypeInfo> seenOut) {
         ArrayDeque<TypeInfo> todo = new ArrayDeque<>();
         Set<TypeInfo> seen = new HashSet<>();
         todo.add(start);
         seen.add(start);
         while (!todo.isEmpty()) {
             TypeInfo t = todo.poll();
+            if (seenOut != null) seenOut.add(t);
             if (groundedCache.contains(t) || hasMark(t)) {
                 groundedCache.add(start);
                 return true;
@@ -477,6 +536,8 @@ public class EventualCluster {
      *  "inside" the old window. */
     public void closeWarmUpWindow() {
         resetIteration = -1;
+        notGrounded.clear();
+        groundingMayHaveChanged();
     }
 
     public void resetForRederivation() {
@@ -491,6 +552,8 @@ public class EventualCluster {
         subclassesByParent.clear();
         implementorsByInterface.clear();
         groundedCache.clear();
+        notGrounded.clear();
+        groundingMayHaveChanged();
         opaqueSignatureCache.clear();
     }
 
