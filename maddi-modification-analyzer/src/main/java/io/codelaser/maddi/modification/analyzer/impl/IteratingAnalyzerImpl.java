@@ -1173,6 +1173,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         feed(f -> f.stage("MODREACH round " + round));
                     }
                     try {
+                        DerivedScopeMeasure.beforeModReach();
                         var pass = new ShadowModificationPass(configuration.closedWorld(), configuration.implLessModified());
                         var report = pass.go(analysisOrder);
                         // MODREACH_DEBUG (presence-only): dump the reverse-divergence class — fixpoint says

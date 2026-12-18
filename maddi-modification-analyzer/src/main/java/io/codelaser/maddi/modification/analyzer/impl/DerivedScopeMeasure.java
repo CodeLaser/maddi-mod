@@ -108,6 +108,27 @@ final class DerivedScopeMeasure {
     }
 
     private static final Map<Unit, Acc> UNITS = new ConcurrentHashMap<>();
+    // the units' inputs right before the MODREACH pass: a seed is a unit whose input the pass changed. A unit keeps
+    // the last value it read of a slot its later runs no longer read; compared with now, that is no seed
+    private static Map<SlotKey, Object> beforeModReach;
+
+    /** right before the MODREACH pass of a round */
+    static synchronized void beforeModReach() {
+        if (!ENABLED) return;
+        Map<SlotKey, Object> map = new HashMap<>();
+        for (Acc acc : UNITS.values()) {
+            for (SlotKey sk : acc.inputs.keySet()) map.computeIfAbsent(sk, k -> AnalysisAccessRecorder.now(k.owner, k.key));
+        }
+        beforeModReach = map;
+    }
+
+    /* AnalysisAccessRecorder.unchanged; a SetOfMethodInfo (modificationCauses) has no equality of its own */
+    private static boolean same(SlotKey sk, Object then, Object now) {
+        if (AnalysisAccessRecorder.unchanged(sk.owner, sk.key, then, now)) return true;
+        return then instanceof io.codelaser.maddi.cst.api.analysis.Value.SetOfMethodInfo a
+               && now instanceof io.codelaser.maddi.cst.api.analysis.Value.SetOfMethodInfo b
+               && a.methodInfoSet().equals(b.methodInfoSet());
+    }
     private static Pending pending;
     private static int roundCounter;
 
@@ -184,8 +205,8 @@ final class DerivedScopeMeasure {
             for (Map.Entry<SlotKey, Object> e : r.inputs.entrySet()) {
                 SlotKey sk = e.getKey();
                 readersL.computeIfAbsent(sk, _ -> new ArrayList<>()).add(ii);
-                if (!seed[ii] && !AnalysisAccessRecorder.unchanged(sk.owner, sk.key, e.getValue(),
-                        AnalysisAccessRecorder.now(sk.owner, sk.key))) {
+                Object then = beforeModReach == null ? e.getValue() : beforeModReach.get(sk);
+                if (!seed[ii] && then != null && !same(sk, then, AnalysisAccessRecorder.now(sk.owner, sk.key))) {
                     seed[ii] = true;
                     seedReasons.merge("read " + AnalysisAccessRecorder.nameOf(sk.key), 1, Integer::sum);
                 }
@@ -255,6 +276,8 @@ final class DerivedScopeMeasure {
                 largest.subList(0, Math.min(8, largest.size())), seeds, largestSeeded, inSeedComponents, inClosure,
                 writers.size(), derivedNoWriter.size());
         LOGGER.info("DERIVEDSCOPE round {} seed reasons: {}", round, seedReasons);
+        anatomy(round, units, recordings, writers, component, size);
+        beforeModReach = null;
         UNITS.clear(); // the clear starts a new phase: the units accumulate afresh
         pending = new Pending(round, units, recordings, writers, readers, snapshot, derivedNoWriter, seed, closure,
                 component, components, names);
@@ -268,7 +291,7 @@ final class DerivedScopeMeasure {
         int n = p.units.size();
         Set<SlotKey> changed = new java.util.HashSet<>();
         p.snapshot.forEach((sk, then) -> {
-            if (!AnalysisAccessRecorder.unchanged(sk.owner, sk.key, then, AnalysisAccessRecorder.now(sk.owner, sk.key))) {
+            if (!same(sk, then, AnalysisAccessRecorder.now(sk.owner, sk.key))) {
                 changed.add(sk);
             }
         });
@@ -343,6 +366,81 @@ final class DerivedScopeMeasure {
                 p.snapshot.size(), changedDerived, misses, missKeys, unattributed, dirtyUnits, n, dirtyLinks, links,
                 cleanChanged);
         for (String e : examples) LOGGER.info("DERIVEDSCOPE round {} {}", p.round, e);
+    }
+
+    /*
+     the largest component: its units by kind, its internal edges by the property read, and how large its largest
+     part stays when the edges through one property (and then through the properties so far, cumulatively) go
+     */
+    private static void anatomy(int round, List<Unit> units, List<Acc> accs, Map<SlotKey, int[]> writers,
+                                int[] component, int[] size) {
+        int giant = 0;
+        for (int c = 1; c < size.length; c++) if (size[c] > size[giant]) giant = c;
+        if (size.length == 0 || size[giant] < 2) return;
+        int[] local = new int[units.size()];
+        List<Integer> members = new ArrayList<>();
+        Map<Character, Integer> kinds = new TreeMap<>();
+        for (int i = 0; i < units.size(); i++) {
+            if (component[i] == giant) {
+                local[i] = members.size();
+                members.add(i);
+                kinds.merge(units.get(i).kind(), 1, Integer::sum);
+            } else {
+                local[i] = -1;
+            }
+        }
+        int m = members.size();
+        // internal edges, per property: from[k], to[k], key[k]
+        List<int[]> edges = new ArrayList<>();
+        List<String> edgeKeys = new ArrayList<>();
+        Map<String, Integer> byKey = new HashMap<>();
+        for (int b = 0; b < m; b++) {
+            int j = members.get(b);
+            for (SlotKey sk : accs.get(j).inputs.keySet()) {
+                int[] ws = writers.get(sk);
+                if (ws == null) continue;
+                String k = AnalysisAccessRecorder.nameOf(sk.key);
+                for (int w : ws) {
+                    if (w == j || local[w] < 0) continue;
+                    edges.add(new int[]{local[w], b});
+                    edgeKeys.add(k);
+                    byKey.merge(k, 1, Integer::sum);
+                }
+            }
+        }
+        List<Map.Entry<String, Integer>> sorted = new ArrayList<>(byKey.entrySet());
+        sorted.sort((x, y) -> y.getValue() - x.getValue());
+        LOGGER.info("DERIVEDSCOPE round {} largest component: {} units {}; internal edges by property read: {}",
+                round, m, kinds, sorted);
+        Set<String> cumulative = new java.util.HashSet<>();
+        StringBuilder alone = new StringBuilder();
+        StringBuilder cum = new StringBuilder();
+        for (int t = 0; t < Math.min(12, sorted.size()); t++) {
+            String k = sorted.get(t).getKey();
+            alone.append(' ').append(k).append('=').append(largestWithout(m, edges, edgeKeys, Set.of(k)));
+            cumulative.add(k);
+            cum.append(" -").append(k).append('=').append(largestWithout(m, edges, edgeKeys, cumulative));
+        }
+        LOGGER.info("DERIVEDSCOPE round {} largest part without the edges of one property:{}", round, alone);
+        LOGGER.info("DERIVEDSCOPE round {} largest part without the edges of these properties, cumulative:{}", round,
+                cum);
+    }
+
+    private static int largestWithout(int m, List<int[]> edges, List<String> edgeKeys, Set<String> without) {
+        List<List<Integer>> adj = new ArrayList<>(m);
+        for (int i = 0; i < m; i++) adj.add(new ArrayList<>());
+        for (int e = 0; e < edges.size(); e++) {
+            if (without.contains(edgeKeys.get(e))) continue;
+            adj.get(edges.get(e)[0]).add(edges.get(e)[1]);
+        }
+        List<int[]> succ = new ArrayList<>(m);
+        for (List<Integer> a : adj) succ.add(a.stream().distinct().mapToInt(Integer::intValue).toArray());
+        int[] comp = new int[m];
+        int nc = tarjan(succ, comp);
+        int[] sz = new int[nc];
+        int max = 0;
+        for (int i = 0; i < m; i++) max = Math.max(max, ++sz[comp[i]]);
+        return max;
     }
 
     private static String describe(Pending p, SlotKey sk) {
