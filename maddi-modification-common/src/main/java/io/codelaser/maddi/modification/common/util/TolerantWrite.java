@@ -117,38 +117,16 @@ public final class TolerantWrite {
      *
      * @return true when the stored value changed (counted, and the context is a changed target)
      */
-    /*
-     The current value of a slot these rules write. Both rules are idempotent: writing the same value again leaves
-     what the first write left (equal: no change; a refused downgrade: refused again; an upgrade or overwrite: now
-     equal). So the old value is no input of the computation that writes: PropertyValueMap.peekForWrite makes the
-     slot an output in a link cache recording, checked at its final value. Recorded as an input, a first write
-     ('<absent> -> true') made the recording unusable ("reproduced"), and pass 1 kept almost none. Gate
-     NOWRITEPROTOCOL: an input, as before.
-     */
-    private static final boolean NO_WRITE_PROTOCOL = System.getenv("NOWRITEPROTOCOL") != null;
-
-    @SuppressWarnings("unchecked")
-    static <V extends Value> V currentForWrite(PropertyValueMap analysis, Property property) {
-        if (NO_WRITE_PROTOCOL) {
-            return (V) analysis.getOrNull(property, Value.class);
-        }
-        return (V) analysis.peekForWrite(property);
-    }
-
-    public static boolean writeProtocol() {
-        return !NO_WRITE_PROTOCOL;
-    }
-
     public static <V extends Value> boolean setLatestWins(PropertyValueMap analysis,
                                                           Property property,
                                                           V value,
                                                           Object context) {
         String traceBefore;
         synchronized (analysis) {
-            V current = currentForWrite(analysis, property);
-            if (current == null) {
+            if (!analysis.haveAnalyzedValueFor(property)) {
                 return setAllowControlledOverwrite(analysis, property, value, context);
             }
+            V current = analysis.getOrDefault(property, value);
             if (!current.equals(value)) {
                 return setAllowControlledOverwrite(analysis, property, value, context);
             }
@@ -292,8 +270,8 @@ public final class TolerantWrite {
             if (RETAINTRACE && "methodLinks".equals(property.key()) && !analysis.haveAnalyzedValueFor(property)) {
                 System.out.println("RT first " + context);
             }
-            V current = currentForWrite(analysis, property);
-            if (current != null) {
+            if (analysis.haveAnalyzedValueFor(property)) {
+                V current = analysis.getOrDefault(property, value);
                 if (current != value && current.equals(value)
                     && value.strictlyRicherThan(current)) {
                     // Content-aware retention for values whose equality is deliberately key-only

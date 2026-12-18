@@ -1208,10 +1208,7 @@ public record ExpressionVisitor(Runtime runtime,
     static void writeArgumentLinks(PropertyValueMap analysis, io.codelaser.maddi.cst.api.analysis.Property property,
                                    LinkComputer.ListOfLinks list) {
         synchronized (analysis) {
-            // last write wins: the old value only chooses overwrite or set (TolerantWrite.currentForWrite)
-            boolean present = TolerantWrite.writeProtocol() ? analysis.peekForWrite(property) != null
-                    : analysis.haveAnalyzedValueFor(property);
-            if (present) {
+            if (analysis.haveAnalyzedValueFor(property)) {
                 analysis.overwrite(property, list);
             } else {
                 analysis.set(property, list);

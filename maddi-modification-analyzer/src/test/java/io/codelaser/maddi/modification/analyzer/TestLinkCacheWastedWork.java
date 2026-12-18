@@ -22,8 +22,6 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
 
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
@@ -34,9 +32,9 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 import io.codelaser.maddi.modification.analyzer.impl.LinkCacheStatistics;
 
 /**
- * Two causes of recomputed link summaries that came out unchanged, found on Guava on 2026-12-18 (86% of the link CPU
- * time went to such computations). Each assertion fails with its opt-out gate set; the numbers in the comments are
- * those of this input.
+ * A cause of recomputed link summaries that came out unchanged, found on Guava on 2026-12-18 (86% of the link CPU
+ * time went to such computations). The assertion fails with its opt-out gate set; the number in the comment is that
+ * of this input.
  */
 public class TestLinkCacheWastedWork extends CommonTest {
 
@@ -86,23 +84,5 @@ public class TestLinkCacheWastedWork extends CommonTest {
         LinkCacheStatistics statistics = analyze();
         assertTrue(statistics.lookups() >= 20, "too few lookups to say anything: " + statistics);
         assertEquals(0, statistics.misses().getOrDefault("immutableType", 0), statistics.toString());
-    }
-
-    /*
-     A computation that reads a slot only to decide how to write it (TolerantWrite, last-write-wins argument links)
-     writes it for the first time in pass 1: recorded as an input, '<absent> -> value' made the recording unusable,
-     and pass 2 recomputed everything. Such a slot is an output (PropertyValueMap.peekForWrite). With
-     NOWRITEPROTOCOL=1: 15 recordings not stored (13 unmodifiedVariable, 2 nonModifyingMethod).
-     */
-    @Test
-    public void firstWriteKeepsTheRecording() throws IOException {
-        assumeTrue(System.getenv("NOLINKCACHE") == null && System.getenv("NOWRITEPROTOCOL") == null);
-        LinkCacheStatistics statistics = analyze();
-        Map<String, Integer> reproduced = new TreeMap<>();
-        statistics.notStored().forEach((k, v) -> {
-            if (k.startsWith("reproduced:")) reproduced.put(k, v);
-        });
-        assertEquals(Map.of(), reproduced, statistics.toString());
-        assertEquals(0, statistics.misses().getOrDefault("new", 0), statistics.toString());
     }
 }
