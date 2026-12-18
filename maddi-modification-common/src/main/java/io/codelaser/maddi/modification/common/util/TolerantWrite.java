@@ -80,7 +80,9 @@ public final class TolerantWrite {
                                                  Object context) {
         traceOutside(property, context);
         if (MODIFICATION_FROZEN && MODIFICATION_PROPERTIES.contains(property.key())) return;
+        String propBefore = propBefore(analysis, property, context);
         analysis.set(property, value);
+        if (propBefore != null) LOGGER.info("PROPTRACE once {} {}: {} -> {}", context, property.key(), propBefore, value);
         CHANGES.computeIfAbsent(property.key(), _ -> new LongAdder()).increment();
         if (context != null && !(context instanceof String) && !INTERNAL_PROPERTIES.contains(property.key())) {
             CHANGED_TARGETS.add(context);
@@ -133,7 +135,9 @@ public final class TolerantWrite {
             if (current == value || current.sameContent(value)) return false;
             traceBefore = MLTRACE ? String.valueOf(current) : null;
             if (RETAINTRACE) System.out.println("RT latest " + context);
+            String propBefore = propTraced(context) ? String.valueOf(current) : null;
             if (!analysis.overwrite(property, value) && !LATEST_WINS_COUNTS) return false;
+            if (propBefore != null) LOGGER.info("PROPTRACE latest {} {}: {} -> {}", context, property.key(), propBefore, value);
         }
         CHANGES.computeIfAbsent(property.key(), _ -> new LongAdder()).increment();
         if (context != null && !(context instanceof String) && !INTERNAL_PROPERTIES.contains(property.key())) {
@@ -183,6 +187,24 @@ public final class TolerantWrite {
     // for the non-idempotent summary tail (~36 methods rewrite their methodLinks on every full pass over a
     // settled state, blocking certification); the value diff shows which slot/face is unstable.
     private static final boolean MLTRACE = System.getenv("MLTRACE") != null;
+
+    // PROPTRACE=<substring>[,<substring>...]: log every write that changes a property of an element whose name
+    // contains one of the substrings, and every refused downgrade on it, with the old and the new value (#271)
+    private static final String[] PROP_TRACE = System.getenv("PROPTRACE") == null ? null
+            : System.getenv("PROPTRACE").split(",");
+
+    private static boolean propTraced(Object context) {
+        if (PROP_TRACE == null || context == null) return false;
+        String s = String.valueOf(context);
+        for (String t : PROP_TRACE) if (s.contains(t)) return true;
+        return false;
+    }
+
+    private static String propBefore(PropertyValueMap analysis, Property property, Object context) {
+        if (!propTraced(context)) return null;
+        return analysis.haveAnalyzedValueFor(property) ? String.valueOf(analysis.getOrDefault(property, null))
+                : "<absent>";
+    }
 
     // gate RETAINTRACE=1 (bistability forensics, docs/design/eventual-info-hierarchy.md §"The trace round"):
     // the composed dogfood's 24↔10 flip happens with byte-identical engine event traces — the divergence
@@ -260,6 +282,7 @@ public final class TolerantWrite {
         if (MODIFICATION_FROZEN && MODIFICATION_PROPERTIES.contains(property.key())) return false;
         boolean changed;
         String traceBefore;
+        String propBefore;
         // the check-then-act below must be atomic per element map: without the lock, a concurrent write between
         // the downgrade pre-check and the set can surface the UnsupportedOperationException this guard exists
         // to prevent (which would fault-fail the element). Same monitor as PropertyValueMapImpl's own methods.
@@ -270,6 +293,7 @@ public final class TolerantWrite {
             if (RETAINTRACE && "methodLinks".equals(property.key()) && !analysis.haveAnalyzedValueFor(property)) {
                 System.out.println("RT first " + context);
             }
+            propBefore = propBefore(analysis, property, context);
             if (analysis.haveAnalyzedValueFor(property)) {
                 V current = analysis.getOrDefault(property, value);
                 if (current != value && current.equals(value)
@@ -283,6 +307,9 @@ public final class TolerantWrite {
                     // (docs/design/eventual-info-hierarchy.md §"The retention round").
                     if (RETAINTRACE) System.out.println("RT upgrade " + context);
                     boolean upgraded = analysis.overwrite(property, value) || LATEST_WINS_COUNTS;
+                    if (propBefore != null) {
+                        LOGGER.info("PROPTRACE richer {} {}: {} -> {}", context, property.key(), propBefore, value);
+                    }
                     if (upgraded) {
                         CHANGES.computeIfAbsent(property.key(), _ -> new LongAdder())
                                 .increment();
@@ -317,6 +344,9 @@ public final class TolerantWrite {
                         return downgraded;
                     }
                     LOGGER.warn("Keeping {}={}, refusing downgrade to {} on {}", property.key(), current, value, context);
+                    if (propBefore != null) {
+                        LOGGER.info("PROPTRACE refused {} {}: {} -> {}", context, property.key(), propBefore, value);
+                    }
                     REFUSED_DOWNGRADES.computeIfAbsent(property.key(),
                             _ -> new LongAdder()).increment();
                     return false;
@@ -329,6 +359,7 @@ public final class TolerantWrite {
             if (context != null && !(context instanceof String) && !INTERNAL_PROPERTIES.contains(property.key())) {
                 CHANGED_TARGETS.add(context);
             }
+            if (propBefore != null) LOGGER.info("PROPTRACE set {} {}: {} -> {}", context, property.key(), propBefore, value);
             if (traceBefore != null) {
                 // MLTRACE: only value-CHANGING rewrites of an EXISTING methodLinks value (first-time writes
                 // are not instability)
