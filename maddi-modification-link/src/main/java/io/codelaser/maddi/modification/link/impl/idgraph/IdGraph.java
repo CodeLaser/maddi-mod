@@ -1680,6 +1680,43 @@ public class IdGraph {
         return false;
     }
 
+    /*
+     The temporary of an inline conditional or a switch expression ('$__ic') is statement-local: no summary carries
+     it (LinkComputerImpl). Left in the graph and in the groups,
+     they piled up over the statements of a method, and a join turned each one's group membership back into an edge:
+     nested inline conditionals in a loop took time cubic in their depth (CodeLaser/maddi-mod#268). At the end of
+     its statement, each temporary that was not there when the statement began leaves its group and the graph; the
+     removal keeps what the survivors held through it. Gate NOTEMPDROP.
+     */
+    public Set<Integer> temporaries() {
+        Set<Integer> result = new HashSet<>();
+        for (int v : variables()) if (isTemporary(v)) result.add(v);
+        for (int m : sharedVariables.members()) if (isTemporary(m)) result.add(m);
+        return result;
+    }
+
+    private boolean isTemporary(int v) {
+        int primary = t.primary(v);
+        return primary != VertexTable.NONE && t.flag(primary, VertexTable.INLINE_CONDITION);
+    }
+
+    public void dropTemporaries(Set<Integer> before) {
+        Set<Integer> drop = temporaries();
+        drop.removeAll(before);
+        if (drop.isEmpty()) return;
+        clearRepExpansionCache();
+        for (int v : drop) {
+            if (!sharedVariables.isKnown(v)) continue;
+            touchVariable(v);
+            int rep = sharedVariables.translateForward(v);
+            if (rep != v) touchVariable(rep);
+            touchAll(sharedVariables.allShared(v));
+            sharedVariables.remove(v);
+        }
+        drop.retainAll(variables());
+        if (!drop.isEmpty()) remove(drop);
+    }
+
     public void remove(Set<Integer> toRemove) {
         engine.removeVertices(toRemove);
         mediatedPairs.removeIf(pair -> {

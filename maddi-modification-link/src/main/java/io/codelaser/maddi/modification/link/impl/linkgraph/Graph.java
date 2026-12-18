@@ -185,6 +185,15 @@ public final class Graph {
         ids.liftElementsLeavingScope(ids(toRemove), statementIndex);
     }
 
+    // see IdGraph.temporaries
+    public Set<Integer> temporaries() {
+        return ids.temporaries();
+    }
+
+    public void dropTemporaries(Set<Integer> before) {
+        ids.dropTemporaries(before);
+    }
+
     public void remove(Set<Variable> toRemove) {
         ids.remove(ids(toRemove));
     }

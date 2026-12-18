@@ -1016,6 +1016,10 @@ public class IdSharedVariables {
         return sv != null && sv.variables().stream().anyMatch(v -> isKind(t.primary(v), Kind.RETURN));
     }
 
+    public Set<Integer> members() {
+        return memberToGroup.keySet();
+    }
+
     public void remove(int variable) {
         dropDetached(variable);
         if (memberToGroup.remove(variable) != null) {

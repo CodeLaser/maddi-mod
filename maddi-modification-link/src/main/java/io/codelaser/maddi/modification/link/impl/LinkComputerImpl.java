@@ -190,6 +190,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private final ShallowMethodLinkComputer shallowMethodLinkComputer;
 
     private final ShallowMethodAnalyzer shallowMethodAnalyzer;
+    private static final boolean NO_TEMP_DROP = Gate.isSet("NOTEMPDROP");
     private final AtomicInteger propertiesChanged;
     private final AtomicInteger countSourceMethods = new AtomicInteger();
     private final VirtualFieldComputer virtualFieldComputer;
@@ -2168,6 +2169,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                         boolean firstStatementOfBlock,
                                         boolean lastStatement) {
             Stage stageOfPrevious = firstStatementOfBlock ? Stage.EVALUATION : Stage.MERGE;
+            // the temporaries of enclosing statements stay until those end (IdGraph.temporaries, #268)
+            Set<Integer> temporariesBefore = NO_TEMP_DROP ? null : linkGraph.graph().temporaries();
             LocalVariable forEachLv;
             boolean evaluate;
 
@@ -2415,6 +2418,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 linkGraph.graph().refreshImplicit();
                 writeOutMethodCallAnalysis(r.writeMethodCalls(), vd);
             }
+            if (temporariesBefore != null) linkGraph.graph().dropTemporaries(temporariesBefore);
             if (testVisitor != null) {
                 testVisitor.visit(statementIndex, linkGraph.graph());
             }

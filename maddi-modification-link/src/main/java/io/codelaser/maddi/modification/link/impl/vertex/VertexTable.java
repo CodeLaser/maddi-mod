@@ -58,6 +58,7 @@ public final class VertexTable {
     public static final int CONSTANT_MARKER = 8;      // MarkerVariable.isConstant
     public static final int NEW_OBJECT = 16;          // IntermediateVariable.isNewObject
     public static final int UNNAMED = 32;             // an unnamed parameter '_'
+    public static final int INLINE_CONDITION = 64;    // IntermediateVariable.isInlineCondition: '$__ic'
 
     // field flags
     public static final int F_VIRTUAL = 1;            // a virtual field: '§...'

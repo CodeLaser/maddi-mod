@@ -288,6 +288,7 @@ public final class VertexTableBuilder {
             if (m.isConstant() && m.assignmentExpression() instanceof NullConstant) f |= VertexTable.NULL_CONSTANT;
         }
         if (v instanceof IntermediateVariable iv && iv.isNewObject()) f |= VertexTable.NEW_OBJECT;
+        if (v instanceof IntermediateVariable iv && iv.isInlineCondition()) f |= VertexTable.INLINE_CONDITION;
         if (v instanceof ParameterInfo pi && pi.isUnnamed()) f |= VertexTable.UNNAMED;
         return f;
     }
