@@ -22,6 +22,8 @@ public class TestRebuildFromFields extends CommonTest {
     @Language("java")
     private static final String INPUT = """
             package a.b;
+            import java.util.Collections;
+            import java.util.Comparator;
             import java.util.List;
             public class X {
                 public static class Item { String id; boolean done; List<String> labels;
@@ -37,6 +39,7 @@ public class TestRebuildFromFields extends CommonTest {
                 static void finishPending(Box box) { pending(box).forEach(t -> { t.done = true; }); }
                 static void finishDirect(Box box) { box.items.forEach(t -> { t.done = true; }); }
                 static void finishLoop(Box box) { for (Item t : pending(box)) t.done = true; }
+                static void finishMax(Box box, Comparator<Item> c) { Item e = Collections.max(box.items, c); e.done = true; }
                 static void finishLocal(Box box) { List<Item> l = box.items.stream().filter(t -> !t.done).toList(); l.forEach(t -> { t.done = true; }); }
             }
             """;
@@ -47,22 +50,22 @@ public class TestRebuildFromFields extends CommonTest {
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
                 .setMaxIterations(10).setModificationViaReachability(reach).build()).analyze(analysisOrder);
         StringBuilder sb = new StringBuilder();
-        for (String m : List.of("withMode", "flip", "finishPending", "finishDirect", "finishLoop", "finishLocal")) {
-            sb.append(m).append('=').append(x.findUniqueMethod(m, m.startsWith("finish") ? 1 : 2)
+        for (String m : List.of("withMode", "flip", "finishPending", "finishDirect", "finishLoop", "finishLocal", "finishMax")) {
+            sb.append(m).append('=').append(x.findUniqueMethod(m, m.equals("finishMax") ? 2 : m.startsWith("finish") ? 1 : 2)
                     .parameters().getFirst().isUnmodified() ? "unmodified" : "modified").append(' ');
         }
         return sb.toString().trim();
     }
 
-    @Disabled("CodeLaser/maddi-mod#263: finishLocal is missed")
+    @Disabled("CodeLaser/maddi-mod#263: finishLocal and finishMax are missed")
     @Test
     public void withoutPass() {
-        assertEquals("withMode=unmodified flip=unmodified finishPending=modified finishDirect=modified finishLoop=modified finishLocal=modified", run(false));
+        assertEquals("withMode=unmodified flip=unmodified finishPending=modified finishDirect=modified finishLoop=modified finishLocal=modified finishMax=modified", run(false));
     }
 
-    @Disabled("CodeLaser/maddi-mod#263: withMode modified, finishPending missed")
+    @Disabled("CodeLaser/maddi-mod#263: withMode modified, finishPending and finishMax missed")
     @Test
     public void withPass() {
-        assertEquals("withMode=unmodified flip=unmodified finishPending=modified finishDirect=modified finishLoop=modified finishLocal=modified", run(true));
+        assertEquals("withMode=unmodified flip=unmodified finishPending=modified finishDirect=modified finishLoop=modified finishLocal=modified finishMax=modified", run(true));
     }
 }
