@@ -442,6 +442,11 @@ public class IdGraph {
         dirtyEverything = false;
     }
 
+    // REUSESTATS: why a drain made everything dirty -- [0] dirtyEverything, [1] budget, [2] a return in the web
+    public static final java.util.concurrent.atomic.AtomicLong[] DRAIN_STATS = {
+            new java.util.concurrent.atomic.AtomicLong(), new java.util.concurrent.atomic.AtomicLong(),
+            new java.util.concurrent.atomic.AtomicLong()};
+
     /** The variables whose next extraction may differ from their previous one; null when the dirt is global. */
     public Set<Integer> drainDirtyVariables() {
         Set<Integer> seeds = engine.drainTouched();
@@ -449,6 +454,7 @@ public class IdGraph {
         touchedVariables.clear();
         if (dirtyEverything) {
             dirtyEverything = false;
+            DRAIN_STATS[0].incrementAndGet();
             return null;
         }
         if (seeds.isEmpty()) return Set.of();
@@ -461,9 +467,13 @@ public class IdGraph {
         };
         seeds.forEach(push);
         while (!work.isEmpty()) {
-            if (budget[0] < 0) return null; // dirty-all
+            if (budget[0] < 0) {
+                DRAIN_STATS[1].incrementAndGet();
+                return null; // dirty-all
+            }
             int d = work.pop();
             if (isReturn(d) || isReturn(t.primary(d))) {
+                DRAIN_STATS[2].incrementAndGet();
                 return null; // global dirt
             }
             closureStream(d).forEach(e -> push.accept(e.getKey()));

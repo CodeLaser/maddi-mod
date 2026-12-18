@@ -93,6 +93,32 @@ class WriteLinksAndModification {
     private static final boolean NO_PARAM_FACE = Gate.isSet("NOPARAMFACE");
     private final Map<Variable, Links> lastExtracted = new HashMap<>();
 
+    // REUSESTATS=1: per variable extraction, reused or why not; printed at shutdown
+    static final boolean REUSE_STATS = Gate.isSet("REUSESTATS");
+    static final String[] REUSE_STAT_NAMES = {"statements", "noReuseContext", "reused", "detachedReps", "return",
+            "lastParam", "dirty", "noPrevious", "globalDirtVariables"};
+    static final java.util.concurrent.atomic.AtomicLong[] REUSE_STAT = new java.util.concurrent.atomic.AtomicLong[9];
+
+    static {
+        for (int i = 0; i < REUSE_STAT.length; i++) REUSE_STAT[i] = new java.util.concurrent.atomic.AtomicLong();
+        if (REUSE_STATS) {
+            java.lang.Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                StringBuilder sb = new StringBuilder("REUSESTATS");
+                for (int i = 0; i < REUSE_STAT.length; i++) {
+                    sb.append(' ').append(REUSE_STAT_NAMES[i]).append('=').append(REUSE_STAT[i].get());
+                }
+                var d = io.codelaser.maddi.modification.link.impl.idgraph.IdGraph.DRAIN_STATS;
+                sb.append(" drainEverything=").append(d[0].get()).append(" drainBudget=").append(d[1].get())
+                        .append(" drainReturn=").append(d[2].get());
+                System.out.println(sb);
+            }));
+        }
+    }
+
+    private static void reuseStat(int i) {
+        if (REUSE_STATS) REUSE_STAT[i].incrementAndGet();
+    }
+
     static class ReuseContext {
         final Set<Variable> dirty;
         // variables whose reused links survived this statement untouched: candidates for sharing the
@@ -152,6 +178,8 @@ class WriteLinksAndModification {
         Map<Variable, Links.Builder> newLinkedVariables = new HashMap<>();
         List<Link> toRemove = new ArrayList<>();
         ReuseContext prepared = prepareReuse();
+        reuseStat(0);
+        if (prepared == null) reuseStat(1);
         // OVERLAPONDEMAND: nothing is reused in the summary's statement, which has every link, nor where something is
         // modified: links reused from an earlier statement lack the overlap with what is modified in this one
         ReuseContext reuse = OVERLAP_ON_DEMAND && (lastStatement || !modifiedDuringEvaluation.isEmpty())
@@ -788,13 +816,20 @@ class WriteLinksAndModification {
         // while cached links carry the redundancy suppression (see the NORL guard below).
         Set<SharedVariable> detachedReps =
                 followGraph.graph().detachedReps(variable);
+        if (REUSE_STATS) {
+            reuseStat(reuse == null ? 8 : !detachedReps.isEmpty() ? 3 : variable instanceof ReturnVariable ? 4
+                    : lastStatement && variable instanceof ParameterInfo ? 5 : reuse.dirty.contains(variable) ? 6
+                    : lastExtracted.get(variable) == null ? 7 : 2);
+        }
         if (reuse != null
             && detachedReps.isEmpty() // what they carry changes without touching the variable
             && !(variable instanceof ReturnVariable)
             && !(lastStatement && variable instanceof ParameterInfo)
             && !reuse.dirty.contains(variable)) {
             Links prev = lastExtracted.get(variable);
-            if (prev != null) {
+            if (prev != null && REUSE_CHECK) {
+                reuseCheckPrev = prev; // compute in full, compare at the end
+            } else if (prev != null) {
                 Links.Builder fastBuilder = new LinksImpl.Builder(prev);
                 List<Link> fastToRemove = new ArrayList<>();
                 verdictAndFlips(statement, vi, variable, fastBuilder, previouslyModified,
@@ -1073,10 +1108,34 @@ class WriteLinksAndModification {
             System.out.println("BTRACE stmt " + statement.source().index() + " var=" + variable
                                + " builder=" + builder.linkSet());
         }
+        if (reuseCheckPrev != null) {
+            reuseCheck(statement, variable, reuseCheckPrev, builder);
+            reuseCheckPrev = null;
+        }
         if (newLinkedVariables.put(variable, builder) != null) {
             throw new UnsupportedOperationException("Each real variable must be a primary");
         }
         return toRemove;
+    }
+
+    /*
+     REUSECHECK=1: a variable that would have reused its previous links is computed in full instead, and the two are
+     compared; a difference is logged as 'REUSECHECK mismatch'. The run's results are those of NOREUSE=1.
+     */
+    static final boolean REUSE_CHECK = Gate.isSet("REUSECHECK");
+    private Links reuseCheckPrev;
+
+    private void reuseCheck(Statement statement, Variable variable, Links prev, Links.Builder full) {
+        Set<Link> reused = new java.util.LinkedHashSet<>();
+        prev.linkSet().forEach(reused::add);
+        Set<Link> computed = new java.util.LinkedHashSet<>(full.linkSet());
+        if (reused.equals(computed)) return;
+        Set<Link> onlyReused = new java.util.LinkedHashSet<>(reused);
+        onlyReused.removeAll(computed);
+        Set<Link> onlyComputed = new java.util.LinkedHashSet<>(computed);
+        onlyComputed.removeAll(reused);
+        LOGGER.warn("REUSECHECK mismatch in {} at {}: {} reused-only {} computed-only {}", methodInfo == null ? "?" : methodInfo.fullyQualifiedName(),
+                statement.source().index(), variable, onlyReused, onlyComputed);
     }
 
     /*
