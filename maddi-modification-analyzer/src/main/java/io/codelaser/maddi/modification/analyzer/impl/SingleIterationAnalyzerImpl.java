@@ -274,6 +274,19 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     private final Map<MethodInfo, AnalysisAccessRecorder.Recording> linkRecordings =
             new ConcurrentHashMap<>();
     private final AtomicInteger linkCacheHits = new AtomicInteger();
+    /*
+     RELINKSTATS=1: per pass, the link computations of methods, their thread CPU time, and how many of them wrote
+     nothing new (the summary came out as it was): the work the iteration spent re-deriving what it already had.
+     Diagnostic only.
+     */
+    private static final boolean RELINK_STATS = Gate.isSet("RELINKSTATS");
+    private final java.util.concurrent.atomic.AtomicLong relinkCount = new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong relinkNanos = new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong relinkSameCount = new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong relinkSameNanos = new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong relinkPass = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.lang.management.ThreadMXBean RELINK_MX =
+            RELINK_STATS ? java.lang.management.ManagementFactory.getThreadMXBean() : null;
     private final Map<String, AtomicInteger> linkCacheMisses = new ConcurrentHashMap<>();
     private LinkCacheStatistics linkCacheStatistics = LinkCacheStatistics.NONE; // the passes so far
     private final AtomicInteger linkCacheCheckFailures = new AtomicInteger();
@@ -741,6 +754,12 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         long end = System.currentTimeMillis();
         LOGGER.debug("Phase timing: main loop {} ms, abstract batch {} ms, 2nd type pass {} ms",
                 endLoop - startLoop, startSecondPass - startAbstract, end - startSecondPass);
+        if (RELINK_STATS) {
+            LOGGER.info("RELINKSTATS pass={} computed={} cpuMs={} sameSummary={} sameCpuMs={} cacheHits={}",
+                    relinkPass.incrementAndGet(), relinkCount.getAndSet(0), relinkNanos.getAndSet(0) / 1_000_000,
+                    relinkSameCount.getAndSet(0), relinkSameNanos.getAndSet(0) / 1_000_000,
+                    linkCacheEnabled() ? linkCacheHits.get() : -1);
+        }
         if (linkCacheEnabled()) {
             Map<String, Integer> misses = new TreeMap<>();
             linkCacheMisses.forEach((k, v) -> misses.put(k, v.get()));
@@ -1004,8 +1023,10 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                     && !linkCacheHit(methodInfo, firstIteration)) {
                     AnalysisAccessRecorder.Recording recording = linkCacheEnabled() ? AnalysisAccessRecorder.start() : null;
                     boolean completed = false;
+                    long relinkStart = RELINK_STATS ? RELINK_MX.getCurrentThreadCpuTime() : 0L;
                     try {
                         MethodLinkedVariables mlv = linkComputer.doMethod(methodInfo);
+                        long relinkTime = RELINK_STATS ? RELINK_MX.getCurrentThreadCpuTime() - relinkStart : 0L;
                         // methodLinks IS the method's summary: pass the target so the change reaches
                         // summaryChangedInfos and dirties dependents (the 3-arg overload's "?" context did not,
                         // leaving the worklist 0-dirty after a verification pass found methodLinks changes)
@@ -1041,6 +1062,14 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                             }
                         }
                         if (written) propertiesChanged.incrementAndGet();
+                        if (RELINK_STATS) {
+                            relinkCount.incrementAndGet();
+                            relinkNanos.addAndGet(relinkTime);
+                            if (!written) {
+                                relinkSameCount.incrementAndGet();
+                                relinkSameNanos.addAndGet(relinkTime);
+                            }
+                        }
                         if (written && LINK_CHURN > 0 && churnPass.get() >= LINK_CHURN) {
                             System.out.println("LINKCHURN pass=" + churnPass.get() + ' '
                                                + Integer.toHexString(String.valueOf(mlv).hashCode()) + ' '
