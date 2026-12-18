@@ -276,8 +276,7 @@ public class VirtualFieldComputer {
                 ParameterizedType element = pt.parameters().getFirst();
                 TypeInfo elementTi = element.typeInfo();
                 boolean concreteImmutable = elementTi != null && element.arrays() == 0
-                        && elementTi.analysis().getOrDefault(PropertyImpl.IMMUTABLE_TYPE,
-                        ValueImpl.ImmutableImpl.MUTABLE).isImmutable();
+                        && immutableTypeClass(elementTi).isImmutable();
                 hiddenContent = concreteImmutable
                         ? newField("$" + "s".repeat(extraMultiplicity),
                         element.copyWithArrays(element.arrays() + extraMultiplicity), typeInfo, formal(typeInfo))
@@ -299,12 +298,20 @@ public class VirtualFieldComputer {
         return hiddenContent;
     }
 
+    // only the class of the type's immutability is used here: read by class (AnalysisHelper.immutableClass)
+    private static Value.Immutable immutableTypeClass(TypeInfo typeInfo) {
+        if (AnalysisHelper.NO_IMMUTABLE_CLASS) {
+            return typeInfo.analysis().getOrDefault(PropertyImpl.IMMUTABLE_TYPE, ValueImpl.ImmutableImpl.MUTABLE);
+        }
+        return AnalysisHelper.immutableClass(typeInfo.analysis().getOrNullAs(PropertyImpl.IMMUTABLE_TYPE,
+                ValueImpl.ImmutableImpl.class, AnalysisHelper.IMMUTABLE_CLASS_VIEW));
+    }
+
     private @Nullable FieldInfo makeMutable(int arrays, List<VfTm> parameterVfs, TypeInfo typeInfo) {
         if (arrays > 0 || parameterVfs.stream().anyMatch(vf -> vf != null && vf.virtualFields.mutable() != null)) {
             return newMField(typeInfo);
         }
-        Value.Immutable immutable = typeInfo.analysis().getOrDefault(PropertyImpl.IMMUTABLE_TYPE,
-                ValueImpl.ImmutableImpl.MUTABLE);
+        Value.Immutable immutable = immutableTypeClass(typeInfo);
         return immutable.isMutable() ? newMField(typeInfo) : null;
     }
 
@@ -313,8 +320,7 @@ public class VirtualFieldComputer {
             return NONE_NONE;
         }
         // normal class without type parameters
-        Value.Immutable immutable = typeInfo.analysis().getOrDefault(PropertyImpl.IMMUTABLE_TYPE,
-                ValueImpl.ImmutableImpl.MUTABLE);
+        Value.Immutable immutable = immutableTypeClass(typeInfo);
         FieldInfo mutable = immutable.isMutable() ? newMField(typeInfo) : null;
         // A deeply @Immutable type (hc=false) has NO hidden content: nothing inside can change or be reached
         // abstractly (e.g. Long, String, Integer). @Immutable(hc=true) (an immutable container, e.g. Object) and
@@ -664,13 +670,13 @@ public class VirtualFieldComputer {
     public M2 addModificationFieldEquivalence(Variable from, Variable to) {
         if (Util.needsVirtual(from.parameterizedType()) && Util.needsVirtual(to.parameterizedType())) {
             // FIXME what when one needs virtual, and the other does not? is technically possible;
-            Value.Immutable immutableTo = new AnalysisHelper().typeImmutable(to.parameterizedType());
+            Value.Immutable immutableTo = new AnalysisHelper().typeImmutableClass(to.parameterizedType());
             // semantics decision taken (was a long-standing copy-paste bug reading 'to' twice): the pair
             // denotes ONE runtime object (assignment/cast), so a §m pair exists when EITHER static type is
             // mutable — 'set ← 0:r.object' (to-side Object = immutable-HC) still carries set.§m≡0:r.object.§m.
             // Affected pins re-baselined (the old engine emitted these only modification-coupled, at the
             // modifying statement; eager emission is finer, verdict-neutral).
-            Value.Immutable immutableFrom = new AnalysisHelper().typeImmutable(from.parameterizedType());
+            Value.Immutable immutableFrom = new AnalysisHelper().typeImmutableClass(from.parameterizedType());
             // NO_VALUE = undecided for this type (camel first contact, TopicLoadBalancer.State): the
             // conservative direction for modification tracking is MUTABLE — emit the §m pair, later
             // refinement absorbs it. min() asserts on NO_VALUE, so short-circuit before it.

@@ -416,7 +416,7 @@ class WriteLinksAndModification {
             // hidden content, of the holder as of anything: a type parameter, Object
             if (w.isTypeParameter() || w.arrays() == 0 && w.isJavaLangObject()) continue;
             if (Util.mayBeAccessibleContent(w, ot, false,
-                    pt -> analysisHelper.typeImmutable(pt).isAtLeastImmutableHC())) {
+                    pt -> analysisHelper.typeImmutableClass(pt).isAtLeastImmutableHC())) {
                 return true;
             }
         }
@@ -2186,7 +2186,7 @@ class WriteLinksAndModification {
     private static boolean canBeModified(Variable variable) {
         if (NO_IMMUTABLE_ELEMENT_CUT) return true;
         ParameterizedType pt = variable.parameterizedType();
-        return pt == null || !new AnalysisHelper().typeImmutable(pt).isImmutable();
+        return pt == null || !new AnalysisHelper().typeImmutableClass(pt).isImmutable();
     }
 
     private static final boolean NO_CO_ELEMENT_FIELD_IMMUTABLE = Gate.isSet("NOCOELEMENTFIELDIMMUTABLE");
