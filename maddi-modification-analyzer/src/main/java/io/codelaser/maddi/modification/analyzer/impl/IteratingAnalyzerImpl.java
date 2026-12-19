@@ -630,6 +630,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             io.codelaser.maddi.modification.link.impl.CollapseProbe.reset();
         }
         long probeStart = System.nanoTime();
+        DerivedScopeMeasure.reset();
         boolean frozenBefore = TolerantWrite.modificationPropertiesFrozen();
         TolerantWrite.insideAnalyze(true);
         CanonicalVirtuals.beginAnalysis();
@@ -1172,6 +1173,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         feed(f -> f.stage("MODREACH round " + round));
                     }
                     try {
+                        DerivedScopeMeasure.beforeModReach();
                         var pass = new ShadowModificationPass(configuration.closedWorld(), configuration.implLessModified());
                         var report = pass.go(analysisOrder);
                         // MODREACH_DEBUG (presence-only): dump the reverse-divergence class — fixpoint says
@@ -1320,6 +1322,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                                 reachLog = ModReachReachLog.start("" + modReachRounds, counts.changed(),
                                         analysisOrder, dependersOf, i -> mapToOrderElement(i, orderSet));
                             }
+                            DerivedScopeMeasure.round(analysisOrder, derivedFamilyKeys());
                             int cleared = clearDerivedFamily(analysisOrder);
                             if (EventualCluster.ENABLED
                                 && singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl sia) {
@@ -1337,6 +1340,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                             continue;
                         }
                         LOGGER.info("MODREACH joint fixpoint after {} round(s)", modReachRounds);
+                        DerivedScopeMeasure.finish("the joint fixpoint");
                     } catch (RuntimeException | AssertionError | StackOverflowError e) {
                         modReachFailures++;
                         LOGGER.error("MODREACH pass failed; modification properties keep their "

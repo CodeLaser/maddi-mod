@@ -440,9 +440,6 @@ public record LinkMethodCall(JavaInspector javaInspector,
     private Links collectorReturnValue(MethodInfo methodInfo, ParameterizedType concreteReturnType,
                                        Variable objectPrimary) {
         if (objectPrimary == null || methodInfo.isVoid()) return null;
-        Value.Independent independent = methodInfo.analysis().getOrDefault(PropertyImpl.INDEPENDENT_METHOD,
-                ValueImpl.IndependentImpl.DEPENDENT);
-        if (!independent.isIndependentHc()) return null;
         // the return type must be a type parameter (R) that is the LAST type argument of some parameter's type
         // (the collector, 'Collector<? super T,A,R>')
         TypeParameter returnTp = methodInfo.returnType().typeParameter();
@@ -452,6 +449,11 @@ public record LinkMethodCall(JavaInspector javaInspector,
             return !args.isEmpty() && returnTp.equals(args.getLast().typeParameter());
         });
         if (!collectorShaped) return null;
+        // read after the shape, which needs no analysis: read first, every call recorded the callee's independence
+        // as an input of the caller's links, and its decision relinked callers that never use it (link cache)
+        Value.Independent independent = methodInfo.analysis().getOrDefault(PropertyImpl.INDEPENDENT_METHOD,
+                ValueImpl.IndependentImpl.DEPENDENT);
+        if (!independent.isIndependentHc()) return null;
         // at concrete types: does ALL of R's hidden content come from the object's hidden content? We require the
         // result's HC type parameters to be a subset of the object's, so the whole result derives from the stream.
         // This fires for accumulating collectors (toList/toSet/toCollection: R=Collection<X>) and for identity-shaped

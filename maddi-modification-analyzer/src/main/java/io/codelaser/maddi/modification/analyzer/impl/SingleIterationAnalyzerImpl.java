@@ -434,7 +434,8 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         sourceContractMaterializer = new SourceContractMaterializer(runtime, propertiesChanged, contractResolution);
         dynamicImmutabilityInference = new DynamicImmutabilityInference(propertiesChanged);
         abstractMethodAnalyzer = new AbstractMethodAnalyzerImpl(configuration, propertiesChanged, messages,
-                eventualCluster, contractResolution);
+                eventualCluster, contractResolution,
+                new io.codelaser.maddi.modification.common.defaults.ShallowMethodAnalyzer(runtime, Element::annotations));
         this.runtime = runtime;
         this.flattenVariableData = configuration.flattenVariableData();
     }
@@ -721,14 +722,18 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 for (Info info : analysisOrder) {
                     if (!(info instanceof FieldInfo fieldInfo) || faultTolerant && failed.contains(info)) continue;
                     int changesBefore = propertiesChanged.get();
+                    AnalysisAccessRecorder.Recording unit = DerivedScopeMeasure.begin();
+                    boolean done = false;
                     try {
                         if (fieldAnalyzer.go(fieldInfo, true, waitForContentType)) ++waiting;
+                        done = true;
                     } catch (RuntimeException | AssertionError | StackOverflowError e) {
                         LOGGER.error("Caught exception (cycle-breaking sweep) on {}", fieldInfo, e);
                         if (!faultTolerant) throw e;
                         failed.add(fieldInfo);
                         messages.add(crashFinding(fieldInfo, e));
                     } finally {
+                        DerivedScopeMeasure.end(unit, 'B', fieldInfo, done);
                         if (propertiesChanged.get() > changesBefore) changedInfos.add(fieldInfo);
                     }
                 }
@@ -984,6 +989,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             return;
         }
         AnalysisAccessRecorder.stop(recording);
+        DerivedScopeMeasure.add('L', methodInfo, recording);
         recording.setContext(linkCacheContext());
         if (recording.unusable() != null) {
             linkCacheMisses.computeIfAbsent(NOT_STORED + recording.unusable(), _ -> new AtomicInteger())
@@ -1039,7 +1045,14 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 sourceContractMaterializer.materialize(methodInfo);
                 if ((firstIteration || firstVisits.contains(info)) && methodInfo.isAbstract()
                     && abstractTypes.add(info.typeInfo())) {
-                    shallowTypeAnalyzer.analyze(info.typeInfo());
+                    AnalysisAccessRecorder.Recording unit = DerivedScopeMeasure.begin();
+                    boolean done = false;
+                    try {
+                        shallowTypeAnalyzer.analyze(info.typeInfo());
+                        done = true;
+                    } finally {
+                        DerivedScopeMeasure.end(unit, 'S', info.typeInfo(), done);
+                    }
                 }
                 if ((!firstIteration || !methodInfo.analysis().haveAnalyzedValueFor(METHOD_LINKS))
                     && !linkCacheHit(methodInfo, firstIteration)) {
@@ -1092,6 +1105,10 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                                 relinkSameNanos.addAndGet(relinkTime);
                             }
                             String cause = linkOutcome.getOrDefault(methodInfo, "?");
+                            // MISSTRACE: the outcome of each traced miss, to pair with its MISSTRACE line
+                            if (MISS_TRACE != null && MISS_TRACE.contains(cause)) {
+                                LOGGER.info("MISSOUTCOME {} {} {}", methodInfo, cause, written ? "differs" : "same");
+                            }
                             if (cause.equals("new")) cause = "new after " + relinkLastNotStored.getOrDefault(methodInfo, "?");
                             if (relinkPass.get() == 1) cause = "pass2 " + cause;
                             java.util.concurrent.atomic.AtomicLongArray a = relinkByCause.computeIfAbsent(cause,
@@ -1133,12 +1150,19 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 sourceContractMaterializer.materialize(fieldInfo);
                 // after materialization (a contract wins over inference) and before fieldAnalyzer.go, which is
                 // the first consumer of IMMUTABLE_FIELD via DynamicImmutability
-                dynamicImmutabilityInference.infer(fieldInfo);
-                if (fieldInfo.owner().isAbstract()
-                    && (SHALLOW_FIELD_EVERY_VISIT || firstIteration || firstVisits.contains(info))) {
-                    shallowTypeAnalyzer.analyzeField(fieldInfo);
+                AnalysisAccessRecorder.Recording unit = DerivedScopeMeasure.begin();
+                boolean done = false;
+                try {
+                    dynamicImmutabilityInference.infer(fieldInfo);
+                    if (fieldInfo.owner().isAbstract()
+                        && (SHALLOW_FIELD_EVERY_VISIT || firstIteration || firstVisits.contains(info))) {
+                        shallowTypeAnalyzer.analyzeField(fieldInfo);
+                    }
+                    fieldAnalyzer.go(fieldInfo, activateCycleBreaking);
+                    done = true;
+                } finally {
+                    DerivedScopeMeasure.end(unit, 'F', fieldInfo, done);
                 }
-                fieldAnalyzer.go(fieldInfo, activateCycleBreaking);
             } else if (info instanceof TypeInfo typeInfo) {
                 if (!typesInSecondPassOnly) runTypeAnalyzers(activateCycleBreaking, typeInfo);
             }
@@ -1299,6 +1323,17 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     }
 
     private void runTypeAnalyzers(boolean activateCycleBreaking, TypeInfo typeInfo) {
+        AnalysisAccessRecorder.Recording unit = DerivedScopeMeasure.begin();
+        boolean done = false;
+        try {
+            runTypeAnalyzers0(activateCycleBreaking, typeInfo);
+            done = true;
+        } finally {
+            DerivedScopeMeasure.end(unit, 'T', typeInfo, done);
+        }
+    }
+
+    private void runTypeAnalyzers0(boolean activateCycleBreaking, TypeInfo typeInfo) {
         typeModIndyAnalyzer.go(typeInfo, activateCycleBreaking);
         typeIndependentAnalyzer.go(typeInfo, activateCycleBreaking);
         typeImmutableAnalyzer.go(typeInfo, activateCycleBreaking);
