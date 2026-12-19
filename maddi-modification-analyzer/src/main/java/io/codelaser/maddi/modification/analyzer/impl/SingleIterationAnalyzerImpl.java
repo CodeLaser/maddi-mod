@@ -166,9 +166,16 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     private int jacobiRounds;
     private final Map<Integer, Integer> jacobiRoundCounts = new java.util.TreeMap<>();
 
+    // CYCLETRACE=<fqn substring>: print the Jacobi rounds of the cycles with a matching member
+    private static final String CYCLE_TRACE = System.getenv("CYCLETRACE");
+
     private boolean jacobiSettles(List<MethodInfo> members) {
+        boolean trace = CYCLE_TRACE != null && members.stream().anyMatch(m -> m.fullyQualifiedName().contains(CYCLE_TRACE));
+        if (trace) System.out.println("CYCLETRACE cycle " + members.size() + " " + members);
         for (MethodInfo m : members) {
-            TolerantWrite.setLatestWins(m.analysis(), METHOD_LINKS, linkComputer.doMethodShallow(m), m);
+            MethodLinkedVariables shallow = linkComputer.doMethodShallow(m);
+            if (trace) System.out.println("CYCLETRACE r0 " + m.fullyQualifiedName() + " " + shallow);
+            TolerantWrite.setLatestWins(m.analysis(), METHOD_LINKS, shallow, m);
         }
         jacobiRounds = 0;
         boolean changed = true;
@@ -180,6 +187,9 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 MethodInfo m = members.get(i);
                 MethodLinkedVariables before = m.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
                 boolean same = before != null && before.sameContent(next.get(i));
+                if (trace && !same) {
+                    System.out.println("CYCLETRACE r" + jacobiRounds + " " + m.fullyQualifiedName() + " " + next.get(i));
+                }
                 TolerantWrite.setLatestWins(m.analysis(), METHOD_LINKS, next.get(i), m);
                 if (!same) changed = true;
                 changedInfos.add(m);
