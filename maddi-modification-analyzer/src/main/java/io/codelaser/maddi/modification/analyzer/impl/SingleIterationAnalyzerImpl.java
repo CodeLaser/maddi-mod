@@ -123,6 +123,12 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     // value is seen by the members after it (Gauss-Seidel); still one thread, still no nested computation
     static final boolean CYCLE_RESTART_SEIDEL = "seidel".equals(System.getenv("CYCLERESTART"));
     private static final int CYCLE_RESTART_ROUNDS = CYCLE_RESTART_JACOBI ? 24 : 8;
+    /*
+     #195, CYCLEJOIN=1 (with CYCLERESTART): from the second round on, a member's new value is joined with its value of
+     the round before (MethodLinkedVariablesImpl.join), so the rounds only grow. The TypeResolver cycle alternated
+     between two incomparable values ('←' on a pair in one, '≺' in the other) without it.
+     */
+    private static final boolean CYCLE_JOIN = System.getenv("CYCLEJOIN") != null;
 
     /** @return the number of methods whose summary was recomputed */
     int restartCallCycles() {
@@ -197,7 +203,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         while (changed && jacobiRounds < CYCLE_RESTART_ROUNDS) {
             jacobiRounds++;
             List<MethodLinkedVariables> next = CYCLE_RESTART_SEIDEL ? null
-                    : members.stream().map(linkComputer::doMethod).toList();
+                    : new java.util.ArrayList<>(members.stream().map(linkComputer::doMethod).toList());
             changed = false;
             for (int i = 0; i < members.size(); i++) {
                 MethodInfo m = members.get(i);
@@ -206,6 +212,9 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                     next.add(linkComputer.doMethod(m));
                 }
                 MethodLinkedVariables before = m.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
+                if (CYCLE_JOIN && jacobiRounds > 1 && before != null) {
+                    next.set(i, MethodLinkedVariablesImpl.join(before, next.get(i)));
+                }
                 boolean same = before != null && before.sameContent(next.get(i));
                 if (trace && !same) {
                     System.out.println("CYCLETRACE r" + jacobiRounds + " " + m.fullyQualifiedName() + " equals="

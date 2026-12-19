@@ -257,6 +257,51 @@ public class MethodLinkedVariablesImpl implements MethodLinkedVariables, Value {
                || ofParameters.stream().anyMatch(Links::containsVirtualFields);
     }
 
+    /*
+     #195, gate CYCLEJOIN: the join of two summaries of one method, for the rounds of a call-cycle restart. Every
+     (from, nature, to) triplet of either side survives, so a pair can carry two natures ('←' and '≺'); modified and
+     assigned are unions; deep-only keeps what is deep-only on every side that modifies it. The links of the joined
+     values only grow, over a finite set of triplets: a cycle whose rounds are joined settles.
+     */
+    public static MethodLinkedVariables join(MethodLinkedVariables a, MethodLinkedVariables b) {
+        Links rv = joinLinks(a.ofReturnValue(), b.ofReturnValue());
+        int n = Math.max(a.ofParameters().size(), b.ofParameters().size());
+        List<Links> params = new java.util.ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            Links pa = i < a.ofParameters().size() ? a.ofParameters().get(i) : null;
+            Links pb = i < b.ofParameters().size() ? b.ofParameters().get(i) : null;
+            params.add(pa == null ? pb : pb == null ? pa : joinLinks(pa, pb));
+        }
+        Set<Variable> modified = new TreeSet<>(a.modified());
+        modified.addAll(b.modified());
+        Set<Variable> assigned = new TreeSet<>(a.assigned());
+        assigned.addAll(b.assigned());
+        Set<Variable> deepOnly = new TreeSet<>();
+        for (Variable v : modified) {
+            boolean shallowA = a.modified().contains(v) && !a.deepOnlyModified().contains(v);
+            boolean shallowB = b.modified().contains(v) && !b.deepOnlyModified().contains(v);
+            if (!shallowA && !shallowB) deepOnly.add(v);
+        }
+        return new MethodLinkedVariablesImpl(rv, params, modified, assigned, deepOnly);
+    }
+
+    private record Triplet(Variable from, io.codelaser.maddi.modification.prepwork.variable.LinkNature nature,
+                           Variable to) {
+    }
+
+    private static Links joinLinks(Links a, Links b) {
+        if (a == null || a.isEmpty()) return b;
+        if (b == null || b.isEmpty()) return a;
+        Set<Triplet> seen = new java.util.HashSet<>();
+        List<io.codelaser.maddi.modification.prepwork.variable.Link> all = new java.util.ArrayList<>();
+        java.util.stream.Stream.concat(a.stream(), b.stream()).forEach(l -> {
+            if (seen.add(new Triplet(l.from(), l.linkNature(), l.to()))) all.add(l);
+        });
+        all.sort(io.codelaser.maddi.modification.prepwork.variable.Link::compareTo);
+        return new io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl(
+                a.primary() != null ? a.primary() : b.primary(), List.copyOf(all));
+    }
+
     /** without the links to, and the modifications of, variables the predicate accepts */
     static MethodLinkedVariables removeIf(MethodLinkedVariables mlv, java.util.function.Predicate<Variable> drop) {
         Links rv = mlv.ofReturnValue().isEmpty() ? mlv.ofReturnValue() : mlv.ofReturnValue().removeIfTo(drop);
