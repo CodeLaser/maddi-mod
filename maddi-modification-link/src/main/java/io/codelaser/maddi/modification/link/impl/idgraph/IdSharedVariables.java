@@ -293,8 +293,18 @@ public class IdSharedVariables {
         }
     }
 
+    /*
+     CodeLaser/maddi-mod#195, gate NOFIELDFACEEXPAND (presence) restores the element faces only: a member that is a FIELD
+     face of another rep is expanded too. Guava's TypeTable.resolveInternal: the group of 'forDependants.map' had the
+     members '$__sv_typeTable.map' and '$__c5.typeTable.map'; the first stayed unexpanded, both were refused by the
+     return filter, and 'rawType ∈ 1:forDependants.map.§<$$>s[-2]' never reached the summary. The fact then survived
+     only when another edge happened to carry it, which is how the TypeResolver ring alternated.
+     */
+    private static final boolean FIELD_FACE_EXPAND = !Gate.isSet("NOFIELDFACEEXPAND");
+
     private boolean isElementFaceOfRep(int v) {
-        if (t.kind(v) != Kind.ELEMENT) return false;
+        Kind kind = t.kind(v);
+        if (kind != Kind.ELEMENT && !(FIELD_FACE_EXPAND && kind == Kind.FIELD)) return false;
         for (int a = t.parent(v); a != NONE; ) {
             if (t.kind(a) == Kind.SHARED) return true;
             a = t.kind(a) == Kind.ELEMENT || t.kind(a) == Kind.FIELD ? t.parent(a) : NONE;
