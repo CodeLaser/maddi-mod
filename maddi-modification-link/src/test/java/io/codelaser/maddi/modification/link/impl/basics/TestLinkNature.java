@@ -118,6 +118,11 @@ public class TestLinkNature {
             // down ('≤ . ~', '∈? . ∩', '~ . ≥', '∩ . ∋?'): a complete fill must close the table, not patch cells
             assertTrue(violations.size() <= 128, "the list of violations may only shrink: " + violations.size());
         }
+        if (gate != null && List.of(gate.split(",")).containsAll(List.of("raise", "fill"))) {
+            // the closed table: raised (TestLinkNatureImplication at 0) and filled from the stronger operands, except
+            // the assignment entry decision 7 keeps empty
+            assertEquals(List.of("→ . ← = X, but → . ≡ = →", "→ . ← = X, but ≡ . ← = ←"), violations);
+        }
         if (gate != null && List.of(gate.split(",")).contains("maysim")) {
             assertEquals(COULD_CONTAIN_AS_MEMBER, SHARES_ELEMENTS.combine(COULD_CONTAIN_AS_MEMBER));
             assertEquals(COULD_BE_ELEMENT_OF, COULD_BE_ELEMENT_OF.combine(SHARES_ELEMENTS));

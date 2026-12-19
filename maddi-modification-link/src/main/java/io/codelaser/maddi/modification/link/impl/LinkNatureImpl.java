@@ -35,6 +35,7 @@ public class LinkNatureImpl implements LinkNature {
      the engine, which shows the member of highest rank to its readers.
      */
     private static final boolean RAISE = MONO_TABLE.contains("raise");
+    private static final boolean FILL = MONO_TABLE.contains("fill");
     /*
      MONOTABLE=raise,unit (a measurement, notes section 27): '≡' implies neither '←' nor '→', and stays the unit
      of composition ('≡ . → = →'). With the implication, '← . → = ≡' of the written table forces '≡ . → = ≡', and
@@ -229,10 +230,58 @@ public class LinkNatureImpl implements LinkNature {
             }
             for (int a = FIRST; a < N; a++) System.arraycopy(raised[a], FIRST, combinations[a], FIRST, N - FIRST);
         }
+        if (FILL) fill();
         for (LinkNature ln1 : linkNatures) {
             for (LinkNature ln2 : linkNatures) {
                 LinkNature c = combinations[ln1.rank()][ln2.rank()];
                 combinations[ln1.rank()][ln2.rank()] = c == ln1 ? LN_THIS : c == ln2 ? LN_OTHER : c;
+            }
+        }
+    }
+
+    /*
+     #195, MONOTABLE=fill (use with 'raise'; alone it fails TestLinkNatureImplication): an entry that gives nothing takes what all of its stronger operand
+     pairs have in common: the strongest nature implied by every result of 'a . c' with a implying a2 and c implying
+     c2, those that give nothing left out. The criterion of the notes (section 21) allows a weaker operand to give
+     nothing; this asks that weakening an operand weakens the result instead of removing it. The TypeResolver cycle
+     alternated because '~ . ∋?' gave nothing where '~ . ∋' gave '∋?'. Repeated until no entry changes, as a filled
+     entry is a stronger pair of others. Entries without a common nature stay nothing, and so do '→ . ←' and the
+     entries of what '→' and '←' imply (decision 7: two assignments into one variable are alternatives). Measured
+     (12-19): with 'raise' both monotonicity ratchets are at 0 but for that entry; it does not settle the TypeResolver
+     cycle, which keeps a period of 2 (←↔≺), with and without COMBOLABELS.
+     */
+    private static void fill() {
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (int a2 = FIRST; a2 < N; a2++) {
+                for (int c2 = FIRST; c2 < N; c2++) {
+                    if (combinations[a2][c2] != NONE) continue;
+                    // decision 7 (notes section 22): two assignments into one variable are alternatives; so the
+                    // entries of what '→' and '←' imply stay as they are ('→ . ≡?' filled would raise '→ . ←' to '≡?',
+                    // and '≡? . ≡?' does not compose, decision 9)
+                    if ((DOWN[IS_ASSIGNED_TO.rank()] & 1 << a2) != 0 && (DOWN[IS_ASSIGNED_FROM.rank()] & 1 << c2) != 0) {
+                        continue;
+                    }
+                    int common = -1;
+                    for (int a = FIRST; a < N; a++) {
+                        if ((DOWN[a] & 1 << a2) == 0) continue;
+                        for (int c = FIRST; c < N; c++) {
+                            if ((DOWN[c] & 1 << c2) == 0 || a == a2 && c == c2) continue;
+                            LinkNature r = combinations[a][c];
+                            if (r == NONE || r.rank() < FIRST) continue;
+                            common &= DOWN[r.rank()];
+                        }
+                    }
+                    if (common == -1 || common == 0) continue;
+                    int top = reduce(common);
+                    if (Integer.bitCount(top) != 1) {
+                        throw new IllegalStateException("MONOTABLE=fill: no single nature for " + BY_RANK[a2] + " . "
+                                                        + BY_RANK[c2]);
+                    }
+                    combinations[a2][c2] = BY_RANK[Integer.numberOfTrailingZeros(top)];
+                    changed = true;
+                }
             }
         }
     }
