@@ -117,7 +117,11 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
      after the round: no nested computation of a member, and no member treated differently from the others. The
      result is a function of the cycle, not of any order.
      */
-    static final boolean CYCLE_RESTART_JACOBI = "jacobi".equals(System.getenv("CYCLERESTART"));
+    static final boolean CYCLE_RESTART_JACOBI = "jacobi".equals(System.getenv("CYCLERESTART"))
+                                                || "seidel".equals(System.getenv("CYCLERESTART"));
+    // CYCLERESTART=seidel: the same start, but within a round the members are computed in name order and each one's
+    // value is seen by the members after it (Gauss-Seidel); still one thread, still no nested computation
+    static final boolean CYCLE_RESTART_SEIDEL = "seidel".equals(System.getenv("CYCLERESTART"));
     private static final int CYCLE_RESTART_ROUNDS = CYCLE_RESTART_JACOBI ? 24 : 8;
 
     /** @return the number of methods whose summary was recomputed */
@@ -157,13 +161,14 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             if (changed) unsettled++;
         }
         if (CYCLE_RESTART_JACOBI) {
-            LOGGER.info("CYCLERESTART jacobi: rounds per cycle {}", jacobiRoundCounts);
+            LOGGER.info("CYCLERESTART jacobi: rounds per cycle {}, summaries hash {}", jacobiRoundCounts, jacobiHash);
         }
         LOGGER.info("CYCLERESTART: {} call cycle(s), {} summary computation(s), {} cycle(s) not settled in {} rounds",
                 cycles.size(), recomputed, unsettled, CYCLE_RESTART_ROUNDS);
         return recomputed;
     }
     private int jacobiRounds;
+    private long jacobiHash;
     private final Map<Integer, Integer> jacobiRoundCounts = new java.util.TreeMap<>();
 
     // CYCLETRACE=<fqn substring>: print the Jacobi rounds of the cycles with a matching member
@@ -191,10 +196,15 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         boolean changed = true;
         while (changed && jacobiRounds < CYCLE_RESTART_ROUNDS) {
             jacobiRounds++;
-            List<MethodLinkedVariables> next = members.stream().map(linkComputer::doMethod).toList();
+            List<MethodLinkedVariables> next = CYCLE_RESTART_SEIDEL ? null
+                    : members.stream().map(linkComputer::doMethod).toList();
             changed = false;
             for (int i = 0; i < members.size(); i++) {
                 MethodInfo m = members.get(i);
+                if (CYCLE_RESTART_SEIDEL) {
+                    if (next == null) next = new java.util.ArrayList<>();
+                    next.add(linkComputer.doMethod(m));
+                }
                 MethodLinkedVariables before = m.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
                 boolean same = before != null && before.sameContent(next.get(i));
                 if (trace && !same) {
@@ -211,6 +221,12 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             }
         }
         jacobiRoundCounts.merge(changed ? -1 : jacobiRounds, 1, Integer::sum);
+        if (changed) LOGGER.info("CYCLERESTART not settled: {}", members.getFirst().fullyQualifiedName());
+        long h = 0;
+        for (MethodInfo m : members) {
+            h = 31 * h + String.valueOf(m.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class)).hashCode();
+        }
+        jacobiHash = 31 * jacobiHash + h;
         return !changed;
     }
 
