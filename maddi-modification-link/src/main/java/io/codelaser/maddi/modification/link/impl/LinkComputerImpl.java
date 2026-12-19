@@ -1479,15 +1479,24 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
 
         /*
         As writeModifiedThroughPassedFunction: last write wins, and a parameter modified some other way gets the empty
-        set, its callers mark their argument whatever its type.
+        set, its callers mark their argument whatever its type. SetOfMethodInfoImpl compares by identity, so the same
+        content is not written again: a new object would make every caller's cached link computation stale.
          */
         private void writeReceiverOfHintedBelow(Set<Variable> allModified) {
             for (ParameterInfo pi : methodInfo.parameters()) {
                 Set<MethodInfo> methods = receiverOfHintedBelow.get(pi);
-                Value.SetOfMethodInfo value = new ValueImpl.SetOfMethodInfoImpl();
-                if (methods != null && !allModified.contains(pi)) methods.forEach(value::add);
+                Set<MethodInfo> content = methods == null || allModified.contains(pi) ? Set.of() : Set.copyOf(methods);
                 var analysis = pi.analysis();
                 synchronized (analysis) {
+                    Value.SetOfMethodInfo current = analysis.getOrNull(InheritedModification.RECEIVER_OF_HINTED_BELOW,
+                            ValueImpl.SetOfMethodInfoImpl.class);
+                    if (current != null) {
+                        Set<MethodInfo> currentContent = new HashSet<>();
+                        current.methodInfoSet().forEach(currentContent::add);
+                        if (currentContent.equals(content)) continue;
+                    }
+                    Value.SetOfMethodInfo value = new ValueImpl.SetOfMethodInfoImpl();
+                    content.forEach(value::add);
                     if (analysis.haveAnalyzedValueFor(InheritedModification.RECEIVER_OF_HINTED_BELOW)) {
                         analysis.overwrite(InheritedModification.RECEIVER_OF_HINTED_BELOW, value);
                     } else if (!value.isDefault()) {

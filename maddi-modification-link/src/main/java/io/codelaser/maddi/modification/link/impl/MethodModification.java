@@ -673,15 +673,20 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                     ValueImpl.SetOfMethodInfoImpl.class);
             if (below == null || below.isEmpty()) continue;
             Expression argument = mc.parameterExpressions().get(pi.index());
-            MethodInfo decided = null;
+            // modified when any method decides, structurally when any deciding one is: independent of the set's order
+            boolean decided = false;
+            boolean structural = false;
             for (MethodInfo m : below.methodInfoSet()) {
-                decided = InheritedModification.receiverModifier(m, argument, currentMethod, dependsOn);
-                if (decided != null) break;
+                MethodInfo modifier = InheritedModification.receiverModifier(m, argument, currentMethod, dependsOn);
+                if (modifier != null) {
+                    decided = true;
+                    structural |= !modifier.isStructurallyNonModifying();
+                }
             }
-            if (decided != null) {
-                LOGGER.debug("Argument {} of {} modified: its type decides {}", pi.index(), methodInfo, decided);
-                handleModifiedParameter(argument, params.get(pi.index()), modified,
-                        !decided.isStructurallyNonModifying());
+            if (decided) {
+                LOGGER.debug("Argument {} of {} modified: its type decides a method of {}", pi.index(), methodInfo,
+                        below);
+                handleModifiedParameter(argument, params.get(pi.index()), modified, structural);
             } else if (receiverOfHintedBelow != null) {
                 ParameterInfo own = InheritedModification.parameterReceiver(argument, currentMethod);
                 if (own != null) {
