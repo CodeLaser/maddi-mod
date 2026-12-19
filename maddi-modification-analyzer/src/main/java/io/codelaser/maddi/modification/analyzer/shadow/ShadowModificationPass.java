@@ -1236,14 +1236,16 @@ public class ShadowModificationPass {
                     boolean receiverExempt = mc.methodInfo().isIgnoreModification() || mc.methodInfo().isFinalizer();
                     // engine mirror (MethodModification, CodeLaser/maddi-mod#178): a hint on the receiver's type says
                     // this method, which the type only inherits, modifies it; the callee's own node says not
-                    boolean hintedBelow = !receiverExempt
-                                          && InheritedModification.modifiesReceiver(mc.methodInfo(), receiverType);
+                    MethodInfo modifier = receiverExempt ? null
+                            : InheritedModification.receiverModifier(mc.methodInfo(), mc.object(), mi, _ -> {
+                    });
+                    boolean hintedBelow = modifier != null;
                     for (Object node : receiverExempt ? Set.<Object>of()
                             : projectReceiverChain(mi, vd, mc.object(), mc.methodInfo())) {
                         if (hintedBelow) {
                             seedWithOrigin(node, mi, "receiver of " + mc.methodInfo().fullyQualifiedName()
                                                      + ", modifying on " + receiverType.detailedString(),
-                                    !mc.methodInfo().isStructurallyNonModifying());
+                                    !modifier.isStructurallyNonModifying());
                         }
                         if (cone == null) {
                             addEdge(mc.methodInfo(), node);
@@ -1320,6 +1322,34 @@ public class ShadowModificationPass {
             seedWithOrigin(callee, mi, "non-analyzed modifying callee", !callee.isStructurallyNonModifying());
         }
         if (!receiverDisclaimed) seedBoundaryCalleeParameters(mi, callee);
+    }
+
+    /*
+     engine mirror (MethodModification.parameterReceivers, CodeLaser/maddi-mod#178): the callee calls a HINTED_BELOW
+     method on its parameter, and the type of our argument, or of a value it holds, decides that method modifying
+     */
+    private void seedParameterReceivers(MethodInfo mi, VariableData vd, MethodInfo callee,
+                                        List<Expression> argumentExpressions) {
+        if (MethodModification.NO_PARAMETER_RECEIVER) return;
+        for (ParameterInfo cpi : callee.parameters()) {
+            if (cpi.isVarArgs() || cpi.index() >= argumentExpressions.size() || cpi.isIgnoreModifications()) continue;
+            Value.SetOfMethodInfo below = cpi.analysis().getOrNull(InheritedModification.RECEIVER_OF_HINTED_BELOW,
+                    ValueImpl.SetOfMethodInfoImpl.class);
+            if (below == null) continue;
+            Expression arg = argumentExpressions.get(cpi.index());
+            for (MethodInfo m : below.methodInfoSet()) {
+                MethodInfo modifier = InheritedModification.receiverModifier(m, arg, mi, _ -> {
+                });
+                if (modifier != null) {
+                    for (Object node : projectReceiverChain(mi, vd, arg, null)) {
+                        seedWithOrigin(node, mi, "argument of " + callee.fullyQualifiedName() + ", modified by "
+                                                 + modifier.fullyQualifiedName(),
+                                !modifier.isStructurallyNonModifying());
+                    }
+                    break;
+                }
+            }
+        }
     }
 
     /** @see io.codelaser.maddi.modification.link.impl.MethodModification the engine-side twin of this rule */
@@ -1471,6 +1501,7 @@ public class ShadowModificationPass {
                                 ParameterizedType receiverType,
                                 Variable receiver) {
         if (callee == null || callee.parameters().isEmpty()) return;
+        seedParameterReceivers(mi, vd, callee, argumentExpressions);
         // engine mirror (MethodModification.functionalReceiver): the SAM of one of our own functional parameters
         boolean ownFunctionalReceiver = receiver instanceof ParameterInfo fp && fp.methodInfo() == mi
                                         && PassedFunction.sam(callee) && PassedFunction.functional(fp);
