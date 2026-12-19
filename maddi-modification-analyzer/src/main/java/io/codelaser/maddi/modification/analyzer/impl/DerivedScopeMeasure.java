@@ -50,7 +50,8 @@ import io.codelaser.maddi.cst.impl.analysis.AnalysisAccessRecorder.Recording;
  (AnalysisAccessRecorder) since the last clear: a decided value is not written again, and the run that decided it
  read what the later runs, returning early, do not. Its inputs are the slots it read and never wrote, each with the
  latest value read; its outputs the slots it wrote. Unit C precedes unit D when D read a slot C wrote. At the round (after MODREACH wrote its verdicts, before the clear):
-   seeds: units that read a slot which now holds another value, and units without a usable recording;
+   seeds: units that read a slot which now holds another value, units whose own output the pass overwrote (#272),
+   and units without a usable recording;
    the strongly connected components of the precedence graph; the closure downstream of the seeds.
  At the end of the re-derivation that follows, every slot a unit wrote, and every derived-family slot, is compared
  with its value at the round:
@@ -118,6 +119,9 @@ final class DerivedScopeMeasure {
         Map<SlotKey, Object> map = new HashMap<>();
         for (Acc acc : UNITS.values()) {
             for (SlotKey sk : acc.inputs.keySet()) map.computeIfAbsent(sk, k -> AnalysisAccessRecorder.now(k.owner, k.key));
+            // #272: a slot the unit wrote and the pass then overwrites (TypeModIndyAnalyzerImpl's unmodifiedParameter,
+            // upgraded by writeVerdicts) is no input of the unit, but the unit's other outputs followed from it
+            for (SlotKey sk : acc.outputs) map.computeIfAbsent(sk, k -> AnalysisAccessRecorder.now(k.owner, k.key));
         }
         beforeModReach = map;
     }
@@ -201,7 +205,14 @@ final class DerivedScopeMeasure {
                 seed[i] = true;
                 seedReasons.merge("unusable " + r.unusable, 1, Integer::sum);
             }
-            for (SlotKey sk : r.outputs) writersL.computeIfAbsent(sk, _ -> new ArrayList<>()).add(ii);
+            for (SlotKey sk : r.outputs) {
+                writersL.computeIfAbsent(sk, _ -> new ArrayList<>()).add(ii);
+                Object then = beforeModReach == null ? null : beforeModReach.get(sk);
+                if (!seed[ii] && then != null && !same(sk, then, AnalysisAccessRecorder.now(sk.owner, sk.key))) {
+                    seed[ii] = true;
+                    seedReasons.merge("own output " + AnalysisAccessRecorder.nameOf(sk.key), 1, Integer::sum);
+                }
+            }
             for (Map.Entry<SlotKey, Object> e : r.inputs.entrySet()) {
                 SlotKey sk = e.getKey();
                 readersL.computeIfAbsent(sk, _ -> new ArrayList<>()).add(ii);
