@@ -169,13 +169,23 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     // CYCLETRACE=<fqn substring>: print the Jacobi rounds of the cycles with a matching member
     private static final String CYCLE_TRACE = System.getenv("CYCLETRACE");
 
+    /*
+     A round's value replaces the one before outright: through TolerantWrite, a summary whose modified set grows is
+     refused (MethodLinkedVariablesImpl.overwriteAllowed), so the shallow start, which modifies nothing, kept every
+     member that modifies something at its shallow links, round after round.
+     */
+    private static void replaceSummary(MethodInfo m, MethodLinkedVariables value) {
+        m.analysis().removeIf(p -> p == METHOD_LINKS);
+        TolerantWrite.setAllowControlledOverwrite(m.analysis(), METHOD_LINKS, value, m);
+    }
+
     private boolean jacobiSettles(List<MethodInfo> members) {
         boolean trace = CYCLE_TRACE != null && members.stream().anyMatch(m -> m.fullyQualifiedName().contains(CYCLE_TRACE));
         if (trace) System.out.println("CYCLETRACE cycle " + members.size() + " " + members);
         for (MethodInfo m : members) {
             MethodLinkedVariables shallow = linkComputer.doMethodShallow(m);
             if (trace) System.out.println("CYCLETRACE r0 " + m.fullyQualifiedName() + " " + shallow);
-            TolerantWrite.setLatestWins(m.analysis(), METHOD_LINKS, shallow, m);
+            replaceSummary(m, shallow);
         }
         jacobiRounds = 0;
         boolean changed = true;
@@ -192,8 +202,10 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                                        + (before != null && before.equals(next.get(i))) + " " + next.get(i));
                     if (before != null) System.out.println("CYCLETRACE was " + m.fullyQualifiedName() + " " + before);
                 }
-                TolerantWrite.setLatestWins(m.analysis(), METHOD_LINKS, next.get(i), m);
-                if (!same) changed = true;
+                if (!same) {
+                    replaceSummary(m, next.get(i));
+                    changed = true;
+                }
                 changedInfos.add(m);
                 summaryChangedInfos.add(m);
             }
