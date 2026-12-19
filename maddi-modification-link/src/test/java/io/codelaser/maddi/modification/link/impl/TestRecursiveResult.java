@@ -66,11 +66,11 @@ public class TestRecursiveResult extends CommonTest {
         // without the changes (gates NOCARRYRETURN, NOSELFSUMMARY): find=[-] --> -, fd lacks '←0:n', ff=[-] --> -,
         // swap lacks '←1:b', fill lacks every link to 2:y, and fe, deep lack '←0:n.first'.
         // fa's second round spells its 'n.first' as 'fa.first≺0:n' (the carried 'fa←0:n' makes them one object);
-        // the group's field member is expanded since #195 (gate NOFIELDFACEEXPAND: not, as #169 found, and fa has no
-        // 'fa←0:n.first' as find has)
+        // the group's field member is not expanded (#169): fa has no 'fa←0:n.first', as find has; with the opt-in
+        // gate FIELDFACEEXPAND (#195) it is
         // 2:y in fill is unmarked: a link-only test has no verdicts, and the call back into the recursion marks
         // nothing while its own are undecided (MethodModification)
-        String fa = System.getenv("NOFIELDFACEEXPAND") != null ? "fa.first≺0:n,fa←0:n"
+        String fa = System.getenv("FIELDFACEEXPAND") == null ? "fa.first≺0:n,fa←0:n"
                 : "fa.first≺0:n,fa←0:n.first,fa←0:n";
         assertEquals("""
                 find=[-] --> find←$_ce2,find←0:n.first,find←0:n

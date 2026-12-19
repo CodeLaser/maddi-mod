@@ -294,13 +294,15 @@ public class IdSharedVariables {
     }
 
     /*
-     CodeLaser/maddi-mod#195, gate NOFIELDFACEEXPAND (presence) restores the element faces only: a member that is a FIELD
-     face of another rep is expanded too. Guava's TypeTable.resolveInternal: the group of 'forDependants.map' had the
-     members '$__sv_typeTable.map' and '$__c5.typeTable.map'; the first stayed unexpanded, both were refused by the
-     return filter, and 'rawType ∈ 1:forDependants.map.§<$$>s[-2]' never reached the summary. The fact then survived
-     only when another edge happened to carry it, which is how the TypeResolver ring alternated.
+     CodeLaser/maddi-mod#195, opt-in gate FIELDFACEEXPAND: a member that is a FIELD face of another rep is expanded too,
+     not only an element face. Guava's TypeTable.resolveInternal: the group of 'forDependants.map' had the members
+     '$__sv_typeTable.map' and '$__c5.typeTable.map'; the first stayed unexpanded, both were refused by the return
+     filter, and 'rawType ∈ 1:forDependants.map.§<$$>s[-2]' never reached the summary. It does not settle the
+     TypeResolver cycle. Opt-in, as REPFIELDFACE was (#169): it makes TestReturnThisOrRecursiveField's 'basic'
+     @Dependent, the right answer, but TestWholeObjectNull's '<init>(1:r)' becomes E? until the nullability pass
+     tells an array's slots apart.
      */
-    private static final boolean FIELD_FACE_EXPAND = !Gate.isSet("NOFIELDFACEEXPAND");
+    private static final boolean FIELD_FACE_EXPAND = Gate.isSet("FIELDFACEEXPAND");
 
     private boolean isElementFaceOfRep(int v) {
         Kind kind = t.kind(v);

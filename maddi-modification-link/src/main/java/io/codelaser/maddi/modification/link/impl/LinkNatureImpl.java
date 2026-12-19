@@ -578,6 +578,15 @@ public class LinkNatureImpl implements LinkNature {
                 if (this == IS_SUBSET_OF && other == CONTAINS_AS_MEMBER) return COULD_CONTAIN_AS_MEMBER;
                 if (this == IS_ELEMENT_OF && other == IS_SUPERSET_OF) return COULD_BE_ELEMENT_OF;
             }
+            /*
+             #195: '~ . ∋' gives '∋?', but the weaker '~ . ∋?' gave nothing, so a callee that weakened its '∈' to
+             '∈?' made its caller lose the link altogether (TypeTable.resolveInternal's 'rawType ∈? this.map...', the
+             period-4 loop of the TypeResolver cycle). Same for the mirror '∈? . ~'.
+             */
+            if (MONO_TABLE.contains("maysim")) {
+                if (this == SHARES_ELEMENTS && other == COULD_CONTAIN_AS_MEMBER) return COULD_CONTAIN_AS_MEMBER;
+                if (this == COULD_BE_ELEMENT_OF && other == SHARES_ELEMENTS) return COULD_BE_ELEMENT_OF;
+            }
             if (MONO_TABLE.contains("may")) {
                 if (this == COULD_BE_ELEMENT_OF && other == IS_ELEMENT_OF) return COULD_BE_ELEMENT_OF;
                 if (this == CONTAINS_AS_MEMBER && other == COULD_CONTAIN_AS_MEMBER) return COULD_CONTAIN_AS_MEMBER;
