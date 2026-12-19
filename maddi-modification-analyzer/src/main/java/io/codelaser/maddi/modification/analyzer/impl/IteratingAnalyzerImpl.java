@@ -443,6 +443,31 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         if (ConsumptionEdgeRecorder.ENABLED) {
             LOGGER.info(ConsumptionEdgeRecorder.statistics());
         }
+        String derivedDump = System.getenv("DERIVEDDUMP");
+        if (derivedDump != null) {
+            // #271: every derived-family and modification value of every element, for the exactness A/B of a scoped
+            // re-derivation against the full clear
+            Set<String> keys = new HashSet<>(derivedFamilyKeys());
+            keys.addAll(List.of(PropertyImpl.NON_MODIFYING_METHOD.key(), PropertyImpl.UNMODIFIED_PARAMETER.key(),
+                    PropertyImpl.UNMODIFIED_FIELD.key(), PropertyImpl.STRUCTURALLY_NON_MODIFYING_METHOD.key(),
+                    PropertyImpl.STRUCTURALLY_UNMODIFIED_PARAMETER.key(),
+                    PropertyImpl.STRUCTURALLY_UNMODIFIED_FIELD.key(), MethodLinkedVariablesImpl.METHOD_LINKS.key()));
+            List<String> lines = new ArrayList<>();
+            Consumer<Info> one = info -> info.analysis().propertyValueStream()
+                    .filter(pv -> keys.contains(pv.property().key()))
+                    .forEach(pv -> lines.add(info.fullyQualifiedName() + (info instanceof ParameterInfo pi
+                            ? ":" + pi.index() : "") + " " + pv.property().key() + "=" + pv.value()));
+            for (Info info : analysisOrder) {
+                one.accept(info);
+                if (info instanceof MethodInfo mi) mi.parameters().forEach(one);
+            }
+            Collections.sort(lines);
+            try (PrintWriter pw = new PrintWriter(derivedDump)) {
+                lines.forEach(pw::println);
+            } catch (IOException e) {
+                LOGGER.warn("DERIVEDDUMP failed: {}", e.getMessage());
+            }
+        }
         String dump = System.getenv("FPDUMP");
         if (dump != null) {
             try (PrintWriter pw = new PrintWriter(dump)) {
