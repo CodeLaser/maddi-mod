@@ -2,6 +2,7 @@ package io.codelaser.maddi.modification.link.impl.basics;
 
 import static io.codelaser.maddi.modification.link.impl.LinkNatureImpl.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -75,5 +76,51 @@ public class TestLinkNature {
         }
         System.out.println("Combinations to fix: " + (count / 2));
         assertEquals(0, count / 2);
+    }
+
+    /*
+     CodeLaser/maddi-mod#195: composition must be monotone in the implication between natures. When a nature a
+     implies a weaker a2, 'a2 . c' says no more than 'a . c' does, but it must not say nothing where 'a . c' says
+     something: a callee that weakens a link from '∈' to '∈?' must not make its caller lose the link (the period-4
+     loop of Guava's TypeResolver cycle came from '~ . ∋?' = nothing while '~ . ∋' = '∋?'). Same on the right.
+     The cells that break it today are listed; the list may only shrink.
+     */
+    static List<String> monotonicityViolations(List<LinkNature> all) {
+        List<String> violations = new ArrayList<>();
+        for (LinkNature a : all) {
+            for (LinkNature a2 : all) {
+                if (a == a2 || !LinkNatureImpl.implies(a, a2)) continue;
+                for (LinkNature c : all) {
+                    check(violations, a.combine(c), a2.combine(c), a2 + " . " + c, a + " . " + c);
+                    check(violations, c.combine(a), c.combine(a2), c + " . " + a2, c + " . " + a);
+                }
+            }
+        }
+        return violations.stream().distinct().sorted().toList();
+    }
+
+    private static void check(List<String> violations, LinkNature strong, LinkNature weak, String weakCell,
+                              String strongCell) {
+        if (strong == NONE || !strong.valid()) return;
+        if (weak == NONE || !weak.valid()) {
+            violations.add(weakCell + " = X, but " + strongCell + " = " + strong);
+        }
+    }
+
+    @Test
+    public void monotoneInImplication() {
+        List<String> violations = monotonicityViolations(all);
+        violations.forEach(System.out::println);
+        System.out.println("Monotonicity violations: " + violations.size());
+        String gate = System.getenv("MONOTABLE");
+        if (gate == null) {
+            // the written table; MONOTABLE=maysim fills its two pairs of cells but opens as many one step further
+            // down ('≤ . ~', '∈? . ∩', '~ . ≥', '∩ . ∋?'): a complete fill must close the table, not patch cells
+            assertTrue(violations.size() <= 128, "the list of violations may only shrink: " + violations.size());
+        }
+        if (gate != null && List.of(gate.split(",")).contains("maysim")) {
+            assertEquals(COULD_CONTAIN_AS_MEMBER, SHARES_ELEMENTS.combine(COULD_CONTAIN_AS_MEMBER));
+            assertEquals(COULD_BE_ELEMENT_OF, COULD_BE_ELEMENT_OF.combine(SHARES_ELEMENTS));
+        }
     }
 }
