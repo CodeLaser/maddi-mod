@@ -62,6 +62,7 @@ import io.codelaser.maddi.inspection.api.byname.ByNameReference;
 import io.codelaser.maddi.inspection.api.byname.ByNameSink;
 import io.codelaser.maddi.inspection.api.parser.ParseResult;
 import io.codelaser.maddi.modification.common.AnalyzerException;
+import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.common.getset.ApplyGetSetTranslation;
 import io.codelaser.maddi.modification.common.getset.GetSetHelper;
 import io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField;
@@ -530,6 +531,8 @@ public class PrepAnalyzer {
         // A second, opposite defect went with it: go() never reaches a type with no method vertices at all, so
         // method-less types were never stamped and a KEEP carry re-prepped them — throwing on their field
         // initializers. Setting the marker here covers those too.
+        // the library methods this type overrides, when a contract says they do not modify (CodeLaser/maddi-mod#178)
+        InheritedModification.markOverriddenContracts(typeInfo);
         if (typeInfo.analysis().haveAnalyzedValueFor(PREPPED)) {
             if (typeInfo.isPrimaryType()) skipped.add(typeInfo);
             // kept, or rewired with its prep data carried: only the side effect on other types is repeated, for

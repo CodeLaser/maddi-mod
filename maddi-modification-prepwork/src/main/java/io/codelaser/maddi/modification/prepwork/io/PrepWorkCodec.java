@@ -88,6 +88,7 @@ public class PrepWorkCodec {
             ComputePartOfConstructionFinalField.PART_OF_CONSTRUCTION.key(), ComputePartOfConstructionFinalField.PART_OF_CONSTRUCTION,
             ComputePartOfConstructionFinalField.UNREACHABLE.key(), ComputePartOfConstructionFinalField.UNREACHABLE,
             InheritedModification.INHERITED_MODIFYING.key(), InheritedModification.INHERITED_MODIFYING,
+            InheritedModification.RECEIVER_OF_HINTED_BELOW.key(), InheritedModification.RECEIVER_OF_HINTED_BELOW,
             io.codelaser.maddi.modification.prepwork.Util.MODIFICATION_CAUSES.key(),
             io.codelaser.maddi.modification.prepwork.Util.MODIFICATION_CAUSES,
             io.codelaser.maddi.modification.prepwork.Util.VARIABLE_CAUSES.key(),

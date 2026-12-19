@@ -19,11 +19,28 @@ package io.codelaser.maddi.modification.common.defaults;
 
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.analysis.Value;
+import io.codelaser.maddi.cst.api.expression.Assignment;
+import io.codelaser.maddi.cst.api.expression.Cast;
+import io.codelaser.maddi.cst.api.expression.Expression;
+import io.codelaser.maddi.cst.api.expression.InlineConditional;
+import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
+import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.api.statement.Block;
+import io.codelaser.maddi.cst.api.statement.LocalVariableCreation;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
+import io.codelaser.maddi.cst.api.variable.LocalVariable;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * A hint for a method a library type only inherits (CodeLaser/maddi-mod#178, was maddi#216). {@code DirectoryStream}
@@ -41,6 +58,17 @@ import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
  * <p>
  * The loader marks each listed method with {@link #HINTED_BELOW}, so that a call of any other method costs one
  * property read. That mark is the loader's, every run: it is never written to a results file.
+ * <p>
+ * Two extensions close the gap of the receiver whose static type is above the hinted type:
+ * <ul>
+ *     <li>An override counts as a listing: a type whose own override of a non-modifying method is modifying (a
+ *     one-shot {@code iterator()} under {@code Iterable.iterator()}, hinted or computed) modifies a receiver of
+ *     its type, whatever the overridden method says. The loader marks such overridden methods of loaded types,
+ *     {@link #markOverriddenContracts} those of the analysed sources; the override's verdict is read at the call.</li>
+ *     <li>The receiver's values: {@link #modifiesReceiver(MethodInfo, Expression, MethodInfo, Consumer)} reads the
+ *     types of the values assigned to a local receiver, and {@link #RECEIVER_OF_HINTED_BELOW} carries a parameter
+ *     receiver to the caller, who knows the argument's type.</li>
+ * </ul>
  */
 public final class InheritedModification {
 
@@ -51,6 +79,20 @@ public final class InheritedModification {
     /** On a method: some type below its own lists it in {@link #INHERITED_MODIFYING}. Set by the loader only. */
     public static final Property HINTED_BELOW = new PropertyImpl("inheritedModifyingBelow");
 
+    /**
+     * On a parameter: the {@link #HINTED_BELOW} methods called on it, as receiver, by this method or by the methods
+     * it passes the parameter on to, that its own type does not decide. The caller decides them, with the type of
+     * its argument: {@code void process(Iterable<Path> it) { it.forEach(..); }} modifies a {@code DirectoryStream}
+     * argument, not a {@code List}. Computed with the method's links, last write wins.
+     */
+    public static final Property RECEIVER_OF_HINTED_BELOW = new PropertyImpl("receiverOfHintedBelow",
+            ValueImpl.SetOfMethodInfoImpl.EMPTY);
+
+    /*
+     Gate NOOVERRIDEBELOW: an override does not count as a listing; only the hint lines for inherited methods.
+     */
+    private static final boolean NO_OVERRIDE_BELOW = System.getenv("NOOVERRIDEBELOW") != null;
+
     private InheritedModification() {
     }
 
@@ -58,11 +100,47 @@ public final class InheritedModification {
     public static void markListedMethods(TypeInfo typeInfo) {
         Value.SetOfMethodInfo set = typeInfo.analysis().getOrNull(INHERITED_MODIFYING,
                 ValueImpl.SetOfMethodInfoImpl.class);
-        if (set == null) return;
-        for (MethodInfo methodInfo : set.methodInfoSet()) {
-            if (!methodInfo.analysis().haveAnalyzedValueFor(HINTED_BELOW)) {
-                methodInfo.analysis().set(HINTED_BELOW, ValueImpl.BoolImpl.TRUE);
+        if (set != null) {
+            for (MethodInfo methodInfo : set.methodInfoSet()) mark(methodInfo);
+        }
+        if (NO_OVERRIDE_BELOW) return;
+        // a modifying override of a non-modifying method (DirectoryStream.iterator() of Iterable.iterator())
+        for (MethodInfo methodInfo : typeInfo.methods()) {
+            Value.Bool own = methodInfo.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD,
+                    ValueImpl.BoolImpl.class);
+            if (own == null || own.isTrue()) continue;
+            for (MethodInfo overridden : methodInfo.overrides()) {
+                if (nonModifying(overridden)) mark(overridden);
             }
+        }
+    }
+
+    /**
+     * For the analysed sources, before their analysis: mark each library method one of their methods overrides, when
+     * a contract says it is non-modifying. Whether the override modifies is decided later; a call reads it then.
+     */
+    public static void markOverriddenContracts(TypeInfo primaryType) {
+        if (NO_OVERRIDE_BELOW) return;
+        primaryType.recursiveSubTypeStreamIncludingLocal().forEach(t -> {
+            for (MethodInfo methodInfo : t.methods()) {
+                for (MethodInfo overridden : methodInfo.overrides()) {
+                    if (overridden.typeInfo().compilationUnit().externalLibrary() && nonModifying(overridden)) {
+                        mark(overridden);
+                    }
+                }
+            }
+        });
+    }
+
+    private static boolean nonModifying(MethodInfo methodInfo) {
+        Value.Bool nm = methodInfo.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+        return nm != null && nm.isTrue();
+    }
+
+    private static void mark(MethodInfo methodInfo) {
+        var analysis = methodInfo.analysis();
+        synchronized (analysis) {
+            if (!analysis.haveAnalyzedValueFor(HINTED_BELOW)) analysis.set(HINTED_BELOW, ValueImpl.BoolImpl.TRUE);
         }
     }
 
@@ -71,26 +149,186 @@ public final class InheritedModification {
      * on the receiver's type or one of its supertypes below the callee's own type?
      */
     public static boolean modifiesReceiver(MethodInfo callee, ParameterizedType receiverType) {
-        if (callee == null || receiverType == null
-            || !callee.analysis().getOrDefault(HINTED_BELOW, ValueImpl.BoolImpl.FALSE).isTrue()) {
-            return false;
-        }
-        TypeInfo receiver = receiverType.bestTypeInfo();
-        if (receiver == null || receiver == callee.typeInfo()) return false;
-        if (lists(receiver, callee)) return true;
-        for (TypeInfo superType : receiver.superTypesExcludingJavaLangObject()) {
-            if (superType != callee.typeInfo() && lists(superType, callee)) return true;
-        }
-        return false;
+        return modifiesReceiver(callee, receiverType, _ -> {
+        });
     }
 
-    private static boolean lists(TypeInfo typeInfo, MethodInfo callee) {
+    /**
+     * As {@link #modifiesReceiver(MethodInfo, ParameterizedType)}; {@code consulted} hears every override whose
+     * verdict the answer read, so that the caller is computed again when it changes.
+     */
+    public static boolean modifiesReceiver(MethodInfo callee, ParameterizedType receiverType,
+                                           Consumer<MethodInfo> consulted) {
+        return receiverModifier(callee, receiverType, consulted) != null;
+    }
+
+    /**
+     * As {@link #modifiesReceiver(MethodInfo, ParameterizedType, Consumer)}, returning the method whose properties
+     * describe the modification: the callee for a hint line, the modifying override for an override; null when the
+     * receiver is not modified this way. Whether the modification is structural is that method's.
+     */
+    public static MethodInfo receiverModifier(MethodInfo callee, ParameterizedType receiverType,
+                                              Consumer<MethodInfo> consulted) {
+        if (callee == null || receiverType == null || !hintedBelow(callee)) return null;
+        TypeInfo receiver = receiverType.bestTypeInfo();
+        if (receiver == null || receiver == callee.typeInfo()) return null;
+        MethodInfo modifier = lists(receiver, callee, consulted);
+        if (modifier != null) return modifier;
+        for (TypeInfo superType : receiver.superTypesExcludingJavaLangObject()) {
+            if (superType != callee.typeInfo()) {
+                modifier = lists(superType, callee, consulted);
+                if (modifier != null) return modifier;
+            }
+        }
+        return null;
+    }
+
+    /*
+     Gate NOASSIGNEDRECEIVERTYPES: only the receiver expression's static type counts, as before.
+     */
+    private static final boolean NO_ASSIGNED_RECEIVER_TYPES = System.getenv("NOASSIGNEDRECEIVERTYPES") != null;
+
+    /**
+     * {@link #modifiesReceiver(MethodInfo, ParameterizedType)} for the receiver expression of a call in
+     * {@code currentMethod}. When the receiver is a local variable, the static types of the values assigned to it count
+     * as well: in {@code Iterable<Path> paths = Files.newDirectoryStream(dir); paths.forEach(..)} the variable's type
+     * is {@code Iterable}, the value's {@code DirectoryStream} (CodeLaser/maddi-mod#178, the gap of the supertype
+     * receiver). One assignment of a hinted type is enough: the receiver may be that value when the call runs.
+     */
+    public static boolean modifiesReceiver(MethodInfo callee, Expression receiver, MethodInfo currentMethod,
+                                           Consumer<MethodInfo> consulted) {
+        return receiverModifier(callee, receiver, currentMethod, consulted) != null;
+    }
+
+    /** As {@link #receiverModifier(MethodInfo, ParameterizedType, Consumer)}, for a receiver expression. */
+    public static MethodInfo receiverModifier(MethodInfo callee, Expression receiver, MethodInfo currentMethod,
+                                              Consumer<MethodInfo> consulted) {
+        if (receiver == null) return null;
+        MethodInfo modifier = receiverModifier(callee, receiver.parameterizedType(), consulted);
+        if (modifier != null) return modifier;
+        if (NO_ASSIGNED_RECEIVER_TYPES || currentMethod == null || !hintedBelow(callee)) return null;
+        if (!(unwrap(receiver) instanceof VariableExpression ve) || !(ve.variable() instanceof LocalVariable lv)) {
+            return null;
+        }
+        for (ParameterizedType type : assignedTypes(lv, currentMethod)) {
+            modifier = receiverModifier(callee, type, consulted);
+            if (modifier != null) return modifier;
+        }
+        return null;
+    }
+
+    /** Is the receiver expression a parameter of {@code currentMethod} itself: then its caller decides. */
+    public static ParameterInfo parameterReceiver(Expression receiver, MethodInfo currentMethod) {
+        if (receiver != null && unwrap(receiver) instanceof VariableExpression ve
+            && ve.variable() instanceof ParameterInfo pi && pi.methodInfo() == currentMethod && !pi.isVarArgs()) {
+            return pi;
+        }
+        return null;
+    }
+
+    public static boolean hintedBelow(MethodInfo callee) {
+        return callee != null && callee.analysis().getOrDefault(HINTED_BELOW, ValueImpl.BoolImpl.FALSE).isTrue();
+    }
+
+    private static Expression unwrap(Expression e) {
+        Expression x = e;
+        while (x instanceof Cast cast) x = cast.expression();
+        return x;
+    }
+
+    /**
+     * The static types of the values a local may hold: those of its initializer and of every assignment to it in the
+     * outermost method around {@code currentMethod} (a lambda reads a local of the method it is in), through casts,
+     * conditionals and other locals.
+     */
+    static List<ParameterizedType> assignedTypes(LocalVariable local, MethodInfo currentMethod) {
+        MethodInfo outer = currentMethod;
+        for (MethodInfo m = outer.typeInfo().nearestEnclosingMethod(); m != null;
+             m = m.typeInfo().nearestEnclosingMethod()) {
+            outer = m;
+        }
+        Map<Object, List<Expression>> valuesByLocal = valuesByLocal(outer);
+        List<ParameterizedType> types = new ArrayList<>();
+        Set<Object> seen = new HashSet<>();
+        List<LocalVariable> todo = new ArrayList<>(List.of(local));
+        while (!todo.isEmpty()) {
+            LocalVariable lv = todo.removeLast();
+            if (!seen.add(lv.declarationId())) continue;
+            for (Expression value : valuesByLocal.getOrDefault(lv.declarationId(), List.of())) {
+                collect(value, types, todo);
+            }
+        }
+        return types;
+    }
+
+    private record Walked(MethodInfo method, Block body, Map<Object, List<Expression>> valuesByLocal) {
+    }
+
+    // the analysis visits the calls of one method together: the last method walked, per thread
+    private static final ThreadLocal<Walked> LAST_WALKED = new ThreadLocal<>();
+
+    private static Map<Object, List<Expression>> valuesByLocal(MethodInfo method) {
+        Walked last = LAST_WALKED.get();
+        Block body = method.methodBody();
+        // the body too: a rewire or an edit gives the method a new one
+        if (last != null && last.method == method && last.body == body) return last.valuesByLocal;
+        Map<Object, List<Expression>> map = new HashMap<>();
+        if (body != null) {
+            body.visit(e -> {
+                if (e instanceof LocalVariableCreation lvc) {
+                    lvc.localVariableStream().forEach(v -> {
+                        Expression init = v.assignmentExpression();
+                        if (init != null && !init.isEmpty()) {
+                            map.computeIfAbsent(v.declarationId(), _ -> new ArrayList<>()).add(init);
+                        }
+                    });
+                } else if (e instanceof Assignment a && a.variableTarget() instanceof LocalVariable target) {
+                    map.computeIfAbsent(target.declarationId(), _ -> new ArrayList<>()).add(a.value());
+                }
+                return true;
+            });
+        }
+        LAST_WALKED.set(new Walked(method, body, map));
+        return map;
+    }
+
+    private static void collect(Expression value, List<ParameterizedType> types, List<LocalVariable> todo) {
+        Expression v = unwrap(value);
+        switch (v) {
+            case InlineConditional ic -> {
+                collect(ic.ifTrue(), types, todo);
+                collect(ic.ifFalse(), types, todo);
+            }
+            case Assignment a -> collect(a.value(), types, todo);
+            case VariableExpression ve when ve.variable() instanceof LocalVariable other -> todo.add(other);
+            default -> {
+                if (v.parameterizedType() != null) types.add(v.parameterizedType());
+            }
+        }
+    }
+
+    private static MethodInfo lists(TypeInfo typeInfo, MethodInfo callee, Consumer<MethodInfo> consulted) {
         Value.SetOfMethodInfo set = typeInfo.analysis().getOrNull(INHERITED_MODIFYING,
                 ValueImpl.SetOfMethodInfoImpl.class);
-        if (set == null) return false;
-        for (MethodInfo mi : set.methodInfoSet()) {
-            if (mi == callee) return true;
+        if (set != null) {
+            for (MethodInfo mi : set.methodInfoSet()) {
+                if (mi == callee) return callee;
+            }
         }
-        return false;
+        if (NO_OVERRIDE_BELOW) return null;
+        // the type's own override of the callee, modifying. Undecided in the sources counts as modifying, as an
+        // undecided callee does (MethodInfo.isModifying): the caller hears of the verdict and upgrades. A library
+        // override without a verdict says nothing.
+        for (MethodInfo methodInfo : typeInfo.methods()) {
+            if (methodInfo.overrides().contains(callee)) {
+                consulted.accept(methodInfo);
+                Value.Bool nm = methodInfo.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD,
+                        ValueImpl.BoolImpl.class);
+                if (nm == null ? !methodInfo.typeInfo().compilationUnit().externalLibrary() : nm.isFalse()) {
+                    return methodInfo;
+                }
+            }
+        }
+        return null;
     }
 }
