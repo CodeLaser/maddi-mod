@@ -48,19 +48,30 @@ import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.analyzer.AbstractMethodAnalyzer;
 import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
+import io.codelaser.maddi.modification.common.defaults.ShallowMethodAnalyzer;
 import io.codelaser.maddi.modification.common.util.TolerantWrite;
 
 public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements AbstractMethodAnalyzer {
 
     private final EventualCluster eventualCluster;
     private final ContractResolution contractResolution;
+    // maddi-mod#272: re-derives a source abstract method's type-derived values every pass; null in unit tests
+    private final ShallowMethodAnalyzer shallowMethodAnalyzer;
 
     public AbstractMethodAnalyzerImpl(IteratingAnalyzer.Configuration configuration, AtomicInteger propertiesChanged,
                                       List<Message> analyzerMessages, EventualCluster eventualCluster,
                                       ContractResolution contractResolution) {
+        this(configuration, propertiesChanged, analyzerMessages, eventualCluster, contractResolution, null);
+    }
+
+    public AbstractMethodAnalyzerImpl(IteratingAnalyzer.Configuration configuration, AtomicInteger propertiesChanged,
+                                      List<Message> analyzerMessages, EventualCluster eventualCluster,
+                                      ContractResolution contractResolution,
+                                      ShallowMethodAnalyzer shallowMethodAnalyzer) {
         super(configuration, propertiesChanged, analyzerMessages);
         this.eventualCluster = eventualCluster;
         this.contractResolution = contractResolution;
+        this.shallowMethodAnalyzer = shallowMethodAnalyzer;
     }
 
     private static final boolean IMPLLESS_FIRST_PASS_ONLY = System.getenv("NOIMPLLESSEVERYPASS") != null;
@@ -84,6 +95,11 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
             Value.SetOfMethodInfo implementations = methodInfo.analysis().getOrDefault(IMPLEMENTATIONS,
                     ValueImpl.SetOfMethodInfoImpl.EMPTY);
             boolean queryByContract = isObjectQueryRedeclaration(methodInfo);
+            if (shallowMethodAnalyzer != null) {
+                // maddi-mod#272: before the defaults below, which write only what is absent
+                int n = shallowMethodAnalyzer.rederiveTypeDerived(methodInfo, implementations.isEmpty());
+                if (n > 0) propertyChanges.addAndGet(n);
+            }
             if (queryByContract) {
                 // maddi-mod#124: no fold over the implementations; the empty fold is TRUE
                 for (ParameterInfo pi : methodInfo.parameters()) {

@@ -434,7 +434,8 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         sourceContractMaterializer = new SourceContractMaterializer(runtime, propertiesChanged, contractResolution);
         dynamicImmutabilityInference = new DynamicImmutabilityInference(propertiesChanged);
         abstractMethodAnalyzer = new AbstractMethodAnalyzerImpl(configuration, propertiesChanged, messages,
-                eventualCluster, contractResolution);
+                eventualCluster, contractResolution,
+                new io.codelaser.maddi.modification.common.defaults.ShallowMethodAnalyzer(runtime, Element::annotations));
         this.runtime = runtime;
         this.flattenVariableData = configuration.flattenVariableData();
     }

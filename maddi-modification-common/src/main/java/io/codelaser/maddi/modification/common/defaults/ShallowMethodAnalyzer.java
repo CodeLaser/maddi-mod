@@ -118,6 +118,71 @@ public class ShallowMethodAnalyzer extends AnnotationToProperty {
                && !methodInfo.typeInfo().compilationUnit().externalLibrary();
     }
 
+    /*
+     maddi-mod#272: on a source abstract method, the values that follow from its types (containerMethod,
+     immutableMethod, and immutableParameter, containerParameter) read derived inputs: the immutability and container
+     status of a source type, the overridden methods' containerType. Written once, at the claim, they were what the
+     types said at that moment, and a MODREACH clear (IteratingAnalyzerImpl.clearDerivedFamily) removed them for good:
+     the claim (DEFAULTS_ANALYZER) is no derived value and stays, so this analyzer never ran again. The values went
+     absent, and immutableMethod became the abstract-method analyzer's default instead of the type's. They are now
+     the abstract-method analyzer's to write, every pass (rederiveTypeDerived); a value an annotation states is still
+     written here. Gate NOSHALLOWREDERIVE.
+     */
+    private static final boolean NO_SHALLOW_REDERIVE = System.getenv("NOSHALLOWREDERIVE") != null;
+
+    private static boolean typeDerived(Property property) {
+        return property == CONTAINER_METHOD || property == IMMUTABLE_METHOD
+               || property == CONTAINER_PARAMETER || property == IMMUTABLE_PARAMETER;
+    }
+
+    private static boolean rederivedByAnalyzer(MethodInfo methodInfo, Property property, ValueOrigin vo) {
+        return !NO_SHALLOW_REDERIVE
+               && vo.origin() != ANNOTATED
+               && typeDerived(property)
+               && methodInfo.isAbstract()
+               && !methodInfo.typeInfo().compilationUnit().externalLibrary();
+    }
+
+    /**
+     * maddi-mod#272: re-derive the type-derived values of a source abstract method, the ones the claim no longer
+     * writes. Called by the abstract-method analyzer every pass, before its own defaults. A value an annotation states
+     * is left alone; a default value is not written. For a method without implementations, {@code immutableMethod}
+     * is the abstract-method analyzer's own default, not the type's.
+     *
+     * @return the number of values written or upgraded
+     */
+    public int rederiveTypeDerived(MethodInfo methodInfo, boolean withoutImplementations) {
+        if (NO_SHALLOW_REDERIVE || !methodInfo.isAbstract()
+            || methodInfo.typeInfo().compilationUnit().externalLibrary()) {
+            return 0;
+        }
+        int changes = 0;
+        if (!methodInfo.explicitlyEmptyMethod()) {
+            for (ParameterInfo pi : methodInfo.parameters()) {
+                Map<Property, Value> annotated = annotationsToMap(pi, annotationProvider.annotations(pi));
+                if (!annotated.containsKey(IMMUTABLE_PARAMETER)) {
+                    changes += writeDerived(pi, IMMUTABLE_PARAMETER, computeParameterImmutable(pi));
+                }
+                if (!annotated.containsKey(CONTAINER_PARAMETER)) {
+                    changes += writeDerived(pi, CONTAINER_PARAMETER, computeParameterContainer(pi));
+                }
+            }
+        }
+        Map<Property, Value> annotated = annotationsToMap(methodInfo, annotationProvider.annotations(methodInfo));
+        if (!annotated.containsKey(CONTAINER_METHOD)) {
+            changes += writeDerived(methodInfo, CONTAINER_METHOD, computeMethodContainer(methodInfo));
+        }
+        if (!withoutImplementations && !annotated.containsKey(IMMUTABLE_METHOD)) {
+            changes += writeDerived(methodInfo, IMMUTABLE_METHOD, computeMethodImmutable(methodInfo));
+        }
+        return changes;
+    }
+
+    private static int writeDerived(Info info, Property property, ValueOrigin vo) {
+        if (vo.value().isDefault()) return 0;
+        return TolerantWrite.setAllowControlledOverwrite(info.analysis(), property, vo.value(), info) ? 1 : 0;
+    }
+
     private Map<Info, ShallowAnalyzer.InfoData> analyzeClaimed(MethodInfo methodInfo) {
         Map<Info, ShallowAnalyzer.InfoData> dataMap = new HashMap<>();
 
@@ -135,7 +200,8 @@ public class ShallowMethodAnalyzer extends AnnotationToProperty {
             ShallowAnalyzer.InfoData parameterData = new ShallowAnalyzer.InfoData(new HashMap<>());
             dataMap.put(parameterInfo, parameterData);
             parameterVoMap.forEach((p, vo) -> {
-                if ((!vo.value().isDefault() || vo.origin() == ANNOTATED) && !analyzerOwned(methodInfo, p, vo)) {
+                if ((!vo.value().isDefault() || vo.origin() == ANNOTATED) && !analyzerOwned(methodInfo, p, vo)
+                    && !rederivedByAnalyzer(methodInfo, p, vo)) {
                     TolerantWrite.setAllowControlledOverwrite(parameterInfo.analysis(), p, vo.value());
                 }
                 parameterData.put(p, vo.origin());
@@ -151,7 +217,8 @@ public class ShallowMethodAnalyzer extends AnnotationToProperty {
         ShallowAnalyzer.InfoData methodData = new ShallowAnalyzer.InfoData(new HashMap<>());
         dataMap.put(methodInfo, methodData);
         voMap.forEach((p, vo) -> {
-            if ((!vo.value().isDefault() || vo.origin() == ANNOTATED) && !analyzerOwned(methodInfo, p, vo)) {
+            if ((!vo.value().isDefault() || vo.origin() == ANNOTATED) && !analyzerOwned(methodInfo, p, vo)
+                && !rederivedByAnalyzer(methodInfo, p, vo)) {
                 TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), p, vo.value());
             }
             methodData.put(p, vo.origin());
@@ -504,13 +571,7 @@ public class ShallowMethodAnalyzer extends AnnotationToProperty {
         } else {
             ValueOrigin imm = map.get(IMMUTABLE_PARAMETER);
             if (imm == null) {
-                Immutable value = analysisHelper.typeImmutable(parameterInfo.parameterizedType());
-                if (value == null) {
-                    LOGGER.warn("Have no @Immutable value for {}", parameterInfo.parameterizedType());
-                    value = ValueImpl.ImmutableImpl.MUTABLE;
-                }
-                map.put(IMMUTABLE_PARAMETER, value.equals(ValueImpl.ImmutableImpl.MUTABLE) ? MUTABLE_DEFAULT
-                        : new ValueOrigin(value, FROM_TYPE));
+                map.put(IMMUTABLE_PARAMETER, computeParameterImmutable(parameterInfo));
             }
 
             ValueOrigin ind = map.get(INDEPENDENT_PARAMETER);
@@ -535,6 +596,15 @@ public class ShallowMethodAnalyzer extends AnnotationToProperty {
             map.computeIfAbsent(CONTAINER_PARAMETER, _ -> computeParameterContainer(parameterInfo));
         }
         return map;
+    }
+
+    private ValueOrigin computeParameterImmutable(ParameterInfo parameterInfo) {
+        Immutable value = analysisHelper.typeImmutable(parameterInfo.parameterizedType());
+        if (value == null) {
+            LOGGER.warn("Have no @Immutable value for {}", parameterInfo.parameterizedType());
+            value = ValueImpl.ImmutableImpl.MUTABLE;
+        }
+        return value.equals(ValueImpl.ImmutableImpl.MUTABLE) ? MUTABLE_DEFAULT : new ValueOrigin(value, FROM_TYPE);
     }
 
     private ValueOrigin computeParameterContainer(ParameterInfo parameterInfo) {
