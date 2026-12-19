@@ -591,6 +591,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     }
 
     @Override
+    public MethodLinkedVariables doMethodShallow(MethodInfo methodInfo) {
+        return doMethod(methodInfo, true, false, false);
+    }
+
+    @Override
     public MethodLinkedVariables doMethodShallowDoNotWrite(MethodInfo methodInfo) {
         ++IN_PROGRESS_FALLBACKS.get()[0];
         return doMethod(methodInfo, true, false, false);

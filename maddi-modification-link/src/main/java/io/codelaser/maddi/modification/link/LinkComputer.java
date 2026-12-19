@@ -18,6 +18,14 @@ public interface LinkComputer {
     MethodLinkedVariables doMethod(MethodInfo methodInfo);
 
     /**
+     * CodeLaser/maddi-mod#195: the summary that stands in for a method while it is in progress on the computing thread
+     * (its shallow links), not written. The default computes the method's links.
+     */
+    default MethodLinkedVariables doMethodShallow(MethodInfo methodInfo) {
+        return doMethod(methodInfo);
+    }
+
+    /**
      * Parallel first iteration (strata-parallel waves): while enabled, an on-demand LOCK on an ABSENT
      * METHOD_LINKS degrades to a shallow computation instead of computing under the callee's analysis
      * monitor (cross-thread monitor cycles would deadlock). The wave order makes the case rare; iteration

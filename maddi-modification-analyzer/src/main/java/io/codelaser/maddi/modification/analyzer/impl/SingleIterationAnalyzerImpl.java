@@ -73,6 +73,7 @@ import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
 import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
+import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 import io.codelaser.maddi.modification.prepwork.variable.VariableData;
 import io.codelaser.maddi.modification.prepwork.variable.VariableInfo;
 import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
@@ -109,7 +110,15 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
      from a fixpoint that does not depend on the order before.
      */
     static final boolean CYCLE_RESTART = System.getenv("CYCLERESTART") != null;
-    private static final int CYCLE_RESTART_ROUNDS = 8;
+    /*
+     CYCLERESTART=jacobi: the restart above still lets one member stand in shallow for itself, deep inside its own
+     first computation (the first in name order), and lands on the weaker fixpoint. Here every member starts from its
+     own shallow summary, and each round computes every member from the values of the round before, writing them all
+     after the round: no nested computation of a member, and no member treated differently from the others. The
+     result is a function of the cycle, not of any order.
+     */
+    static final boolean CYCLE_RESTART_JACOBI = "jacobi".equals(System.getenv("CYCLERESTART"));
+    private static final int CYCLE_RESTART_ROUNDS = CYCLE_RESTART_JACOBI ? 24 : 8;
 
     /** @return the number of methods whose summary was recomputed */
     int restartCallCycles() {
@@ -129,6 +138,11 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 linkRecordings.remove(m);
                 summaryHistory.remove(m);
             }
+            if (CYCLE_RESTART_JACOBI) {
+                if (!jacobiSettles(members)) unsettled++;
+                recomputed += members.size() * jacobiRounds;
+                continue;
+            }
             boolean changed = true;
             for (int round = 0; changed && round < CYCLE_RESTART_ROUNDS; round++) {
                 changed = false;
@@ -142,10 +156,40 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             }
             if (changed) unsettled++;
         }
+        if (CYCLE_RESTART_JACOBI) {
+            LOGGER.info("CYCLERESTART jacobi: rounds per cycle {}", jacobiRoundCounts);
+        }
         LOGGER.info("CYCLERESTART: {} call cycle(s), {} summary computation(s), {} cycle(s) not settled in {} rounds",
                 cycles.size(), recomputed, unsettled, CYCLE_RESTART_ROUNDS);
         return recomputed;
     }
+    private int jacobiRounds;
+    private final Map<Integer, Integer> jacobiRoundCounts = new java.util.TreeMap<>();
+
+    private boolean jacobiSettles(List<MethodInfo> members) {
+        for (MethodInfo m : members) {
+            TolerantWrite.setLatestWins(m.analysis(), METHOD_LINKS, linkComputer.doMethodShallow(m), m);
+        }
+        jacobiRounds = 0;
+        boolean changed = true;
+        while (changed && jacobiRounds < CYCLE_RESTART_ROUNDS) {
+            jacobiRounds++;
+            List<MethodLinkedVariables> next = members.stream().map(linkComputer::doMethod).toList();
+            changed = false;
+            for (int i = 0; i < members.size(); i++) {
+                MethodInfo m = members.get(i);
+                MethodLinkedVariables before = m.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
+                boolean same = before != null && before.sameContent(next.get(i));
+                TolerantWrite.setLatestWins(m.analysis(), METHOD_LINKS, next.get(i), m);
+                if (!same) changed = true;
+                changedInfos.add(m);
+                summaryChangedInfos.add(m);
+            }
+        }
+        jacobiRoundCounts.merge(changed ? -1 : jacobiRounds, 1, Integer::sum);
+        return !changed;
+    }
+
     private final TypeImmutableAnalyzer typeImmutableAnalyzer;
     private final TypeIndependentAnalyzer typeIndependentAnalyzer;
     private final ShallowTypeAnalyzer shallowTypeAnalyzer;
