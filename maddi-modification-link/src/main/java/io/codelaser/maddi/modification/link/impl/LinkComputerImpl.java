@@ -406,6 +406,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     NOTE: While it is possible (and part of the overall analyzer's strategy) to re-run the LinkComputer on
     certain methods, recurseMethod() never forces a re-run. You should explicitly call doMethod().
      */
+    private static final boolean NO_ABSTRACT_DEMAND = Gate.isSet("NOABSTRACTDEMAND");
+
     @Override
     public MethodLinkedVariables recurseMethod(MethodInfo method) {
         MethodLinkedVariables alreadyDone = method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
@@ -420,7 +422,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         try {
             TypeInfo typeInfo = method.typeInfo();
             boolean placeholder = placeholderWithImplementations(method);
-            boolean shallow = options.forceShallow() || typeInfo.compilationUnit().externalLibrary() || placeholder;
+            // an abstract method on demand is summarised from its properties, as doMethod(MethodInfo) does: computed as a
+            // body, it stored '[-] --> -' with modified=[], which the summary's modified set (it can only shrink) then
+            // kept against the shallow [this] for good; whether that happened depended on the pass order (#195,
+            // Guava's Network.incidentNodes). Gate NOABSTRACTDEMAND: as before.
+            boolean shallow = options.forceShallow() || typeInfo.compilationUnit().externalLibrary() || placeholder
+                              || !NO_ABSTRACT_DEMAND && method.isAbstract();
             if (NO_PROVISIONAL_DEMAND || shallow) return doMethod(method, shallow, true, !placeholder);
             int[] fallbacks = IN_PROGRESS_FALLBACKS.get();
             int before = fallbacks[0];
