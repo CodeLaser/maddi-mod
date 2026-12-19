@@ -129,9 +129,33 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
      between two incomparable values ('←' on a pair in one, '≺' in the other) without it.
      */
     private static final boolean CYCLE_JOIN = System.getenv("CYCLEJOIN") != null;
+    /*
+     #195, CYCLEFREEZE (with CYCLERESTART): the members of a cycle the restart settled keep the restart's value; the
+     ordinary passes after it do not recompute their links. Those passes recompute a member with the shallow stand-in
+     for whichever member is in progress on the same thread, which made the result depend on the pass order (the
+     restart itself is identical in every order). CYCLEFREEZE=all freezes the unsettled cycles too, at their last
+     round.
+     */
+    private static final String CYCLE_FREEZE = System.getenv("CYCLEFREEZE");
+    private final Set<MethodInfo> frozenByRestart = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /*
+     #195, CYCLEORDER (with CYCLERESTART=seidel|jacobi): the restart walks every strongly connected component of the
+     call graph callees first, from the first call cycle on: a component that is a cycle, or calls one recomputed
+     here, is recomputed — a single method once, a cycle in rounds. Without it the cycles restart in name order, and
+     a cycle reads the summaries of the methods between it and the cycles it depends on as the passes before the
+     restart left them (TypeToken.getSubtype's cycle read resolveTypeArgsForSubclass, computed on the TypeResolver
+     cycle's values before its restart).
+     */
+    static final boolean CYCLE_ORDER = System.getenv("CYCLEORDER") != null;
+    private CallCycles.Order callOrder;
+
+    void setCallOrder(CallCycles.Order order) {
+        this.callOrder = order;
+    }
 
     /** @return the number of methods whose summary was recomputed */
     int restartCallCycles() {
+        if (CYCLE_ORDER && CYCLE_RESTART_JACOBI && callOrder != null) return restartInCallOrder();
         Map<Integer, List<MethodInfo>> byCycle = new java.util.TreeMap<>();
         callCycles.forEach((m, c) -> byCycle.computeIfAbsent(c, _ -> new java.util.ArrayList<>()).add(m));
         List<List<MethodInfo>> cycles = byCycle.values().stream()
@@ -149,7 +173,9 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 summaryHistory.remove(m);
             }
             if (CYCLE_RESTART_JACOBI) {
-                if (!jacobiSettles(members)) unsettled++;
+                boolean settled = jacobiSettles(members);
+                if (!settled) unsettled++;
+                if (CYCLE_FREEZE != null && (settled || "all".equals(CYCLE_FREEZE))) frozenByRestart.addAll(members);
                 recomputed += members.size() * jacobiRounds;
                 continue;
             }
@@ -173,6 +199,50 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 cycles.size(), recomputed, unsettled, CYCLE_RESTART_ROUNDS);
         return recomputed;
     }
+    private int restartInCallOrder() {
+        Set<MethodInfo> affected = new HashSet<>();
+        int recomputed = 0;
+        int unsettled = 0;
+        int cycles = 0;
+        int singles = 0;
+        for (List<MethodInfo> component : callOrder.components()) {
+            boolean cycle = component.size() > 1;
+            List<MethodInfo> members = component.stream().filter(m -> !linkComputer.settledShallow(m))
+                    .filter(m -> m.analysis().haveAnalyzedValueFor(METHOD_LINKS) || cycle)
+                    .sorted(java.util.Comparator.comparing(MethodInfo::fullyQualifiedName)).toList();
+            if (members.isEmpty()) continue;
+            boolean callsAffected = members.stream().anyMatch(m -> callOrder.calls().getOrDefault(m, Set.of()).stream()
+                    .anyMatch(affected::contains));
+            if (!cycle && !callsAffected) continue;
+            if (cycle) {
+                cycles++;
+                for (MethodInfo m : members) {
+                    m.analysis().removeIf(p -> p == METHOD_LINKS);
+                    linkRecordings.remove(m);
+                    summaryHistory.remove(m);
+                }
+                boolean settled = jacobiSettles(members);
+                if (!settled) unsettled++;
+                recomputed += members.size() * jacobiRounds;
+                if (CYCLE_FREEZE != null && (settled || "all".equals(CYCLE_FREEZE))) frozenByRestart.addAll(members);
+            } else {
+                singles++;
+                MethodInfo m = members.getFirst();
+                replaceSummary(m, linkComputer.doMethod(m));
+                linkRecordings.remove(m);
+                recomputed++;
+                changedInfos.add(m);
+                summaryChangedInfos.add(m);
+            }
+            affected.addAll(members);
+        }
+        LOGGER.info("CYCLERESTART jacobi: rounds per cycle {}, summaries hash {}", jacobiRoundCounts, jacobiHash);
+        LOGGER.info("CYCLERESTART in call order: {} call cycle(s), {} single method(s) between them, {} summary "
+                    + "computation(s), {} cycle(s) not settled in {} rounds", cycles, singles, recomputed, unsettled,
+                CYCLE_RESTART_ROUNDS);
+        return recomputed;
+    }
+
     private int jacobiRounds;
     private long jacobiHash;
     private final Map<Integer, Integer> jacobiRoundCounts = new java.util.TreeMap<>();
@@ -1148,6 +1218,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                     }
                 }
                 if ((!firstIteration || !methodInfo.analysis().haveAnalyzedValueFor(METHOD_LINKS))
+                    && !frozenByRestart.contains(methodInfo)
                     && !linkCacheHit(methodInfo, firstIteration)) {
                     AnalysisAccessRecorder.Recording recording = linkCacheEnabled() ? AnalysisAccessRecorder.start() : null;
                     boolean completed = false;

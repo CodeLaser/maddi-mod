@@ -44,8 +44,27 @@ final class CallCycles {
     private CallCycles() {
     }
 
+    /**
+     * #195, gate CYCLEORDER: every strongly connected component of the call graph, single methods included, callees
+     * first (the order in which Tarjan's algorithm completes them), with the call edges between methods.
+     */
+    record Order(List<List<MethodInfo>> components, Map<MethodInfo, Set<MethodInfo>> calls) {
+    }
+
     /** @return a cycle id for every method that is in a call cycle; a method not in one is absent */
     static Map<MethodInfo, Integer> of(G<Info> graph) {
+        return compute(graph, null, null);
+    }
+
+    static Order order(G<Info> graph) {
+        List<List<MethodInfo>> components = new ArrayList<>();
+        Map<MethodInfo, Set<MethodInfo>> calls = new HashMap<>();
+        compute(graph, components, calls);
+        return new Order(List.copyOf(components), calls);
+    }
+
+    private static Map<MethodInfo, Integer> compute(G<Info> graph, List<List<MethodInfo>> components,
+                                                    Map<MethodInfo, Set<MethodInfo>> callsOut) {
         Map<MethodInfo, Set<MethodInfo>> calls = new LinkedHashMap<>();
         graph.edgeStream().forEach(e -> {
             MethodInfo from = method(e.from().t());
@@ -100,6 +119,7 @@ final class CallCycles {
                             onStack.remove(top);
                             component.add(top);
                         } while (top != m);
+                        if (components != null) components.add(List.copyOf(component));
                         if (component.size() > 1) {
                             int id = nextCycle++;
                             for (MethodInfo c : component) cycleOf.put(c, id);
@@ -108,6 +128,7 @@ final class CallCycles {
                 }
             }
         }
+        if (callsOut != null) callsOut.putAll(calls);
         return cycleOf;
     }
 

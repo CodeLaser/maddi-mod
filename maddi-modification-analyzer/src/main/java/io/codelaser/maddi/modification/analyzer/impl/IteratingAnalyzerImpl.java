@@ -809,6 +809,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         SingleIterationAnalyzer singleIterationAnalyzer = new SingleIterationAnalyzerImpl(javaInspector, configuration);
         if (dependencyGraph != null && singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl sia) {
             sia.setCallCycles(CallCycles.of(dependencyGraph));
+            if (SingleIterationAnalyzerImpl.CYCLE_ORDER) sia.setCallOrder(CallCycles.order(dependencyGraph));
         }
         int ownershipRounds = 0;
         OwnershipFeed ownershipFeed = new OwnershipFeed();
