@@ -34,7 +34,9 @@ public class TestGuava {
                 .getLogger("io.codelaser.maddi.modification.link.impl.linkgraph.RedundantLinks")).setLevel(Level.ERROR);
     }
 
-    private static final Path CONFIG = Corpora.oss("guava").config();
+    // GUAVA_CONFIG=<file>: another input configuration, e.g. one package of guava (CodeLaser/maddi-mod#195)
+    private static final Path CONFIG = System.getenv("GUAVA_CONFIG") != null ? Path.of(System.getenv("GUAVA_CONFIG"))
+            : Corpora.oss("guava").config();
 
     @Test
     public void test() throws IOException, ParseException {
@@ -62,7 +64,7 @@ public class TestGuava {
         try (LinkCacheRatchet linkCache = new LinkCacheRatchet()) {
             int exitValue = Main.execute(args.toArray(new String[0]));
             assertEquals(Main.EXIT_OK, exitValue);
-            linkCache.check(0.75); // 84% on 2026-12-16
+            if (System.getenv("GUAVA_CONFIG") == null) linkCache.check(0.75); // 84% on 2026-12-16
         }
     }
 }
