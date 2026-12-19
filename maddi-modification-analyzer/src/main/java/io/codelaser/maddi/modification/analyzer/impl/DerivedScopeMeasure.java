@@ -62,7 +62,14 @@ import io.codelaser.maddi.cst.impl.analysis.AnalysisAccessRecorder.Recording;
  */
 final class DerivedScopeMeasure {
     private static final Logger LOGGER = LoggerFactory.getLogger(DerivedScopeMeasure.class);
-    static final boolean ENABLED = "measure".equals(System.getenv("DERIVEDSCOPE"));
+    // DERIVEDSCOPE=measure: the diagnostic below; DERIVEDSCOPE=1: the exact scoped re-derivation of MODREACH rounds
+    // after the first (ExactRederivation, #271). Both record the units.
+    static final boolean MEASURE = "measure".equals(System.getenv("DERIVEDSCOPE"));
+    static final boolean SCOPE = "1".equals(System.getenv("DERIVEDSCOPE")) || "all".equals(System.getenv("DERIVEDSCOPE"));
+    // DERIVEDSCOPE=all scopes the first MODREACH round too: it reaches the giant component on a corpus, but in a unit
+    // test it is the round that weakens, so this is how the tests exercise the exact path
+    static final int FIRST_SCOPED_ROUND = "all".equals(System.getenv("DERIVEDSCOPE")) ? 1 : 2;
+    static final boolean ENABLED = MEASURE || SCOPE;
 
     record Unit(char kind, Info info) {
         @Override
@@ -71,7 +78,7 @@ final class DerivedScopeMeasure {
         }
     }
 
-    private record SlotKey(Owner owner, Object key) {
+    record SlotKey(Owner owner, Object key) {
         @Override
         public boolean equals(Object o) {
             return o instanceof SlotKey s && s.owner == owner && s.key == key;
@@ -83,7 +90,7 @@ final class DerivedScopeMeasure {
         }
     }
 
-    private static final class Acc {
+    static final class Acc {
         final Map<SlotKey, Object> inputs = new HashMap<>();
         final Set<SlotKey> outputs = new java.util.HashSet<>();
         String unusable;
@@ -108,26 +115,36 @@ final class DerivedScopeMeasure {
         }
     }
 
-    private static final Map<Unit, Acc> UNITS = new ConcurrentHashMap<>();
+    static final Map<Unit, Acc> UNITS = new ConcurrentHashMap<>();
     // the units' inputs right before the MODREACH pass: a seed is a unit whose input the pass changed. A unit keeps
     // the last value it read of a slot its later runs no longer read; compared with now, that is no seed
-    private static Map<SlotKey, Object> beforeModReach;
+    static Map<SlotKey, Object> beforeModReach;
 
     /** right before the MODREACH pass of a round */
     static synchronized void beforeModReach() {
         if (!ENABLED) return;
         Map<SlotKey, Object> map = new HashMap<>();
         for (Acc acc : UNITS.values()) {
-            for (SlotKey sk : acc.inputs.keySet()) map.computeIfAbsent(sk, k -> AnalysisAccessRecorder.now(k.owner, k.key));
+            // absent is a value too (a null computeIfAbsent result is not stored): undecided -> decided is a change
+            for (SlotKey sk : acc.inputs.keySet()) {
+                if (!map.containsKey(sk)) map.put(sk, AnalysisAccessRecorder.now(sk.owner, sk.key));
+            }
             // #272: a slot the unit wrote and the pass then overwrites (TypeModIndyAnalyzerImpl's unmodifiedParameter,
             // upgraded by writeVerdicts) is no input of the unit, but the unit's other outputs followed from it
-            for (SlotKey sk : acc.outputs) map.computeIfAbsent(sk, k -> AnalysisAccessRecorder.now(k.owner, k.key));
+            for (SlotKey sk : acc.outputs) {
+                if (!map.containsKey(sk)) map.put(sk, AnalysisAccessRecorder.now(sk.owner, sk.key));
+            }
         }
         beforeModReach = map;
     }
 
     /* AnalysisAccessRecorder.unchanged; a SetOfMethodInfo (modificationCauses) has no equality of its own */
-    private static boolean same(SlotKey sk, Object then, Object now) {
+    static boolean sameOrBothAbsent(SlotKey sk, Object then, Object now) {
+        if (then == null || now == null) return then == now;
+        return same(sk, then, now);
+    }
+
+    static boolean same(SlotKey sk, Object then, Object now) {
         if (AnalysisAccessRecorder.unchanged(sk.owner, sk.key, then, now)) return true;
         return then instanceof io.codelaser.maddi.cst.api.analysis.Value.SetOfMethodInfo a
                && now instanceof io.codelaser.maddi.cst.api.analysis.Value.SetOfMethodInfo b
@@ -145,6 +162,19 @@ final class DerivedScopeMeasure {
         UNITS.clear();
         pending = null;
         roundCounter = 0;
+    }
+
+    /** the analysis is over: the recordings must not hold on to its model (TestAnalysedModelRelease) */
+    static synchronized void analysisEnded() {
+        if (!ENABLED) return;
+        UNITS.clear();
+        beforeModReach = null;
+        pending = null;
+    }
+
+    /** a full clear of the derived family: every unit starts again from absent, so do its recordings (DERIVEDSCOPE=1) */
+    static void clearedAll() {
+        if (SCOPE) UNITS.clear();
     }
 
     static Recording begin() {
@@ -175,7 +205,7 @@ final class DerivedScopeMeasure {
 
     /** at a MODREACH round that clears the derived family: after the verdicts, before the clear */
     static synchronized void round(List<Info> analysisOrder, Set<String> derivedKeys) {
-        if (!ENABLED) return;
+        if (!MEASURE) return;
         finish("next round");
         int round = ++roundCounter;
         Map<Owner, String> names = new IdentityHashMap<>();
@@ -207,8 +237,8 @@ final class DerivedScopeMeasure {
             }
             for (SlotKey sk : r.outputs) {
                 writersL.computeIfAbsent(sk, _ -> new ArrayList<>()).add(ii);
-                Object then = beforeModReach == null ? null : beforeModReach.get(sk);
-                if (!seed[ii] && then != null && !same(sk, then, AnalysisAccessRecorder.now(sk.owner, sk.key))) {
+                if (!seed[ii] && beforeModReach != null && beforeModReach.containsKey(sk)
+                    && !sameOrBothAbsent(sk, beforeModReach.get(sk), AnalysisAccessRecorder.now(sk.owner, sk.key))) {
                     seed[ii] = true;
                     seedReasons.merge("own output " + AnalysisAccessRecorder.nameOf(sk.key), 1, Integer::sum);
                 }
@@ -216,8 +246,10 @@ final class DerivedScopeMeasure {
             for (Map.Entry<SlotKey, Object> e : r.inputs.entrySet()) {
                 SlotKey sk = e.getKey();
                 readersL.computeIfAbsent(sk, _ -> new ArrayList<>()).add(ii);
+                boolean known = beforeModReach == null || beforeModReach.containsKey(sk);
                 Object then = beforeModReach == null ? e.getValue() : beforeModReach.get(sk);
-                if (!seed[ii] && then != null && !same(sk, then, AnalysisAccessRecorder.now(sk.owner, sk.key))) {
+                if (!seed[ii] && known
+                    && !sameOrBothAbsent(sk, then, AnalysisAccessRecorder.now(sk.owner, sk.key))) {
                     seed[ii] = true;
                     seedReasons.merge("read " + AnalysisAccessRecorder.nameOf(sk.key), 1, Integer::sum);
                 }
@@ -296,7 +328,7 @@ final class DerivedScopeMeasure {
 
     /** at the end of the re-derivation that followed the round: compare */
     static synchronized void finish(String when) {
-        if (!ENABLED || pending == null) return;
+        if (!MEASURE || pending == null) return;
         Pending p = pending;
         pending = null;
         int n = p.units.size();
@@ -492,7 +524,7 @@ final class DerivedScopeMeasure {
     }
 
     // iterative Tarjan; components are numbered in reverse topological order (sinks first)
-    private static int tarjan(List<int[]> succ, int[] component) {
+    static int tarjan(List<int[]> succ, int[] component) {
         int n = succ.size();
         int[] index = new int[n];
         int[] low = new int[n];

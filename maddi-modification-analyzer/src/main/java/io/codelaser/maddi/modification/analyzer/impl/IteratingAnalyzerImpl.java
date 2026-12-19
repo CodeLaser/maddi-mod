@@ -443,6 +443,31 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         if (ConsumptionEdgeRecorder.ENABLED) {
             LOGGER.info(ConsumptionEdgeRecorder.statistics());
         }
+        String derivedDump = System.getenv("DERIVEDDUMP");
+        if (derivedDump != null) {
+            // #271: every derived-family and modification value of every element, for the exactness A/B of a scoped
+            // re-derivation against the full clear
+            Set<String> keys = new HashSet<>(derivedFamilyKeys());
+            keys.addAll(List.of(PropertyImpl.NON_MODIFYING_METHOD.key(), PropertyImpl.UNMODIFIED_PARAMETER.key(),
+                    PropertyImpl.UNMODIFIED_FIELD.key(), PropertyImpl.STRUCTURALLY_NON_MODIFYING_METHOD.key(),
+                    PropertyImpl.STRUCTURALLY_UNMODIFIED_PARAMETER.key(),
+                    PropertyImpl.STRUCTURALLY_UNMODIFIED_FIELD.key(), MethodLinkedVariablesImpl.METHOD_LINKS.key()));
+            List<String> lines = new ArrayList<>();
+            Consumer<Info> one = info -> info.analysis().propertyValueStream()
+                    .filter(pv -> keys.contains(pv.property().key()))
+                    .forEach(pv -> lines.add(info.fullyQualifiedName() + (info instanceof ParameterInfo pi
+                            ? ":" + pi.index() : "") + " " + pv.property().key() + "=" + pv.value()));
+            for (Info info : analysisOrder) {
+                one.accept(info);
+                if (info instanceof MethodInfo mi) mi.parameters().forEach(one);
+            }
+            Collections.sort(lines);
+            try (PrintWriter pw = new PrintWriter(derivedDump)) {
+                lines.forEach(pw::println);
+            } catch (IOException e) {
+                LOGGER.warn("DERIVEDDUMP failed: {}", e.getMessage());
+            }
+        }
         String dump = System.getenv("FPDUMP");
         if (dump != null) {
             try (PrintWriter pw = new PrintWriter(dump)) {
@@ -665,6 +690,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             CanonicalVirtuals.endAnalysis();
             io.codelaser.maddi.modification.link.impl.DispatchCone.endAnalysis();
             TolerantWrite.resetChangedTargets();
+            DerivedScopeMeasure.analysisEnded();
             if (io.codelaser.maddi.modification.link.impl.DispatchProbe.ON) {
                 // stdout: a test class path may bind SLF4J to a logger that drops INFO (the Gradle plugin's)
                 System.out.println("DISPATCHPROBE analyze() of " + analysisOrder.size() + " element(s): "
@@ -772,6 +798,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         Set<Info> modReachSettled = new HashSet<>();
         ModReachReachLog reachLog = null; // MODREACH_REACHLOG: the pending re-derivation's measurement
         ScopedRederivation scoped = null; // MODREACH_SCOPED: the running scoped re-derivation
+        ExactRederivation exact = null; // DERIVEDSCOPE=1: the running exact scoped re-derivation (#271)
         // seeded analysis (#187): per element, the values its dependents last saw; at first, those before its clear
         Map<Info, Map<String, String>> announced = new HashMap<>();
         Set<Info> incomplete = new HashSet<>(); // announced elements with values still absent after their clear
@@ -1152,6 +1179,10 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                     LOGGER.info("MODREACH round {}: scoped re-derivation, {}", modReachRounds, scoped.summary());
                     scoped = null;
                 }
+                if (exact != null) {
+                    LOGGER.info("MODREACH round {}: exact scoped re-derivation, {}", modReachRounds, exact.summary());
+                    exact = null;
+                }
                 LOGGER.info("Stop iterating after {} iterations, done? {}{}", iterations, done,
                         plateau ? " (plateau: " + propertiesChanged + " vs " + previousPropertiesChanged + ")" : "");
                 // incremental: not yet. Its rounds clear and re-derive the derived family over the whole order, which
@@ -1283,6 +1314,32 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                             maxIterations += configuration.maxIterations();
                             continue;
                         }
+                        if (DerivedScopeMeasure.SCOPE && modReachRounds >= DerivedScopeMeasure.FIRST_SCOPED_ROUND && dependersOf != null
+                            && counts.downgraded() + counts.decidedFalse() + counts.decidedTrue()
+                               + counts.reverseUpgraded() > 0) {
+                            // #271: after the first round, re-derive only the components of units whose recorded
+                            // reads the round changed (ExactRederivation); the first round's seeds reach the
+                            // giant component, so it keeps the full clear below
+                            Set<Info> seeds = new java.util.LinkedHashSet<>();
+                            exact = ExactRederivation.start(derivedFamilyKeys(), i -> mapToOrderElement(i, orderSet),
+                                    seeds);
+                            if (EventualCluster.ENABLED
+                                && singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl sia) {
+                                // its caches read the cleared verdicts outside the recordings; the deferral round
+                                // re-derives the eventual family over the settled state in any case
+                                sia.eventualCluster().resetForRederivation();
+                            }
+                            LOGGER.info("MODREACH round {}: weakened; exact scoped re-derivation of {} element(s)",
+                                    modReachRounds, seeds.size());
+                            eventualDeferralRounds = 0;
+                            nextPassKind = "exact scoped re-derivation after MODREACH round " + modReachRounds;
+                            cycleBreakingActive = false;
+                            dirty = seeds;
+                            verifying = false;
+                            previousPropertiesChanged = Integer.MAX_VALUE;
+                            maxIterations += configuration.maxIterations();
+                            continue;
+                        }
                         if (ScopedRederivation.ENABLED && dependersOf != null
                             && counts.downgraded() + counts.decidedFalse() + counts.decidedTrue()
                                + counts.reverseUpgraded() > 0) {
@@ -1323,6 +1380,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                                         analysisOrder, dependersOf, i -> mapToOrderElement(i, orderSet));
                             }
                             DerivedScopeMeasure.round(analysisOrder, derivedFamilyKeys());
+                            DerivedScopeMeasure.clearedAll();
                             int cleared = clearDerivedFamily(analysisOrder);
                             if (EventualCluster.ENABLED
                                 && singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl sia) {
@@ -1362,6 +1420,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         if (beforeFirstRecompute != null) analysisOrder.forEach(beforeFirstRecompute);
                         // what the seed derived from the stale feed only ever strengthened, and a controlled
                         // overwrite never weakens: without the caller's clear hook it would survive the cold run
+                        DerivedScopeMeasure.clearedAll();
                         clearDerivedFamily(analysisOrder);
                         TolerantWrite.unfreezeModificationProperties();
                         iterate(analysisOrder, dependencyGraph, null, null);
@@ -1421,6 +1480,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         continue;
                     }
                     if (delta != OwnershipFeed.Delta.UNCHANGED) {
+                        DerivedScopeMeasure.clearedAll();
                         int cleared = clearDerivedFamily(analysisOrder);
                         if (EventualCluster.ENABLED
                             && singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl sia) {
@@ -1530,6 +1590,24 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                 // The changed element itself IS re-run: a self-recursive method's summary feeds its own next
                 // analysis, and the call graph does not guarantee a self-edge (v2's first cut excluded self and
                 // froze recursive methods at their early conservative verdicts).
+                if (exact != null) {
+                    // #271: the recordings decide what runs next, not the dependency graph
+                    if (verifying) {
+                        exact.verificationFound(propertiesChanged, singleIterationAnalyzer.summaryChangedInfos());
+                        verifying = false;
+                    }
+                    Set<Info> next = exact.afterPass(subset);
+                    if (next.isEmpty()) next = exact.whenDry();
+                    if (next.isEmpty()) {
+                        LOGGER.info("Exact scoped re-derivation dry after {} iterations; running a full verification "
+                                    + "pass", iterations);
+                        dirty = null;
+                        verifying = true;
+                    } else {
+                        dirty = next;
+                    }
+                    continue;
+                }
                 Set<Info> changed = singleIterationAnalyzer.summaryChangedInfos();
                 if (scoped != null) {
                     // a re-derived element that came back where it was before its clear wakes nobody
