@@ -70,6 +70,7 @@ final class ExactRederivation {
     private final Map<SlotKey, Object> last = new HashMap<>();
     private final Set<SlotKey> clearedSlots = new HashSet<>();
     private final Map<Integer, Map<SlotKey, Object>> wokenFor = new HashMap<>();
+    private final Set<SlotKey> boundary = new HashSet<>();
     private final int initialComponents;
     private int seeds;
     private int componentsCleared;
@@ -78,6 +79,7 @@ final class ExactRederivation {
     private int wakes;
     private int passes;
     private int missed;
+    private int missTraced;
 
     private ExactRederivation(Set<String> keys, Function<Info, Info> toOrder) {
         this.keys = keys;
@@ -177,7 +179,7 @@ final class ExactRederivation {
                 // re-runs its own unit
                 if (!last.containsKey(sk)) continue;
                 if (!same(sk, last.get(sk), now)) {
-                    if (TRACE) {
+                    if (TRACE || TRACE_VERIFY && verifyPass && missTraced++ < 300) {
                         LOGGER.info("DERIVEDSCOPE exact pass {}: {} wrote {} of {}: {} -> {}", passes, units.get(i),
                                 AnalysisAccessRecorder.nameOf(sk.key()), sk.owner(), abbreviate(last.get(sk)),
                                 abbreviate(now));
@@ -189,7 +191,8 @@ final class ExactRederivation {
                 }
             }
         }
-        wake(candidates, next);
+        wake(candidates, next, false);
+        verifyPass = false;
         return next;
     }
 
@@ -197,13 +200,17 @@ final class ExactRederivation {
     Set<Info> whenDry() {
         Set<Info> next = new LinkedHashSet<>();
         // a copy: clearing a component while waking adds to the cleared slots
-        wake(new ArrayList<>(clearedSlots), next);
+        List<SlotKey> slots = new ArrayList<>(clearedSlots);
+        slots.addAll(boundary);
+        boundary.clear();
+        wake(slots, next, true);
         return next;
     }
 
     /** the full verification pass after the worklist found changes: the scope missed them */
     void verificationFound(int changes, Set<Info> where) {
         missed += changes;
+        verifyPass = true;
         LOGGER.info("DERIVEDSCOPE exact: the verification pass found {} change(s) outside the scope, in {}", changes,
                 where.stream().map(Info::fullyQualifiedName).sorted().limit(12).toList());
     }
@@ -214,7 +221,12 @@ final class ExactRederivation {
                + passes + " passes, " + missed + " change(s) found by verification";
     }
 
-    private void wake(java.util.Collection<SlotKey> slots, Set<Info> next) {
+    /*
+     A reader in a component not yet cleared is woken only when the worklist is dry (cross): before that, the slot may
+     still be on its way through intermediate values. Comparing after every pass pulled in clean components for values
+     that did not last: on Guava's second round, 385 seeded components grew to 4,690 in 81 passes.
+     */
+    private void wake(java.util.Collection<SlotKey> slots, Set<Info> next, boolean cross) {
         for (SlotKey sk : slots) {
             Set<Integer> rs = readers.get(sk);
             if (rs == null) continue;
@@ -231,8 +243,11 @@ final class ExactRederivation {
                 if (cleared.get(c)) {
                     Info e = element(r);
                     if (e != null && next.add(e)) wakes++;
-                } else {
+                } else if (cross) {
                     clearComponent(c, next);
+                } else {
+                    seen.remove(sk); // not woken yet: compare again when dry
+                    boundary.add(sk);
                 }
             }
         }
@@ -293,7 +308,11 @@ final class ExactRederivation {
 
     private static final Acc EMPTY = new Acc();
     // diagnostic: every slot a re-derivation pass changed
-    private static final boolean TRACE = System.getenv("DERIVEDSCOPETRACE") != null;
+    // DERIVEDSCOPETRACE=verify: only the changes of a verification pass that found some (the scoping misses)
+    private static final String TRACE_MODE = System.getenv("DERIVEDSCOPETRACE");
+    private static final boolean TRACE = TRACE_MODE != null && !"verify".equals(TRACE_MODE);
+    private static final boolean TRACE_VERIFY = TRACE_MODE != null;
+    private boolean verifyPass;
 
     private static String abbreviate(Object o) {
         String s = String.valueOf(o);
