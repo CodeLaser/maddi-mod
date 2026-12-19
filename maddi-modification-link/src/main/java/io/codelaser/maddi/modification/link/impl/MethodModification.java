@@ -238,7 +238,8 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                     LOGGER.debug("Mark object primary {} as modified by {}", objectPrimary, methodInfo);
                     // structurally non-modifying (a method touching only the elements of its receiver): deep-only
                     modified.addWithScopesByVerdict(objectPrimary, !methodInfo.isStructurallyNonModifying(),
-                            methodInfo.isModifying() ? receiverCauses(methodInfo) : Set.of(methodInfo));
+                            methodInfo.isModifying() && !selfCall(methodInfo) ? receiverCauses(methodInfo)
+                                    : Set.of(methodInfo));
                     if (!hintedBelow && slotOnlyReceiver(objectPrimary, methodInfo, methodLinkedVariables)) {
                         modified.slotOnly.add(objectPrimary);
                     }
@@ -359,7 +360,9 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             TranslationMap tm = vtm;
             // keyed in the callee's terms ('this.chrono'); the summary here may be translated onto the receiver already
             Map<Variable, Set<MethodInfo>> calleeCauses = new HashMap<>();
-            methodInfo.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY).map().forEach((k, c) -> {
+            // a self call: the stored causes are this computation's own previous result; see selfCall
+            (selfCall(methodInfo) ? VariableCauses.EMPTY
+                    : methodInfo.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY)).map().forEach((k, c) -> {
                 calleeCauses.put(k, c);
                 calleeCauses.putIfAbsent(tm.translateVariableRecursively(k), c);
             });
@@ -434,6 +437,21 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         TypeInfo best = pt == null ? null : pt.bestTypeInfo();
         return best != null && pt.typeParameter() == null && pt.arrays() == 0 && !best.isAbstract()
                && !best.compilationUnit().externalLibrary();
+    }
+
+    /*
+     A call of the method being computed (a recursive method): its stored causes are the result of this method's
+     previous computation, so read back as a callee's, a cause that entered once sustained itself. A seeded analysis
+     computed fernflower's Statement.buildContinueSet ('st.buildContinueSet()' over this.stats) while getBasichead was
+     still undecided, hence modifying: getBasichead entered this.stats' causes and stayed, where the cold run, with
+     getBasichead decided first, never had it; the early cutoff saw the causes move and fell back to the cold analysis
+     (TestIncrementalFernflower, slowTest gate 50305724171). The method itself is the cause of a self call, as for a
+     callee not computed yet; its own causes come from its own statements. Gate NOSELFCALLCAUSES.
+     */
+    private static final boolean NO_SELF_CALL_CAUSES = Gate.isSet("NOSELFCALLCAUSES");
+
+    private boolean selfCall(MethodInfo callee) {
+        return !NO_SELF_CALL_CAUSES && callee == currentMethod;
     }
 
     // #224: what the callee's modification of its receiver rests on, its own MODIFICATION_CAUSES; the callee when
