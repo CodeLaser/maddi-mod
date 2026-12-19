@@ -97,6 +97,14 @@ public class StaticSideEffectAnalyzerImpl {
      NOCBSTATICCLOSURE restores the old behaviour.
      */
     private static final boolean CB_CLOSURE = System.getenv("NOCBSTATICCLOSURE") == null;
+    /*
+     #195, gate SSEREVISIT: a decided method is decided again in every pass before cycle breaking. A modifying call
+     on a static field reads the callee's NON_MODIFYING_METHOD as it stands, and that can still change: Guava's
+     WildcardTypeImpl.<init> took {JavaVersion} from 'JavaVersion.CURRENT.usedInGenericType(...)' while that was
+     provisionally modifying, kept it when it became non-modifying, and made Types.subtypeOf and five other factories
+     modifying in some pass orders and not in others.
+     */
+    private static final boolean REVISIT = System.getenv("SSEREVISIT") != null;
     // how far a culprit is followed into the callees
     private static final int CULPRIT_DEPTH = 6;
 
@@ -121,7 +129,7 @@ public class StaticSideEffectAnalyzerImpl {
     public void go(TypeInfo typeInfo, boolean activateCycleBreaking) {
         if (!ENABLED) return;
         List<MethodInfo> own = typeInfo.constructorAndMethodStream()
-                .filter(mi -> !decided(mi) && computable(mi)).toList();
+                .filter(mi -> (REVISIT && !activateCycleBreaking || !decided(mi)) && computable(mi)).toList();
         if (own.isEmpty()) return;
         List<MethodInfo> group = activateCycleBreaking && CB_CLOSURE ? undecidedClosure(own) : own;
         Map<MethodInfo, Set<TypeInfo>> sets = new LinkedHashMap<>();
@@ -160,13 +168,24 @@ public class StaticSideEffectAnalyzerImpl {
                 LOGGER.info("SSETRACE decide {} = {} sse={} cycleBreaking={} group={}", mi, set, sse,
                         activateCycleBreaking, group.size());
             }
-            if (TolerantWrite.setAllowControlledOverwrite(mi.analysis(), PropertyImpl.STATIC_STATE_MODIFIED_METHOD,
-                    new ValueImpl.SetOfTypeInfoImpl(Set.copyOf(set)), mi)) {
-                propertyChanges.incrementAndGet();
-            }
-            if (TolerantWrite.setAllowControlledOverwrite(mi.analysis(), PropertyImpl.STATIC_SIDE_EFFECTS_METHOD,
-                    ValueImpl.BoolImpl.from(sse), mi)) {
-                propertyChanges.incrementAndGet();
+            if (REVISIT && !activateCycleBreaking) {
+                // the set is a function of the callees' verdicts as they stand, which can still move towards
+                // non-modifying: it is replaced, not only grown (TolerantWrite refuses a smaller set)
+                if (replace(mi, PropertyImpl.STATIC_STATE_MODIFIED_METHOD, new ValueImpl.SetOfTypeInfoImpl(Set.copyOf(set)))) {
+                    propertyChanges.incrementAndGet();
+                }
+                if (replace(mi, PropertyImpl.STATIC_SIDE_EFFECTS_METHOD, ValueImpl.BoolImpl.from(sse))) {
+                    propertyChanges.incrementAndGet();
+                }
+            } else {
+                if (TolerantWrite.setAllowControlledOverwrite(mi.analysis(), PropertyImpl.STATIC_STATE_MODIFIED_METHOD,
+                        new ValueImpl.SetOfTypeInfoImpl(Set.copyOf(set)), mi)) {
+                    propertyChanges.incrementAndGet();
+                }
+                if (TolerantWrite.setAllowControlledOverwrite(mi.analysis(), PropertyImpl.STATIC_SIDE_EFFECTS_METHOD,
+                        ValueImpl.BoolImpl.from(sse), mi)) {
+                    propertyChanges.incrementAndGet();
+                }
             }
             if (sse && Culprits.ENABLED && !mi.analysis().haveAnalyzedValueFor(PropertyImpl.STATIC_SIDE_EFFECTS_CULPRIT_METHOD)) {
                 List<Value.Culprit.Step> steps = culprit(mi, owner -> escapes(mi, owner), sets, 0, new HashSet<>());
@@ -315,6 +334,15 @@ public class StaticSideEffectAnalyzerImpl {
         // an instance field's initializer runs in every constructor, as if written there ('int id = next++;')
         if (mi.isConstructor()) instanceInitializers(mi.typeInfo()).forEach(i -> i.visit(visitor));
         return waits[0];
+    }
+
+    private static boolean replace(MethodInfo mi, io.codelaser.maddi.cst.api.analysis.Property property,
+                                   io.codelaser.maddi.cst.api.analysis.Value value) {
+        io.codelaser.maddi.cst.api.analysis.Value current = mi.analysis().getOrNull(property,
+                (Class<io.codelaser.maddi.cst.api.analysis.Value>) (Class<?>) value.getClass());
+        if (value.equals(current)) return false;
+        mi.analysis().overwrite(property, value);
+        return true;
     }
 
     // own, followed by every undecided, computable method they reach through calls, across types
