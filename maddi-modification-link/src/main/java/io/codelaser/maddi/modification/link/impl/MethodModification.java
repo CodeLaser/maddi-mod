@@ -51,7 +51,22 @@ import io.codelaser.maddi.modification.prepwork.variable.VariableData;
 public record MethodModification(Runtime runtime, VariableData variableData, Stage stage, MethodCall mc,
                                  MethodInfo currentMethod,
                                  BiConsumer<ParameterInfo, String> throughPassedFunction,
-                                 Consumer<MethodInfo> dependsOn) {
+                                 Consumer<MethodInfo> dependsOn,
+                                 BiConsumer<ParameterInfo, MethodInfo> receiverOfHintedBelow) {
+
+    /** Without recording {@link InheritedModification#RECEIVER_OF_HINTED_BELOW}. */
+    public MethodModification(Runtime runtime, VariableData variableData, Stage stage, MethodCall mc,
+                              MethodInfo currentMethod, BiConsumer<ParameterInfo, String> throughPassedFunction,
+                              Consumer<MethodInfo> dependsOn) {
+        this(runtime, variableData, stage, mc, currentMethod, throughPassedFunction, dependsOn, null);
+    }
+
+    /*
+     Gate NOPARAMETERRECEIVER: a parameter that is the receiver of a HINTED_BELOW method is not carried to the caller
+     (CodeLaser/maddi-mod#178, InheritedModification.RECEIVER_OF_HINTED_BELOW).
+     */
+    public static final boolean NO_PARAMETER_RECEIVER = Gate.isSet("NOPARAMETERRECEIVER");
+
     private static final Logger LOGGER = LoggerFactory.getLogger(MethodModification.class);
     // gate NOELEMENTFUNCTION: a function handed the receiver's elements by a library callee does not modify them (#99)
     public static final boolean NO_ELEMENT_FUNCTION = Gate.isSet("NOELEMENTFUNCTION");
@@ -230,16 +245,22 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             && !(inRecursion && methodInfo.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD,
                 ValueImpl.BoolImpl.class) == null)) {
             // a hint on the receiver's type for a method it only inherits (CodeLaser/maddi-mod#178)
-            boolean hintedBelow = InheritedModification.modifiesReceiver(methodInfo, receiverType);
+            // ... or on the type of a value the receiver variable holds; an override's verdict read counts as consumed
+            MethodInfo modifier = InheritedModification.receiverModifier(methodInfo, mc.object(), currentMethod,
+                    dependsOn);
+            boolean hintedBelow = modifier != null;
+            // whether it is structural: the modifying override's, when it decides
+            MethodInfo structuralFrom = methodInfo.isModifying() || modifier == null ? methodInfo : modifier;
+            if (!hintedBelow && !receiverDisclaimed) recordParameterReceiver(methodInfo, mc.object());
             if ((methodInfo.isModifying() || hintedBelow) && !methodInfo.isIgnoreModification()) {
                 if (receiverExcused(objectPrimary, receiverType, methodInfo)) {
                     receiverExcused = true;
                 } else {
                     LOGGER.debug("Mark object primary {} as modified by {}", objectPrimary, methodInfo);
                     // structurally non-modifying (a method touching only the elements of its receiver): deep-only
-                    modified.addWithScopesByVerdict(objectPrimary, !methodInfo.isStructurallyNonModifying(),
+                    modified.addWithScopesByVerdict(objectPrimary, !structuralFrom.isStructurallyNonModifying(),
                             methodInfo.isModifying() && !selfCall(methodInfo) ? receiverCauses(methodInfo)
-                                    : Set.of(methodInfo));
+                                    : Set.of(structuralFrom));
                     if (!hintedBelow && slotOnlyReceiver(objectPrimary, methodInfo, methodLinkedVariables)) {
                         modified.slotOnly.add(objectPrimary);
                     }
@@ -322,6 +343,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                 }
             }
         }
+        if (!receiverDisclaimed) parameterReceivers(params, modified);
         if (!receiverDisclaimed && objectPrimary != null && !NO_ELEMENT_FUNCTION
             && handsElementsToModifyingFunction(mc)) {
             // the receiver's elements are modified by the function they are handed to: its hidden content, deep-only
@@ -622,9 +644,56 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         return marked;
     }
 
+    /*
+     CodeLaser/maddi-mod#178: our parameter is the receiver of a HINTED_BELOW method that its own type does not decide
+     ('void process(Iterable<Path> it) { it.forEach(..); }'): the caller decides, with the type of its argument.
+     */
+    private void recordParameterReceiver(MethodInfo callee, Expression receiver) {
+        if (NO_PARAMETER_RECEIVER || receiverOfHintedBelow == null || callee.isModifying()
+            || callee.isIgnoreModification() || !InheritedModification.hintedBelow(callee)) {
+            return;
+        }
+        ParameterInfo own = InheritedModification.parameterReceiver(receiver, currentMethod);
+        if (own != null) receiverOfHintedBelow.accept(own, callee);
+    }
+
+    /*
+     CodeLaser/maddi-mod#178: the callee's parameters that are receivers of HINTED_BELOW methods. An argument whose
+     type (or a value it holds) decides one of them modifying is modified; an argument that is our own parameter, still
+     undecided, passes the methods on to our caller.
+     */
+    private void parameterReceivers(List<Result> params, Collector modified) {
+        if (NO_PARAMETER_RECEIVER) return;
+        MethodInfo methodInfo = mc.methodInfo();
+        for (ParameterInfo pi : methodInfo.parameters()) {
+            if (pi.isVarArgs() || pi.index() >= mc.parameterExpressions().size() || pi.isIgnoreModifications()) {
+                continue;
+            }
+            Value.SetOfMethodInfo below = pi.analysis().getOrNull(InheritedModification.RECEIVER_OF_HINTED_BELOW,
+                    ValueImpl.SetOfMethodInfoImpl.class);
+            if (below == null || below.isEmpty()) continue;
+            Expression argument = mc.parameterExpressions().get(pi.index());
+            MethodInfo decided = null;
+            for (MethodInfo m : below.methodInfoSet()) {
+                decided = InheritedModification.receiverModifier(m, argument, currentMethod, dependsOn);
+                if (decided != null) break;
+            }
+            if (decided != null) {
+                LOGGER.debug("Argument {} of {} modified: its type decides {}", pi.index(), methodInfo, decided);
+                handleModifiedParameter(argument, params.get(pi.index()), modified,
+                        !decided.isStructurallyNonModifying());
+            } else if (receiverOfHintedBelow != null) {
+                ParameterInfo own = InheritedModification.parameterReceiver(argument, currentMethod);
+                if (own != null) {
+                    for (MethodInfo m : below.methodInfoSet()) receiverOfHintedBelow.accept(own, m);
+                }
+            }
+        }
+    }
+
     private void propagateModificationOfObject(Collector modified, MethodReference mr) {
         if ((mr.methodInfo().isModifying()
-             || InheritedModification.modifiesReceiver(mr.methodInfo(), mr.scope().parameterizedType()))
+             || InheritedModification.modifiesReceiver(mr.methodInfo(), mr.scope(), currentMethod, dependsOn))
             && mr.scope() instanceof VariableExpression ve) {
             modified.addWithScopes(ve.variable(), !mr.methodInfo().isStructurallyNonModifying());
         }

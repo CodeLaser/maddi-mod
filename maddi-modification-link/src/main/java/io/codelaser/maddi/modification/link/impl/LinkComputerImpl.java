@@ -44,6 +44,7 @@ import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.graph.util.TimedLogger;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
+import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.common.defaults.ShallowMethodAnalyzer;
 import io.codelaser.maddi.modification.common.util.OwnStaticState;
 import io.codelaser.maddi.modification.common.util.TolerantWrite;
@@ -1216,6 +1217,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         final Set<Variable> assignedInCallees = new HashSet<>();
         // own parameters handed to own functional parameters (MethodModification, PassedFunction)
         final Map<ParameterInfo, Set<String>> modifiedThroughPassedFunction = new HashMap<>();
+        // CodeLaser/maddi-mod#178: InheritedModification.RECEIVER_OF_HINTED_BELOW, per parameter
+        final Map<ParameterInfo, Set<MethodInfo>> receiverOfHintedBelow = new HashMap<>();
         // MODIFICATION_CAUSES: the callees causing this method's direct modifications, and whether one had none
         final Set<MethodInfo> modificationCauses = new HashSet<>();
         boolean modifiedWithoutCause;
@@ -1464,9 +1467,34 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             copyModificationsIntoMethod(allModified, allDeepOnly, inClosure, mlv);
             if (vd != null) copyDowncastIntoParameters(vd);
             writeModifiedThroughPassedFunction(allModified);
+            writeReceiverOfHintedBelow(allModified);
 
             countSourceMethods.incrementAndGet();
             return mlv;
+        }
+
+        void recordReceiverOfHintedBelow(ParameterInfo parameterInfo, MethodInfo hintedBelow) {
+            receiverOfHintedBelow.computeIfAbsent(parameterInfo, _ -> new HashSet<>()).add(hintedBelow);
+        }
+
+        /*
+        As writeModifiedThroughPassedFunction: last write wins, and a parameter modified some other way gets the empty
+        set, its callers mark their argument whatever its type.
+         */
+        private void writeReceiverOfHintedBelow(Set<Variable> allModified) {
+            for (ParameterInfo pi : methodInfo.parameters()) {
+                Set<MethodInfo> methods = receiverOfHintedBelow.get(pi);
+                Value.SetOfMethodInfo value = new ValueImpl.SetOfMethodInfoImpl();
+                if (methods != null && !allModified.contains(pi)) methods.forEach(value::add);
+                var analysis = pi.analysis();
+                synchronized (analysis) {
+                    if (analysis.haveAnalyzedValueFor(InheritedModification.RECEIVER_OF_HINTED_BELOW)) {
+                        analysis.overwrite(InheritedModification.RECEIVER_OF_HINTED_BELOW, value);
+                    } else if (!value.isDefault()) {
+                        analysis.set(InheritedModification.RECEIVER_OF_HINTED_BELOW, value);
+                    }
+                }
+            }
         }
 
         void recordModifiedThroughPassedFunction(ParameterInfo parameterInfo, String entry) {

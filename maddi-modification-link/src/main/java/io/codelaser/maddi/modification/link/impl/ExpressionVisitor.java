@@ -1074,7 +1074,8 @@ public record ExpressionVisitor(Runtime runtime,
                 .build();
         MethodModification.Modified modified = new MethodModification(runtime, variableData, stage, asCall,
                 currentMethod, sourceMethodComputer::recordModifiedThroughPassedFunction,
-                implementation -> linkComputer.recordSummaryConsumption(currentMethod, implementation))
+                implementation -> linkComputer.recordSummaryConsumption(currentMethod, implementation),
+                sourceMethodComputer::recordReceiverOfHintedBelow)
                 .go(null, params, mlv, MethodModification.bodyModifies(mlv));
         if (modified.all().isEmpty()) return created;
         if (Util.NO_VARIABLE_CAUSES) {
@@ -1619,7 +1620,8 @@ public record ExpressionVisitor(Runtime runtime,
         }
         MethodModification.Modified modified = new MethodModification(runtime, variableData, stage, mc, currentMethod,
                 sourceMethodComputer::recordModifiedThroughPassedFunction,
-                implementation -> linkComputer.recordSummaryConsumption(currentMethod, implementation))
+                implementation -> linkComputer.recordSummaryConsumption(currentMethod, implementation),
+                sourceMethodComputer::recordReceiverOfHintedBelow)
                 .go(objectPrimary, params, mlvTranslated2);
         // own-field slot assignments propagate transitively: the callee summary's assigned faces were
         // rehomed this->objectPrimary above, so a face that still sits on a recursively-this scope chain
