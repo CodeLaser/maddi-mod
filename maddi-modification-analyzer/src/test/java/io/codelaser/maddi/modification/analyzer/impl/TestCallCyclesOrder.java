@@ -33,7 +33,7 @@ import io.codelaser.maddi.graph.G;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 
 /**
- * CodeLaser/maddi-mod#195, gate CYCLEORDER: the cycle restart walks the components of the call graph callees first.
+ * CodeLaser/maddi-mod#195, CYCLEORDER (default, gate NOCYCLEORDER): the cycle restart walks the components of the call graph callees first.
  * The cycle 'a1 ↔ a2' calls 'm', which calls the cycle 'z1 ↔ z2'. In name order the a-cycle restarts first and reads
  * 'm' as the passes before the restart left it, computed on the z-cycle's values from before its own restart; on
  * Guava that made TypeToken.getSubtype's cycle depend on the pass order through resolveTypeArgsForSubclass.

@@ -104,7 +104,8 @@ public class StaticSideEffectAnalyzerImpl {
      provisionally modifying, kept it when it became non-modifying, and made Types.subtypeOf and five other factories
      modifying in some pass orders and not in others.
      */
-    private static final boolean REVISIT = System.getenv("SSEREVISIT") != null;
+    // default since 12-19; gate NOSSEREVISIT: decided once, as before
+    private static final boolean REVISIT = System.getenv("NOSSEREVISIT") == null;
     // how far a culprit is followed into the callees
     private static final int CULPRIT_DEPTH = 6;
 

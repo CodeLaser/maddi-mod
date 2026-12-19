@@ -399,4 +399,52 @@ public class TestStaticSideEffects extends CommonTest {
         return primary.compilationUnit().types().stream()
                 .filter(t -> simpleName.equals(t.simpleName())).findFirst().orElseThrow();
     }
+
+    /**
+     * CodeLaser/maddi-mod#195: a call on a static field takes the callee's NON_MODIFYING_METHOD as it stands, and a
+     * provisional 'modifying' can still become 'non-modifying'. Decided once, the caller kept the larger set: Guava's
+     * WildcardTypeImpl.<init> kept {JavaVersion} from 'JavaVersion.CURRENT.usedInGenericType(..)' in some pass orders,
+     * and with it six Types factories stayed modifying. The set is decided again in every pass before cycle breaking,
+     * and replaced. Gate NOSSEREVISIT.
+     */
+    @Language("java")
+    private static final String REVISIT = """
+            package a.b;
+            public class W {
+                W() { Holder.CURRENT.get(); }
+            }
+            class Holder {
+                static final Holder CURRENT = new Holder();
+                private int n;
+                int get() { return n; }
+            }
+            """;
+
+    private static String staticState(MethodInfo mi) {
+        var set = mi.analysis().getOrNull(PropertyImpl.STATIC_STATE_MODIFIED_METHOD, ValueImpl.SetOfTypeInfoImpl.class);
+        return set == null ? "-" : set.typeInfoSet().stream().map(TypeInfo::simpleName).sorted().toList().toString();
+    }
+
+    @DisplayName("a static-state set follows the callee's verdict back to non-modifying")
+    @Test
+    public void testRevisit() throws IOException {
+        TypeInfo w = javaInspector.parse("a.b.W", REVISIT);
+        List<Info> ao = prepWork(w);
+        analyzer.go(ao);
+        MethodInfo init = w.findConstructor(0);
+        MethodInfo get = type(w, "Holder").findUniqueMethod("get", 0);
+        assertTrue(nonModifying(get));
+        assertEquals("[]", staticState(init));
+
+        var sseAnalyzer = new io.codelaser.maddi.modification.analyzer.impl.StaticSideEffectAnalyzerImpl(
+                new java.util.concurrent.atomic.AtomicInteger(), runtime.objectTypeInfo());
+        // the callee provisionally modifying, as in an early pass
+        get.analysis().overwrite(PropertyImpl.NON_MODIFYING_METHOD, ValueImpl.BoolImpl.FALSE);
+        sseAnalyzer.go(w, false);
+        assertEquals("[Holder]", staticState(init));
+        // its final verdict: the set follows
+        get.analysis().overwrite(PropertyImpl.NON_MODIFYING_METHOD, ValueImpl.BoolImpl.TRUE);
+        sseAnalyzer.go(w, false);
+        assertEquals("[]", staticState(init));
+    }
 }

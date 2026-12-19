@@ -45,7 +45,7 @@ final class CallCycles {
     }
 
     /**
-     * #195, gate CYCLEORDER: every strongly connected component of the call graph, single methods included, callees
+     * #195, CYCLEORDER (default, gate NOCYCLEORDER): every strongly connected component of the call graph, single methods included, callees
      * first (the order in which Tarjan's algorithm completes them), with the call edges between methods.
      */
     record Order(List<List<MethodInfo>> components, Map<MethodInfo, Set<MethodInfo>> calls) {

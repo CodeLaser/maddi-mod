@@ -109,7 +109,11 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
      thread, members in name order, rounds until no member changes (bounded). The passes that follow then start
      from a fixpoint that does not depend on the order before.
      */
-    static final boolean CYCLE_RESTART = System.getenv("CYCLERESTART") != null;
+    // default since 12-19: CYCLERESTART=seidel (with CYCLEORDER and CYCLEFREEZE=all, Guava is identical in every pass
+    // order); CYCLERESTART=off: no restart, CYCLERESTART=1: the name-order restart below
+    private static final String CYCLE_RESTART_MODE = System.getenv("CYCLERESTART") == null ? "seidel"
+            : System.getenv("CYCLERESTART");
+    static final boolean CYCLE_RESTART = !"off".equals(CYCLE_RESTART_MODE);
     /*
      CYCLERESTART=jacobi: the restart above still lets one member stand in shallow for itself, deep inside its own
      first computation (the first in name order), and lands on the weaker fixpoint. Here every member starts from its
@@ -117,11 +121,11 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
      after the round: no nested computation of a member, and no member treated differently from the others. The
      result is a function of the cycle, not of any order.
      */
-    static final boolean CYCLE_RESTART_JACOBI = "jacobi".equals(System.getenv("CYCLERESTART"))
-                                                || "seidel".equals(System.getenv("CYCLERESTART"));
+    static final boolean CYCLE_RESTART_JACOBI = "jacobi".equals(CYCLE_RESTART_MODE)
+                                                || "seidel".equals(CYCLE_RESTART_MODE);
     // CYCLERESTART=seidel: the same start, but within a round the members are computed in name order and each one's
     // value is seen by the members after it (Gauss-Seidel); still one thread, still no nested computation
-    static final boolean CYCLE_RESTART_SEIDEL = "seidel".equals(System.getenv("CYCLERESTART"));
+    static final boolean CYCLE_RESTART_SEIDEL = "seidel".equals(CYCLE_RESTART_MODE);
     private static final int CYCLE_RESTART_ROUNDS = CYCLE_RESTART_JACOBI ? 24 : 8;
     /*
      #195, CYCLEJOIN=1 (with CYCLERESTART): from the second round on, a member's new value is joined with its value of
@@ -136,7 +140,9 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
      restart itself is identical in every order). CYCLEFREEZE=all freezes the unsettled cycles too, at their last
      round.
      */
-    private static final String CYCLE_FREEZE = System.getenv("CYCLEFREEZE");
+    // default since 12-19: all; CYCLEFREEZE=off: no freeze
+    private static final String CYCLE_FREEZE = System.getenv("CYCLEFREEZE") == null ? "all"
+            : "off".equals(System.getenv("CYCLEFREEZE")) ? null : System.getenv("CYCLEFREEZE");
     private final Set<MethodInfo> frozenByRestart = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /*
      #195, CYCLEORDER (with CYCLERESTART=seidel|jacobi): the restart walks every strongly connected component of the
@@ -146,7 +152,8 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
      restart left them (TypeToken.getSubtype's cycle read resolveTypeArgsForSubclass, computed on the TypeResolver
      cycle's values before its restart).
      */
-    static final boolean CYCLE_ORDER = System.getenv("CYCLEORDER") != null;
+    // default since 12-19; gate NOCYCLEORDER: the cycles restart in name order
+    static final boolean CYCLE_ORDER = System.getenv("NOCYCLEORDER") == null;
     private CallCycles.Order callOrder;
 
     void setCallOrder(CallCycles.Order order) {
