@@ -188,7 +188,9 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 MethodLinkedVariables before = m.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
                 boolean same = before != null && before.sameContent(next.get(i));
                 if (trace && !same) {
-                    System.out.println("CYCLETRACE r" + jacobiRounds + " " + m.fullyQualifiedName() + " " + next.get(i));
+                    System.out.println("CYCLETRACE r" + jacobiRounds + " " + m.fullyQualifiedName() + " equals="
+                                       + (before != null && before.equals(next.get(i))) + " " + next.get(i));
+                    if (before != null) System.out.println("CYCLETRACE was " + m.fullyQualifiedName() + " " + before);
                 }
                 TolerantWrite.setLatestWins(m.analysis(), METHOD_LINKS, next.get(i), m);
                 if (!same) changed = true;
