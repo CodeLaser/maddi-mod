@@ -196,7 +196,8 @@ final class ExactRederivation {
     /** the worklist is dry: a cleared slot that did not come back wakes its readers */
     Set<Info> whenDry() {
         Set<Info> next = new LinkedHashSet<>();
-        wake(clearedSlots, next);
+        // a copy: clearing a component while waking adds to the cleared slots
+        wake(new ArrayList<>(clearedSlots), next);
         return next;
     }
 
@@ -213,7 +214,7 @@ final class ExactRederivation {
                + passes + " passes, " + missed + " change(s) found by verification";
     }
 
-    private void wake(Set<SlotKey> slots, Set<Info> next) {
+    private void wake(java.util.Collection<SlotKey> slots, Set<Info> next) {
         for (SlotKey sk : slots) {
             Set<Integer> rs = readers.get(sk);
             if (rs == null) continue;
