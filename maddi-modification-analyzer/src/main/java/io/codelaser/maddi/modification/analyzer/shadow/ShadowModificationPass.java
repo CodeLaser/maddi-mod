@@ -1337,16 +1337,21 @@ public class ShadowModificationPass {
                     ValueImpl.SetOfMethodInfoImpl.class);
             if (below == null) continue;
             Expression arg = argumentExpressions.get(cpi.index());
+            // engine mirror: modified when any method decides, structurally when any deciding one is
+            boolean decided = false;
+            boolean structural = false;
             for (MethodInfo m : below.methodInfoSet()) {
                 MethodInfo modifier = InheritedModification.receiverModifier(m, arg, mi, _ -> {
                 });
                 if (modifier != null) {
-                    for (Object node : projectReceiverChain(mi, vd, arg, null)) {
-                        seedWithOrigin(node, mi, "argument of " + callee.fullyQualifiedName() + ", modified by "
-                                                 + modifier.fullyQualifiedName(),
-                                !modifier.isStructurallyNonModifying());
-                    }
-                    break;
+                    decided = true;
+                    structural |= !modifier.isStructurallyNonModifying();
+                }
+            }
+            if (decided) {
+                for (Object node : projectReceiverChain(mi, vd, arg, null)) {
+                    seedWithOrigin(node, mi, "argument of " + callee.fullyQualifiedName()
+                                             + ", a receiver its type decides modified", structural);
                 }
             }
         }
