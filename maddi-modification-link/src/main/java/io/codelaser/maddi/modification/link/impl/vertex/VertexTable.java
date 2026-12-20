@@ -306,8 +306,21 @@ public final class VertexTable {
         return t == NONE ? type : t;
     }
 
+    /*
+     #275 SCOPETYPEFROMPARENT: the type a field reference gives its scope is the scope vertex's own type, not the
+     instance's ('create.entryHelper.§m' had its scope typed InternalEntryHelper<?,?,?,?> or <?,?,InternalEntry,
+     Segment>, per instance); the scope's type follows its own name (FIELDTYPEFROMSCOPE, ELEMTYPEFROMARRAY)
+     */
+    private static final boolean SCOPE_TYPE_FROM_PARENT = io.codelaser.maddi.modification.link.impl.Gate.isSet("SCOPETYPEFROMPARENT");
+
+    private int scopeTypeFor(int scope, int scopeTypeOfReference) {
+        if (!SCOPE_TYPE_FROM_PARENT || scope < 0 || this.type[scope] == NONE) return scopeTypeOfReference;
+        return this.type[scope];
+    }
+
     public int field(int scope, int field, int type, int scopeTypeOfReference) {
         type = canonicalFieldType(scope, field, type);
+        scopeTypeOfReference = scopeTypeFor(scope, scopeTypeOfReference);
         int known = fieldOfScope.get(scope, field);
         boolean plain = kinds.get(scope) == Kind.THIS;
         String key = null;
@@ -634,6 +647,7 @@ public final class VertexTable {
                 int st = replaced || scopeType[variable] == NONE ? type[np]
                         : kinds.get(p) == Kind.ELEMENT && elementType != NONE ? elementType
                         : scopeType[variable];
+                st = scopeTypeFor(np, st);
                 if (virtual(np) && !isVirtualModification(np) && isVirtualModification(variable)) {
                     np = firstRealVariable(np);
                     st = type[np];
@@ -832,6 +846,7 @@ public final class VertexTable {
 
     /** The type a field reference gives its scope, as the instance that brings the vertex into a graph has it. */
     public void rescopeType(int v, int scopeTypeOfReference) {
+        if (parent[v] != NONE) scopeTypeOfReference = scopeTypeFor(parent[v], scopeTypeOfReference);
         if (kinds.get(v) == Kind.FIELD && this.scopeType[v] != scopeTypeOfReference) {
             rescopes++;
             if (REHOME_CHECK) traceRetype("REHOMERESCOPE", printed.get(v) + ": scope " + typeName(this.scopeType[v]) + " -> " + typeName(scopeTypeOfReference));
