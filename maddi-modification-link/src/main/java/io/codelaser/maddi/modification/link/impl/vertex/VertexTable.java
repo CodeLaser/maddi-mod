@@ -533,13 +533,30 @@ public final class VertexTable {
     private static final java.util.concurrent.atomic.AtomicInteger REHOME_SIDE = new java.util.concurrent.atomic.AtomicInteger();
     private Map<List<Integer>, int[]> rehomeSeen;
 
+    private static final java.util.concurrent.atomic.AtomicLong REHOME_CALLS = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong REHOME_DIFFER = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong REHOME_RETYPING = new java.util.concurrent.atomic.AtomicLong();
+
+    static {
+        if (REHOME_CHECK) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("REHOMETOTALS calls "
+                    + REHOME_CALLS.get() + ", another vertex than before " + REHOME_DIFFER.get()
+                    + ", a repeated call that retyped or rescoped " + REHOME_RETYPING.get())));
+        }
+    }
+
     private int rehomeChecked(int variable, int from, int to) {
+        if (REHOME_CALLS.incrementAndGet() % 1_000_000 == 0) {
+            System.out.println("REHOMETOTALS calls " + REHOME_CALLS.get() + ", another vertex than before "
+                               + REHOME_DIFFER.get() + ", a repeated call that retyped or rescoped " + REHOME_RETYPING.get());
+        }
         if (REHOME_REPORTS.get() == 0 && REHOME_REPORTS.compareAndSet(0, 1)) System.out.println("REHOMECHECK active");
         int r0 = retypes, s0 = rescopes, t0 = reachedThroughs, n0 = keys.size();
         lastRetype = null;
         int result = translate(variable, v -> v == from ? to : v);
         if (rehomeSeen == null) rehomeSeen = new HashMap<>();
         boolean again = rehomeSeen.containsKey(List.of(variable, from, to));
+        if (again && (retypes != r0 || rescopes != s0)) REHOME_RETYPING.incrementAndGet();
         if (again && (retypes != r0 || rescopes != s0 || reachedThroughs != t0 || keys.size() != n0)
             && rehomeReport(REHOME_SIDE, 300)) {
             System.out.println("REHOMESIDE " + LinkComputerImplRef.current() + " | rehome(" + printed.get(variable)
@@ -551,6 +568,7 @@ public final class VertexTable {
         List<Integer> key = List.of(variable, from, to);
         int[] seen = rehomeSeen.get(key);
         int[] now = {result, retypes, rescopes, reachedThroughs};
+        if (seen != null && seen[0] != result) REHOME_DIFFER.incrementAndGet();
         if (seen != null && seen[0] != result && rehomeReport(REHOME_REPORTS, 200)) {
             Object method = LinkComputerImplRef.current();
             System.out.println("REHOMECHECK " + method + " | rehome(" + printed.get(variable) + ", " + printed.get(from)
