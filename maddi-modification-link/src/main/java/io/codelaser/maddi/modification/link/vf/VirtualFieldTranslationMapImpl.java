@@ -214,8 +214,28 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
                 fr.fieldInfo(), () -> VirtualFieldComputer.newTranslatedField(runtime, VF_CHAR + cleanName, newType, owner));
         Expression tScope = fr.scope().translate(this);
         if (COMPONENT_TRAP) componentTrap(fr, tScope, newFieldInfo, newType);
+        if (TWIN_TRAP && Util.isContainerType(owner) && !owner.fields().contains(newFieldInfo)) twinTrap(fr, tScope, owner, newFieldInfo);
         return runtime.newFieldReference(newFieldInfo, tScope, newType);
     }
+
+    // TWINTRAP (#258, diagnostic): the fallback made a field on a container beside its components
+    private static final boolean TWIN_TRAP = io.codelaser.maddi.modification.link.impl.Gate.isSet("TWINTRAP");
+
+    private static void twinTrap(FieldReference fr, Expression tScope, TypeInfo owner, FieldInfo made) {
+        String key = "TWIN " + owner.fullyQualifiedName() + "." + made.name() + " from " + fr.fieldInfo().owner().fullyQualifiedName()
+                     + "." + fr.fieldInfo().name();
+        if (!TRAPPED.add(key)) return;
+        StringBuilder sb = new StringBuilder("TWINTRAP " + key + " | owner fields "
+                + owner.fields().stream().map(f -> f.name() + ":" + f.type()).toList() + " identity " + owner.identity()
+                + " | old field owner fields " + fr.fieldInfo().owner().fields().stream().map(f -> f.name() + ":" + f.type()).toList()
+                + " identity " + fr.fieldInfo().owner().identity() + " | old " + fr + " : " + fr.scope().parameterizedType()
+                + " | new scope " + tScope + " : " + tScope.parameterizedType() + " | translation " + MAP_DUMP.apply(fr));
+        StackTraceElement[] st = new Throwable().getStackTrace();
+        for (int i = 2; i < Math.min(st.length, 14); i++) sb.append("\n    at ").append(st[i]);
+        System.out.println(sb);
+    }
+
+    private static final java.util.function.Function<FieldReference, String> MAP_DUMP = fr -> "";
 
     // COMPONENTTRAP (#258, diagnostic): a field named by its type, made on a translated scope that is a container
     private static final boolean COMPONENT_TRAP = io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTTRAP");
