@@ -618,6 +618,21 @@ public final class VertexTable {
         };
     }
 
+    /**
+     * The type of an element of {@code array}: what the array holds ('Object' in an Object[]), as a translation along
+     * the array gives it (rebuiltElementType), a slice's for a negative constant index of {@code like}; {@code fallback}
+     * when the array is not typed as one. #275.
+     */
+    public int elementTypeIn(int array, int like, int fallback) {
+        if (fieldMaker == null || array < 0 || type[array] == NONE) return fallback;
+        if (like >= 0 && hasIndexConstant[like] && indexConstant[like] < 0 && kinds.get(array) == Kind.FIELD) {
+            int slice = fieldMaker.sliceType(type[array], (int) indexConstant[like]);
+            return slice == NONE ? fallback : slice;
+        }
+        int et = fieldMaker.elementType(type[array]);
+        return et == NONE ? fallback : et;
+    }
+
     private static long rebuilt(int vertex, int elementType) {
         return (long) elementType << 32 | vertex & 0xffffffffL;
     }

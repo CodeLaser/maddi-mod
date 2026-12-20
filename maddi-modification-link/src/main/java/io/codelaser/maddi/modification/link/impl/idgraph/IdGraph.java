@@ -1523,6 +1523,8 @@ public class IdGraph {
     // gate NOEXPANSIONBOUND: the unbounded expansion of before
     private static final long MAX_DEPENDENT_EXPANSION = Gate.isSet("NOEXPANSIONBOUND") ? Long.MAX_VALUE : 1024;
 
+    private static final boolean ELEM_TYPE_FROM_ARRAY = Gate.isSet("ELEMTYPEFROMARRAY");
+
     // a dependent variable with a rep in its array base or in its index, rebuilt on every member of each
     public Stream<Integer> expandDependent(int dv, Function<Integer, Stream<Integer>> expandBase) {
         int index = t.indexVertex(dv);
@@ -1541,10 +1543,15 @@ public class IdGraph {
             return Stream.of(dv);
         }
         return arrays.stream().flatMap(arr -> {
+            // #275 ELEMTYPEFROMARRAY: an element rebuilt on a member array takes what that array holds, as the
+            // translation along an array does; with the element's own type ('Map.Entry' for '$__sv_e[0]' on an
+            // Object[] 'array') the two derivations retyped 'array[0]' in turn, and its faces were spelled after
+            // whichever came last
+            int type = ELEM_TYPE_FROM_ARRAY ? t.elementTypeIn(arr, finalIndices == null ? dv : -1, t.type(dv)) : t.type(dv);
             if (finalIndices == null) {
-                return Stream.of(arr == array0 ? dv : t.elementLike(arr, dv, t.type(dv)));
+                return Stream.of(arr == array0 ? dv : t.elementLike(arr, dv, type));
             }
-            return finalIndices.stream().map(ix -> t.element(arr, ix, t.type(dv)));
+            return finalIndices.stream().map(ix -> t.element(arr, ix, type));
         });
     }
 
