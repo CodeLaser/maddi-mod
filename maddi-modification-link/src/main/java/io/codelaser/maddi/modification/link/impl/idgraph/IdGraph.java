@@ -28,6 +28,7 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.TreeSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
@@ -1773,10 +1774,34 @@ public class IdGraph {
      graph. The groups kept them, so a return value's group held the records of every branch's local of one name
      ('if (b) { Selector s = ...; return s; } Selector s = ...; return s;'), and a later same-named local met them.
      */
-    private static final boolean BLOCK_END_GROUPS = Gate.isSet("BLOCKENDGROUPS");
+    public static final boolean BLOCK_END_GROUPS = Gate.isSet("BLOCKENDGROUPS");
 
-    public void leaveScope(Set<Integer> toRemove) {
+    // #123 LOCALLEFTOVER: what the graph and the groups still hold of the root 'root' (itself, its fields, elements)
+    public List<String> leftoversOf(int root) {
+        List<String> result = new ArrayList<>();
+        for (int v : variables()) if (t.primary(v) == root) result.add(t.printed(v));
+        for (int m : sharedVariables.members()) if (t.primary(m) == root) result.add("group:" + t.printed(m));
+        for (int m : virtualModificationIdenticals.members()) if (t.primary(m) == root) result.add("§m-group:" + t.printed(m));
+        return result;
+    }
+
+    public void leaveScope(Set<Integer> toRemoveIn, String statementIndex) {
+        Set<Integer> toRemove = toRemoveIn;
         if (BLOCK_END_GROUPS && !toRemove.isEmpty()) {
+            // and what is built on them: their fields, elements and contents ('findMethod.§$')
+            toRemove = new HashSet<>(toRemoveIn);
+            Set<Integer> derived = new HashSet<>();
+            for (int v : variables()) {
+                if (!toRemoveIn.contains(v) && toRemoveIn.contains(t.primary(v))) derived.add(v);
+            }
+            toRemove.addAll(derived);
+            pinThrough(derived, toRemove, statementIndex);
+            // and the '§m' groups ('it.§m ≡ a.§m' of a loop's iterator)
+            Set<Integer> inModGroups = new HashSet<>();
+            for (int m : virtualModificationIdenticals.members()) {
+                if (toRemoveIn.contains(t.primary(m))) inModGroups.add(m);
+            }
+            if (!inModGroups.isEmpty()) virtualModificationIdenticals.remove(inModGroups);
             boolean any = false;
             for (int m : List.copyOf(sharedVariables.members())) {
                 if (!toRemove.contains(t.primary(m)) || !sharedVariables.isKnown(m)) continue;
@@ -1792,6 +1817,33 @@ public class IdGraph {
             }
         }
         remove(toRemove);
+    }
+
+    /*
+     Before 'leaving' goes: a vertex that stays and is linked to one of 'leaving' keeps its closure facts to the
+     other vertices that stay, as edges ('combine(target, cs...)': 'target.§es ∩ cs.§ess' was derived through the
+     loop variable's 'c.§es'). Nothing new is inferred: what the closure knew is written down.
+     */
+    private void pinThrough(Set<Integer> leaving, Set<Integer> toRemove, String statementIndex) {
+        if (leaving.isEmpty()) return;
+        engine.refreshImplicit();
+        Set<Integer> touching = new TreeSet<>();
+        for (int x : leaving) {
+            closureStream(x).forEach(e -> {
+                if (!toRemove.contains(e.getKey())) touching.add(e.getKey());
+            });
+        }
+        List<IdLink> pinned = new ArrayList<>();
+        for (int a : touching) {
+            closureStream(a).forEach(e -> {
+                int b = e.getKey();
+                if (b != a && !toRemove.contains(b) && engine.isValid(e.getValue())) {
+                    pinned.add(new IdLink(a, e.getValue(), b, false, true));
+                }
+            });
+        }
+        pinned.removeIf(l -> invalidEdge(l.from(), l.linkNature(), l.to()));
+        pinned.forEach(l -> simpleAddToGraph(l.from(), l.linkNature(), l.to(), statementIndex, false));
     }
 
     public void remove(Set<Integer> toRemove) {

@@ -86,6 +86,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private static final String GRAPH_DUMP = Gate.get("GRAPHDUMP");
 
     // GRAPHDUMP=<part of a method's name>[;<part>]
+    static final boolean LOCAL_LEFTOVER = Gate.isSet("LOCALLEFTOVER");
+    static final java.util.concurrent.atomic.AtomicLong LOCAL_LEFTOVERS = new java.util.concurrent.atomic.AtomicLong();
+
+    static {
+        if (LOCAL_LEFTOVER) java.lang.Runtime.getRuntime().addShutdownHook(new Thread(() ->
+                System.out.println("LOCALLEFTOVERTOTALS " + LOCAL_LEFTOVERS.get())));
+    }
+
     private static boolean graphDump(MethodInfo methodInfo) {
         if (GRAPH_DUMP == null) return false;
         String fqn = methodInfo.fullyQualifiedName();
@@ -2728,9 +2736,18 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         .forEach(toRemove::add);
             }
             handleSubBlocks(vds, vd, toRemove);
+            // #253 BLOCKENDGROUPS: a loop's own locals ('for (Item x : a)', 'for (Iterator it = ..; ..)') leave with it
+            if (io.codelaser.maddi.modification.link.impl.idgraph.IdGraph.BLOCK_END_GROUPS) {
+                if (statement instanceof ForEachStatement fe) toRemove.add(fe.initializer().localVariable());
+                if (statement instanceof ForStatement fs) {
+                    for (Element init : fs.initializers()) {
+                        if (init instanceof LocalVariableCreation lvc) lvc.localVariableStream().forEach(toRemove::add);
+                    }
+                }
+            }
             LOGGER.debug("Removing {}", toRemove);
             linkGraph.graph().liftElementsLeavingScope(toRemove, statement.source().index());
-            linkGraph.graph().remove(toRemove);
+            linkGraph.graph().remove(toRemove, statement.source().index());
         }
 
         /*
@@ -3174,9 +3191,29 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         public Result handleLvc(LocalVariableCreation lvc,
                                 VariableData previousVd,
                                 Stage stageOfPrevious) {
+            if (LOCAL_LEFTOVER) checkLeftovers(lvc);
             return lvc.localVariableStream()
                     .map(lv -> handleSingleLvc(previousVd, stageOfPrevious, lv))
                     .reduce(EMPTY, Result::merge);
+        }
+
+        /*
+         #123/#253 LOCALLEFTOVER (check): a local of the source is declared while the graph or a group still holds
+         something of an earlier variable of its name (a sibling block's local that was not cleared at its end). Under
+         equality by name the two would be one variable. Prints them; LOCALLEFTOVERTOTALS at exit.
+         */
+        private void checkLeftovers(LocalVariableCreation lvc) {
+            lvc.localVariableStream().forEach(lv -> {
+                if (lv.fullyQualifiedName().startsWith("$") || lv.isUnnamed()) return;
+                List<String> left = linkGraph.graph().leftoversOf(lv);
+                if (!left.isEmpty()) {
+                    long n = LOCAL_LEFTOVERS.incrementAndGet();
+                    if (n <= 20000) {
+                        System.out.println("LOCALLEFTOVER " + methodInfo.fullyQualifiedName() + " | " + lv.simpleName()
+                                           + " @" + lvc.source().index() + " | " + left.stream().sorted().limit(8).toList());
+                    }
+                }
+            });
         }
 
         private @NotNull Result handleSingleLvc(VariableData previousVd,

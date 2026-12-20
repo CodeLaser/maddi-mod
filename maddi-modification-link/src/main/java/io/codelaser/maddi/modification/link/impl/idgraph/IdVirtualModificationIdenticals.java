@@ -125,6 +125,10 @@ public class IdVirtualModificationIdenticals {
                 .collect(Collectors.joining("\n"));
     }
 
+    public Set<Integer> members() {
+        return memberToGroup.keySet();
+    }
+
     public void remove(Set<Integer> variables) {
         for (int v : variables) {
             if (memberToGroup.remove(v) != null) unindexMember(v);

@@ -702,7 +702,7 @@ public record ExpressionVisitor(Runtime runtime,
         Links yieldResult = sourceMethodComputer.endSwitchExpression();
         D d = copyLinksFromSwitchExpressionBlock(variableData, vd);
         bindingModifications(entry.patternVariable(), false, selector, vd, d);
-
+        // #253: the arm's locals are not cleared here (yet): the arm's result links, applied after it, still name them
         return new ResultVd(new Result(yieldResult, new LinkedVariablesImpl(d.map))
                 .merge(rc)
                 .addModified(d.modified, d.deepOnly, own())

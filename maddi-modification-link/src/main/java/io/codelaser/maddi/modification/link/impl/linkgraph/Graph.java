@@ -194,8 +194,8 @@ public final class Graph {
         ids.dropTemporaries(before);
     }
 
-    public void remove(Set<Variable> toRemove) {
-        ids.leaveScope(ids(toRemove));
+    public void remove(Set<Variable> toRemove, String statementIndex) {
+        ids.leaveScope(ids(toRemove), statementIndex);
     }
 
     public void refreshImplicit() {
@@ -289,6 +289,12 @@ public final class Graph {
 
     public boolean isFreshObjectReturn(Variable returnVariable) {
         return ids.isFreshObjectReturn(id(returnVariable));
+    }
+
+    /** #123: what the graph and its groups hold of an earlier variable of {@code local}'s name, before it is declared */
+    public List<String> leftoversOf(Variable local) {
+        if (!builder.known(local)) return List.of();
+        return ids.leftoversOf(id(local));
     }
 
     public boolean containsVariable(Variable primary) {
