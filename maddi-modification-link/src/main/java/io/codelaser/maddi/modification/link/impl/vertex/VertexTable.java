@@ -540,8 +540,10 @@ public final class VertexTable {
      */
     private static final boolean REHOME_CHECK = io.codelaser.maddi.modification.link.impl.Gate.isSet("REHOMECHECK");
     // REHOMECHECK=<method substring>: only that method, no cap, and every retype with the code that asked for it
+    // REHOMECHECK=all: every call that gives another vertex, no cap, no retype traces
+    private static final boolean REHOME_ALL = "all".equals(io.codelaser.maddi.modification.link.impl.Gate.get("REHOMECHECK"));
     private static final String REHOME_FILTER = "1".equals(io.codelaser.maddi.modification.link.impl.Gate.get("REHOMECHECK"))
-            ? null : io.codelaser.maddi.modification.link.impl.Gate.get("REHOMECHECK");
+            || REHOME_ALL ? null : io.codelaser.maddi.modification.link.impl.Gate.get("REHOMECHECK");
 
     private static boolean rehomeReport(java.util.concurrent.atomic.AtomicInteger counter, int cap) {
         if (REHOME_FILTER == null) return counter.incrementAndGet() <= cap;
@@ -590,7 +592,7 @@ public final class VertexTable {
         int[] seen = rehomeSeen.get(key);
         int[] now = {result, retypes, rescopes, reachedThroughs};
         if (seen != null && seen[0] != result) REHOME_DIFFER.incrementAndGet();
-        if (seen != null && seen[0] != result && rehomeReport(REHOME_REPORTS, 200)) {
+        if (seen != null && seen[0] != result && (REHOME_ALL || rehomeReport(REHOME_REPORTS, 200))) {
             Object method = LinkComputerImplRef.current();
             System.out.println("REHOMECHECK " + method + " | rehome(" + printed.get(variable) + ", " + printed.get(from)
                                + ", " + printed.get(to) + ") was " + (seen[0] < 0 ? "NONE" : printed.get(seen[0]))
