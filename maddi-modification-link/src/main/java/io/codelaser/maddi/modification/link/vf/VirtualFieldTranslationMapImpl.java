@@ -158,7 +158,36 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
     }
 
 
+    /*
+     #200 COMPONENTBYINDEX: a component of a translated container is the container's own component at the same index,
+     named by the container's layout. Map.Entry<String, String>: 'e.§kv.§v' became 'e.§<$$>.§$', a variable other than
+     'e.§<$$>.§$' from '§k' (position identity) but with its name, and the vertex table keys vertices by name: K's and
+     V's content were one vertex. The container calls them '§$' and '§$~2'.
+     */
+    private static final boolean COMPONENT_BY_INDEX =
+            io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTBYINDEX");
+
+    private FieldInfo componentByIndex(FieldReference fr, Expression tScope, ParameterizedType newType) {
+        TypeInfo oldContainer = fr.fieldInfo().owner();
+        TypeInfo newContainer = tScope.parameterizedType().typeInfo();
+        if (oldContainer == null || newContainer == null || newContainer == oldContainer
+            || !Util.isContainerType(oldContainer) || !Util.isContainerType(newContainer)) {
+            return null;
+        }
+        List<FieldInfo> oldFields = oldContainer.fields();
+        List<FieldInfo> newFields = newContainer.fields();
+        int index = oldFields.indexOf(fr.fieldInfo());
+        if (index < 0 || oldFields.size() != newFields.size()) return null;
+        FieldInfo component = newFields.get(index);
+        return component.type().equals(newType) ? component : null;
+    }
+
     private FieldReference handleFieldReference(FieldReference fr, String newName, ParameterizedType newType) {
+        if (COMPONENT_BY_INDEX) {
+            Expression tScope = fr.scope().translate(this);
+            FieldInfo component = componentByIndex(fr, tScope, newType);
+            if (component != null) return runtime.newFieldReference(component, tScope, component.type());
+        }
         TypeInfo owner = owner(fr.scope().parameterizedType());
         String cleanName = newName.replace(VF_CHAR, "");
         FieldInfo newFieldInfo = CanonicalVirtuals.translatedField(runtime, owner, VF_CHAR + cleanName, newType,
