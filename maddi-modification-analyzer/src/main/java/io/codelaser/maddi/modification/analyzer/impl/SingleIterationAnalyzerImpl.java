@@ -313,6 +313,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     private final TypeContainerAnalyzer typeContainerAnalyzer;
     private final TypeEventualAnalyzer typeEventualAnalyzer;
     private final StaticSideEffectAnalyzerImpl staticSideEffectAnalyzer;
+    private final ExternalEffectsAnalyzerImpl externalEffectsAnalyzer;
     private final SourceContractMaterializer sourceContractMaterializer;
     private final ContractResolution contractResolution;
     private final DynamicImmutabilityInference dynamicImmutabilityInference;
@@ -592,6 +593,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         typeContainerAnalyzer = new TypeContainerAnalyzerImpl(configuration, propertiesChanged, messages);
         typeEventualAnalyzer = new TypeEventualAnalyzerImpl(runtime, typeImmutableAnalyzer, configuration, propertiesChanged, messages, eventualCluster);
         staticSideEffectAnalyzer = new StaticSideEffectAnalyzerImpl(propertiesChanged, runtime.objectTypeInfo());
+        externalEffectsAnalyzer = new ExternalEffectsAnalyzerImpl(propertiesChanged);
         sourceContractMaterializer = new SourceContractMaterializer(runtime, propertiesChanged, contractResolution);
         dynamicImmutabilityInference = new DynamicImmutabilityInference(propertiesChanged);
         abstractMethodAnalyzer = new AbstractMethodAnalyzerImpl(configuration, propertiesChanged, messages,
@@ -1502,5 +1504,6 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         typeContainerAnalyzer.go(typeInfo);
         typeEventualAnalyzer.go(typeInfo, activateCycleBreaking);
         staticSideEffectAnalyzer.go(typeInfo, activateCycleBreaking); // additive, writes only its own
+        externalEffectsAnalyzer.go(typeInfo, activateCycleBreaking); // additive, writes only its own
     }
 }

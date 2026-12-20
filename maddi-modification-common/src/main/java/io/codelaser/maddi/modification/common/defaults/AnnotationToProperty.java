@@ -36,6 +36,7 @@ import io.codelaser.maddi.annotation.method.GetSet;
 import io.codelaser.maddi.annotation.rare.AllowsInterrupt;
 import io.codelaser.maddi.annotation.rare.Finalizer;
 import io.codelaser.maddi.annotation.rare.IgnoreModifications;
+import io.codelaser.maddi.annotation.rare.ExternalEffects;
 import io.codelaser.maddi.annotation.rare.StaticSideEffects;
 import io.codelaser.maddi.annotation.type.ExtensionClass;
 import io.codelaser.maddi.annotation.type.Singleton;
@@ -57,6 +58,22 @@ import io.codelaser.maddi.util.GetSetNames;
 
 class AnnotationToProperty {
     private static final Logger LOGGER = LoggerFactory.getLogger(AnnotationToProperty.class);
+
+    /** The kinds {@link ExternalEffects} knows; another value is dropped with a warning. */
+    public static final Set<String> EXTERNAL_EFFECT_KINDS = Set.of(ExternalEffects.FILE_SYSTEM,
+            ExternalEffects.PROCESS, ExternalEffects.NETWORK, ExternalEffects.CLASS_INIT);
+
+    private static Value.SetOfStrings externalEffects(AnnotationExpression ae, Info info) {
+        String[] values = ae.extractStringArray("value");
+        Set<String> kinds = new java.util.TreeSet<>();
+        if (values != null) {
+            for (String v : values) {
+                if (EXTERNAL_EFFECT_KINDS.contains(v)) kinds.add(v);
+                else LOGGER.warn("@ExternalEffects: unknown kind {} on {}", v, info);
+            }
+        }
+        return kinds.isEmpty() ? null : new ValueImpl.SetOfStringsImpl(Set.copyOf(kinds));
+    }
 
     protected record ValueOrigin(Value value, ShallowAnalyzer.AnnotationOrigin origin) {
         public Value.Bool valueAsBool() {
@@ -156,6 +173,7 @@ class AnnotationToProperty {
         Value.Bool structurallyUnmodified = null; // @Modified(hc=true): modified in the hidden content only (#25)
         Value.Bool ignoreModifications = null;
         Value.Bool staticSideEffects = null;
+        Value.SetOfStrings externalEffects = null; // CodeLaser/deduplication#13
         Value.Bool isFinal = null;
         Value.Bool finalizer = null;
         Value.FieldValue getSetField = null;
@@ -319,6 +337,8 @@ class AnnotationToProperty {
                 ignoreModifications = valueForTrue;
             } else if (StaticSideEffects.class.getCanonicalName().equals(fqn)) {
                 staticSideEffects = valueForTrue;
+            } else if (ExternalEffects.class.getCanonicalName().equals(fqn)) {
+                externalEffects = externalEffects(ae, info);
             } else if (GetSet.class.getCanonicalName().equals(fqn)) {
                 if (info instanceof MethodInfo methodInfo) {
                     boolean equivalent = ae.extractBoolean("equivalent");
@@ -425,6 +445,7 @@ class AnnotationToProperty {
             if (allowInterrupt != null) map.put(PropertyImpl.METHOD_ALLOWS_INTERRUPTS, allowInterrupt);
             if (ignoreModifications != null) map.put(PropertyImpl.IGNORE_MODIFICATION_METHOD, ignoreModifications);
             if (staticSideEffects != null) map.put(PropertyImpl.STATIC_SIDE_EFFECTS_METHOD, staticSideEffects);
+            if (externalEffects != null) map.put(PropertyImpl.EXTERNAL_EFFECTS_METHOD, externalEffects);
             if (getSetEquivalent != null) map.put(PropertyImpl.GET_SET_EQUIVALENT, getSetEquivalent);
             if (commutableData != null) map.put(PropertyImpl.COMMUTABLE_METHODS, commutableData);
             if (finalizer != null) map.put(PropertyImpl.FINALIZER_METHOD, finalizer);
