@@ -1846,6 +1846,12 @@ public class IdGraph {
             });
         }
         pinned.removeIf(l -> invalidEdge(l.from(), l.linkNature(), l.to()));
+        if (pinned.size() > 100) {
+            System.out.println("PINTHROUGH pinned=" + pinned.size() + " touching=" + touching.size() + " @" + statementIndex
+                               + " graph=" + variables().size() + " leaving=" + leaving.stream().limit(3).map(t::printed).toList()
+                               + " natures=" + pinned.stream().collect(java.util.stream.Collectors.groupingBy(
+                    l -> l.linkNature().toString(), java.util.stream.Collectors.counting())));
+        }
         pinned.forEach(l -> simpleAddToGraph(l.from(), l.linkNature(), l.to(), statementIndex, false));
     }
 
