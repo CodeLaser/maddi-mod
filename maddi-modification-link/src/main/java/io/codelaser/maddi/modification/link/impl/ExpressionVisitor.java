@@ -702,7 +702,33 @@ public record ExpressionVisitor(Runtime runtime,
         Links yieldResult = sourceMethodComputer.endSwitchExpression();
         D d = copyLinksFromSwitchExpressionBlock(variableData, vd);
         bindingModifications(entry.patternVariable(), false, selector, vd, d);
-        // #253: the arm's locals are not cleared here (yet): the arm's result links, applied after it, still name them
+        // #253 BLOCKENDGROUPS: the arm's locals leave at the arm's end ('case "a" -> { B builder = ..; yield ..; }'
+        // in sibling arms). The arm's links of outer variables drop their links to them, which would put them back
+        // in the graph; what the yield still names leaves when the enclosing statement ends.
+        // Not yet when the arm is evaluated without outer variable data ('String r = switch (k) { .. yield s; }'):
+        // removing 's' at the statement's end lost all of 'r''s links (TestNullFlowProbe).
+        if (io.codelaser.maddi.modification.link.impl.idgraph.IdGraph.BLOCK_END_GROUPS && vd != null
+            && variableData != null) {
+            Set<Variable> leaving = new HashSet<>();
+            vd.variableInfoContainerStream().map(VariableInfoContainer::variable)
+                    .filter(v -> v instanceof LocalVariable lv && !lv.fullyQualifiedName().startsWith("$")
+                                 && !lv.isUnnamed()
+                                 && variableData.variableInfoContainerOrNull(v.fullyQualifiedName()) == null)
+                    .forEach(leaving::add);
+            if (!leaving.isEmpty()) {
+                d.map.replaceAll((v, links) -> links.removeIfFromTo(leaving::contains));
+                // what the yield names ('yield r') stays until the enclosing statement ends
+                Set<Variable> yielded = new HashSet<>();
+                for (Link l : yieldResult) {
+                    Stream.concat(l.from().variableStreamDescend(), l.to().variableStreamDescend())
+                            .filter(leaving::contains).forEach(yielded::add);
+                }
+                Set<Variable> now = new HashSet<>(leaving);
+                now.removeAll(yielded);
+                if (!now.isEmpty()) sourceMethodComputer.linkGraph.graph().remove(now, block.source().index());
+                sourceMethodComputer.armLocals.addAll(yielded);
+            }
+        }
         return new ResultVd(new Result(yieldResult, new LinkedVariablesImpl(d.map))
                 .merge(rc)
                 .addModified(d.modified, d.deepOnly, own())

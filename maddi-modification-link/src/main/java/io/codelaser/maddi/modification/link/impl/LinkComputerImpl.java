@@ -1278,6 +1278,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     followGraph, methodInfo, options.checkReuse() ? reuseMismatches::add : null);
         }
 
+        // #253: the locals of the switch-expression arms evaluated in the current statement; they leave the graph
+        // when the statement ends
+        final Set<Variable> armLocals = new LinkedHashSet<>();
+
         // both methods called from ExpressionVisitor.evaluateSwitchEntry
         void startSwitchExpression(Variable primary) {
             yieldStack.push(new LinksImpl.Builder(primary));
@@ -2475,6 +2479,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 linkGraph.graph().refreshImplicit();
                 writeOutMethodCallAnalysis(r.writeMethodCalls(), vd);
             }
+            if (!armLocals.isEmpty()) {
+                Set<Variable> leaving = new HashSet<>(armLocals);
+                armLocals.clear();
+                linkGraph.graph().remove(leaving, statementIndex);
+            }
             if (temporariesBefore != null) linkGraph.graph().dropTemporaries(temporariesBefore);
             if (testVisitor != null) {
                 testVisitor.visit(statementIndex, linkGraph.graph());
@@ -2738,6 +2747,16 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             handleSubBlocks(vds, vd, toRemove);
             // #253 BLOCKENDGROUPS: a loop's own locals ('for (Item x : a)', 'for (Iterator it = ..; ..)') leave with it
             if (io.codelaser.maddi.modification.link.impl.idgraph.IdGraph.BLOCK_END_GROUPS) {
+                // a block that always escapes ('{ Map map = ..; return map; }') gives no variable data; its own
+                // declarations leave all the same
+                for (Block block : blocks) {
+                    for (Statement s : block.statements()) {
+                        if (s instanceof LocalVariableCreation lvc) {
+                            lvc.localVariableStream().filter(lv -> vd.variableInfoContainerOrNull(lv.fullyQualifiedName()) == null)
+                                    .forEach(toRemove::add);
+                        }
+                    }
+                }
                 if (statement instanceof ForEachStatement fe) toRemove.add(fe.initializer().localVariable());
                 if (statement instanceof ForStatement fs) {
                     for (Element init : fs.initializers()) {
@@ -3072,6 +3091,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                             downcasts.addAll(subDowncasts.typeInfoSet());
                         }
                     });
+                    // #253 BLOCKENDGROUPS: the block's locals leave; a link to one of them, kept in the merge, put the
+                    // local back in the graph at the next statement that reads this variable's links
+                    if (io.codelaser.maddi.modification.link.impl.idgraph.IdGraph.BLOCK_END_GROUPS) {
+                        collect.removeIf(l -> vds.stream().anyMatch(subVd -> leavingLocal(l.to(), subVd, vd) != null
+                                                                            || leavingLocal(l.from(), subVd, vd) != null));
+                    }
                     assert vic.hasMerge();
                     VariableInfoImpl merge = (VariableInfoImpl) vic.best();
                     Links collected = collect.build();
