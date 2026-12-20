@@ -405,7 +405,8 @@ public class TestStream extends CommonTest {
         assertEquals("[0:key→this*.§<$$>.§$, 1:value→this*.§<$$>.§$~2] --> -", tlvConstructor1.toString());
 
         MethodLinkedVariables tlvSwap = swap.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[-] --> swap.§<$$>~0:entry.§<$$>,swap.§<$$>.§$≡0:entry.§<$$>.§y,swap.§<$$>.§$~2≡0:entry.§<$$>.§x",
+        // #200: the entry's components named by its container's layout (§$, §$~2), not §x, §y (Bart, 12-20)
+        assertEquals("[-] --> swap.§<$$>~0:entry.§<$$>,swap.§<$$>.§$≡0:entry.§<$$>.§$~2,swap.§<$$>.§$~2≡0:entry.§<$$>.§$",
                 tlvSwap.toString());
 
         // start reverse

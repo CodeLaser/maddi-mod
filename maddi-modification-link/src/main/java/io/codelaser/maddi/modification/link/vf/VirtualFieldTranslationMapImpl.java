@@ -159,13 +159,14 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
 
 
     /*
-     #200 COMPONENTBYINDEX: a component of a translated container is the container's own component at the same index,
+     #200 (opt-out NOCOMPONENTBYINDEX): a component of a translated container is the container's own component at the same index,
      named by the container's layout. Map.Entry<String, String>: 'e.§kv.§v' became 'e.§<$$>.§$', a variable other than
      'e.§<$$>.§$' from '§k' (position identity) but with its name, and the vertex table keys vertices by name: K's and
      V's content were one vertex. The container calls them '§$' and '§$~2'.
      */
+    // default since 12-20; opt-out NOCOMPONENTBYINDEX
     private static final boolean COMPONENT_BY_INDEX =
-            io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTBYINDEX");
+            !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOCOMPONENTBYINDEX");
 
     private FieldInfo componentByIndex(FieldReference fr, Expression tScope, ParameterizedType newType) {
         TypeInfo oldContainer = fr.fieldInfo().owner();
