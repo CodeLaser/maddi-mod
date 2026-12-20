@@ -1785,7 +1785,32 @@ public class IdGraph {
         return result;
     }
 
+    // BLOCKENDTOTALS (with BLOCKENDGROUPS): time in leaveScope and in its pinning, calls, pinned edges, removed vertices
+    public static final java.util.concurrent.atomic.AtomicLong LEAVE_NANOS = new java.util.concurrent.atomic.AtomicLong(),
+            PIN_NANOS = new java.util.concurrent.atomic.AtomicLong(), LEAVE_CALLS = new java.util.concurrent.atomic.AtomicLong(),
+            PINNED = new java.util.concurrent.atomic.AtomicLong(), REMOVED = new java.util.concurrent.atomic.AtomicLong();
+
+    static {
+        if (BLOCK_END_GROUPS) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("BLOCKENDTOTALS calls="
+                    + LEAVE_CALLS.get() + " leaveMs=" + LEAVE_NANOS.get() / 1_000_000 + " pinMs="
+                    + PIN_NANOS.get() / 1_000_000 + " pinned=" + PINNED.get() + " removed=" + REMOVED.get())));
+        }
+    }
+
     public void leaveScope(Set<Integer> toRemoveIn, String statementIndex) {
+        long start = BLOCK_END_GROUPS ? System.nanoTime() : 0;
+        try {
+            leaveScope0(toRemoveIn, statementIndex);
+        } finally {
+            if (BLOCK_END_GROUPS) {
+                LEAVE_NANOS.addAndGet(System.nanoTime() - start);
+                LEAVE_CALLS.incrementAndGet();
+            }
+        }
+    }
+
+    private void leaveScope0(Set<Integer> toRemoveIn, String statementIndex) {
         Set<Integer> toRemove = toRemoveIn;
         if (BLOCK_END_GROUPS && !toRemove.isEmpty()) {
             // and what is built on them: their fields, elements and contents ('findMethod.§$')
@@ -1818,6 +1843,7 @@ public class IdGraph {
                 sharedVariables.remove(m);
             }
         }
+        if (BLOCK_END_GROUPS) REMOVED.addAndGet(toRemove.size());
         remove(toRemove);
     }
 
@@ -1829,6 +1855,15 @@ public class IdGraph {
      */
     private void pinThrough(Set<Integer> leaving, Set<Integer> toRemove, String statementIndex) {
         if (leaving.isEmpty()) return;
+        long start = System.nanoTime();
+        try {
+            pinThrough0(leaving, toRemove, statementIndex);
+        } finally {
+            PIN_NANOS.addAndGet(System.nanoTime() - start);
+        }
+    }
+
+    private void pinThrough0(Set<Integer> leaving, Set<Integer> toRemove, String statementIndex) {
         engine.refreshImplicit();
         Set<Integer> touching = new TreeSet<>();
         for (int x : leaving) {
@@ -1873,6 +1908,7 @@ public class IdGraph {
                                + " natures=" + pinned.stream().collect(java.util.stream.Collectors.groupingBy(
                     l -> l.linkNature().toString(), java.util.stream.Collectors.counting())));
         }
+        PINNED.addAndGet(pinned.size());
         pinned.forEach(l -> simpleAddToGraph(l.from(), l.linkNature(), l.to(), statementIndex, false));
     }
 
