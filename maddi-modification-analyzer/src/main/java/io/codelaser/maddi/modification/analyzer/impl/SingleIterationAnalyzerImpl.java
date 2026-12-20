@@ -174,10 +174,12 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 summaryHistory.remove(m);
             }
             if (CYCLE_RESTART_JACOBI) {
-                boolean settled = jacobiSettles(members);
-                if (!settled) unsettled++;
-                if (CYCLE_FREEZE != null && (settled || "all".equals(CYCLE_FREEZE))) frozenByRestart.addAll(members);
-                recomputed += members.size() * jacobiRounds;
+                RestartOutcome o = jacobiSettles(members);
+                jacobiRoundCounts.merge(o.settled() ? o.rounds() : -1, 1, Integer::sum);
+                jacobiHash = 31 * jacobiHash + o.hash();
+                if (!o.settled()) unsettled++;
+                if (CYCLE_FREEZE != null && (o.settled() || "all".equals(CYCLE_FREEZE))) frozenByRestart.addAll(members);
+                recomputed += members.size() * o.rounds();
                 continue;
             }
             boolean changed = true;
@@ -200,51 +202,117 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 cycles.size(), recomputed, unsettled, CYCLE_RESTART_ROUNDS);
         return recomputed;
     }
+    /*
+     The restart in call order runs in waves: a component's wave is one more than the highest wave of the restarted
+     components it calls, so the components of one wave read nothing another one of them writes, and a wave runs in
+     parallel (PARALLEL_THREADS) with a barrier before the next. The values are those of the sequential walk; the
+     counts and the summaries hash are combined in component order. Opt-out SEQRESTART: one thread, component order.
+     */
+    private static final boolean SEQ_RESTART = Gate.isSet("SEQRESTART");
+
+    private record RestartItem(int index, List<MethodInfo> members, boolean cycle) {
+    }
+
+    private record RestartOutcome(int rounds, boolean settled, long hash) {
+    }
+
     private int restartInCallOrder() {
         Set<MethodInfo> affected = new HashSet<>();
-        int recomputed = 0;
-        int unsettled = 0;
-        int cycles = 0;
-        int singles = 0;
+        Map<MethodInfo, Integer> waveOf = new HashMap<>();
+        List<List<RestartItem>> waves = new ArrayList<>();
+        int index = 0;
         for (List<MethodInfo> component : callOrder.components()) {
             boolean cycle = component.size() > 1;
             List<MethodInfo> members = component.stream().filter(m -> !linkComputer.settledShallow(m))
                     .filter(m -> m.analysis().haveAnalyzedValueFor(METHOD_LINKS) || cycle)
                     .sorted(java.util.Comparator.comparing(MethodInfo::fullyQualifiedName)).toList();
             if (members.isEmpty()) continue;
-            boolean callsAffected = members.stream().anyMatch(m -> callOrder.calls().getOrDefault(m, Set.of()).stream()
-                    .anyMatch(affected::contains));
-            if (!cycle && !callsAffected) continue;
-            if (cycle) {
-                cycles++;
-                for (MethodInfo m : members) {
-                    m.analysis().removeIf(p -> p == METHOD_LINKS);
-                    linkRecordings.remove(m);
-                    summaryHistory.remove(m);
+            int wave = -1;
+            for (MethodInfo m : members) {
+                for (MethodInfo callee : callOrder.calls().getOrDefault(m, Set.of())) {
+                    if (affected.contains(callee) && !members.contains(callee)) {
+                        wave = Math.max(wave, waveOf.get(callee));
+                    }
                 }
-                boolean settled = jacobiSettles(members);
-                if (!settled) unsettled++;
-                recomputed += members.size() * jacobiRounds;
-                if (CYCLE_FREEZE != null && (settled || "all".equals(CYCLE_FREEZE))) frozenByRestart.addAll(members);
-            } else {
-                singles++;
-                MethodInfo m = members.getFirst();
-                replaceSummary(m, linkComputer.doMethod(m));
-                linkRecordings.remove(m);
-                recomputed++;
-                changedInfos.add(m);
-                summaryChangedInfos.add(m);
             }
+            boolean callsAffected = wave >= 0;
+            if (!cycle && !callsAffected) continue;
+            int myWave = SEQ_RESTART ? index : wave + 1;
+            while (waves.size() <= myWave) waves.add(new ArrayList<>());
+            waves.get(myWave).add(new RestartItem(index++, members, cycle));
+            for (MethodInfo m : members) waveOf.put(m, myWave);
             affected.addAll(members);
+        }
+        long t0 = System.nanoTime();
+        RestartOutcome[] outcomes = new RestartOutcome[index];
+        int threads = SEQ_RESTART ? 1 : PARALLEL_THREADS;
+        linkComputer.setLockComputeDisabled(true);
+        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
+            for (List<RestartItem> wave : waves) {
+                if (wave.isEmpty()) continue;
+                List<Future<?>> futures = new ArrayList<>(wave.size());
+                for (RestartItem item : wave) {
+                    futures.add(pool.submit(() -> {
+                        outcomes[item.index()] = restartItem(item);
+                    }));
+                }
+                joinAll(futures);
+            }
+        } finally {
+            linkComputer.setLockComputeDisabled(false);
+        }
+        int recomputed = 0;
+        int unsettled = 0;
+        int cycles = 0;
+        int singles = 0;
+        for (List<RestartItem> wave : waves) {
+            for (RestartItem item : wave) {
+                RestartOutcome o = outcomes[item.index()];
+                if (item.cycle()) {
+                    cycles++;
+                    recomputed += item.members().size() * o.rounds();
+                    if (!o.settled()) unsettled++;
+                    jacobiRoundCounts.merge(o.settled() ? o.rounds() : -1, 1, Integer::sum);
+                } else {
+                    singles++;
+                    recomputed++;
+                }
+            }
+        }
+        // the hash of the cycles' summaries, in component order, as the sequential walk combined it
+        boolean[] isCycle = new boolean[index];
+        waves.forEach(w -> w.forEach(item -> isCycle[item.index()] = item.cycle()));
+        for (int i = 0; i < index; i++) {
+            if (isCycle[i]) jacobiHash = 31 * jacobiHash + outcomes[i].hash();
         }
         LOGGER.info("CYCLERESTART jacobi: rounds per cycle {}, summaries hash {}", jacobiRoundCounts, jacobiHash);
         LOGGER.info("CYCLERESTART in call order: {} call cycle(s), {} single method(s) between them, {} summary "
-                    + "computation(s), {} cycle(s) not settled in {} rounds", cycles, singles, recomputed, unsettled,
-                CYCLE_RESTART_ROUNDS);
+                    + "computation(s), {} cycle(s) not settled in {} rounds; {} wave(s) on {} thread(s), {} ms", cycles,
+                singles, recomputed, unsettled, CYCLE_RESTART_ROUNDS, waves.stream().filter(w -> !w.isEmpty()).count(),
+                threads, (System.nanoTime() - t0) / 1_000_000);
         return recomputed;
     }
 
-    private int jacobiRounds;
+    private RestartOutcome restartItem(RestartItem item) {
+        List<MethodInfo> members = item.members();
+        if (item.cycle()) {
+            for (MethodInfo m : members) {
+                m.analysis().removeIf(p -> p == METHOD_LINKS);
+                linkRecordings.remove(m);
+                summaryHistory.remove(m);
+            }
+            RestartOutcome o = jacobiSettles(members);
+            if (CYCLE_FREEZE != null && (o.settled() || "all".equals(CYCLE_FREEZE))) frozenByRestart.addAll(members);
+            return o;
+        }
+        MethodInfo m = members.getFirst();
+        replaceSummary(m, linkComputer.doMethod(m));
+        linkRecordings.remove(m);
+        changedInfos.add(m);
+        summaryChangedInfos.add(m);
+        return new RestartOutcome(1, true, 0);
+    }
+
     private long jacobiHash;
     private final Map<Integer, Integer> jacobiRoundCounts = new java.util.TreeMap<>();
 
@@ -261,7 +329,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         TolerantWrite.setAllowControlledOverwrite(m.analysis(), METHOD_LINKS, value, m);
     }
 
-    private boolean jacobiSettles(List<MethodInfo> members) {
+    private RestartOutcome jacobiSettles(List<MethodInfo> members) {
         boolean trace = CYCLE_TRACE != null && members.stream().anyMatch(m -> m.fullyQualifiedName().contains(CYCLE_TRACE));
         if (trace) System.out.println("CYCLETRACE cycle " + members.size() + " " + members);
         for (MethodInfo m : members) {
@@ -269,7 +337,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             if (trace) System.out.println("CYCLETRACE r0 " + m.fullyQualifiedName() + " " + shallow);
             replaceSummary(m, shallow);
         }
-        jacobiRounds = 0;
+        int jacobiRounds = 0;
         boolean changed = true;
         while (changed && jacobiRounds < CYCLE_RESTART_ROUNDS) {
             jacobiRounds++;
@@ -297,14 +365,12 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 summaryChangedInfos.add(m);
             }
         }
-        jacobiRoundCounts.merge(changed ? -1 : jacobiRounds, 1, Integer::sum);
         if (changed) LOGGER.info("CYCLERESTART not settled: {} members, {}", members.size(), members.getFirst().fullyQualifiedName());
         long h = 0;
         for (MethodInfo m : members) {
             h = 31 * h + String.valueOf(m.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class)).hashCode();
         }
-        jacobiHash = 31 * jacobiHash + h;
-        return !changed;
+        return new RestartOutcome(jacobiRounds, !changed, h);
     }
 
     private final TypeImmutableAnalyzer typeImmutableAnalyzer;

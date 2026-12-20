@@ -271,10 +271,12 @@ public final class VertexTable {
         if (parent[field] == thisVertex) return;
         int[] known = otherThis.get(field);
         if (known == null) {
+            reachedThroughs++;
             otherThis.put(field, new int[]{thisVertex});
             return;
         }
         for (int t : known) if (t == thisVertex) return;
+        reachedThroughs++;
         int[] extended = Arrays.copyOf(known, known.length + 1);
         extended[known.length] = thisVertex;
         otherThis.put(field, extended);
@@ -304,7 +306,10 @@ public final class VertexTable {
             // a derivation makes a new instance in the CST; when its vertex is not in the graph, that instance is the
             // one the graph keeps, with the type and the scope type this derivation gives it (see derivingIn)
             if (absent != null && absent.test(known)) {
-                if (scopeTypeOfReference != NONE) scopeType[known] = scopeTypeOfReference;
+                if (scopeTypeOfReference != NONE && scopeType[known] != scopeTypeOfReference) {
+                    rescopes++;
+                    scopeType[known] = scopeTypeOfReference;
+                }
                 if (this.type[known] != type) retype(known, type, flagsOfDerived(type));
             }
             return known;
@@ -503,7 +508,36 @@ public final class VertexTable {
      * ('x.§$s' becoming the scope of '§m') moves to the real variable ('x.§m').
      */
     public int rehome(int variable, int from, int to) {
+        if (REHOME_CHECK && variable >= 0 && from >= 0 && to >= 0) return rehomeChecked(variable, from, to);
         return translate(variable, v -> v == from ? to : v);
+    }
+
+    /*
+     #275 diagnostic REHOMECHECK: remembers every rehome with the counts of the table's in-place changes at that moment
+     (retype, a field's scope type, a field reached through another 'this'); when the same call later gives another
+     vertex, prints both, and which of those changes happened in between.
+     */
+    private static final boolean REHOME_CHECK = io.codelaser.maddi.modification.link.impl.Gate.isSet("REHOMECHECK");
+    private static final java.util.concurrent.atomic.AtomicInteger REHOME_REPORTS = new java.util.concurrent.atomic.AtomicInteger();
+    private int retypes, rescopes, reachedThroughs;
+    private Map<List<Integer>, int[]> rehomeSeen;
+
+    private int rehomeChecked(int variable, int from, int to) {
+        int result = translate(variable, v -> v == from ? to : v);
+        if (rehomeSeen == null) rehomeSeen = new HashMap<>();
+        List<Integer> key = List.of(variable, from, to);
+        int[] seen = rehomeSeen.get(key);
+        int[] now = {result, retypes, rescopes, reachedThroughs};
+        if (seen != null && seen[0] != result && REHOME_REPORTS.incrementAndGet() <= 200) {
+            Object method = io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
+            System.out.println("REHOMECHECK " + method + " | rehome(" + printed.get(variable) + ", " + printed.get(from)
+                               + ", " + printed.get(to) + ") was " + (seen[0] < 0 ? "NONE" : printed.get(seen[0]))
+                               + " now " + (result < 0 ? "NONE" : printed.get(result)) + " | since: retypes "
+                               + (retypes - seen[1]) + ", rescopes " + (rescopes - seen[2]) + ", reachedThrough "
+                               + (reachedThroughs - seen[3]));
+        }
+        rehomeSeen.put(key, now);
+        return result;
     }
 
     /**
@@ -669,6 +703,7 @@ public final class VertexTable {
      * new instance. The builder reports the change; derived vertices made before keep theirs.
      */
     public void retype(int v, int type, int flagBits) {
+        if (this.type[v] != type) retypes++;
         this.type[v] = type;
         this.flags[v] = flagBits;
     }
@@ -705,7 +740,10 @@ public final class VertexTable {
 
     /** The type a field reference gives its scope, as the instance that brings the vertex into a graph has it. */
     public void rescopeType(int v, int scopeTypeOfReference) {
-        if (kinds.get(v) == Kind.FIELD) this.scopeType[v] = scopeTypeOfReference;
+        if (kinds.get(v) == Kind.FIELD && this.scopeType[v] != scopeTypeOfReference) {
+            rescopes++;
+            this.scopeType[v] = scopeTypeOfReference;
+        }
     }
 
     public int flagsOfDerivedType(int type) {
