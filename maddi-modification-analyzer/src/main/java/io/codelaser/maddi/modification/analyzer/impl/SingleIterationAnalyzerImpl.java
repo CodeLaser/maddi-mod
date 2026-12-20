@@ -128,12 +128,6 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     static final boolean CYCLE_RESTART_SEIDEL = "seidel".equals(CYCLE_RESTART_MODE);
     private static final int CYCLE_RESTART_ROUNDS = CYCLE_RESTART_JACOBI ? 24 : 8;
     /*
-     #195, CYCLEJOIN=1 (with CYCLERESTART): from the second round on, a member's new value is joined with its value of
-     the round before (MethodLinkedVariablesImpl.join), so the rounds only grow. The TypeResolver cycle alternated
-     between two incomparable values ('←' on a pair in one, '≺' in the other) without it.
-     */
-    private static final boolean CYCLE_JOIN = System.getenv("CYCLEJOIN") != null;
-    /*
      #195, CYCLEFREEZE (with CYCLERESTART): the members of a cycle the restart settled keep the restart's value; the
      ordinary passes after it do not recompute their links. Those passes recompute a member with the shallow stand-in
      for whichever member is in progress on the same thread, which made the result depend on the pass order (the
@@ -289,9 +283,6 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                     next.add(linkComputer.doMethod(m));
                 }
                 MethodLinkedVariables before = m.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
-                if (CYCLE_JOIN && jacobiRounds > 1 && before != null) {
-                    next.set(i, MethodLinkedVariablesImpl.join(before, next.get(i)));
-                }
                 boolean same = before != null && before.sameContent(next.get(i));
                 if (trace && !same) {
                     System.out.println("CYCLETRACE r" + jacobiRounds + " " + m.fullyQualifiedName() + " equals="
@@ -307,7 +298,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             }
         }
         jacobiRoundCounts.merge(changed ? -1 : jacobiRounds, 1, Integer::sum);
-        if (changed) LOGGER.info("CYCLERESTART not settled: {}", members.getFirst().fullyQualifiedName());
+        if (changed) LOGGER.info("CYCLERESTART not settled: {} members, {}", members.size(), members.getFirst().fullyQualifiedName());
         long h = 0;
         for (MethodInfo m : members) {
             h = 31 * h + String.valueOf(m.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class)).hashCode();

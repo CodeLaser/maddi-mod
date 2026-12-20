@@ -186,6 +186,7 @@ It also contains the finer `rv.delegate.delegate.delegate ← SYSTEM`, built by 
 The scope-up suppression removes the three coarser links in favour of the finer one, and the export then deletes the finer one, because its path goes round the field cycle.
 The richer input gave the poorer output, and the two methods alternate between the rows for ever.
 
+[[several-fixed-points]]
 == The second symptom: several fixed points
 
 Single verdicts that differ between two runs are a different phenomenon.
@@ -610,6 +611,44 @@ With the first rule alone, Guava's first phase certified in both runs (at 30 and
 
 The name collision itself (#180) stays open.
 
+[[restart]]
+== The call-cycle restart, 2026-12-19 (#195)
+
+Plain default runs of Guava gave different summaries for 15 methods of `TypeResolver` and `TypeToken` in about one run in three, and runs in different pass orders (`PARSHUFFLE`) differed on 22 to 44 methods.
+This is the second symptom (<<several-fixed-points>>): the passes stop, at a fixed point the order chooses.
+Since 2026-12-19 the following are on by default; with them, full Guava gives the same summaries and verdicts in every pass order tried (three orders, 0 `methodLinks` and 0 verdict rows apart).
+
+* *Restart* (`CYCLERESTART`, default `seidel`). At the first certification point every call cycle is computed again on one thread.
+Each member starts from its shallow summary (no member stands in for itself in the middle of its own computation), and rounds follow in a fixed order, each member seeing the values the members before it wrote in that round (Gauss-Seidel), until no member changes, at most 24 rounds.
+The restart itself is identical in every pass order.
+`CYCLERESTART=jacobi` computes a round from the values of the round before only; `=1` is the first, name-order variant; `=off` switches it off.
+* *Callees first* (opt-out `NOCYCLEORDER`). The cycles are restarted in the order of the call graph's components, callees first, and the single methods between them are computed again once, in that order.
+Restarted in name order, a cycle read callers that had been computed before the restart, from the values of the order before.
+* *Freeze* (`CYCLEFREEZE`, default `all`; `=off`). The members of a restarted cycle keep the restart's value; the ordinary passes after it do not recompute them.
+Those passes compute a member with a shallow stand-in for whichever member is in progress on the same thread, which put the order back in.
+`all` also freezes a cycle that did not settle, at its value of the last round.
+* *Static side effects decided every pass* (opt-out `NOSSEREVISIT`). A method's static-state set was decided once, on a callee's provisional verdict, and could only grow afterwards; it is now decided again every pass and replaced (`TestStaticSideEffects.testRevisit`).
+This removed six `Types.*` methods whose verdict differed between orders with equal summaries.
+* *An abstract method demanded on the way* (opt-out `NOABSTRACTDEMAND`) is summarised shallow, as the pass does.
+It was computed as a body, giving an empty modified set, which the shrink-only rule of the stored summary then kept against the later shallow `[this]` (`TestAbstractOnDemand`; the `Network.incidentNodes` cluster in one Guava order).
+
+These implement the rule of <<design-rules>> that a call cycle starts from a common state and is not seen from outside until it has settled, with the shallow summary as that state instead of the empty one.
+
+=== What does not settle
+
+The seven members of Guava's `TypeResolver` cycle do not reach a fixed point within 24 rounds, even on one thread: they go round in a loop.
+
+* With the table of compositions as written, the loop has period 4. Its non-monotone step was a gap in the table: `~ . ∋` gives `∋?` but `~ . ∋?` gave nothing (and its mirror `∈? . ~`). `MONOTABLE=maysim` fills those two cells and the loop becomes period 2.
+* `MONOTABLE=raise,fill` closes the table: every cell is at least the weakest result of its stronger operand pairs, except `→ . ←` (decision 7 of `notes/alias-faces-design.md`). The ratchet `TestLinkNature.monotoneInImplication` holds under it. The loop keeps period 2, with and without `COMBOLABELS`.
+* The two states of the period-2 loop are not comparable: per pair, one has `←` where the other has `≺` (also `≈`/`≺`, `≤`/`≺`). A summary holds one nature per pair (<<records>>), so the step that chooses between them is not monotone, whatever the table.
+
+Joining a member's value with its value of the round before (gate `CYCLEJOIN`, removed again) made every cycle settle, but the summaries carried about 40% more links and the order still chose among several joined fixed points; it was not kept.
+Such a cycle is now frozen at its last round: the result no longer depends on the order, but it is not a fixed point.
+
+=== Cost
+
+Guava: 6 to 7 minutes against 5.5. miles-core (640,121 methods in the call-graph order, 2026-12-20): the restart took 2 hours 40 minutes on one thread, 113 cycles and 68,273 single methods between them, 72,097 summary computations; 108 cycles settled in 2 to 7 rounds and 5 did not, three of them generated XML-stub `Factory.parse` methods.
+
 [[measurements]]
 == Measurements, 2026-11-26
 
@@ -712,7 +751,16 @@ All are environment variables; unless stated otherwise they are read by presence
 | Diagnostics: from that pass on, print every method whose summary write changed; for matching methods, the whole value.
 
 | `MONOTABLE=<list>`
-| The cells of the table of compositions of <<records>>: a comma-separated list of `sib`, `sim`, `mem`, `may`, or `all`.
+| The cells of the table of compositions of <<records>>: a comma-separated list of `sib`, `sim`, `mem`, `may`, `maysim`, or `all`; `raise` raises the table to the least one that is monotone in implication (`notes/alias-faces-design.md`), and with it `fill` gives an empty cell the weakest result of its stronger operand pairs (<<restart>>).
+
+| `CYCLERESTART=seidel\|jacobi\|1\|off`, `NOCYCLEORDER`, `CYCLEFREEZE=all\|settled\|off`, `NOSSEREVISIT`, `NOABSTRACTDEMAND`
+| The call-cycle restart and its companions, on by default since 2026-12-19 (<<restart>>).
+
+| `CYCLETRACE=<substring>`, `MLVDUMP=<substring>`, `SSETRACE`
+| Diagnostics: the rounds of the restart of a matching cycle with the value each round replaced; every summary write of a matching method, on demand and in the pass; the static-side-effect decisions.
+
+| `FIELDFACEEXPAND`
+| The expansion of an alias-group member that is a field face of another group's representative (#195); opt-in since it does not settle the cycle and changes two link tests.
 
 | `NOCOLLAPSEEXPORT`
 | Opt-out: the export deletes instead of collapsing (the behaviour before <<collapse>>).
@@ -739,6 +787,7 @@ All are environment variables; unless stated otherwise they are read by presence
 Three further gates were tried and removed again (their commits are in the history of #158):
 `SUPPRESSSURVIVES`, in which a link with an end that goes round a field cycle suppresses no other link, settled `TestWrapUnwrapRing` and Guava and is subsumed by `RVCOMPLETE`;
 `IMPORTFIELDCYCLE` and `BRIDGEFIELDCYCLE`, which applied the field-cycle bound to what a call hands back and composed links across a path before deleting it, settled the unit test and no corpus.
+`CYCLEJOIN` (#195) joined the rounds of the restart; see <<restart>>.
 
 The bound on the assigned set is on by default and shares the opt-out `NOFIELDCYCLE` with the bound on links.
 
@@ -756,8 +805,9 @@ A ring can disappear when elements are left out, because a rule over all impleme
 . The first phase of Jenkins and Timefold, which ends at the pass limit in every configuration: slow convergence, not a ring (2026-12-01). A phase is a round of the iteration before a reachability (MODREACH) cutover; the first round has the configured budget of 30 passes and every later round adds 30 (`IteratingAnalyzerImpl`, `maxIterations += configuration.maxIterations()`). In the first round the verification passes find fewer changes each time: Jenkins 131, then 12 (residue 77, then 6 elements), quiet at pass 29, cut at 30; Timefold residue 645, then 112. The next round continues from that state and certifies. With a first-round budget of 45 or 60 (diagnostic `MAXITER`), two runs each on one machine: the first round certifies at 37 to 39 on both; still 5 MODREACH rounds; Jenkins 130 to 135 s against 145 s, Timefold 727 to 802 s against 716 to 744 s; Timefold's verdicts identical, Jenkins 14 rows (11 independence verdicts up, 3 methods no longer non-modifying, among them `DescriptorList.newInstanceFromRadioList`); the two runs of each budget above 30 identical in every row (at 30: Jenkins 2). Closed: the budget is a little short, there is no ring. On Guava it certifies since constants take no fields (<<constant-faces>>).
 . The verdict differences of the fixes: `Types.newParameterizedType` becoming modifying on Guava with `RVCOMPLETE`, and 14 rows around `hudson.model.Label` becoming unmodified on Jenkins with the bound on the assigned set, have not been checked against the source.
 . The rows of the <<audit>> marked _reported_ have not been checked by hand, and none of its rows has been exercised on a corpus.
-. Whether the table of compositions can be completed along the implication order without a cost in precision.
-. How a pair of variables should hold two natures, so that the order of arrival does not decide (<<records>>).
+. Whether to adopt the closed table of compositions (`MONOTABLE=raise,fill`, <<restart>>). Over `raise` alone it changes four cells (`→ . ↗`, `→ . ↖`, `↗ . ←`, `↖ . ←`); its cost in precision on the corpora is not measured.
+. How a pair of variables should hold two natures, so that the order of arrival does not decide (<<records>>). This is what keeps Guava's `TypeResolver` cycle in its period-2 loop (<<restart>>).
+. Whether the restart can run its independent components in parallel: on miles-core it is a fifth of the run.
 . The memory cost of storing complete summaries.
 
 [bibliography]
