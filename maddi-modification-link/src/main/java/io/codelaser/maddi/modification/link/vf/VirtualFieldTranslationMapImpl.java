@@ -192,6 +192,11 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
         int index = oldFields.indexOf(fr.fieldInfo());
         if (index < 0 || oldFields.size() != newFields.size()) return null;
         FieldInfo component = newFields.get(index);
+        // #258: containers of one identity are one layout; a position is a position whatever type the translation gives
+        // it ('Map.§E$.§e' onto 'SingletonImmutableList.§E$', both [§e:E, §$:Integer]: E -> R made a twin '§r')
+        if (COMPONENT_KEEP && oldContainer.identity() != null && oldContainer.identity().equals(newContainer.identity())) {
+            return component;
+        }
         return component.type().equals(newType) ? component : null;
     }
 
@@ -199,7 +204,9 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
         if (COMPONENT_BY_INDEX) {
             Expression tScope = fr.scope().translate(this);
             FieldInfo component = componentByIndex(fr, tScope, newType);
-            if (component != null) return runtime.newFieldReference(component, tScope, component.type());
+            if (component != null) {
+                return runtime.newFieldReference(component, tScope, COMPONENT_KEEP ? newType : component.type());
+            }
             // #258 (opt-out NOCOMPONENTKEEP): a component of a container that stays that container (or is not
             // retyped to another one) stays that component, with the translated type. The fallback below made a
             // field named after the new type beside the components: 'SingletonImmutableList.§E$' = [§e:E, §$:Integer]
