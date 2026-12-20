@@ -1853,6 +1853,9 @@ public class IdGraph {
      'c.§es'). Nothing new is inferred: what the closure knew is written down. Only pairs that both reach 'leaving'
      can have a fact derived through it; pinning every fact of every touching vertex made Guava run out of memory.
      */
+    // PINSTORED: pin the stored closure facts too (the engine's removal keeps a composite whose witness leaves)
+    private static final boolean PIN_STORED = Gate.isSet("PINSTORED");
+
     private void pinThrough(Set<Integer> leaving, Set<Integer> toRemove, String statementIndex) {
         if (leaving.isEmpty()) return;
         long start = System.nanoTime();
@@ -1874,7 +1877,7 @@ public class IdGraph {
         List<IdLink> pinned = new ArrayList<>();
         // the stored closure only: the implicit '∩' facts (#92) follow from the overlap classes of the stored facts,
         // which the pinned edges keep; writing them down one by one was 3,000 edges for one Guava loop
-        for (int a : touching) {
+        for (int a : PIN_STORED ? touching : Set.<Integer>of()) {
             engine.successorStream(a).forEach(e -> {
                 int b = e.getKey();
                 if (b != a && touching.contains(b) && engine.isValid(e.getValue())) {
