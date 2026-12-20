@@ -292,7 +292,21 @@ public final class VertexTable {
     }
 
     /** As {@link #field(int, int, int)}, with the type the reference gives its scope. */
+    // #275 FIELDTYPEFROMSCOPE: a field vertex's type is a function of its scope's type and its field, not of the
+    // instance that made or re-entered it
+    private static final boolean FIELD_TYPE_FROM_SCOPE = io.codelaser.maddi.modification.link.impl.Gate.isSet("FIELDTYPEFROMSCOPE");
+
+    private int canonicalFieldType(int scope, int field, int type) {
+        if (!FIELD_TYPE_FROM_SCOPE || fieldMaker == null || scope < 0 || this.type[scope] == NONE) return type;
+        // a virtual field's container is made per instantiation ('Map.§VK' of a Map<V, K>): its type is not a
+        // declared type in terms of the owner's parameters
+        if ((fieldFlags.get(field) & F_VIRTUAL) != 0) return type;
+        int t = fieldMaker.fieldTypeIn(field, this.type[scope]);
+        return t == NONE ? type : t;
+    }
+
     public int field(int scope, int field, int type, int scopeTypeOfReference) {
+        type = canonicalFieldType(scope, field, type);
         int known = fieldOfScope.get(scope, field);
         boolean plain = kinds.get(scope) == Kind.THIS;
         String key = null;
@@ -469,6 +483,11 @@ public final class VertexTable {
 
         /** NONE when it cannot be made there */
         int mField(int ownerTypeInfo);
+
+        /** the type of {@code field} on a scope of {@code scopeType} (#275); NONE: unknown, keep the given one */
+        default int fieldTypeIn(int field, int scopeType) {
+            return NONE;
+        }
 
         /** the type of an element of an array of {@code type}; NONE when {@code type} is not an array */
         default int elementType(int type) {
@@ -760,6 +779,13 @@ public final class VertexTable {
      * new instance. The builder reports the change; derived vertices made before keep theirs.
      */
     public void retype(int v, int type, int flagBits) {
+        if (FIELD_TYPE_FROM_SCOPE && kinds.get(v) == Kind.FIELD && parent[v] != NONE) {
+            int canonical = canonicalFieldType(parent[v], field[v], type);
+            if (canonical != type) {
+                type = canonical;
+                flagBits = flagsOfDerived(type);
+            }
+        }
         if (this.type[v] != type) {
             retypes++;
             if (REHOME_CHECK) {

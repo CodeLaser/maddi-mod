@@ -433,6 +433,32 @@ public final class VertexTableBuilder {
                 return VertexTableBuilder.this.field(vfc.newMField(owner));
             }
 
+            /*
+             #275 FIELDTYPEFROMSCOPE: the type of 'field' on a scope of 'scopeType', as RuntimeImpl.concreteFieldType
+             gives a field reference: the declared type, with the owner's type parameters substituted through the
+             scope's type (its concrete super type when the field is inherited)
+             */
+            @Override
+            public int fieldTypeIn(int field, int scopeType) {
+                FieldInfo fi = fieldInfos.get(field);
+                ParameterizedType st = typeOfId.get(scopeType);
+                if (fi == null || st == null) return VertexTable.NONE;
+                ParameterizedType declared = fi.type();
+                TypeInfo owner = fi.owner();
+                if (owner == null || owner.typeParameters().isEmpty()) return VertexTableBuilder.this.type(declared);
+                if (st.typeInfo() == null || st.arrays() > 0) return VertexTableBuilder.this.type(declared);
+                ParameterizedType concreteOwner;
+                try {
+                    concreteOwner = st.typeInfo() == owner ? st : st.concreteSuperType(owner.asParameterizedType());
+                } catch (RuntimeException e) {
+                    return VertexTable.NONE;
+                }
+                if (concreteOwner == null) return VertexTable.NONE;
+                java.util.Map<io.codelaser.maddi.cst.api.type.NamedType, ParameterizedType> map = concreteOwner.initialTypeParameterMap();
+                if (map.isEmpty()) return VertexTableBuilder.this.type(declared);
+                return VertexTableBuilder.this.type(declared.applyTranslation(runtime, map));
+            }
+
             @Override
             public int elementType(int type) {
                 ParameterizedType pt = typeOfId.get(type);
