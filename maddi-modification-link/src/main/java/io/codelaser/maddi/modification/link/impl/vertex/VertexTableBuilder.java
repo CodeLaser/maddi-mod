@@ -66,7 +66,66 @@ public final class VertexTableBuilder {
     private static final String OBJECT = "java.lang.Object";
 
     private final VertexTable table;
-    private final Map<Variable, Integer> ids = new HashMap<>();
+    private final Map<Object, Integer> ids = new HashMap<>();
+
+    /*
+     #123 LOCALBYDECL: a local of the source is one variable per declaration (Bart, 2026-12-16), not per name. Two
+     same-named locals of sibling blocks are equal as Variables; here they get two vertices, and every variable
+     built on them (a field, an element) too. The first declaration of a name keeps the name as its key, a later
+     one gets its ordinal ('result⁂1'); the printed name stays. Locals the engine makes ('$_ce7', '$__sv_x') are
+     one variable per name: each of their copies has a declaration of its own.
+     */
+    private static final boolean LOCAL_BY_DECL = io.codelaser.maddi.modification.link.impl.Gate.isSet("LOCALBYDECL");
+    private final Map<String, List<Object>> declarationsByName = new HashMap<>();
+
+    private record DeclarationKey(Variable variable, List<Object> declarations) {
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof DeclarationKey(Variable v, List<Object> d)) || !variable.equals(v)) return false;
+            if (d.size() != declarations.size()) return false;
+            for (int i = 0; i < d.size(); i++) if (d.get(i) != declarations.get(i)) return false;
+            return true;
+        }
+
+        @Override
+        public int hashCode() {
+            return variable.hashCode();
+        }
+    }
+
+    private static boolean sourceLocal(Variable v) {
+        return v instanceof LocalVariable lv && !lv.fullyQualifiedName().startsWith("$");
+    }
+
+    // the declarations of the source locals 'v' is built on, in a fixed order
+    private static void declarations(Variable v, List<Object> out) {
+        switch (v) {
+            case LocalVariable lv when sourceLocal(lv) -> out.add(lv.declarationId());
+            case FieldReference fr when fr.scopeVariable() != null -> declarations(fr.scopeVariable(), out);
+            case DependentVariable dv -> {
+                if (dv.arrayVariable() != null) declarations(dv.arrayVariable(), out);
+                if (dv.indexVariable() != null) declarations(dv.indexVariable(), out);
+            }
+            default -> {
+            }
+        }
+    }
+
+    private Object idKey(Variable variable) {
+        if (!LOCAL_BY_DECL) return variable;
+        List<Object> d = new ArrayList<>(2);
+        declarations(variable, d);
+        return d.isEmpty() ? variable : new DeclarationKey(variable, d);
+    }
+
+    // the key of a source local's root vertex: its name for the first declaration of the name, else name⁂ordinal
+    private String localKey(LocalVariable lv) {
+        List<Object> decls = declarationsByName.computeIfAbsent(lv.fullyQualifiedName(), _ -> new ArrayList<>(1));
+        int i = 0;
+        while (i < decls.size() && decls.get(i) != lv.declarationId()) i++;
+        if (i == decls.size()) decls.add(lv.declarationId());
+        return i == 0 ? lv.fullyQualifiedName() : lv.fullyQualifiedName() + "⁂" + i;
+    }
     private final Map<Integer, Variable> variablesById = new HashMap<>();
     // by the type, and for a virtual-field container by its components' types too: two instances of one container
     // identity are equal types whose components can be typed differently (IdExpandSlice reads the instance at hand)
@@ -137,7 +196,7 @@ public final class VertexTableBuilder {
         }
         if (given == null) {
             variablesById.put(id, v);
-            ids.putIfAbsent(v, id);
+            ids.putIfAbsent(idKey(v), id);
         }
         remember(id, v, type);
         return v;
@@ -201,7 +260,7 @@ public final class VertexTableBuilder {
 
     /** whether an equal variable was given an id before */
     public boolean known(Variable variable) {
-        return ids.containsKey(variable);
+        return ids.containsKey(idKey(variable));
     }
 
     public VertexTable table() {
@@ -247,13 +306,14 @@ public final class VertexTableBuilder {
 
     public int id(Variable variable) {
         if (LOCAL_DECL_CHECK && variable instanceof LocalVariable lv) checkLocalDeclaration(lv);
-        Integer known = ids.get(variable);
+        Object idKey = idKey(variable);
+        Integer known = ids.get(idKey);
         if (known != null) {
             if (variable instanceof FieldReference && variablesById.get(known) != variable) reachedThrough(variable);
             return known;
         }
         int id = compute(variable);
-        ids.put(variable, id);
+        ids.put(idKey, id);
         variablesById.putIfAbsent(id, variable);
         return id;
     }
@@ -264,7 +324,7 @@ public final class VertexTableBuilder {
             if (v instanceof FieldReference fr) {
                 if (fr.scopeVariable() instanceof This thisVar) {
                     if (!fr.isStatic()) {
-                        Integer field = ids.get(fr);
+                        Integer field = ids.get(idKey(fr));
                         table.reachedThrough(field != null ? field : id(fr), id(thisVar));
                     }
                     return;
@@ -310,6 +370,10 @@ public final class VertexTableBuilder {
                     constant, t, vertexFlags(v));
         }
         int parameterIndex = v instanceof ParameterInfo pi ? pi.index() : VertexTable.NONE;
+        if (LOCAL_BY_DECL && sourceLocal(v)) {
+            return table.addRoot(localKey((LocalVariable) v), v.fullyQualifiedName(), v.simpleName(), kind(v), t,
+                    vertexFlags(v), parameterIndex);
+        }
         return table.addRoot(v.fullyQualifiedName(), v.simpleName(), kind(v), t, vertexFlags(v), parameterIndex);
     }
 

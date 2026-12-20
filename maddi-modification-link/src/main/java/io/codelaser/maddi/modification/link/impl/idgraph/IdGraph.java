@@ -1768,6 +1768,32 @@ public class IdGraph {
         if (!drop.isEmpty()) remove(drop);
     }
 
+    /*
+     #253 BLOCKENDGROUPS: the locals of a block leave the shared-variable groups at the block's end, as they leave the
+     graph. The groups kept them, so a return value's group held the records of every branch's local of one name
+     ('if (b) { Selector s = ...; return s; } Selector s = ...; return s;'), and a later same-named local met them.
+     */
+    private static final boolean BLOCK_END_GROUPS = Gate.isSet("BLOCKENDGROUPS");
+
+    public void leaveScope(Set<Integer> toRemove) {
+        if (BLOCK_END_GROUPS && !toRemove.isEmpty()) {
+            boolean any = false;
+            for (int m : List.copyOf(sharedVariables.members())) {
+                if (!toRemove.contains(t.primary(m)) || !sharedVariables.isKnown(m)) continue;
+                if (!any) {
+                    clearRepExpansionCache();
+                    any = true;
+                }
+                touchVariable(m);
+                int rep = sharedVariables.translateForward(m);
+                if (rep != m) touchVariable(rep);
+                touchAll(sharedVariables.allShared(m));
+                sharedVariables.remove(m);
+            }
+        }
+        remove(toRemove);
+    }
+
     public void remove(Set<Integer> toRemove) {
         engine.removeVertices(toRemove);
         mediatedPairs.removeIf(pair -> {

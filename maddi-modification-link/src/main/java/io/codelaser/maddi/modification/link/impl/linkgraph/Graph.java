@@ -195,7 +195,7 @@ public final class Graph {
     }
 
     public void remove(Set<Variable> toRemove) {
-        ids.remove(ids(toRemove));
+        ids.leaveScope(ids(toRemove));
     }
 
     public void refreshImplicit() {

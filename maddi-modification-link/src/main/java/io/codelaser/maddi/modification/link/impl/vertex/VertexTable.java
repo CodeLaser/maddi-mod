@@ -207,9 +207,14 @@ public final class VertexTable {
 
     /** A vertex the builder names: not a field or element of another vertex (those come with their parts). */
     public int addRoot(String key, String simpleName, Kind kind, int type, int flags, int parameterIndex) {
+        return addRoot(key, key, simpleName, kind, type, flags, parameterIndex);
+    }
+
+    /** As {@link #addRoot(String, String, Kind, int, int, int)}, with a key other than the name (#123). */
+    public int addRoot(String key, String name, String simpleName, Kind kind, int type, int flags, int parameterIndex) {
         Integer known = byKey.get(key);
         if (known != null) return known;
-        int id = newVertex(key, key, kind, NONE, type, flags);
+        int id = newVertex(key, name, kind, NONE, type, flags);
         this.parameterIndex[id] = parameterIndex;
         simple.set(id, simpleName);
         printed.set(id, kind == Kind.PARAMETER ? ((flags & UNNAMED) != 0 ? "_" : parameterIndex + ":" + simpleName)
