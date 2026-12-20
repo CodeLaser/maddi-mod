@@ -753,6 +753,7 @@ public final class CanonicalVirtuals {
         if (field.name().startsWith(VirtualFieldComputer.VF_CHAR)) {
             FieldInfo component = componentOf(t, field, newOwner);
             if (component != null) return component;
+            if (REOWN_TRAP && isContainerType(newOwner) && isContainerType(field.owner())) reownTrap(field, newOwner);
             String name = field.name();
             ParameterizedType type = field.type();
             Object key = new SlottedKey(new UnifiedFieldKey(new Id(newOwner), name, typeId(t, type, true), type),
@@ -882,6 +883,25 @@ public final class CanonicalVirtuals {
      field's own index when it is a component of a container of the same position; null otherwise. Never by name:
      equal names on containers of other layouts are other positions.
      */
+    // REOWNTRAP (#258, diagnostic): a container's component re-owned by name onto a container of another identity
+    private static final boolean REOWN_TRAP = io.codelaser.maddi.modification.link.impl.Gate.isSet("REOWNTRAP");
+    private static final java.util.Set<String> REOWN_TRAPPED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static void reownTrap(FieldInfo field, TypeInfo newOwner) {
+        String key = field.owner().fullyQualifiedName() + "." + field.name() + " -> " + newOwner.fullyQualifiedName();
+        if (!REOWN_TRAPPED.add(key)) return;
+        StringBuilder sb = new StringBuilder("REOWNTRAP " + key + " | from " + describe(field.owner()) + " | onto "
+                                             + describe(newOwner) + " | field type " + field.type());
+        StackTraceElement[] st = new Throwable().getStackTrace();
+        for (int i = 2; i < Math.min(st.length, 12); i++) sb.append("\n    at ").append(st[i]);
+        System.out.println(sb);
+    }
+
+    private static String describe(TypeInfo container) {
+        return container.fields().stream().map(f -> f.name() + ":" + f.type()).toList() + " identity "
+               + container.identity() + " params " + container.typeParameters();
+    }
+
     private static FieldInfo componentOf(Table t, FieldInfo field, TypeInfo newOwner) {
         if (!isContainerType(newOwner)) return null;
         List<FieldInfo> components = newOwner.fields();
