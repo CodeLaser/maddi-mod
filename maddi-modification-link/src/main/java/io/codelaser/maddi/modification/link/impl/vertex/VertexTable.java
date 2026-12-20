@@ -361,26 +361,8 @@ public final class VertexTable {
                 hasIndexConstant[like] ? indexConstant[like] : null, type);
     }
 
-    /*
-     #275 ELEMTYPEINTABLE: an element vertex's type is its array's element type (a slice's for a negative constant
-     index of an array field), wherever it is made, re-entered or retyped; not the type of the instance that brought
-     it ('$__sv_entries[0]' an Object or an ImmutableMapEntry, per instance, in ImmutableBiMap.copyOf)
-     */
-    private static final boolean ELEM_TYPE_IN_TABLE = io.codelaser.maddi.modification.link.impl.Gate.isSet("ELEMTYPEINTABLE");
-
-    private int canonicalElementType(int array, Long constant, int type) {
-        if (!ELEM_TYPE_IN_TABLE || fieldMaker == null || array < 0 || this.type[array] == NONE) return type;
-        if (constant != null && constant < 0 && kinds.get(array) == Kind.FIELD) {
-            int slice = fieldMaker.sliceType(this.type[array], (int) (long) constant);
-            return slice == NONE ? type : slice;
-        }
-        int et = fieldMaker.elementType(this.type[array]);
-        return et == NONE ? type : et;
-    }
-
     /** The element of {@code array} at the variable {@code index}. */
     public int element(int array, int index, int type) {
-        type = canonicalElementType(array, null, type);
         int known = elementAtIndex.get(array, index);
         if (known != NONE && clash == null) {
             if (absent != null && this.type[known] != type && absent.test(known)) {
@@ -404,7 +386,6 @@ public final class VertexTable {
 
     private int element(int array, int index, String indexKeyPart, String indexNamePart, String indexSimplePart,
                         Long constant, int type) {
-        type = canonicalElementType(array, constant, type);
         String key = keys.get(array) + "[" + indexKeyPart + "]";
         Integer known = byKey.get(key);
         if (known != null) {
@@ -815,13 +796,6 @@ public final class VertexTable {
      * new instance. The builder reports the change; derived vertices made before keep theirs.
      */
     public void retype(int v, int type, int flagBits) {
-        if (ELEM_TYPE_IN_TABLE && kinds.get(v) == Kind.ELEMENT && parent[v] != NONE) {
-            int canonical = canonicalElementType(parent[v], hasIndexConstant[v] ? indexConstant[v] : null, type);
-            if (canonical != type) {
-                type = canonical;
-                flagBits = flagsOfDerived(type);
-            }
-        }
         if (FIELD_TYPE_FROM_SCOPE && kinds.get(v) == Kind.FIELD && parent[v] != NONE) {
             int canonical = canonicalFieldType(parent[v], field[v], type);
             if (canonical != type) {
