@@ -1165,7 +1165,7 @@ public final class VertexTable {
         return "#" + t + " " + (ti < 0 ? "?" : typeInfoFqns.get(ti)) + a + "[]".repeat(Math.max(0, typeArrays.get(t)));
     }
 
-    private static final class LinkComputerImplRef {
+    static final class LinkComputerImplRef {
         static Object current() {
             return io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
         }

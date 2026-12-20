@@ -208,7 +208,45 @@ public final class VertexTableBuilder {
         return table;
     }
 
+    /*
+     #123 LOCALDECLCHECK (diagnostic): a local's name reached with another declaration than before, in this table.
+     Prints the method, the name, both declarations' types and assignment expressions, and whether each was seen
+     in a LocalVariableCreation (a declaration in the source) or only as a reference.
+     */
+    private static final boolean LOCAL_DECL_CHECK = io.codelaser.maddi.modification.link.impl.Gate.isSet("LOCALDECLCHECK");
+    private static final java.util.concurrent.atomic.AtomicLong LOCAL_DECL_CLASHES = new java.util.concurrent.atomic.AtomicLong();
+    // engine-made locals ('$_ce7', '$__sv_x'): every copy has its own declaration; counted, not printed
+    private static final java.util.concurrent.atomic.AtomicLong LOCAL_DECL_ENGINE = new java.util.concurrent.atomic.AtomicLong();
+    static {
+        if (LOCAL_DECL_CHECK) java.lang.Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println(
+                "LOCALDECLTOTALS source " + LOCAL_DECL_CLASHES.get() + ", engine-made " + LOCAL_DECL_ENGINE.get())));
+    }
+    private Map<String, List<LocalVariable>> localDeclarations;
+
+    private void checkLocalDeclaration(LocalVariable lv) {
+        if (localDeclarations == null) localDeclarations = new HashMap<>();
+        List<LocalVariable> seen = localDeclarations.computeIfAbsent(lv.fullyQualifiedName(), _ -> new ArrayList<>());
+        for (LocalVariable s : seen) if (s.declarationId() == lv.declarationId()) return;
+        if (!seen.isEmpty()) {
+            LocalVariable first = seen.getFirst();
+            if (lv.fullyQualifiedName().startsWith("$")) {
+                LOCAL_DECL_ENGINE.incrementAndGet();
+                seen.add(lv);
+                return;
+            }
+            long n = LOCAL_DECL_CLASHES.incrementAndGet();
+            if (n <= 20000) {
+                System.out.println("LOCALDECL " + VertexTable.LinkComputerImplRef.current() + " | " + lv.fullyQualifiedName()
+                                   + " | " + seen.size() + " before | first " + first.parameterizedType() + " = "
+                                   + first.assignmentExpression() + " | now " + lv.parameterizedType() + " = "
+                                   + lv.assignmentExpression());
+            }
+        }
+        seen.add(lv);
+    }
+
     public int id(Variable variable) {
+        if (LOCAL_DECL_CHECK && variable instanceof LocalVariable lv) checkLocalDeclaration(lv);
         Integer known = ids.get(variable);
         if (known != null) {
             if (variable instanceof FieldReference && variablesById.get(known) != variable) reachedThrough(variable);
