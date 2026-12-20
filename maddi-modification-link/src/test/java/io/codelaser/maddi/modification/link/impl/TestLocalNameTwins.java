@@ -92,7 +92,6 @@ public class TestLocalNameTwins extends CommonTest {
     @Test
     @org.junit.jupiter.api.DisplayName("a reused local name gives the summary of distinct names")
     public void twins() {
-        // until BLOCKENDGROUPS is the default
         org.junit.jupiter.api.Assumptions.assumeTrue(io.codelaser.maddi.modification.link.impl.idgraph.IdGraph.BLOCK_END_GROUPS);
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(X);

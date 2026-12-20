@@ -77,9 +77,14 @@ public class TestLocalNameReused extends CommonTest {
         assertEquals("[0:a∈2:out*.§es, 1:b∈2:out*.§es, 2:out*.§es∋0:a,2:out*.§es∋1:b] --> -", links.get("patterns"));
         assertEquals("[0:a∈2:out*.§es, 1:b∈2:out*.§es, 2:out*.§es∋0:a,2:out*.§es∋1:b] --> -", links.get("adjacent"));
         assertEquals("[-, -] --> patternReturn←$_ce1,patternReturn←1:b", links.get("patternReturn"));
-        // as they are today, and not as they should be: 'b' is linked to 'a' and not to 'out', the two locals
-        // 'x' being one variable (the same for 'it' in 'tries')
+        // 'loops': 'b' linked to 'a' is no naming problem: the distinct-name twin has it too (TestLocalNameTwins). It
+        // composes 'a.§es ~ out.§es' and 'out.§es ~ b.§es': '~' (shares elements) is taken as transitive
         assertEquals("[0:a.§es~2:out*.§es,0:a.§es~1:b.§es, 1:b.§es~0:a.§es, 2:out*.§es~0:a.§es] --> -", links.get("loops"));
-        org.junit.jupiter.api.Assertions.assertTrue(links.get("tries").contains("1:b.§es∩2:out*.§es"), links.get("tries"));
+        // 'tries': the summary of distinct names, since the locals leave every structure at their block's end
+        // (#253 BLOCKENDGROUPS; Bart, 12-20). It was '0:a.§es∩1:b.§es,..,0:a.§m☷1:b.§m,..': the two 'it' as one.
+        if (io.codelaser.maddi.modification.link.impl.idgraph.IdGraph.BLOCK_END_GROUPS) {
+            assertEquals("[0:a.§es~2:out*.§es, 1:b.§es~2:out*.§es, 2:out*.§es~0:a.§es,2:out*.§es~1:b.§es] --> -",
+                    links.get("tries"));
+        }
     }
 }

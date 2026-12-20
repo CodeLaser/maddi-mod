@@ -1774,7 +1774,7 @@ public class IdGraph {
      graph. The groups kept them, so a return value's group held the records of every branch's local of one name
      ('if (b) { Selector s = ...; return s; } Selector s = ...; return s;'), and a later same-named local met them.
      */
-    public static final boolean BLOCK_END_GROUPS = Gate.isSet("BLOCKENDGROUPS");
+    public static final boolean BLOCK_END_GROUPS = !Gate.isSet("NOBLOCKENDGROUPS");
 
     // #123 LOCALLEFTOVER: what the graph and the groups still hold of the root 'root' (itself, its fields, elements)
     public List<String> leftoversOf(int root) {
