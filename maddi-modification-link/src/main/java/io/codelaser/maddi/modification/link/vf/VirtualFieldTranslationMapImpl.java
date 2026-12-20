@@ -168,8 +168,9 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
     private static final boolean COMPONENT_BY_INDEX =
             !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOCOMPONENTBYINDEX");
 
-    private static final boolean COMPONENT_KEEP =
-            !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOCOMPONENTKEEP");
+    // opt-in until ArrayTable.<init>'s new links are understood: 'rowKeys.§ts ≥ columnKeyToIndex.singleKey' and
+    // '≥ rowKeyToIndex.singleValue' appear with it (Guava 12-21)
+    private static final boolean COMPONENT_KEEP = io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTKEEP");
 
     private static boolean keepsComponent(FieldReference fr, Expression tScope) {
         TypeInfo oldContainer = fr.fieldInfo().owner();
@@ -207,7 +208,7 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
             if (component != null) {
                 return runtime.newFieldReference(component, tScope, COMPONENT_KEEP ? newType : component.type());
             }
-            // #258 (opt-out NOCOMPONENTKEEP): a component of a container that stays that container (or is not
+            // #258 (gate COMPONENTKEEP): a component of a container that stays that container (or is not
             // retyped to another one) stays that component, with the translated type. The fallback below made a
             // field named after the new type beside the components: 'SingletonImmutableList.§E$' = [§e:E, §$:Integer]
             // got a third field '§r' for 'E -> R', a second variable for position 0.
