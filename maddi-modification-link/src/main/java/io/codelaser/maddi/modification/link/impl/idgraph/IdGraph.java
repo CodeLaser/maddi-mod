@@ -1837,13 +1837,34 @@ public class IdGraph {
             });
         }
         List<IdLink> pinned = new ArrayList<>();
+        // the stored closure only: the implicit '∩' facts (#92) follow from the overlap classes of the stored facts,
+        // which the pinned edges keep; writing them down one by one was 3,000 edges for one Guava loop
         for (int a : touching) {
-            closureStream(a).forEach(e -> {
+            engine.successorStream(a).forEach(e -> {
                 int b = e.getKey();
                 if (b != a && touching.contains(b) && engine.isValid(e.getValue())) {
                     pinned.add(new IdLink(a, e.getValue(), b, false, true));
                 }
             });
+        }
+        // the implicit '∩' facts (#92) are many (3,000 pairs for one Guava loop): only those between two vertices
+        // that each hold a stored fact with a leaving one can have been derived through it
+        Set<Integer> storedTouching = new HashSet<>();
+        for (int x : leaving) {
+            engine.successorStream(x).forEach(e -> {
+                if (!toRemove.contains(e.getKey())) storedTouching.add(e.getKey());
+            });
+        }
+        for (int a : storedTouching) {
+            engine.implicitSuccessors(a).forEach((b, nature) -> {
+                if (b != a && storedTouching.contains(b) && engine.isValid(nature)) {
+                    pinned.add(new IdLink(a, nature, b, false, true));
+                }
+            });
+        }
+        if (System.getenv("PINDEBUG") != null) {
+            System.out.println("PINDEBUG leaving " + leaving.stream().map(t::printed).toList() + " touching " + touching.stream().map(t::printed).toList());
+            pinned.forEach(l -> System.out.println("PINDEBUG pin " + t.printed(l.from()) + " " + l.linkNature() + " " + t.printed(l.to()) + " invalid=" + invalidEdge(l.from(), l.linkNature(), l.to())));
         }
         pinned.removeIf(l -> invalidEdge(l.from(), l.linkNature(), l.to()));
         if (pinned.size() > 100) {
