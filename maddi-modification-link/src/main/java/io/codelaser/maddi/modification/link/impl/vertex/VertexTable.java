@@ -292,9 +292,10 @@ public final class VertexTable {
     }
 
     /** As {@link #field(int, int, int)}, with the type the reference gives its scope. */
-    // #275 FIELDTYPEFROMSCOPE: a field vertex's type is a function of its scope's type and its field, not of the
+    // #275 (opt-out NOFIELDTYPEFROMSCOPE): a field vertex's type is a function of its scope's type and its field, not of the
     // instance that made or re-entered it
-    private static final boolean FIELD_TYPE_FROM_SCOPE = io.codelaser.maddi.modification.link.impl.Gate.isSet("FIELDTYPEFROMSCOPE");
+    // default since 12-20; opt-out NOFIELDTYPEFROMSCOPE
+    private static final boolean FIELD_TYPE_FROM_SCOPE = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOFIELDTYPEFROMSCOPE");
 
     private int canonicalFieldType(int scope, int field, int type) {
         if (!FIELD_TYPE_FROM_SCOPE || fieldMaker == null || scope < 0 || this.type[scope] == NONE) return type;

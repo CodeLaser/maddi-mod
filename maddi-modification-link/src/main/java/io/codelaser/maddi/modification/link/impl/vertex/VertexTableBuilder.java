@@ -434,7 +434,7 @@ public final class VertexTableBuilder {
             }
 
             /*
-             #275 FIELDTYPEFROMSCOPE: the type of 'field' on a scope of 'scopeType', as RuntimeImpl.concreteFieldType
+             #275 (opt-out NOFIELDTYPEFROMSCOPE): the type of 'field' on a scope of 'scopeType', as RuntimeImpl.concreteFieldType
              gives a field reference: the declared type, with the owner's type parameters substituted through the
              scope's type (its concrete super type when the field is inherited)
              */

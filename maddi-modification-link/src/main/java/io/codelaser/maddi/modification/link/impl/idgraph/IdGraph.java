@@ -1523,7 +1523,8 @@ public class IdGraph {
     // gate NOEXPANSIONBOUND: the unbounded expansion of before
     private static final long MAX_DEPENDENT_EXPANSION = Gate.isSet("NOEXPANSIONBOUND") ? Long.MAX_VALUE : 1024;
 
-    private static final boolean ELEM_TYPE_FROM_ARRAY = Gate.isSet("ELEMTYPEFROMARRAY");
+    // default since 12-20 (#275); opt-out NOELEMTYPEFROMARRAY
+    private static final boolean ELEM_TYPE_FROM_ARRAY = !Gate.isSet("NOELEMTYPEFROMARRAY");
 
     // a dependent variable with a rep in its array base or in its index, rebuilt on every member of each
     public Stream<Integer> expandDependent(int dv, Function<Integer, Stream<Integer>> expandBase) {
@@ -1543,7 +1544,7 @@ public class IdGraph {
             return Stream.of(dv);
         }
         return arrays.stream().flatMap(arr -> {
-            // #275 ELEMTYPEFROMARRAY: an element rebuilt on a member array takes what that array holds, as the
+            // #275 (opt-out NOELEMTYPEFROMARRAY): an element rebuilt on a member array takes what that array holds, as the
             // translation along an array does; with the element's own type ('Map.Entry' for '$__sv_e[0]' on an
             // Object[] 'array') the two derivations retyped 'array[0]' in turn, and its faces were spelled after
             // whichever came last

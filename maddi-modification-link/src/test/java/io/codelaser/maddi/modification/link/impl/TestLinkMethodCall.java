@@ -150,7 +150,8 @@ public class TestLinkMethodCall extends CommonTest {
     @DisplayName("generic factory method: the type parameter is substituted, argument flows into the field")
     @Test
     public void useWrap() {
-        assertEquals("[-] --> useWrap.t←0:x", link("useWrap"));
+        // #275: t is typed X on Box<X>; Box's private t is summarised as its hidden content §t (Bart, 12-20)
+        assertEquals("[-] --> useWrap.§t←0:x", link("useWrap"));
     }
 
     @DisplayName("two-argument constructor: each argument flows into its own field")

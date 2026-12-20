@@ -323,7 +323,8 @@ public class TestStaticValuesRecord extends CommonTest {
 
         // IMPORTANT: R is not an abstract type, it is very concrete and can be analyzed!
         // but, because 't' is an unbound type parameter, it can gain virtual fields
-        assertEquals("r.t←0:in", rVi0.linkedVariables().toString());
+        // #275: r.t is typed Set<String> (T substituted through R<Set<String>>), so it shares in's §m (Bart, 12-20)
+        assertEquals("r.t←0:in,r.t.§m≡0:in.§m", rVi0.linkedVariables().toString());
 
         assertEquals("[-] --> method←0:in", mlv.toString());
         ReturnStatement rs = (ReturnStatement) method.methodBody().statements().get(1);
