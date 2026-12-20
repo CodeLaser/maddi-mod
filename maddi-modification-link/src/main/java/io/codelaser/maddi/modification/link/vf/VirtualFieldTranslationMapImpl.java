@@ -168,6 +168,18 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
     private static final boolean COMPONENT_BY_INDEX =
             !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOCOMPONENTBYINDEX");
 
+    private static final boolean COMPONENT_KEEP =
+            !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOCOMPONENTKEEP");
+
+    private static boolean keepsComponent(FieldReference fr, Expression tScope) {
+        TypeInfo oldContainer = fr.fieldInfo().owner();
+        if (oldContainer == null || !Util.isContainerType(oldContainer) || !oldContainer.fields().contains(fr.fieldInfo())) {
+            return false;
+        }
+        TypeInfo newContainer = tScope.parameterizedType().typeInfo();
+        return newContainer == null || newContainer == oldContainer || !Util.isContainerType(newContainer);
+    }
+
     private FieldInfo componentByIndex(FieldReference fr, Expression tScope, ParameterizedType newType) {
         TypeInfo oldContainer = fr.fieldInfo().owner();
         TypeInfo newContainer = tScope.parameterizedType().typeInfo();
@@ -188,6 +200,13 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
             Expression tScope = fr.scope().translate(this);
             FieldInfo component = componentByIndex(fr, tScope, newType);
             if (component != null) return runtime.newFieldReference(component, tScope, component.type());
+            // #258 (opt-out NOCOMPONENTKEEP): a component of a container that stays that container (or is not
+            // retyped to another one) stays that component, with the translated type. The fallback below made a
+            // field named after the new type beside the components: 'SingletonImmutableList.§E$' = [§e:E, §$:Integer]
+            // got a third field '§r' for 'E -> R', a second variable for position 0.
+            if (COMPONENT_KEEP && keepsComponent(fr, tScope)) {
+                return runtime.newFieldReference(fr.fieldInfo(), tScope, newType);
+            }
         }
         TypeInfo owner = owner(fr.scope().parameterizedType());
         String cleanName = newName.replace(VF_CHAR, "");
