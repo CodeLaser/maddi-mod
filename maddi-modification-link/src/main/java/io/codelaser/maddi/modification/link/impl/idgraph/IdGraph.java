@@ -1822,9 +1822,10 @@ public class IdGraph {
     }
 
     /*
-     Before 'leaving' goes: a vertex that stays and is linked to one of 'leaving' keeps its closure facts to the
-     other vertices that stay, as edges ('combine(target, cs...)': 'target.§es ∩ cs.§ess' was derived through the
-     loop variable's 'c.§es'). Nothing new is inferred: what the closure knew is written down.
+     Before 'leaving' goes: a closure fact between two vertices that stay, both linked to one of 'leaving', is written
+     down as an edge ('combine(target, cs...)': 'target.§es ∩ cs.§ess' was derived through the loop variable's
+     'c.§es'). Nothing new is inferred: what the closure knew is written down. Only pairs that both reach 'leaving'
+     can have a fact derived through it; pinning every fact of every touching vertex made Guava run out of memory.
      */
     private void pinThrough(Set<Integer> leaving, Set<Integer> toRemove, String statementIndex) {
         if (leaving.isEmpty()) return;
@@ -1839,7 +1840,7 @@ public class IdGraph {
         for (int a : touching) {
             closureStream(a).forEach(e -> {
                 int b = e.getKey();
-                if (b != a && !toRemove.contains(b) && engine.isValid(e.getValue())) {
+                if (b != a && touching.contains(b) && engine.isValid(e.getValue())) {
                     pinned.add(new IdLink(a, e.getValue(), b, false, true));
                 }
             });
