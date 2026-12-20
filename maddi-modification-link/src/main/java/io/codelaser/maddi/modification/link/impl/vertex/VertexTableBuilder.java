@@ -503,6 +503,20 @@ public final class VertexTableBuilder {
             }
 
             @Override
+            public String describe(int field, int type) {
+                FieldInfo fi = fieldInfos.get(field);
+                ParameterizedType pt = typeOfId.get(type);
+                TypeInfo st = pt == null ? null : pt.typeInfo();
+                TypeInfo owner = pt == null ? null : VariableTranslationMap.owner(runtime, pt);
+                return "fieldInfo " + (fi == null ? "null" : fi.owner().fullyQualifiedName() + "." + fi.name() + " : " + fi.type()
+                        + " owner fields " + fi.owner().fields().stream().map(f -> f.name() + ":" + f.type()).toList()
+                        + " identity " + fi.owner().identity()) + " || scope type " + pt + " typeInfo "
+                       + (st == null ? "null" : st.fullyQualifiedName() + " fields "
+                          + st.fields().stream().map(f -> f.name() + ":" + f.type()).toList() + " identity " + st.identity())
+                       + " || translation owner " + (owner == null ? "null" : owner.fullyQualifiedName());
+            }
+
+            @Override
             public int reownedForType(int field, int type) {
                 FieldInfo fi = fieldInfos.get(field);
                 ParameterizedType pt = typeOfId.get(type);

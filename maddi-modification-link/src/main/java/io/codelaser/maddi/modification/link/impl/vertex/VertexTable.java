@@ -370,7 +370,8 @@ public final class VertexTable {
         for (int i = 2; i < Math.min(st.length, 22); i++) path.append("\n    at ").append(st[i]);
         if (!FIELD_TRAPPED.add(path.toString())) return;
         System.out.println("FIELDTRAP " + printed.get(id) + " : " + typeName(type[id]) + " | scope " + printed.get(scope)
-                           + " : " + typeName(type[scope]) + " | field " + fieldFqns.get(field) + path);
+                           + " : " + typeName(type[scope]) + " | field " + fieldFqns.get(field)
+                           + (fieldMaker == null ? "" : " | " + fieldMaker.describe(field, type[scope])) + path);
     }
 
     /** The element of {@code array} at the index of {@code like} (an ELEMENT vertex), typed {@code type}. */
@@ -496,6 +497,11 @@ public final class VertexTable {
      and so its identity, depends on equivalences the table does not hold. Without a maker they are built by name.
      */
     public interface FieldMaker {
+        /** FIELDTRAP: what the CST says about a field and about a type (diagnostic) */
+        default String describe(int field, int type) {
+            return "";
+        }
+
         /** NONE when it cannot be made there */
         int reowned(int field, int ownerTypeInfo);
 
