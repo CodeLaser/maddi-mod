@@ -1615,6 +1615,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             methodInfo.analysis().overwrite(Util.VARIABLE_CAUSES, variableCauses);
         }
 
+        // MODTRACE=<method fqn substring>: what decides the method's non-modifying verdict (diagnostic)
+        private static final String MOD_TRACE = System.getenv("MODTRACE");
+
         /** @param deepOnly the subset of {@code modified} modified only in its hidden content (#25) */
         private void copyModificationsIntoMethod(Set<Variable> modified, Set<Variable> deepOnly, Set<Variable> inClosure,
                                                  MethodLinkedVariables mlv) {
@@ -1679,6 +1682,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 methodInfo.analysis().overwrite(MODIFICATION_CAUSES, causes);
             } else if (!NO_UNION_CAUSES) {
                 writeVariableCauses(modified, inClosure, methodModified);
+            }
+            if (MOD_TRACE != null && methodInfo.fullyQualifiedName().contains(MOD_TRACE)) {
+                System.out.println("MODTRACE " + methodInfo.fullyQualifiedName() + " methodModified=" + methodModified
+                                   + " modified=" + modified + " deepOnly=" + deepOnly + " inClosure=" + inClosure
+                                   + " ownStatic=" + modifiesOwnStaticState(methodInfo)
+                                   + " dispatchUnion=" + Util.dispatchUnion(methodInfo));
             }
             Value.Bool nonModifying = ValueImpl.BoolImpl.from(!methodModified);
             if (TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), PropertyImpl.NON_MODIFYING_METHOD, nonModifying, methodInfo)) {
