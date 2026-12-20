@@ -1791,11 +1791,13 @@ public class IdGraph {
             // and what is built on them: their fields, elements and contents ('findMethod.§$')
             toRemove = new HashSet<>(toRemoveIn);
             Set<Integer> derived = new HashSet<>();
-            for (int v : variables()) {
-                if (!toRemoveIn.contains(v) && toRemoveIn.contains(t.primary(v))) derived.add(v);
+            if (!Gate.isSet("NODERIVEDREMOVE")) {
+                for (int v : variables()) {
+                    if (!toRemoveIn.contains(v) && toRemoveIn.contains(t.primary(v))) derived.add(v);
+                }
             }
             toRemove.addAll(derived);
-            pinThrough(derived, toRemove, statementIndex);
+            if (!Gate.isSet("NOPINTHROUGH")) pinThrough(derived, toRemove, statementIndex);
             // and the '§m' groups ('it.§m ≡ a.§m' of a loop's iterator)
             Set<Integer> inModGroups = new HashSet<>();
             for (int m : virtualModificationIdenticals.members()) {
