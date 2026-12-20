@@ -308,6 +308,7 @@ public final class VertexTable {
             if (absent != null && absent.test(known)) {
                 if (scopeTypeOfReference != NONE && scopeType[known] != scopeTypeOfReference) {
                     rescopes++;
+                    if (REHOME_CHECK) traceRetype("REHOMERESCOPE", printed.get(known) + ": scope " + typeName(scopeType[known]) + " -> " + typeName(scopeTypeOfReference));
                     scopeType[known] = scopeTypeOfReference;
                 }
                 if (this.type[known] != type) retype(known, type, flagsOfDerived(type));
@@ -763,12 +764,7 @@ public final class VertexTable {
             retypes++;
             if (REHOME_CHECK) {
                 lastRetype = printed.get(v) + ": " + typeName(this.type[v]) + " -> " + typeName(type);
-                if (REHOME_FILTER != null && rehomeReport(REHOME_SIDE, 0)) {
-                    String by = java.util.Arrays.stream(Thread.currentThread().getStackTrace()).skip(2).limit(7)
-                            .map(e -> e.getClassName().substring(e.getClassName().lastIndexOf('.') + 1) + "." + e.getMethodName()
-                                      + ":" + e.getLineNumber()).collect(java.util.stream.Collectors.joining(" < "));
-                    System.out.println("REHOMERETYPE " + LinkComputerImplRef.current() + " | " + lastRetype + " | " + by);
-                }
+                traceRetype("REHOMERETYPE", lastRetype);
             }
         }
         this.type[v] = type;
@@ -809,6 +805,7 @@ public final class VertexTable {
     public void rescopeType(int v, int scopeTypeOfReference) {
         if (kinds.get(v) == Kind.FIELD && this.scopeType[v] != scopeTypeOfReference) {
             rescopes++;
+            if (REHOME_CHECK) traceRetype("REHOMERESCOPE", printed.get(v) + ": scope " + typeName(this.scopeType[v]) + " -> " + typeName(scopeTypeOfReference));
             this.scopeType[v] = scopeTypeOfReference;
         }
     }
@@ -1105,10 +1102,23 @@ public final class VertexTable {
         return result;
     }
 
+    private void traceRetype(String what, String change) {
+        if (REHOME_FILTER != null && rehomeReport(REHOME_SIDE, 0)) {
+            String by = java.util.Arrays.stream(Thread.currentThread().getStackTrace()).skip(3).limit(8)
+                    .map(e -> e.getClassName().substring(e.getClassName().lastIndexOf('.') + 1) + "." + e.getMethodName()
+                              + ":" + e.getLineNumber()).collect(java.util.stream.Collectors.joining(" < "));
+            System.out.println(what + " " + LinkComputerImplRef.current() + " | " + change + " | " + by);
+        }
+    }
+
     private String typeName(int t) {
         if (t < 0) return "NONE";
         int ti = typeInfoOf.get(t);
-        return (ti < 0 ? "?" : typeInfoFqns.get(ti)) + "[]".repeat(Math.max(0, typeArrays.get(t)));
+        int[] args = typeParameterInfos.get(t);
+        String a = args == null || args.length == 0 ? "" : java.util.Arrays.stream(args)
+                .mapToObj(x -> x < 0 ? "?" : typeInfoFqns.get(x).substring(typeInfoFqns.get(x).lastIndexOf('.') + 1))
+                .collect(java.util.stream.Collectors.joining(",", "<", ">"));
+        return "#" + t + " " + (ti < 0 ? "?" : typeInfoFqns.get(ti)) + a + "[]".repeat(Math.max(0, typeArrays.get(t)));
     }
 
     private static final class LinkComputerImplRef {
