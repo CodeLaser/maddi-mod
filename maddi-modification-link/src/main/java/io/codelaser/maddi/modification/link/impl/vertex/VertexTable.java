@@ -356,7 +356,21 @@ public final class VertexTable {
         this.scopeType[id] = scopeTypeOfReference;
         simple.set(id, fieldNames.get(field));
         printed.set(id, printed.get(scope) + "." + fieldVariableNames.get(field));
+        if (FIELD_TRAP != null && printed.get(id).endsWith(FIELD_TRAP)) fieldTrap(id, scope, field);
         return id;
+    }
+
+    // FIELDTRAP=<printed suffix> (#258, diagnostic): where a field vertex of that spelling is made, once per call path
+    private static final String FIELD_TRAP = System.getenv("FIELDTRAP");
+    private static final java.util.Set<String> FIELD_TRAPPED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private void fieldTrap(int id, int scope, int field) {
+        StackTraceElement[] st = new Throwable().getStackTrace();
+        StringBuilder path = new StringBuilder();
+        for (int i = 2; i < Math.min(st.length, 22); i++) path.append("\n    at ").append(st[i]);
+        if (!FIELD_TRAPPED.add(path.toString())) return;
+        System.out.println("FIELDTRAP " + printed.get(id) + " : " + typeName(type[id]) + " | scope " + printed.get(scope)
+                           + " : " + typeName(type[scope]) + " | field " + fieldFqns.get(field) + path);
     }
 
     /** The element of {@code array} at the index of {@code like} (an ELEMENT vertex), typed {@code type}. */

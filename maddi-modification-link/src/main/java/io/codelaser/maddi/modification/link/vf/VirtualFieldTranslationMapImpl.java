@@ -194,7 +194,26 @@ public class VirtualFieldTranslationMapImpl implements VirtualFieldTranslationMa
         FieldInfo newFieldInfo = CanonicalVirtuals.translatedField(runtime, owner, VF_CHAR + cleanName, newType,
                 fr.fieldInfo(), () -> VirtualFieldComputer.newTranslatedField(runtime, VF_CHAR + cleanName, newType, owner));
         Expression tScope = fr.scope().translate(this);
+        if (COMPONENT_TRAP) componentTrap(fr, tScope, newFieldInfo, newType);
         return runtime.newFieldReference(newFieldInfo, tScope, newType);
+    }
+
+    // COMPONENTTRAP (#258, diagnostic): a field named by its type, made on a translated scope that is a container
+    private static final boolean COMPONENT_TRAP = io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTTRAP");
+    private static final java.util.Set<String> TRAPPED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static void componentTrap(FieldReference fr, Expression tScope, FieldInfo newField, ParameterizedType newType) {
+        TypeInfo newContainer = tScope.parameterizedType().typeInfo();
+        if (newContainer == null || !Util.isContainerType(newContainer) || newContainer.fields().contains(newField)) return;
+        String key = fr.fieldInfo().owner() + "." + fr.fieldInfo().name() + " -> " + newContainer + "." + newField.name();
+        if (!TRAPPED.add(key)) return;
+        StringBuilder sb = new StringBuilder("COMPONENTTRAP " + key + " | old " + fr + " : "
+                + fr.scope().parameterizedType().detailedString() + " | new scope " + tScope + " : "
+                + tScope.parameterizedType().detailedString() + " | newType " + newType.detailedString()
+                + " | container fields " + newContainer.fields().stream().map(f -> f.name() + ":" + f.type().detailedString()).toList());
+        StackTraceElement[] st = new Throwable().getStackTrace();
+        for (int i = 2; i < Math.min(st.length, 14); i++) sb.append("\n    at ").append(st[i]);
+        System.out.println(sb);
     }
 
     @Override
