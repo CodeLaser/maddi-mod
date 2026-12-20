@@ -520,16 +520,30 @@ public final class VertexTable {
     private static final boolean REHOME_CHECK = io.codelaser.maddi.modification.link.impl.Gate.isSet("REHOMECHECK");
     private static final java.util.concurrent.atomic.AtomicInteger REHOME_REPORTS = new java.util.concurrent.atomic.AtomicInteger();
     private int retypes, rescopes, reachedThroughs;
+    private String lastRetype;
+    private static final java.util.concurrent.atomic.AtomicInteger REHOME_SIDE = new java.util.concurrent.atomic.AtomicInteger();
     private Map<List<Integer>, int[]> rehomeSeen;
 
     private int rehomeChecked(int variable, int from, int to) {
+        if (REHOME_REPORTS.get() == 0 && REHOME_REPORTS.compareAndSet(0, 1)) System.out.println("REHOMECHECK active");
+        int r0 = retypes, s0 = rescopes, t0 = reachedThroughs, n0 = keys.size();
+        lastRetype = null;
         int result = translate(variable, v -> v == from ? to : v);
         if (rehomeSeen == null) rehomeSeen = new HashMap<>();
+        boolean again = rehomeSeen.containsKey(List.of(variable, from, to));
+        if (again && (retypes != r0 || rescopes != s0 || reachedThroughs != t0 || keys.size() != n0)
+            && REHOME_SIDE.incrementAndGet() <= 300) {
+            System.out.println("REHOMESIDE " + LinkComputerImplRef.current() + " | rehome(" + printed.get(variable)
+                               + ", " + printed.get(from) + ", " + printed.get(to) + ") = "
+                               + (result < 0 ? "NONE" : printed.get(result)) + " | retypes " + (retypes - r0)
+                               + ", rescopes " + (rescopes - s0) + ", reachedThrough " + (reachedThroughs - t0)
+                               + ", new vertices " + (keys.size() - n0) + (lastRetype == null ? "" : " | " + lastRetype));
+        }
         List<Integer> key = List.of(variable, from, to);
         int[] seen = rehomeSeen.get(key);
         int[] now = {result, retypes, rescopes, reachedThroughs};
         if (seen != null && seen[0] != result && REHOME_REPORTS.incrementAndGet() <= 200) {
-            Object method = io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
+            Object method = LinkComputerImplRef.current();
             System.out.println("REHOMECHECK " + method + " | rehome(" + printed.get(variable) + ", " + printed.get(from)
                                + ", " + printed.get(to) + ") was " + (seen[0] < 0 ? "NONE" : printed.get(seen[0]))
                                + " now " + (result < 0 ? "NONE" : printed.get(result)) + " | since: retypes "
@@ -703,7 +717,10 @@ public final class VertexTable {
      * new instance. The builder reports the change; derived vertices made before keep theirs.
      */
     public void retype(int v, int type, int flagBits) {
-        if (this.type[v] != type) retypes++;
+        if (this.type[v] != type) {
+            retypes++;
+            if (REHOME_CHECK) lastRetype = printed.get(v) + ": " + typeName(this.type[v]) + " -> " + typeName(type);
+        }
         this.type[v] = type;
         this.flags[v] = flagBits;
     }
@@ -1036,5 +1053,17 @@ public final class VertexTable {
             }
         }
         return result;
+    }
+
+    private String typeName(int t) {
+        if (t < 0) return "NONE";
+        int ti = typeInfoOf.get(t);
+        return (ti < 0 ? "?" : typeInfoFqns.get(ti)) + "[]".repeat(Math.max(0, typeArrays.get(t)));
+    }
+
+    private static final class LinkComputerImplRef {
+        static Object current() {
+            return io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
+        }
     }
 }
