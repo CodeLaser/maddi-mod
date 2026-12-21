@@ -20,6 +20,7 @@ import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdFollowGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLink;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinks;
@@ -87,6 +88,12 @@ public final class Graph {
 
     Variable variable(int id) {
         return builder.materialize(id, runtime);
+    }
+
+    /** {@code IdFollowGraph.followGraph} on this graph; see FollowGraph */
+    IdLinks followOnIds(Variable primary, Predicate<Variable> overlapWanted, boolean mEquivalence) {
+        java.util.function.IntPredicate onIds = overlapWanted == null ? null : id -> overlapWanted.test(variable(id));
+        return new IdFollowGraph(builder.table(), ids).followGraph(id(primary), onIds, mEquivalence);
     }
 
     private Set<Variable> variables(Collection<Integer> some) {

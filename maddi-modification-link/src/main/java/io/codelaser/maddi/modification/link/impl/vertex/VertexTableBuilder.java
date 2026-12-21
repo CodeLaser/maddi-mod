@@ -458,7 +458,7 @@ public final class VertexTableBuilder {
         String key = fi.identity() == null ? fqn : "⟨" + fields.size() + "⟩" + fqn;
         int id = table.addField(key, fqn, fi.name(), fi.variableName(), flags, typeInfo(fi.owner()), tp, fieldType);
         fields.put(fi, id);
-        fieldInfos.putIfAbsent(id, fi);
+        if (fieldInfos.putIfAbsent(id, fi) == null) table.setFieldToken(id, CanonicalVirtuals.token(fi.identity()));
         if ((flags & VertexTable.F_MODIFICATION) != 0) table.setAtomicBooleanType(fieldType);
         return id;
     }
@@ -573,6 +573,15 @@ public final class VertexTableBuilder {
                 java.util.Map<io.codelaser.maddi.cst.api.type.NamedType, ParameterizedType> map = concreteOwner.initialTypeParameterMap();
                 if (map.isEmpty()) return VertexTableBuilder.this.type(declared);
                 return VertexTableBuilder.this.type(declared.applyTranslation(runtime, map));
+            }
+
+            // the decision of VirtualFieldComputer.addModificationFieldEquivalence, on the two types
+            @Override
+            public int modificationEquivalence(int fromType, int toType) {
+                ParameterizedType from = typeOfId.get(fromType);
+                ParameterizedType to = typeOfId.get(toType);
+                if (from == null || to == null) return 0;
+                return vfc.modificationEquivalence(from, to) ? 1 : 0;
             }
 
             @Override

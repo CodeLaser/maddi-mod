@@ -36,7 +36,7 @@ final class BoundaryStats {
     static final boolean ON = Gate.isSet("BOUNDARYSTATS");
 
     private static final List<String> NAMES = List.of("reowned", "reownedForType", "ownContent", "mFieldForType",
-            "mField", "fieldTypeIn", "elementType", "sliceType", "typeOrder");
+            "mField", "fieldTypeIn", "elementType", "sliceType", "typeOrder", "modificationEquivalence");
     private static final AtomicLong[] CALLS = counters();
     private static final AtomicLong[] DISTINCT = counters();
     private static final AtomicLong[] NANOS = counters();
@@ -133,6 +133,12 @@ final class BoundaryStats {
             public int fieldTypeIn(int field, int scopeType) {
                 long s = c.start();
                 return c.end(5, s, m.fieldTypeIn(field, scopeType), field, scopeType);
+            }
+
+            @Override
+            public int modificationEquivalence(int fromType, int toType) {
+                long s = c.start();
+                return c.end(9, s, m.modificationEquivalence(fromType, toType), fromType, toType);
             }
 
             @Override

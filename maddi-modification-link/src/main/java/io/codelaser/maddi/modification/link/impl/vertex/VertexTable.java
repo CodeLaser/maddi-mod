@@ -118,6 +118,8 @@ public final class VertexTable {
     // the name a variable of the field carries (FieldInfo.variableName: its position's under position identity, e.g.
     // 'List.§es' for a field named '§$s'): its key and printed form; the simple name stays the field's own
     private final List<String> fieldVariableNames = new ArrayList<>();
+    // CanonicalVirtuals.token(FieldInfo.identity()): "" without an identity; the builder sets it
+    private final List<String> fieldTokens = new ArrayList<>();
     private final List<Integer> fieldFlags = new ArrayList<>();
     private final List<Integer> fieldOwner = new ArrayList<>();          // type info id
     private final List<Integer> fieldTypeParameter = new ArrayList<>();  // the field type's type parameter index, or NONE
@@ -213,6 +215,7 @@ public final class VertexTable {
         fieldFqns.add(fqn);
         fieldNames.add(name);
         fieldVariableNames.add(variableName);
+        fieldTokens.add("");
         fieldFlags.add(flags);
         fieldOwner.add(ownerTypeInfo);
         fieldTypeParameter.add(typeParameter);
@@ -493,6 +496,20 @@ public final class VertexTable {
                 atomicBooleanType());
     }
 
+    /**
+     * {@code VirtualFieldComputer.addModificationFieldEquivalence(from, to)}: the pair 'from.§m ≡ to.§m', each on the
+     * '§m' of the owner of its vertex's type; null when the pair carries none.
+     */
+    public int[] modificationFieldEquivalence(int from, int to) {
+        if (fieldMaker == null || type[from] == NONE || type[to] == NONE
+            || fieldMaker.modificationEquivalence(type[from], type[to]) == 0) {
+            return null;
+        }
+        int m1 = field(from, mFieldForType(type[from]), atomicBooleanType());
+        int m2 = field(to, mFieldForType(type[to]), atomicBooleanType());
+        return new int[]{m1, m2};
+    }
+
     /** The type of the '§m' fields; the builder sets it when it meets one, else a stand-in is made. */
     public int atomicBooleanType() {
         if (atomicBooleanType == NONE) {
@@ -536,6 +553,14 @@ public final class VertexTable {
 
         /** NONE when it cannot be made there */
         int mField(int ownerTypeInfo);
+
+        /**
+         * {@code VirtualFieldComputer.addModificationFieldEquivalence} on values of these two types: 1 when the pair
+         * carries a '§m' equivalence (both need virtual fields, and one of them is mutable or undecided), else 0
+         */
+        default int modificationEquivalence(int fromType, int toType) {
+            return 0;
+        }
 
         /** the type of {@code field} on a scope of {@code scopeType} (#275); NONE: unknown, keep the given one */
         default int fieldTypeIn(int field, int scopeType) {
@@ -619,6 +644,7 @@ public final class VertexTable {
         private final Memo fieldTypeIn = new Memo("fieldTypeIn");
         private final Memo elementType = new Memo("elementType");
         private final Memo sliceType = new Memo("sliceType");
+        private final Memo modificationEquivalence = new Memo("modificationEquivalence");
 
         MemoFieldMaker(FieldMaker maker) {
             this.maker = maker;
@@ -652,6 +678,12 @@ public final class VertexTable {
         @Override
         public int mField(int ownerTypeInfo) {
             return mField.get(ownerTypeInfo, () -> maker.mField(ownerTypeInfo));
+        }
+
+        @Override
+        public int modificationEquivalence(int fromType, int toType) {
+            return modificationEquivalence.get(pair(fromType, toType),
+                    () -> maker.modificationEquivalence(fromType, toType));
         }
 
         @Override
@@ -1027,6 +1059,64 @@ public final class VertexTable {
 
     public String fieldKey(int field) {
         return fieldKeys.get(field);
+    }
+
+    /** {@code FieldInfo.variableName} */
+    public String fieldVariableName(int field) {
+        return fieldVariableNames.get(field);
+    }
+
+    public void setFieldToken(int field, String token) {
+        fieldTokens.set(field, token);
+    }
+
+    /**
+     * {@code CanonicalVirtuals.chainToken}: the identity tokens along the vertex's chain, "" without identities. With
+     * the name, the canonical order of two variables ({@code CanonicalVirtuals.TIE_BREAK}).
+     */
+    public String chainToken(int v) {
+        StringBuilder sb = new StringBuilder();
+        appendToken(v, sb);
+        return sb.toString();
+    }
+
+    private void appendToken(int v, StringBuilder sb) {
+        Kind k = kinds.get(v);
+        if (k == Kind.FIELD) {
+            sb.append(fieldTokens.get(field[v])).append('@');
+            if (parent[v] != NONE) appendToken(parent[v], sb);
+        } else if (k == Kind.ELEMENT) {
+            if (parent[v] != NONE) appendToken(parent[v], sb);
+            sb.append('[');
+            int index = indexVertex(v);
+            if (index != NONE) appendToken(index, sb);
+            sb.append(']');
+        }
+    }
+
+    /** {@code Util.isPartOfComparator} */
+    public int isPartOfComparator(int v1, int v2) {
+        Kind k1 = kinds.get(v1), k2 = kinds.get(v2);
+        if (k1 == Kind.FIELD && k2 == Kind.FIELD) {
+            int c = fieldVariableNames.get(field[v1]).compareTo(fieldVariableNames.get(field[v2]));
+            if (c != 0) return c;
+            if (parent[v1] != NONE && parent[v2] != NONE) return isPartOfComparator(parent[v1], parent[v2]);
+        }
+        if (k1 == Kind.ELEMENT && k2 == Kind.ELEMENT && parent[v1] != NONE && parent[v2] != NONE) {
+            int c = isPartOfComparator(parent[v1], parent[v2]);
+            if (c != 0) return c;
+        }
+        return names.get(v1).compareTo(names.get(v2));
+    }
+
+    /** {@code Util.isPrimary} */
+    public boolean isPrimary(int v) {
+        return primary(v) == v;
+    }
+
+    /** {@code Util.acceptModificationLink} */
+    public boolean acceptModificationLink(int from, int to) {
+        return isVirtualModification(from) == isVirtualModification(to);
     }
 
     public int fieldOwner(int field) {
