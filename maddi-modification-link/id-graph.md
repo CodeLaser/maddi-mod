@@ -34,6 +34,9 @@ file and the code disagree (the actual text is then in `build/core-boundary.txt`
 - *calls in*: the members of the core that Java's side calls, and from where; `[callback]` marks a call that hands
   the core a function.
 - *implemented by Java*: core interfaces with a Java implementation, through which the core calls Java.
+- *labels*: the members of the shared values the core uses: the label algebra a Rust core implements. A label's
+  pass set reaches the core as method ids (`LinkNatureImpl.passIds`, one per fully qualified name); the
+  `MethodInfo`s stay Java's payload.
 
 ## From variables to ids
 
