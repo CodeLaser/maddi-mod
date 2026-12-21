@@ -217,7 +217,7 @@ public final class VertexTable {
         int id = newVertex(key, name, kind, NONE, type, flags);
         this.parameterIndex[id] = parameterIndex;
         simple.set(id, simpleName);
-        printed.set(id, kind == Kind.PARAMETER ? ((flags & UNNAMED) != 0 ? "_" : parameterIndex + ":" + simpleName)
+        setPrinted(id, kind == Kind.PARAMETER ? ((flags & UNNAMED) != 0 ? "_" : parameterIndex + ":" + simpleName)
                 : simpleName);
         return id;
     }
@@ -237,7 +237,7 @@ public final class VertexTable {
         int id = newVertex(key, name, Kind.FIELD, NONE, type, flags);
         this.field[id] = field;
         simple.set(id, fieldNames.get(field));
-        printed.set(id, fieldVariableNames.get(field));
+        setPrinted(id, fieldVariableNames.get(field));
         return id;
     }
 
@@ -249,7 +249,7 @@ public final class VertexTable {
         int id = newVertex(key, key, Kind.ELEMENT, NONE, type, flags);
         setIndex(id, indexVertex, indexKey, indexKey, indexSimple, indexConstant);
         simple.set(id, simpleName);
-        printed.set(id, simpleName);
+        setPrinted(id, simpleName);
         return id;
     }
 
@@ -358,9 +358,26 @@ public final class VertexTable {
         this.field[id] = field;
         this.scopeType[id] = scopeTypeOfReference;
         simple.set(id, fieldNames.get(field));
-        printed.set(id, printed.get(scope) + "." + fieldVariableNames.get(field));
+        setPrinted(id, printed.get(scope) + "." + fieldVariableNames.get(field));
         if (FIELD_TRAP != null && printed.get(id).endsWith(FIELD_TRAP)) fieldTrap(id, scope, field);
         return id;
+    }
+
+    // PRINTDUP (#173, diagnostic): a vertex that prints as an earlier, distinct vertex of this table; its key and
+    // the earlier one's say what tells them apart. Once per pair of keys, process-wide
+    private static final boolean PRINT_DUP = io.codelaser.maddi.modification.link.impl.Gate.isSet("PRINTDUP");
+    private static final java.util.Set<String> PRINT_DUP_SEEN = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private Map<String, Integer> byPrinted;
+
+    private void setPrinted(int id, String s) {
+        printed.set(id, s);
+        if (!PRINT_DUP || s == null) return;
+        if (byPrinted == null) byPrinted = new HashMap<>();
+        Integer earlier = byPrinted.putIfAbsent(s, id);
+        if (earlier == null || earlier == id) return;
+        String line = "PRINTDUP " + s + " | " + kinds.get(earlier) + " " + keys.get(earlier) + " : " + typeName(type[earlier])
+                      + " | " + kinds.get(id) + " " + keys.get(id) + " : " + typeName(type[id]);
+        if (PRINT_DUP_SEEN.add(keys.get(earlier) + " | " + keys.get(id))) System.out.println(line);
     }
 
     // FIELDTRAP=<printed suffix> (#258, diagnostic): where a field vertex of that spelling is made, once per call path
@@ -423,7 +440,7 @@ public final class VertexTable {
         setIndex(id, index, indexKeyPart, indexNamePart, indexSimplePart, constant);
         String s = simple.get(array) + "[" + indexSimplePart + "]";
         simple.set(id, s);
-        printed.set(id, s);
+        setPrinted(id, s);
         return id;
     }
 
@@ -762,7 +779,7 @@ public final class VertexTable {
         }
         int id = newVertex(name, name, Kind.SHARED, NONE, type, flagsOfDerived(type));
         simple.set(id, name);
-        printed.set(id, name);
+        setPrinted(id, name);
         return id;
     }
 
