@@ -109,7 +109,9 @@ public final class Graph {
             IdLink jl = i < j.size() ? new IdLink(id(j.get(i).from()), j.get(i).linkNature(), id(j.get(i).to()),
                     j.get(i).mediated(), j.get(i).derived()) : null;
             IdLink cl = i < c.size() ? c.get(i) : null;
-            if (jl != null && jl.equals(cl)) continue;
+            // IdLink's equality ignores the flags
+            if (jl != null && jl.equals(cl) && cl != null && jl.mediated() == cl.mediated()
+                && jl.derived() == cl.derived()) continue;
             sb.append("\n  at ").append(i);
             for (IdLink l : new IdLink[]{jl, cl}) {
                 if (l == null) continue;

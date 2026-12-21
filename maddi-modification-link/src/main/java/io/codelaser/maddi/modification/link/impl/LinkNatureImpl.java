@@ -10,6 +10,9 @@ import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 //https://unicodemap.com/range/47/Mathematical_Operators/
 
 public class LinkNatureImpl implements LinkNature {
+    // first: the constants below are built during static initialisation and take it
+    private static final int[] NO_IDS = new int[0];
+
     /*
      Experiment gate MONOTABLE (convergence-in-call-cycles.adoc, the audit of the closure): the cells of the table of
      compositions where a nature derives less than a nature it implies, filled in under the reading "can hold".
@@ -133,7 +136,6 @@ public class LinkNatureImpl implements LinkNature {
         this.members = members;
     }
 
-    private static final int[] NO_IDS = new int[0];
     // a method is identified by its fully qualified name, as the pass set's order (and its equality) does
     private static final java.util.concurrent.ConcurrentHashMap<String, Integer> METHOD_IDS =
             new java.util.concurrent.ConcurrentHashMap<>();

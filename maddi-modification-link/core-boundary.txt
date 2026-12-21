@@ -124,6 +124,7 @@ link.impl.idgraph.IdGraph.virtualModificationEdgeStream(int)Stream  <- link.impl
 link.impl.idgraph.IdGraph.vmiDirectionalFacts(int)List  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdLink.<init>(int,LinkNature,int,boolean,boolean)void  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLink.derived()boolean  <- link.impl.WriteLinksAndModification, link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
+link.impl.idgraph.IdLink.equals(Object)boolean  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdLink.from()int  <- link.impl.WriteLinksAndModification, link.impl.linkgraph.FollowGraph, link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLink.linkNature()LinkNature  <- link.impl.WriteLinksAndModification, link.impl.linkgraph.FollowGraph, link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLink.mediated()boolean  <- link.impl.WriteLinksAndModification, link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
@@ -180,9 +181,10 @@ link.impl.vertex.VertexTable.indexVertex(int)int  <- link.impl.vertex.VertexTabl
 link.impl.vertex.VertexTable.key(int)String  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.kind(int)VertexTable$Kind  <- link.impl.linkgraph.FollowGraph, link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.methodName()String  <- link.impl.linkgraph.LinkGraph
+link.impl.vertex.VertexTable.modificationFieldEquivalence(int,int)int[]  <- link.impl.linkgraph.Graph
 link.impl.vertex.VertexTable.name(int)String  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.parent(int)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.printed(int)String  <- link.impl.linkgraph.FollowGraph
+link.impl.vertex.VertexTable.printed(int)String  <- link.impl.linkgraph.FollowGraph, link.impl.linkgraph.Graph
 link.impl.vertex.VertexTable.reachedThrough(int,int)void  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.rescopeType(int,int)void  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.retype(int,int,int)void  <- link.impl.vertex.VertexTableBuilder
@@ -195,10 +197,10 @@ link.impl.vertex.VertexTable.setFieldToken(int,String)void  <- link.impl.vertex.
 link.impl.vertex.VertexTable.setMethodName(String)void  <- link.impl.linkgraph.LinkGraph
 link.impl.vertex.VertexTable.setTypeContainerFields(int,List,List)void  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.setTypeOrder(IntBinaryOperator)void  [callback]  <- link.impl.linkgraph.LinkGraph
-link.impl.vertex.VertexTable.type(int)int  <- link.impl.linkgraph.FollowGraph, link.impl.vertex.VertexTableBuilder
+link.impl.vertex.VertexTable.type(int)int  <- link.impl.linkgraph.FollowGraph, link.impl.linkgraph.Graph, link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.typeInfo(String)int  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.typeInfo(String,String)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.typeName(int)String  <- link.impl.linkgraph.FollowGraph
+link.impl.vertex.VertexTable.typeName(int)String  <- link.impl.linkgraph.FollowGraph, link.impl.linkgraph.Graph
 
 ## implemented by Java: core types that Java code implements (the core calls Java)
 link.impl.vertex.VertexTable$FieldMaker by link.impl.linkgraph.BoundaryStats$1
