@@ -1841,6 +1841,9 @@ class WriteLinksAndModification {
                         && !(Util.primary(source) instanceof MarkerVariable)) {
                         Variable through = runtime.newFieldReference(fr.fieldInfo(),
                                 runtime.newVariableExpression(source), fr.parameterizedType());
+                        // not onto the link's own source, as for the alias above: 'c.§v.sb → $__rv0.sb' with
+                        // '$__rv0 ← c.§v' gave 'c.§v.sb → c.§v.sb' (#212, 'd.set(c.get().sb)')
+                        if (through.equals(link.from())) continue;
                         added.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), through, link.mediated()));
                     }
                 }
