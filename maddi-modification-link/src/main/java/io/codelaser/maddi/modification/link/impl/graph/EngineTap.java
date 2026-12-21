@@ -65,4 +65,23 @@ public interface EngineTap<V, L> {
 
     /** The tap of {@code copy}, a fresh {@code copy()} of this tap's engine. */
     EngineTap<V, L> copied(IncrementalFixpointEngine<V, L> copy);
+
+    default void removeSymmetricEdge(V from, V to, String statementIndex) {
+    }
+
+    /** {@code chargeExtraction}: the work of the links the extraction wrote, against the work ceiling. */
+    default void chargeExtraction(int links) {
+    }
+
+    /** What {@code drainTouched} returns. */
+    default void drained(Set<V> touched) {
+    }
+
+    /**
+     * The end of the operation reported last, with its result: a {@code Boolean} ({@code addVertex},
+     * {@code removeVertices}), an {@code Integer} ({@code addSymmetricEdge}), a {@code Set<V>}
+     * ({@code replaceReturnAffected}) or null. An operation that throws (the work ceiling) has no end.
+     */
+    default void done(Object result) {
+    }
 }

@@ -62,6 +62,8 @@ public class IdLinkGraph {
         IncrementalFixpointEngine<Integer, LinkNature> engine = new IncrementalFixpointEngine<>(LinkNature::combine,
                 best, valid, LinkNature::score, LinkNature::reverse, table::printed, table::compare,
                 composite.acceptForComposite(), composite.acceptComposite());
+        // diagnostic ENGINELOG=<dir>: the engine's mutations, for a replay elsewhere
+        if (EngineLog.DIR != null) EngineLog.attach(engine, table, objectGraphLinks, nullTerminal);
         if (LinkNatureImpl.COMBO_LABELS) {
             engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::implied, LinkNatureImpl::outward);
             if (!Gate.isSet("NOSELFEDGES")) {
