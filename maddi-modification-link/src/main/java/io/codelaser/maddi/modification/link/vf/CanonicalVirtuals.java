@@ -792,6 +792,15 @@ public final class CanonicalVirtuals {
                     () -> equalityFieldKey(t, newOwner, name, type, field),
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, newOwner));
         } else {
+            // HIDDENREALFIELD (opt-in): on an owner that sees another field of that name (ScheduledListeningDecorator.delegate
+            // re-owned onto ListeningDecorator, which declares its own delegate), a copy, or a one field made there, would
+            // print as that field: the hiding declaration stays itself and prints with a cast (NAMEUNICITY, Guava:
+            // ImmutableMap.keySet, MoreExecutors.ListeningDecorator.delegate). Not for a one field (oneRealField finds it)
+            if (HIDDEN_REAL_FIELD && !t.oneFields.containsKey(new Id(field))) {
+                FieldInfo declaration = t.declarations.getOrDefault(new Id(field), field);
+                FieldInfo visible = visibleField(newOwner, declaration.name());
+                if (visible != null && visible != declaration) return declaration;
+            }
             if (ONE_REAL_FIELD) {
                 FieldInfo one = oneRealField(runtime, t, field, newOwner);
                 if (one != null) return one;
@@ -856,6 +865,7 @@ public final class CanonicalVirtuals {
     // default since 12-21, opt-out NOONEREALFIELD
     public static final boolean ONE_REAL_FIELD = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOONEREALFIELD");
     private static final boolean REAL_FIELD_ON_OBJECT = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOREALFIELDONOBJECT");
+    private static final boolean HIDDEN_REAL_FIELD = io.codelaser.maddi.modification.link.impl.Gate.isSet("HIDDENREALFIELD");
     private static final boolean ONE_REAL_FIELD_CENSUS =
             io.codelaser.maddi.modification.link.impl.Gate.isSet("ONEREALFIELDCENSUS");
 
