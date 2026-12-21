@@ -365,6 +365,7 @@ public final class VertexTable {
 
     // PRINTDUP (#173, diagnostic): a vertex that prints as an earlier, distinct vertex of this table; its key and
     // the earlier one's say what tells them apart. Once per pair of keys, process-wide
+    private static final boolean PRINT_CANON = io.codelaser.maddi.modification.link.impl.Gate.isSet("PRINTCANON");
     private static final boolean PRINT_DUP = io.codelaser.maddi.modification.link.impl.Gate.isSet("PRINTDUP")
                                              && !"live".equals(io.codelaser.maddi.modification.link.impl.Gate.get("PRINTDUP"));
     private static final java.util.Set<String> PRINT_DUP_SEEN = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -441,7 +442,10 @@ public final class VertexTable {
         setIndex(id, index, indexKeyPart, indexNamePart, indexSimplePart, constant);
         String s = simple.get(array) + "[" + indexSimplePart + "]";
         simple.set(id, s);
-        setPrinted(id, s);
+        // PRINTCANON (#173, opt-in): an element prints by its array's printed name, as LinkGraph.canonicalVertexPrinter
+        // does: by the simple name, 'map.§<$$>s[-2]' and '$__sv_map.§<$$>s[-2]' were both '§$$s[-2]', two live
+        // vertices of one name (PRINTDUP=live: ~90% of them, langchain4j and Guava)
+        setPrinted(id, PRINT_CANON ? printed.get(array) + "[" + (index != NONE ? printed.get(index) : indexSimplePart) + "]" : s);
         return id;
     }
 
