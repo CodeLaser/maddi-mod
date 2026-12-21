@@ -3,7 +3,11 @@ package io.codelaser.maddi.modification.prepwork;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import io.codelaser.maddi.cst.api.element.Element;
 import io.codelaser.maddi.cst.api.expression.Assignment;
+import io.codelaser.maddi.cst.api.expression.ConstructorCall;
+import io.codelaser.maddi.cst.api.expression.Expression;
+import io.codelaser.maddi.cst.api.expression.Lambda;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
@@ -22,6 +26,38 @@ import io.codelaser.maddi.cst.api.variable.LocalVariable;
 public final class ParameterLocals {
 
     public static final boolean ON = System.getenv("NOPARAMLOCAL") == null;
+
+    /*
+     Translating a lambda or an anonymous class copies its type, even when nothing in it changes (the type refers to
+     itself), and the copy has none of the analysis of the original: a parameter the lambda modifies ('h ->
+     h.check(args)') was then unmodified in a method that reassigns another parameter. They keep their original;
+     their bodies are prepared and linked on their own. A Java lambda or anonymous class cannot capture a reassigned
+     parameter (it is not effectively final); where a language allows it, the body keeps reading the parameter.
+     Gate PARAMLOCALCOPIESLAMBDA: the copy.
+     */
+    private static final boolean COPIES_LAMBDA = System.getenv("PARAMLOCALCOPIESLAMBDA") != null;
+
+    private static final TranslationMap.PostTranslationHandler KEEP_LAMBDA = new TranslationMap.PostTranslationHandler() {
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T extends Element> T handle(T original, T translation) {
+            if (original instanceof Lambda) return original;
+            if (original instanceof ConstructorCall cc && cc.anonymousClass() != null
+                && translation instanceof ConstructorCall tcc && sameElements(cc.parameterExpressions(),
+                    tcc.parameterExpressions()) && cc.object() == tcc.object()) {
+                return original;
+            }
+            return translation;
+        }
+    };
+
+    private static boolean sameElements(java.util.List<Expression> a, java.util.List<Expression> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            if (a.get(i) != b.get(i)) return false;
+        }
+        return true;
+    }
 
     private ParameterLocals() {
     }
@@ -64,6 +100,7 @@ public final class ParameterLocals {
         });
         Map<ParameterInfo, LocalVariable> locals = new LinkedHashMap<>();
         TranslationMap.Builder tmb = runtime.newTranslationMapBuilder();
+        if (!COPIES_LAMBDA) tmb.setPostTranslationHandler(KEEP_LAMBDA);
         for (ParameterInfo pi : methodInfo.parameters()) {
             if (!assigned.contains(pi)) continue;
             LocalVariable lv = runtime.newLocalVariable(pi.name(), pi.parameterizedType(), runtime.newEmptyExpression());
