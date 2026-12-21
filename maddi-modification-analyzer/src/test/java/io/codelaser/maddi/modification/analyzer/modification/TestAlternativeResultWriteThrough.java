@@ -101,9 +101,9 @@ public class TestAlternativeResultWriteThrough extends CommonTest {
         String expected;
         if (modificationViaReachability) {
             expected = """
-                pick [-, -] --> pick←X.EMPTY,pick.array←0:e,pick←oc:13-20,pick.array.§m≡0:e.§m e:M @Independent
+                pick [-, -] --> pick←X.EMPTY,pick.array←0:e,pick←oc:13-20,pick.array.§m≡0:e.§m e:U @Independent
                 write [0:e*∋2:x,0:e*[0]≤X.EMPTY,0:e*[0]←2:x,0:e*[0]≤oc:17-21:17-30|13-20,0:e*.§m≡X.EMPTY.array.§m, -, 2:x≤X.EMPTY,2:x∈0:e*,2:x→0:e*[0],2:x≤oc:17-21:17-30|13-20] --> - e:M @Dependent
-                read [-, -] --> read≺X.EMPTY,read←0:e,read≺oc:21-21:21-30|13-20,read.§m≡X.EMPTY.array.§m,read.§m≡0:e.§m e:M @Independent(dependentReturnValue=true)
+                read [-, -] --> read≺X.EMPTY,read←0:e,read≺oc:21-21:21-30|13-20,read.§m≡X.EMPTY.array.§m,read.§m≡0:e.§m e:U @Independent(dependentReturnValue=true)
                 noCall [-, 1:x∈X.OTHER.array*,1:x→X.OTHER.array*[0]] --> - e:U @Independent
                 EMPTY field M
                 OTHER field M
@@ -117,6 +117,11 @@ public class TestAlternativeResultWriteThrough extends CommonTest {
                 EMPTY field U
                 OTHER field M
                 """;
+        }
+        if (modificationViaReachability && System.getenv("SHADOWCTORVERDICT") != null) {
+            // before #263: the constructor's verdict at 'new Regular(e)', modified because write modifies the array
+            expected = expected.replace("pick.array.§m≡0:e.§m e:U", "pick.array.§m≡0:e.§m e:M")
+                    .replace("read.§m≡0:e.§m e:U", "read.§m≡0:e.§m e:M");
         }
         if (System.getenv("NOELEMSIB") != null) {
             // without #175: what is written into the element is not linked to the array

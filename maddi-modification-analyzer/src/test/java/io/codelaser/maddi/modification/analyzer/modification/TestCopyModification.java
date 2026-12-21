@@ -114,11 +114,26 @@ public class TestCopyModification extends CommonTest {
                 run("setOnCopy", "setThenAdd", "maybeSetOnCopy", "trySetOnCopy", "setOnOpenCopy"));
     }
 
+    // #263: the same with the reachability pass, which takes only what a constructor's body modifies at a 'new'; the
+    // copy holds the receiver's field ('new Box(l)'), and what is done to the copy reaches it
+    @Test
+    public void reachability() {
+        String[] all = {"countOnCopy", "addOnCopy", "sinkCopy", "assignOnCopy", "assignOnAlias", "assignOneOfTwo",
+                "assignOneOfTwoAddOther", "setOnCopy", "setThenAdd", "maybeSetOnCopy", "trySetOnCopy", "setOnOpenCopy"};
+        reach = true;
+        // assignOneOfTwo: modified, as before #263 (when all twelve were): the engine's summary of it has this.two
+        assertEquals("countOnCopy=NM addOnCopy=M sinkCopy=M assignOnCopy=NM assignOnAlias=M assignOneOfTwo=M"
+                     + " assignOneOfTwoAddOther=M setOnCopy=NM setThenAdd=NM maybeSetOnCopy=M trySetOnCopy=M"
+                     + " setOnOpenCopy=M ", run(all));
+    }
+
+    private boolean reach;
+
     private String run(String... methods) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(reach).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
         for (String m : methods) {
             sb.append(m).append('=').append(X.methodStream().filter(mi -> mi.name().equals(m)).findFirst().orElseThrow().isNonModifying() ? "NM" : "M").append(' ');
