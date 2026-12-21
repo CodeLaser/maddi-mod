@@ -48,17 +48,18 @@ public final class LinkGraph {
      * @param valid        the labels the closure keeps ({@code Options.objectGraphLinks})
      * @param nullTerminal {@code Options.nullConstantReturns}, see {@link IdComposite}
      * @param implicit     whether '∩' is computed per statement (#92)
+     * @param altSourcesOff no alternatives: the retry after a work ceiling, see {@link Graph#alternativesMarked}
      */
     public static LinkGraph create(JavaInspector javaInspector, String methodName, boolean checkDuplicateNames,
                                            BinaryOperator<LinkNature> best, Predicate<LinkNature> valid,
-                                           boolean nullTerminal, boolean implicit) {
+                                           boolean nullTerminal, boolean implicit, boolean altSourcesOff) {
         return new LinkGraph(javaInspector, methodName, checkDuplicateNames, new Graph(javaInspector.runtime()),
-                best, valid, nullTerminal, implicit);
+                best, valid, nullTerminal, implicit, altSourcesOff);
     }
 
     private LinkGraph(JavaInspector javaInspector, String methodName, boolean checkDuplicateNames, Graph graph,
                               BinaryOperator<LinkNature> best, Predicate<LinkNature> valid,
-                              boolean nullTerminal, boolean implicit) {
+                              boolean nullTerminal, boolean implicit, boolean altSourcesOff) {
         this.runtime = javaInspector.runtime();
         this.checkDuplicateNames = checkDuplicateNames;
         this.graph = graph;
@@ -85,7 +86,7 @@ public final class LinkGraph {
             engine.setImplicitLabel(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS, composite.implicitMiddleOk(),
                     composite.implicitPairOk());
         }
-        IdGraph idGraph = new IdGraph(table, engine, Graph::altSourcesOff, Graph::alternativesMarked);
+        IdGraph idGraph = new IdGraph(table, engine, altSourcesOff);
         graph.install(idGraph, builder);
         this.ids = new IdLinkGraph(table, idGraph);
     }

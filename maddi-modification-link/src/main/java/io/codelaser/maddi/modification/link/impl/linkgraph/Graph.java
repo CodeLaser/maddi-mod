@@ -2,8 +2,6 @@ package io.codelaser.maddi.modification.link.impl.linkgraph;
 
 import java.util.ArrayList;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdVirtualModificationIdenticals;
-import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 import java.util.function.UnaryOperator;
@@ -491,39 +489,8 @@ public final class Graph {
         return overlapWanted;
     }
 
-
-    /*
-    Plain edges cost more than a group, and some shapes cost more than the work ceiling allows (guava's
-    ImmutableMapTest.testEquals, fernflower's StructClass.create). LinkComputerImpl.doMethod then computes the method
-    once more with alternatives off, as before this change, rather than degrading it: per thread, because one method's
-    links are computed on one thread, and saved and restored per method, because a method's computation computes its
-    callees'. ALT_SOURCES_USED says whether an attempt marked any alternatives, i.e. whether a retry differs.
-     */
-    private static final ThreadLocal<Boolean> ALT_SOURCES_OFF = ThreadLocal.withInitial(() -> false);
-    private static final ThreadLocal<Boolean> ALT_SOURCES_USED = ThreadLocal.withInitial(() -> false);
-    // the work ceiling, as soon as a statement marks alternatives: TestAlternativeSources' retry test
-    public static volatile boolean DEGRADE_ON_ALT_SOURCES_FOR_TESTING;
-    // recipients marked as alternatives, over the whole run: what the tests read (TestAlternativeSources)
-    public static final AtomicLong ALT_MARKS = new AtomicLong();
-
-    public static boolean altSourcesOff() {
-        return ALT_SOURCES_OFF.get();
-    }
-
-    public static boolean altSourcesUsed() {
-        return ALT_SOURCES_USED.get();
-    }
-
-    public static void setAltSources(boolean off, boolean used) {
-        ALT_SOURCES_OFF.set(off);
-        ALT_SOURCES_USED.set(used);
-    }
-
-    static void alternativesMarked(int recipients) {
-        ALT_MARKS.addAndGet(recipients);
-        ALT_SOURCES_USED.set(true);
-        if (DEGRADE_ON_ALT_SOURCES_FOR_TESTING) {
-            throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
-        }
+    /** recipients this method's graph marked as alternatives: whether a retry without them differs */
+    public int alternativesMarked() {
+        return ids.alternativesMarked();
     }
 }

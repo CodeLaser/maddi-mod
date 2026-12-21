@@ -35,8 +35,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
-import java.util.function.IntConsumer;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -47,6 +46,7 @@ import java.util.stream.Stream;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
+import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
 import io.codelaser.maddi.modification.link.impl.graph.Fact;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
 import io.codelaser.maddi.modification.link.impl.graph.LabeledGraph;
@@ -62,10 +62,14 @@ public class IdGraph {
     private IncrementalFixpointEngine<Integer, LinkNature> engine;
     private IdVirtualModificationIdenticals virtualModificationIdenticals;
     private final IdSharedVariables sharedVariables;
-    // Graph.altSourcesOff(), a thread-local of the analysis: the caller hands it in
-    private final BooleanSupplier altSourcesOff;
-    // Graph.alternativesMarked(n): whether a retry without them makes sense, and a test's count
-    private final IntConsumer alternativesMarked;
+    // this attempt at the method computes without alternatives: the retry after a work ceiling (LinkComputerImpl)
+    private final boolean altSourcesOff;
+    // recipients this graph marked as alternatives: whether a retry without them makes sense
+    private int alternativesMarked;
+    // the work ceiling, as soon as a statement marks alternatives: TestAlternativeSources' retry test
+    public static volatile boolean DEGRADE_ON_ALT_SOURCES_FOR_TESTING;
+    // recipients marked as alternatives, over the whole run: what the tests read (TestAlternativeSources)
+    public static final AtomicLong ALT_MARKS = new AtomicLong();
     private final LabeledGraph.VertexListener<Integer> vertexListener = new LabeledGraph.VertexListener<>() {
         @Override
         public void vertexAdded(Integer v) {
@@ -78,17 +82,20 @@ public class IdGraph {
         }
     };
 
-    public IdGraph(VertexTable t, IncrementalFixpointEngine<Integer, LinkNature> engine, BooleanSupplier altSourcesOff,
-                   IntConsumer alternativesMarked) {
+    public IdGraph(VertexTable t, IncrementalFixpointEngine<Integer, LinkNature> engine, boolean altSourcesOff) {
         this.t = t;
         this.engine = engine;
         this.altSourcesOff = altSourcesOff;
-        this.alternativesMarked = alternativesMarked;
         this.virtualModificationIdenticals = new IdVirtualModificationIdenticals(t);
         // engine(): a restore and a join replace it
         t.derivingIn(v -> !engine().vertices().contains(v));
         this.sharedVariables = new IdSharedVariables(t);
         engine.setVertexListener(vertexListener);
+    }
+
+    /** recipients this graph marked as alternatives, over all its statements */
+    public int alternativesMarked() {
+        return alternativesMarked;
     }
 
     public VertexTable table() {
@@ -993,7 +1000,7 @@ public class IdGraph {
 
     void markMultiValuedRecipients(List<IdLink> statementLinks) {
         multiValued.clear();
-        if (NO_ALT_SOURCES || altSourcesOff.getAsBoolean()) return;
+        if (NO_ALT_SOURCES || altSourcesOff) return;
         Map<Integer, Set<Integer>> sources = new LinkedHashMap<>();
         for (IdLink link : statementLinks) {
             if (link.linkNature().isAssignedFrom() && !isMarker(link.to())
@@ -1030,7 +1037,13 @@ public class IdGraph {
         candidates.forEach((recipient, values) -> {
             if (values.stream().allMatch(v -> uses.get(v) == 1)) multiValued.add(recipient);
         });
-        if (!multiValued.isEmpty()) alternativesMarked.accept(multiValued.size());
+        if (!multiValued.isEmpty()) {
+            alternativesMarked += multiValued.size();
+            ALT_MARKS.addAndGet(multiValued.size());
+            if (DEGRADE_ON_ALT_SOURCES_FOR_TESTING) {
+                throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
+            }
+        }
     }
 
     /*

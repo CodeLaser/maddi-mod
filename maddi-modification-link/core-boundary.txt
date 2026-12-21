@@ -13,9 +13,9 @@ prepwork.variable.LinkNature -> io.codelaser.maddi.cst.api.info.MethodInfo
 link.impl.graph.DegradedAnalysisException$Reason.EXPANSION_ROUNDS: DegradedAnalysisException$Reason  <- link.impl.linkgraph.LinkGraph
 link.impl.graph.DegradedAnalysisException$Reason.LINK_VOLUME: DegradedAnalysisException$Reason  <- link.impl.WriteLinksAndModification
 link.impl.graph.DegradedAnalysisException$Reason.OSCILLATION: DegradedAnalysisException$Reason  <- link.impl.LinkComputerImpl
-link.impl.graph.DegradedAnalysisException$Reason.WORK_CEILING: DegradedAnalysisException$Reason  <- link.impl.LinkComputerImpl, link.impl.linkgraph.Graph
+link.impl.graph.DegradedAnalysisException$Reason.WORK_CEILING: DegradedAnalysisException$Reason  <- link.impl.LinkComputerImpl
 link.impl.graph.DegradedAnalysisException$Reason.label()String  <- link.impl.LinkComputerImpl
-link.impl.graph.DegradedAnalysisException.<init>(DegradedAnalysisException$Reason)void  <- link.impl.LinkComputerImpl, link.impl.WriteLinksAndModification, link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
+link.impl.graph.DegradedAnalysisException.<init>(DegradedAnalysisException$Reason)void  <- link.impl.LinkComputerImpl, link.impl.WriteLinksAndModification, link.impl.linkgraph.LinkGraph
 link.impl.graph.DegradedAnalysisException.THROWN: AtomicLong  <- link.impl.LinkComputerImpl
 link.impl.graph.DegradedAnalysisException.reason()DegradedAnalysisException$Reason  <- link.impl.LinkComputerImpl
 link.impl.graph.Fact.<init>(Object,Object,Object)void  <- link.impl.linkgraph.Graph
@@ -68,10 +68,11 @@ link.impl.idgraph.IdComposite.acceptForComposite()Predicate  <- link.impl.linkgr
 link.impl.idgraph.IdComposite.implicitMiddleOk()Predicate  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdComposite.implicitPairOk()BiPredicate  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdGraph$State.copy()IdGraph$State  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.<init>(VertexTable,IncrementalFixpointEngine,BooleanSupplier,IntConsumer)void  [callback]  <- link.impl.linkgraph.LinkGraph
+link.impl.idgraph.IdGraph.<init>(VertexTable,IncrementalFixpointEngine,boolean)void  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdGraph.BLOCK_END_GROUPS: boolean  <- link.impl.ExpressionVisitor, link.impl.LinkComputerImpl
 link.impl.idgraph.IdGraph.DRAIN_STATS: AtomicLong[]  <- link.impl.WriteLinksAndModification
 link.impl.idgraph.IdGraph.allShared(int)Collection  <- link.impl.linkgraph.Graph
+link.impl.idgraph.IdGraph.alternativesMarked()int  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.assignmentSources(int)Set  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.clear(int,String)void  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.closure(int)Iterable  <- link.impl.linkgraph.Graph

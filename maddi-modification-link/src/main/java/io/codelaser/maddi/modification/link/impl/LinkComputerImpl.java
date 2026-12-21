@@ -588,18 +588,19 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     }
 
     /** #127: the second round of a method that called itself in the first; see {@link #selfSummary}. */
-    private MethodLinkedVariables secondRound(MethodInfo methodInfo, MethodLinkedVariables first) {
+    private MethodLinkedVariables secondRound(MethodInfo methodInfo, MethodLinkedVariables first,
+                                              boolean altSourcesOff) {
         if (!selfCalls.get().remove(methodInfo) || first.isDefault()) return first;
         selfSummaries.get().put(methodInfo, withoutNullReturns(first));
         try {
-            return new SourceMethodComputer(methodInfo).go();
+            return new SourceMethodComputer(methodInfo, altSourcesOff).go();
         } catch (DegradedAnalysisException dae) {
             abandoned(methodInfo);
             LOGGER.info("Work ceiling in the second round of {} [{}]; the first round stands", methodInfo,
                     dae.reason().label());
             selfSummaries.get().remove(methodInfo);
             // the second round has overwritten statement data: the first round again
-            return new SourceMethodComputer(methodInfo).go();
+            return new SourceMethodComputer(methodInfo, altSourcesOff).go();
         } finally {
             selfSummaries.get().remove(methodInfo);
             selfCalls.get().remove(methodInfo);
@@ -706,12 +707,15 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 IncrementalFixpointEngine.traceOverlap(true);
                 System.out.println("LT >>> pass=" + diagPass.get() + " " + methodInfo.fullyQualifiedName());
             }
-            SourceMethodComputer computer = new SourceMethodComputer(methodInfo);
+            /*
+             Plain edges cost more than a group, and some shapes cost more than the work ceiling allows (guava's
+             ImmutableMapTest.testEquals, fernflower's StructClass.create). The method is then computed once more
+             with alternatives off, as before them, rather than degraded; only when its own graph marked any, since
+             otherwise the retry would not differ. Each attempt has its own graph, and with it these two facts.
+             */
+            boolean altSourcesOff = false;
+            SourceMethodComputer computer = new SourceMethodComputer(methodInfo, altSourcesOff);
             CausesSnapshot causesBefore = CausesSnapshot.of(methodInfo);
-            // this method's own attempt: callees computed inside it save and restore their own
-            boolean altSourcesOff = Graph.altSourcesOff();
-            boolean altSourcesUsed = Graph.altSourcesUsed();
-            Graph.setAltSources(false, false);
             try {
                 try {
                     if (DEGRADE_FOR_TESTING != null && DEGRADE_FOR_TESTING.test(methodInfo)) {
@@ -724,16 +728,16 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         tlv = computer.go();
                     } catch (DegradedAnalysisException dae) {
                         abandoned(methodInfo);
-                        if (!Graph.altSourcesUsed()) throw dae;
+                        if (computer.linkGraph.graph().alternativesMarked() == 0) throw dae;
                         // alternatives as plain edges cost too much here: as before them, with groups (Graph)
                         LOGGER.info("Work ceiling with alternatives in {} [{}]; again without them", methodInfo,
                                 dae.reason().label());
-                        Graph.setAltSources(true, false);
-                        computer = new SourceMethodComputer(methodInfo);
+                        altSourcesOff = true;
+                        computer = new SourceMethodComputer(methodInfo, altSourcesOff);
                         tlv = computer.go();
                     }
                     reportWork(methodInfo, computer, false);
-                    tlv = secondRound(methodInfo, tlv);
+                    tlv = secondRound(methodInfo, tlv, altSourcesOff);
                     causesChanged(methodInfo, causesBefore);
                     printStatementLinks(methodInfo);
                     boolean changed = false;
@@ -773,7 +777,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 }
             } finally {
                 selfCalls.get().remove(methodInfo);
-                Graph.setAltSources(altSourcesOff, altSourcesUsed);
                 recursionPrevention.doneSource(methodInfo);
                 if (trace) {
                     IncrementalFixpointEngine.TRACE = false;
@@ -1250,7 +1253,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         final WriteLinksAndModification writeLinksAndModification;
         final FollowGraph followGraph;
 
-        public SourceMethodComputer(MethodInfo methodInfo) {
+        public SourceMethodComputer(MethodInfo methodInfo, boolean altSourcesOff) {
             this.methodInfo = methodInfo;
             // PER-METHOD synthetic numbering ($__rvN, $__cN, $_ceN...): a fresh counter per method makes the
             // names a deterministic function of the method's own structure — identical across iterations,
@@ -1274,7 +1277,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             this.linkGraph = LinkGraph.create(javaInspector, methodInfo.fullyQualifiedName(),
                     options.checkDuplicateNames(),
                     LinkNatureImpl.COMBO_LABELS ? LinkNatureImpl::join : LinkNature::best, valid, nullTerminal,
-                    options.objectGraphLinks());
+                    options.objectGraphLinks(), altSourcesOff);
             this.followGraph = new FollowGraph(linkGraph.graph());
             this.writeLinksAndModification = new WriteLinksAndModification(javaInspector, virtualFieldComputer,
                     followGraph, methodInfo, options.checkReuse() ? reuseMismatches::add : null);
