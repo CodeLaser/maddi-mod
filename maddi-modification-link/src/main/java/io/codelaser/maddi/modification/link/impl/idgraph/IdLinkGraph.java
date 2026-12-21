@@ -24,12 +24,16 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BinaryOperator;
 import java.util.function.IntUnaryOperator;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
+import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
+import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 
 /** One statement's links into the graph, then the expansion to a fixpoint. */
@@ -37,6 +41,43 @@ public class IdLinkGraph {
     private final VertexTable t;
     private final IdGraph graph;
     private final IdMakeGraph makeGraph;
+
+    /**
+     * A method's link graph, with its engine. Everything the engine is made of is the core's own: the labels'
+     * algebra, the table's order and printer, the composite filters; the caller hands in only facts.
+     *
+     * @param objectGraphLinks {@code Options.objectGraphLinks}: the closure keeps '∩', '≤' and '≥' (otherwise
+     *                         PRODUCTION drops them, as linking's applications do not consume them and they are
+     *                         quadratic on deep structures), and '∩' is computed per statement (#92)
+     * @param nullTerminal     {@code Options.nullConstantReturns}, see {@link IdComposite}
+     * @param altSourcesOff    no alternatives: the retry after a work ceiling, see {@link IdGraph#alternativesMarked}
+     */
+    public static IdLinkGraph create(VertexTable table, boolean objectGraphLinks, boolean nullTerminal,
+                                     boolean altSourcesOff) {
+        BinaryOperator<LinkNature> best = LinkNatureImpl.COMBO_LABELS ? LinkNatureImpl::join : LinkNature::best;
+        Predicate<LinkNature> valid = objectGraphLinks ? LinkNature::valid
+                : ln -> ln.valid() && ln != LinkNatureImpl.OBJECT_GRAPH_OVERLAPS
+                        && ln != LinkNatureImpl.IS_IN_OBJECT_GRAPH && ln != LinkNatureImpl.OBJECT_GRAPH_CONTAINS;
+        IdComposite composite = new IdComposite(table, nullTerminal);
+        IncrementalFixpointEngine<Integer, LinkNature> engine = new IncrementalFixpointEngine<>(LinkNature::combine,
+                best, valid, LinkNature::score, LinkNature::reverse, table::printed, table::compare,
+                composite.acceptForComposite(), composite.acceptComposite());
+        if (LinkNatureImpl.COMBO_LABELS) {
+            engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::implied, LinkNatureImpl::outward);
+            if (!Gate.isSet("NOSELFEDGES")) {
+                engine.setLoopLabel(LinkNatureImpl::loop, !"raw".equals(Gate.get("SELFEDGES")));
+            }
+        }
+        if (objectGraphLinks && (Gate.isSet("REACHCHECK") || Gate.isSet("REACHIMPLICIT"))) {
+            engine.setReachCheck(LinkNatureImpl.OBJECT_GRAPH_CONTAINS);
+        }
+        // CodeLaser/maddi-mod#92: '∩' is computed once per statement from the rest of the closure, not derived and stored
+        if (objectGraphLinks) {
+            engine.setImplicitLabel(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS, composite.implicitMiddleOk(),
+                    composite.implicitPairOk());
+        }
+        return new IdLinkGraph(table, new IdGraph(table, engine, altSourcesOff));
+    }
 
     public IdLinkGraph(VertexTable t, IdGraph graph) {
         this.t = t;

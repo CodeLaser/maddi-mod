@@ -1268,16 +1268,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     new AtomicInteger());
             this.returnVariable = methodInfo.hasReturnValue() ? new ReturnVariableImpl(methodInfo) : null;
 
-            // see Options.objectGraphLinks: the coarse ∩/≤/≥ web is not consumed by linking's applications and
-            // is quadratic on deep structures; PRODUCTION excludes those labels from the closure entirely
+            // Options.objectGraphLinks: see IdLinkGraph.create
             boolean nullTerminal = options.nullConstantReturns() && !Gate.isSet("NULLCOMPOSE");
-            Predicate<LinkNature> valid = options.objectGraphLinks() ? LinkNature::valid
-                    : ln -> ln.valid() && ln != LinkNatureImpl.OBJECT_GRAPH_OVERLAPS
-                            && ln != LinkNatureImpl.IS_IN_OBJECT_GRAPH && ln != LinkNatureImpl.OBJECT_GRAPH_CONTAINS;
             this.linkGraph = LinkGraph.create(javaInspector, methodInfo.fullyQualifiedName(),
-                    options.checkDuplicateNames(),
-                    LinkNatureImpl.COMBO_LABELS ? LinkNatureImpl::join : LinkNature::best, valid, nullTerminal,
-                    options.objectGraphLinks(), altSourcesOff);
+                    options.checkDuplicateNames(), options.objectGraphLinks(), nullTerminal, altSourcesOff);
             this.followGraph = new FollowGraph(linkGraph.graph());
             this.writeLinksAndModification = new WriteLinksAndModification(javaInspector, virtualFieldComputer,
                     followGraph, methodInfo, options.checkReuse() ? reuseMismatches::add : null);

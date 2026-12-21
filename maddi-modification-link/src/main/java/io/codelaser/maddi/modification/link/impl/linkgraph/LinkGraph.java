@@ -4,9 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BinaryOperator;
 import java.util.function.IntUnaryOperator;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import io.codelaser.maddi.cst.api.info.MethodInfo;
@@ -20,18 +18,13 @@ import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.translate.TranslationMap;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
-import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
-import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdComposite;
-import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinkGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinks;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTableBuilder;
-import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
-import io.codelaser.maddi.modification.link.impl.Gate;
 
 /** One method's link graph, for callers that speak in variables: the computation is {@link IdLinkGraph}'s; see {@link Graph}. */
 public final class LinkGraph {
@@ -44,22 +37,19 @@ public final class LinkGraph {
     private final VertexTable table;
 
     /**
-     * @param methodName   the method whose links this graph computes, for traces
-     * @param valid        the labels the closure keeps ({@code Options.objectGraphLinks})
-     * @param nullTerminal {@code Options.nullConstantReturns}, see {@link IdComposite}
-     * @param implicit     whether '∩' is computed per statement (#92)
-     * @param altSourcesOff no alternatives: the retry after a work ceiling, see {@link Graph#alternativesMarked}
+     * @param methodName       the method whose links this graph computes, for traces
+     * @param objectGraphLinks {@code Options.objectGraphLinks}, see {@link IdLinkGraph#create}
+     * @param nullTerminal     {@code Options.nullConstantReturns}, see {@link IdComposite}
+     * @param altSourcesOff    no alternatives: the retry after a work ceiling, see {@link Graph#alternativesMarked}
      */
     public static LinkGraph create(JavaInspector javaInspector, String methodName, boolean checkDuplicateNames,
-                                           BinaryOperator<LinkNature> best, Predicate<LinkNature> valid,
-                                           boolean nullTerminal, boolean implicit, boolean altSourcesOff) {
+                                   boolean objectGraphLinks, boolean nullTerminal, boolean altSourcesOff) {
         return new LinkGraph(javaInspector, methodName, checkDuplicateNames, new Graph(javaInspector.runtime()),
-                best, valid, nullTerminal, implicit, altSourcesOff);
+                objectGraphLinks, nullTerminal, altSourcesOff);
     }
 
     private LinkGraph(JavaInspector javaInspector, String methodName, boolean checkDuplicateNames, Graph graph,
-                              BinaryOperator<LinkNature> best, Predicate<LinkNature> valid,
-                              boolean nullTerminal, boolean implicit, boolean altSourcesOff) {
+                      boolean objectGraphLinks, boolean nullTerminal, boolean altSourcesOff) {
         this.runtime = javaInspector.runtime();
         this.checkDuplicateNames = checkDuplicateNames;
         this.graph = graph;
@@ -68,27 +58,8 @@ public final class LinkGraph {
         builder.table().setTypeOrder(builder.typeOrder(runtime));
         builder.table().setFieldMaker(builder.fieldMaker(runtime, new VirtualFieldComputer(javaInspector)));
         this.table = builder.table();
-        IdComposite composite = new IdComposite(table, nullTerminal);
-        IncrementalFixpointEngine<Integer, LinkNature> engine = new IncrementalFixpointEngine<>(LinkNature::combine,
-                best, valid, LinkNature::score, LinkNature::reverse, table::printed, table::compare,
-                composite.acceptForComposite(), composite.acceptComposite());
-        if (LinkNatureImpl.COMBO_LABELS) {
-            engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::implied, LinkNatureImpl::outward);
-            if (!Gate.isSet("NOSELFEDGES")) {
-                engine.setLoopLabel(LinkNatureImpl::loop, !"raw".equals(Gate.get("SELFEDGES")));
-            }
-        }
-        if (implicit && (Gate.isSet("REACHCHECK") || Gate.isSet("REACHIMPLICIT"))) {
-            engine.setReachCheck(LinkNatureImpl.OBJECT_GRAPH_CONTAINS);
-        }
-        // CodeLaser/maddi-mod#92: '∩' is computed once per statement from the rest of the closure, not derived and stored
-        if (implicit) {
-            engine.setImplicitLabel(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS, composite.implicitMiddleOk(),
-                    composite.implicitPairOk());
-        }
-        IdGraph idGraph = new IdGraph(table, engine, altSourcesOff);
-        graph.install(idGraph, builder);
-        this.ids = new IdLinkGraph(table, idGraph);
+        this.ids = IdLinkGraph.create(table, objectGraphLinks, nullTerminal, altSourcesOff);
+        graph.install(ids.graph(), builder);
     }
 
     public void compute(String statementIndex, Map<Variable, Links> newLinks, Set<Variable> toRemove,
