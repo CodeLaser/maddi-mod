@@ -1466,6 +1466,36 @@ public record ExpressionVisitor(Runtime runtime,
                                             && primary.equals(f.scopeVariable()));
     }
 
+    /*
+     CodeLaser/maddi-mod#278: 'finishS(t).toString()' left t unmodified. The inner call's argument has an entry of its
+     own in the object's extra, 't.done ← $_ce0', what finishS did to it; the filter above took every such entry for
+     an argument stored into the chained object (a builder's 'setVariable(1, t)', which links t to the new builder's
+     'variables[1]'), and dropped t's modification. An argument is consumed when it links to another variable, or another
+     entry links to it ('$__rv2.variables ∋ 0:t', the builder holding it); a link to a constant stores it nowhere.
+     Gate NOCONSUMEDLINKED.
+     */
+    private static final boolean NO_CONSUMED_LINKED = Gate.isSet("NOCONSUMEDLINKED");
+
+    private static Set<Variable> consumedIntoObject(Map<Variable, Links> extra) {
+        Set<Variable> keys = extra.keySet().stream().map(Util::primary).filter(Objects::nonNull)
+                .collect(Collectors.toUnmodifiableSet());
+        if (NO_CONSUMED_LINKED) return keys;
+        Set<Variable> consumed = new HashSet<>();
+        Set<Variable> reached = new HashSet<>();
+        for (Map.Entry<Variable, Links> e : extra.entrySet()) {
+            Variable own = Util.primary(e.getKey());
+            for (Link l : e.getValue()) {
+                Variable to = Util.primary(l.to());
+                if (to == null || to.equals(own) || to instanceof MarkerVariable mv && mv.isConstant()) continue;
+                if (own != null) consumed.add(own); // it links to another variable: stored into it, or holding it
+                reached.add(to);                    // and that variable is reached from it: '$__rv2.variables ∋ 0:t'
+            }
+        }
+        consumed.addAll(reached);
+        consumed.retainAll(keys);
+        return consumed;
+    }
+
     private Result callResultEvaluated(Result r, MethodCall mc) {
         if (NO_CALL_RESULT_EVAL || !(r.getEvaluated() == null || r.getEvaluated() == mc)) return r;
         if (mc.methodInfo().isIdentity() && !mc.parameterExpressions().isEmpty()
@@ -1685,8 +1715,7 @@ public record ExpressionVisitor(Runtime runtime,
         Set<Variable> consumedIntoObject = !NO_SAM_CHAIN_MARKS
                                            && FunctionTypes.isSAMOfStandardFunctionalInterface(mc.methodInfo())
                 ? Set.of()
-                : object.extra().map().keySet().stream()
-                .map(Util::primary).filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
+                : consumedIntoObject(object.extra().map());
         Set<Variable> objectModified = object.modified().keySet().stream()
                 .filter(v -> !(Util.primary(v) instanceof LinkVariable))
                 .filter(v -> {
