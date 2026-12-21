@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.link.impl.linkgraph;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +21,7 @@ import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
 import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdComposite;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdLink;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinkGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinks;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
@@ -66,18 +68,37 @@ public final class LinkGraph {
                         TranslationMap replaceConstants, Map<Variable, Set<MethodInfo>> modifiedInThisEvaluation) {
         Map<Integer, IdLinks> in = new LinkedHashMap<>();
         newLinks.forEach((v, links) -> in.put(graph.id(v), graph.idLinks(links)));
-        IntUnaryOperator constants = replaceConstants == null ? null : id -> {
-            Variable v = graph.variable(id);
-            Variable translated = replaceConstants.translateVariableRecursively(v);
-            return translated == v ? id : graph.id(translated);
-        };
         try {
-            ids.compute(statementIndex, in, graph.ids(toRemove), constants,
-                    graph.ids(modifiedInThisEvaluation.keySet()));
+            List<IdLinks> statementLinks = ids.computeStart(statementIndex, in, graph.ids(toRemove));
+            if (replaceConstants != null) {
+                statementLinks = statementLinks.stream().map(links -> translate(links, replaceConstants)).toList();
+            }
+            ids.computeFinish(statementIndex, statementLinks, graph.ids(modifiedInThisEvaluation.keySet()));
             checkNames();
         } catch (IdLinkGraph.ExpansionRounds e) {
             throw degraded(e);
         }
+    }
+
+    /*
+     The statement's constant map on one recipient's links, as IdLinks.translate does it: the primary, then both ends
+     of every link, in order. Translating may add vertices to the table, so the order is kept.
+     */
+    private IdLinks translate(IdLinks links, TranslationMap replaceConstants) {
+        IntUnaryOperator constants = id -> {
+            Variable v = graph.variable(id);
+            Variable translated = replaceConstants.translateVariableRecursively(v);
+            return translated == v ? id : graph.id(translated);
+        };
+        int primary = constants.applyAsInt(links.primary());
+        if (primary == VertexTable.NONE) return IdLinks.EMPTY;
+        List<IdLink> translated = new ArrayList<>(links.links().size());
+        for (IdLink l : links.links()) {
+            int from = constants.applyAsInt(l.from());
+            int to = constants.applyAsInt(l.to());
+            translated.add(new IdLink(from, l.linkNature(), to, l.mediated(), l.derived()));
+        }
+        return new IdLinks(primary, translated);
     }
 
     public void addBeforeBlock(String statementIndex, Links links) {

@@ -100,15 +100,13 @@ public class IdLinkGraph {
     }
 
     /**
-     * {@code LinkGraph.compute}. {@code newLinks} in the caller's iteration order (the original iterates a map of
-     * Variables, and the first reducible intermediate found is the one reduced); {@code replaceConstants} translates
-     * a vertex as the statement's constant map does (null: none).
+     * {@code LinkGraph.compute}, first half: removes what the statement ends, reduces and respells its links, and
+     * returns them per recipient, in the order the second half adds them. {@code newLinks} in the caller's iteration
+     * order (the original iterates a map of Variables, and the first reducible intermediate found is the one
+     * reduced). The caller translates the result through the statement's constant map, which is Java's (CST
+     * expressions: an index or a scope expression that holds a constant), and hands it to {@link #computeFinish}.
      */
-    public void compute(String statementIndex,
-                        Map<Integer, IdLinks> newLinks,
-                        Set<Integer> toRemove,
-                        IntUnaryOperator replaceConstants,
-                        Set<Integer> modifiedInThisEvaluation) {
+    public List<IdLinks> computeStart(String statementIndex, Map<Integer, IdLinks> newLinks, Set<Integer> toRemove) {
         graph.dropDetached(toRemove);
         graph.evictReassignedSources(toRemove, statementIndex);
         graph.dropReassignedFaces(toRemove, statementIndex);
@@ -138,14 +136,20 @@ public class IdLinkGraph {
             newLinks2 = new LinkedHashMap<>(newLinks2);
             newLinks2.put(r.clear, now == null ? carried : now.merge(carried));
         }
-        IntUnaryOperator constants = replaceConstants == null ? v -> v : replaceConstants;
-        List<IdLink> statementLinks = new ArrayList<>();
-        newLinks2.entrySet()
+        return newLinks2.entrySet()
                 .stream()
                 .filter(e -> t.kind(e.getKey()) != Kind.THIS)
                 .filter(e -> e.getValue().primary() != VertexTable.NONE)
                 .sorted((e1, e2) -> t.compare(e1.getKey(), e2.getKey()))
-                .forEach(e -> statementLinks.addAll(e.getValue().translate(constants).links()));
+                .map(Map.Entry::getValue)
+                .toList();
+    }
+
+    /** {@code LinkGraph.compute}, second half: {@code statementLinks} is {@link #computeStart}'s result, translated. */
+    public void computeFinish(String statementIndex, List<IdLinks> statementLinksPerRecipient,
+                              Set<Integer> modifiedInThisEvaluation) {
+        List<IdLink> statementLinks = new ArrayList<>();
+        statementLinksPerRecipient.forEach(links -> statementLinks.addAll(links.links()));
         // a recipient of several values in this statement forms no group with them
         graph.markMultiValuedRecipients(statementLinks);
         if (Gate.get("TRACEVAR") != null) {

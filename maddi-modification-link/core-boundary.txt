@@ -113,20 +113,23 @@ link.impl.idgraph.IdGraph.verticesWithRepInScope()Set  <- link.impl.linkgraph.Gr
 link.impl.idgraph.IdGraph.verticesWithReturnPrimary()Set  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.virtualModificationEdgeStream(int)Stream  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.vmiDirectionalFacts(int)List  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdLink.<init>(int,LinkNature,int,boolean,boolean)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdLink.derived()boolean  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdLink.from()int  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdLink.linkNature()LinkNature  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdLink.mediated()boolean  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdLink.to()int  <- link.impl.linkgraph.Graph
+link.impl.idgraph.IdLink.<init>(int,LinkNature,int,boolean,boolean)void  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
+link.impl.idgraph.IdLink.derived()boolean  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
+link.impl.idgraph.IdLink.from()int  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
+link.impl.idgraph.IdLink.linkNature()LinkNature  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
+link.impl.idgraph.IdLink.mediated()boolean  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
+link.impl.idgraph.IdLink.to()int  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinkGraph$ExpansionRounds.getMessage()String  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinkGraph.addBeforeBlock(String,IdLinks)void  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinkGraph.carryReturn(IdLinks)void  <- link.impl.linkgraph.LinkGraph
-link.impl.idgraph.IdLinkGraph.compute(String,Map,Set,IntUnaryOperator,Set)void  [callback]  <- link.impl.linkgraph.LinkGraph
+link.impl.idgraph.IdLinkGraph.computeFinish(String,List,Set)void  <- link.impl.linkgraph.LinkGraph
+link.impl.idgraph.IdLinkGraph.computeStart(String,Map,Set)List  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinkGraph.create(VertexTable,boolean,boolean,boolean)IdLinkGraph  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinkGraph.graph()IdGraph  <- link.impl.linkgraph.LinkGraph
-link.impl.idgraph.IdLinks.<init>(int,List)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdLinks.EMPTY: IdLinks  <- link.impl.linkgraph.Graph
+link.impl.idgraph.IdLinks.<init>(int,List)void  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
+link.impl.idgraph.IdLinks.EMPTY: IdLinks  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
+link.impl.idgraph.IdLinks.links()List  <- link.impl.linkgraph.LinkGraph
+link.impl.idgraph.IdLinks.primary()int  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdSharedVariable.rep()int  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdSharedVariables.groupVariables(int)Set  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdSharedVariables.groupsByName()Map  <- link.impl.linkgraph.Graph
