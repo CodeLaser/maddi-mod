@@ -863,22 +863,24 @@ public final class CanonicalVirtuals {
         java.util.Set<FieldInfo> below = t.declarationsBelow.get(key);
         if (below == null || below.isEmpty()) return null;
         if (from == null && !below.contains(t.declarations.getOrDefault(new Id(field), field))) return null;
+        List<FieldInfo> sorted = below.stream().sorted(Comparator.comparing(FieldInfo::fullyQualifiedName)).toList();
+        FieldInfo first = sorted.getFirst();
+        ParameterizedType common = first.type();
+        for (FieldInfo other : sorted.subList(1, sorted.size())) {
+            common = runtime.commonType(common, other.type());
+        }
+        if (!mergeable(sorted, common)) return null;
+        ParameterizedType joined = common;
         return t.get(key, () -> {
-            List<FieldInfo> sorted = below.stream().sorted(Comparator.comparing(FieldInfo::fullyQualifiedName)).toList();
-            FieldInfo first = sorted.getFirst();
-            ParameterizedType common = first.type();
-            for (FieldInfo other : sorted.subList(1, sorted.size())) {
-                common = runtime.commonType(common, other.type());
-            }
             // keep the first declaration's type arguments where the join is one of its supertypes
-            TypeInfo commonType = common.typeInfo();
+            TypeInfo commonType = joined.typeInfo();
             ParameterizedType type = commonType != null && first.type().typeInfo() != null
-                                     && first.type().arrays() == common.arrays()
+                                     && first.type().arrays() == joined.arrays()
                                      && (first.type().typeInfo() == commonType
                                          || first.type().typeInfo().superTypesExcludingJavaLangObject().contains(commonType))
                     ? first.type().concreteSuperType(commonType.asParameterizedType())
-                    : common;
-            FieldInfo made = runtime.newFieldInfo(name, false, type == null ? common : type, newOwner);
+                    : joined;
+            FieldInfo made = runtime.newFieldInfo(name, false, type == null ? joined : type, newOwner);
             made.builder().setInitializer(runtime.newEmptyExpression()).commit();
             t.declarations.put(new Id(made), first);
             t.oneFields.put(new Id(made), key);
@@ -889,6 +891,21 @@ public final class CanonicalVirtuals {
             }
             return made;
         });
+    }
+
+    // fields that only share a name are not one field: declarations of a primitive or array type merge only when all
+    // have that type ('Collection.size' joined int, long and Integer into a Long, 'Serializable.array' Object[] and
+    // boolean[] into an Object), reference types only when they have a common supertype other than Object
+    // (Guava ran out of memory with those merged, 12-21)
+    private static boolean mergeable(List<FieldInfo> declarations, ParameterizedType common) {
+        ParameterizedType first = declarations.getFirst().type();
+        boolean special = declarations.stream().anyMatch(fi -> fi.type().arrays() > 0
+                || fi.type().isPrimitiveExcludingVoid() || fi.type().typeInfo() == null);
+        if (special) {
+            return declarations.stream().allMatch(fi -> fi.type().arrays() == first.arrays()
+                    && fi.type().typeInfo() != null && fi.type().typeInfo() == first.typeInfo());
+        }
+        return common != null && common.typeInfo() != null && !common.typeInfo().isJavaLangObject();
     }
 
     // the instance field named 'name' that Java finds from 'type': declared there or in a superclass
