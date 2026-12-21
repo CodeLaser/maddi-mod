@@ -107,6 +107,7 @@ public class IdLinkGraph {
      * expressions: an index or a scope expression that holds a constant), and hands it to {@link #computeFinish}.
      */
     public List<IdLinks> computeStart(String statementIndex, Map<Integer, IdLinks> newLinks, Set<Integer> toRemove) {
+        graph.newStatement();
         graph.dropDetached(toRemove);
         graph.evictReassignedSources(toRemove, statementIndex);
         graph.dropReassignedFaces(toRemove, statementIndex);

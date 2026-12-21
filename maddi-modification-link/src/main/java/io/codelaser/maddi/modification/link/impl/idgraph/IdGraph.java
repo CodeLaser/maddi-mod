@@ -657,7 +657,59 @@ public class IdGraph {
     }
 
     public boolean isDirect(int from, LinkNature linkNature, int to) {
-        return directEdges.containsKey(directKey(from, linkNature, to));
+        DirectKey key = directKey(from, linkNature, to);
+        boolean direct = directEdges.containsKey(key);
+        if (MIRROR_MARK_STATS && !direct) {
+            if (answeredIndirect == null) answeredIndirect = new java.util.HashSet<>();
+            answeredIndirect.add(key);
+        }
+        return direct;
+    }
+
+    /*
+     MIRRORMARKSTATS: what the group-edge read's marks do. 'new' counts the mirrors it marks direct that were not;
+     'late' those of them that isDirect had answered 'not direct' before in this graph, i.e. links flagged derived
+     that an earlier read would have flagged direct. The first 30 late ones are printed.
+     */
+    public static final boolean MIRROR_MARK_STATS = Gate.isSet("MIRRORMARKSTATS");
+    private static final java.util.concurrent.atomic.AtomicLong MIRROR_NEW = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong MIRROR_LATE = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.ConcurrentHashMap<String, Boolean> MIRROR_LATE_METHODS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private java.util.Set<DirectKey> answeredIndirect;
+
+    /** MIRRORMARKSTATS: a mark made in a later statement is no late one. */
+    public void newStatement() {
+        answeredIndirect = null;
+    }
+
+    static {
+        if (MIRROR_MARK_STATS) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("MIRRORMARKSTATS new "
+                    + MIRROR_NEW.get() + " late " + MIRROR_LATE.get() + " in " + MIRROR_LATE_METHODS.size()
+                    + " methods")));
+        }
+    }
+
+    private void markMirrorDirect(int from, LinkNature linkNature, int to) {
+        if (!MIRROR_MARK_STATS) {
+            markDirect(from, linkNature, to);
+            return;
+        }
+        DirectKey key = directKey(from, linkNature, to);
+        DirectKey reverse = directKey(to, linkNature.reverse(), from);
+        boolean known = directEdges.containsKey(key);
+        markDirect(from, linkNature, to);
+        if (known) return;
+        MIRROR_NEW.incrementAndGet();
+        if (answeredIndirect != null && (answeredIndirect.contains(key) || answeredIndirect.contains(reverse))) {
+            long n = MIRROR_LATE.incrementAndGet();
+            MIRROR_LATE_METHODS.put(t.methodName(), true);
+            if (n <= 30) {
+                System.out.println("MIRRORMARKSTATS late " + t.printed(from) + " " + linkNature + " "
+                                   + t.printed(to) + " in " + t.methodName());
+            }
+        }
     }
 
     /*
@@ -875,7 +927,7 @@ public class IdGraph {
                         int fromSub = rehome(v, repFrom, from);
                         int toSub = rehome(v, repFrom, to);
                         if (t.doNotStackMOnTopOfVirtualField(fromSub) && t.doNotStackMOnTopOfVirtualField(toSub)) {
-                            if (direct && !MIRROR_MARK_OFF) markDirect(fromSub, link.linkNature(), toSub);
+                            if (direct && !MIRROR_MARK_OFF) markMirrorDirect(fromSub, link.linkNature(), toSub);
                             result.add(new IdLink(fromSub, link.linkNature(), toSub, link.mediated()));
                         }
                     }
@@ -885,7 +937,7 @@ public class IdGraph {
                     sharedVariables.memberFieldsOf(to).forEach(m -> {
                         int rehomed = rehome(m, to, from);
                         if (t.doNotStackMOnTopOfVirtualField(rehomed) && t.doNotStackMOnTopOfVirtualField(m)) {
-                            if (direct && !MIRROR_MARK_OFF) markDirect(rehomed, link.linkNature(), m);
+                            if (direct && !MIRROR_MARK_OFF) markMirrorDirect(rehomed, link.linkNature(), m);
                             result.add(new IdLink(rehomed, link.linkNature(), m, link.mediated()));
                             // ... and what that member-field was itself assigned from in its own group (#23)
                             if (!MIRROR_SOURCES_OFF && link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM) {
