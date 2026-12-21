@@ -722,6 +722,12 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     public void go(List<Info> analysisOrder, boolean activateCycleBreaking, boolean firstIteration,
                    List<List<List<Info>>> firstIterationWaves) {
         try {
+            // #251 option A: every field declaration is known before the first link (gate ONEREALFIELD)
+            for (Info info : analysisOrder) {
+                if (info instanceof TypeInfo ti) {
+                    io.codelaser.maddi.modification.link.vf.CanonicalVirtuals.registerFieldDeclarations(runtime, ti);
+                }
+            }
             goInternal(analysisOrder, activateCycleBreaking, firstIteration, firstIterationWaves);
         } finally {
             firstVisits = Set.of();

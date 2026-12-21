@@ -169,6 +169,10 @@ public final class CanonicalVirtuals {
     private record ReownedKey(Id field, Id owner) {
     }
 
+    // #251 option A: the one real field of a name on a type that does not have it
+    private record OneFieldKey(Id owner, String name) {
+    }
+
     /** a real field's copy on a type that does not have it: two declarations of one name are two fields there (#251) */
     private record RealFieldIdentity(FieldInfo declaration, TypeInfo owner) {
     }
@@ -343,6 +347,10 @@ public final class CanonicalVirtuals {
         final Map<Id, Integer> containerEqualityIds = new ConcurrentHashMap<>();
         // a re-owned real field, to the declaration it was made from
         final Map<Id, FieldInfo> declarations = new ConcurrentHashMap<>();
+        // #251 option A (gate ONEREALFIELD): per supertype and name, the instance fields of its subtypes that carry that
+        // name, registered before linking (registerFieldDeclarations); and the fields made from them
+        final Map<OneFieldKey, java.util.Set<FieldInfo>> declarationsBelow = new ConcurrentHashMap<>();
+        final Map<Id, OneFieldKey> oneFields = new ConcurrentHashMap<>();
         // the type parameter of each tp number (PositionFieldKey.tp), for its name
         final Map<Integer, TypeParameter> slotTypeParameters = new ConcurrentHashMap<>();
         // a field a translation made from a container's component, on that container: the component's index
@@ -762,6 +770,10 @@ public final class CanonicalVirtuals {
                     () -> equalityFieldKey(t, newOwner, name, type, field),
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, newOwner));
         } else {
+            if (ONE_REAL_FIELD) {
+                FieldInfo one = oneRealField(runtime, t, field, newOwner);
+                if (one != null) return one;
+            }
             // a copy re-owned again is its declaration re-owned: one object per declaration and owner
             FieldInfo declaration = t.declarations.getOrDefault(new Id(field), field);
             if (declaration.owner() == newOwner) return declaration;
@@ -792,6 +804,96 @@ public final class CanonicalVirtuals {
         }
         if (VirtualNameCensus.ON) VirtualNameCensus.field('R', r);
         return r;
+    }
+
+    /*
+     #251 option A (Bart, 2026-12-17; gate ONEREALFIELD): a real field re-owned to a type that does not have it is that
+     type's one field of that name, whichever declaration it came from, with one type: the closest common supertype
+     of all declarations below it, known before linking. Per declaration (the default), 'MutableList.delegate' was an
+     ArrayList through one adapter and a List through another, two variables with one name, and which type a summary
+     showed depended on the order of the branches.
+     */
+    public static final boolean ONE_REAL_FIELD = io.codelaser.maddi.modification.link.impl.Gate.isSet("ONEREALFIELD");
+
+    /**
+     * Record the instance fields of {@code type} and its nested types under every supertype that does not declare
+     * them, before linking: {@link #reowned} types the one field of a name by all of them, so that the type does not
+     * depend on which declaration reaches it first. Idempotent.
+     */
+    public static void registerFieldDeclarations(Runtime runtime, TypeInfo type) {
+        if (!ONE_REAL_FIELD) return;
+        Table t = table(runtime);
+        register(t, type);
+    }
+
+    private static void register(Table t, TypeInfo type) {
+        for (FieldInfo fi : type.fields()) {
+            if (fi.isStatic() || fi.name().startsWith(VirtualFieldComputer.VF_CHAR)) continue;
+            for (TypeInfo st : type.superTypesExcludingJavaLangObject()) {
+                if (st == type) continue;
+                boolean added = t.declarationsBelow.computeIfAbsent(new OneFieldKey(new Id(st), fi.name()),
+                        k -> ConcurrentHashMap.newKeySet()).add(fi);
+                if (added && t.cache.containsKey(new OneFieldKey(new Id(st), fi.name()))) {
+                    // the field was made before this declaration was known: its type may be too narrow
+                    System.out.println("ONEREALFIELD late declaration " + fi.fullyQualifiedName() + " under "
+                                       + st.fullyQualifiedName());
+                }
+            }
+        }
+        type.subTypes().forEach(sub -> register(t, sub));
+    }
+
+    // the field 'field' (a declaration, or the one field of a supertype) is on 'newOwner': the field Java finds by that
+    // name from 'newOwner' when it has one, else newOwner's one field when declarations are registered below it;
+    // null: neither, the per-declaration rule decides
+    private static FieldInfo oneRealField(Runtime runtime, Table t, FieldInfo field, TypeInfo newOwner) {
+        OneFieldKey from = t.oneFields.get(new Id(field));
+        String name = field.name();
+        if (from != null) {
+            FieldInfo visible = visibleField(newOwner, name);
+            if (visible != null) return visible;
+        } else {
+            FieldInfo declaration = t.declarations.getOrDefault(new Id(field), field);
+            // on an owner that has the field by inheritance it stays its declaration (decision 25)
+            if (newOwner.superTypesExcludingJavaLangObject().contains(declaration.owner())) return null;
+        }
+        OneFieldKey key = new OneFieldKey(new Id(newOwner), name);
+        java.util.Set<FieldInfo> below = t.declarationsBelow.get(key);
+        if (below == null || below.isEmpty()) return null;
+        if (from == null && !below.contains(t.declarations.getOrDefault(new Id(field), field))) return null;
+        return t.get(key, () -> {
+            List<FieldInfo> sorted = below.stream().sorted(Comparator.comparing(FieldInfo::fullyQualifiedName)).toList();
+            FieldInfo first = sorted.getFirst();
+            ParameterizedType common = first.type();
+            for (FieldInfo other : sorted.subList(1, sorted.size())) {
+                common = runtime.commonType(common, other.type());
+            }
+            // keep the first declaration's type arguments where the join is one of its supertypes
+            TypeInfo commonType = common.typeInfo();
+            ParameterizedType type = commonType != null && first.type().typeInfo() != null
+                                     && first.type().arrays() == common.arrays()
+                                     && (first.type().typeInfo() == commonType
+                                         || first.type().typeInfo().superTypesExcludingJavaLangObject().contains(commonType))
+                    ? first.type().concreteSuperType(commonType.asParameterizedType())
+                    : common;
+            FieldInfo made = runtime.newFieldInfo(name, false, type == null ? common : type, newOwner);
+            made.builder().setInitializer(runtime.newEmptyExpression()).commit();
+            t.declarations.put(new Id(made), first);
+            t.oneFields.put(new Id(made), key);
+            return made;
+        });
+    }
+
+    // the instance field named 'name' that Java finds from 'type': declared there or in a superclass
+    private static FieldInfo visibleField(TypeInfo type, String name) {
+        for (TypeInfo ti = type; ti != null && !ti.isJavaLangObject(); ) {
+            for (FieldInfo fi : ti.fields()) {
+                if (!fi.isStatic() && name.equals(fi.name())) return fi;
+            }
+            ParameterizedType parent = ti.parentClass();
+            ti = parent == null ? null : parent.typeInfo();
+        }
+        return null;
     }
 
     /** the declaration that a real field is a re-owned copy of ({@link #reowned}), or the field itself */

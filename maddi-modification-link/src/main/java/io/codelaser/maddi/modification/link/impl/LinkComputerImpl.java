@@ -311,6 +311,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
 
     @Override
     public void doPrimaryType(TypeInfo primaryType) {
+        io.codelaser.maddi.modification.link.vf.CanonicalVirtuals.registerFieldDeclarations(javaInspector.runtime(), primaryType);
         doType(primaryType);
     }
 
