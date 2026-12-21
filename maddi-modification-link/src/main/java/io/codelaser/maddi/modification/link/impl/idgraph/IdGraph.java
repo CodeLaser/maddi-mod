@@ -691,7 +691,7 @@ public class IdGraph {
         if (MIRROR_MARK_STATS) {
             Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("MIRRORMARKSTATS new "
                     + MIRROR_NEW.get() + " late " + MIRROR_LATE.get() + " in " + MIRROR_LATE_METHODS.size()
-                    + " methods")));
+                    + " methods; rounds capped " + IdGraph.MIRROR_ROUNDS_CAPPED.get())));
         }
     }
 
@@ -928,12 +928,26 @@ public class IdGraph {
      */
     public static final boolean MIRROR_UPDATE = "update".equals(MIRROR_MARK);
 
-    /** MIRRORMARK=update: mark the group mirrors of these variables, until no new mark; the number of rounds. */
+    /** MIRRORMARK=update: statements whose marking stopped at the round cap with marks still being added. */
+    public static final AtomicLong MIRROR_ROUNDS_CAPPED = new AtomicLong();
+    private static final int MIRROR_ROUNDS = 5;
+
+    /**
+     MIRRORMARK=update: mark the group mirrors of these variables, until no new mark; the number of rounds. Stopping at
+     the cap leaves the fixpoint unfinished, and with it the order dependence of #284: it is counted and said.
+     */
     public int markGroupMirrors(Collection<Integer> primaries) {
         for (int round = 1; ; round++) {
             int before = directEdges.size();
             for (int p : primaries) groupEdges(p, true);
-            if (directEdges.size() == before || round == 5) return round;
+            if (directEdges.size() == before) return round;
+            if (round == MIRROR_ROUNDS) {
+                MIRROR_ROUNDS_CAPPED.incrementAndGet();
+                System.err.println("MIRRORMARK=update: the mirror marks of " + t.methodName() + " did not settle in "
+                                   + MIRROR_ROUNDS + " rounds (" + (directEdges.size() - before)
+                                   + " new in the last); the marks may depend on order");
+                return round;
+            }
         }
     }
 
