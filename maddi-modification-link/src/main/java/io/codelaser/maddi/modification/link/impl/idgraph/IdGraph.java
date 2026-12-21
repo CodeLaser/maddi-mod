@@ -903,12 +903,21 @@ public class IdGraph {
     }
 
     /*
-     MIRRORMARK: reading the group edges marks the field-level mirrors of a direct whole-object assignment direct
-     (below), so a link's derived flag depends on which variables' group edges were read before. MIRRORMARK=off: the
-     read marks nothing; MIRRORMARK=eager: WriteLinksAndModification reads every variable's group edges of the
-     statement before writing out the first one (markMirrors), so all marks precede every expansion.
+     MIRRORMARK: when the field-level mirrors of a direct whole-object assignment are marked direct. The default,
+     'update' (below), marks them for all the statement's variables before the write-out. The alternatives, kept for
+     comparison (CodeLaser/maddi-mod#284): MIRRORMARK=read, the reading of the group edges marks them, so a link's
+     derived flag depends on which variables' group edges were read before (the behaviour until 2026-12-21);
+     MIRRORMARK=off: nothing marks them; MIRRORMARK=eager: as 'read', but WriteLinksAndModification reads every
+     variable's group edges of the statement before writing out the first one (markMirrors).
      */
-    public static final String MIRROR_MARK = Gate.isSet("MIRRORMARK") ? Gate.get("MIRRORMARK") : "";
+    public static final String MIRROR_MARK = mirrorMark(Gate.isSet("MIRRORMARK") ? Gate.get("MIRRORMARK") : "update");
+
+    private static String mirrorMark(String value) {
+        if (!List.of("update", "read", "off", "eager").contains(value)) {
+            throw new IllegalArgumentException("MIRRORMARK=" + value + ": not one of update, read, off, eager");
+        }
+        return value;
+    }
     private static final boolean MIRROR_MARK_OFF = "off".equals(MIRROR_MARK);
 
     /** MIRRORMARK=eager: the marks the read of the variable's group edges makes, without the edges. */
@@ -921,7 +930,7 @@ public class IdGraph {
     }
 
     /*
-     MIRRORMARK=update (CodeLaser/maddi-mod#284): the mirrors are marked direct when the graph is updated, for all the
+     MIRRORMARK=update, the default (CodeLaser/maddi-mod#284): the mirrors are marked direct when the graph is updated, for all the
      statement's variables before their write-out (markGroupMirrors, to a fixpoint: a mirror marked for one variable
      can be the whole-object edge of another's group), and the read marks nothing; every new direct edge dirties its
      ends for the reuse of the next extractions (putDirect).
