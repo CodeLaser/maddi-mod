@@ -347,7 +347,7 @@ public final class CanonicalVirtuals {
         final Map<Id, Integer> containerEqualityIds = new ConcurrentHashMap<>();
         // a re-owned real field, to the declaration it was made from
         final Map<Id, FieldInfo> declarations = new ConcurrentHashMap<>();
-        // #251 option A (gate ONEREALFIELD): per supertype and name, the instance fields of its subtypes that carry that
+        // #251 option A (opt-out NOONEREALFIELD): per supertype and name, the instance fields of its subtypes that carry that
         // name, registered before linking (registerFieldDeclarations); and the fields made from them
         final Map<OneFieldKey, java.util.Set<FieldInfo>> declarationsBelow = new ConcurrentHashMap<>();
         final Map<Id, OneFieldKey> oneFields = new ConcurrentHashMap<>();
@@ -811,13 +811,14 @@ public final class CanonicalVirtuals {
     }
 
     /*
-     #251 option A (Bart, 2026-12-17; gate ONEREALFIELD): a real field re-owned to a type that does not have it is that
+     #251 option A (Bart, 2026-12-17; default 12-21, opt-out NOONEREALFIELD): a real field re-owned to a type that does not have it is that
      type's one field of that name, whichever declaration it came from, with one type: the closest common supertype
      of all declarations below it, known before linking. Per declaration (the default), 'MutableList.delegate' was an
      ArrayList through one adapter and a List through another, two variables with one name, and which type a summary
      showed depended on the order of the branches.
      */
-    public static final boolean ONE_REAL_FIELD = io.codelaser.maddi.modification.link.impl.Gate.isSet("ONEREALFIELD");
+    // default since 12-21, opt-out NOONEREALFIELD
+    public static final boolean ONE_REAL_FIELD = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOONEREALFIELD");
     private static final boolean ONE_REAL_FIELD_CENSUS =
             io.codelaser.maddi.modification.link.impl.Gate.isSet("ONEREALFIELDCENSUS");
 
