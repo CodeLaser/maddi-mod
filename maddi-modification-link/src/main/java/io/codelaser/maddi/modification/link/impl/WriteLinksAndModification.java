@@ -1616,6 +1616,10 @@ class WriteLinksAndModification {
     private Assembly assemble(Variable variable, Set<SharedVariable> detachedReps) {
         if (!ID_ASSEMBLE && !ASSEMBLY_CHECK) return assembleOnVariables(variable, detachedReps);
         Graph graph = followGraph.graph();
+        // ASSEMBLYCHECK=javafirst: the Java original first (reading the group edges marks their mirrors direct, so
+        // the one that runs second sees the first one's marks)
+        Assembly javaFirst = ASSEMBLY_CHECK && "javafirst".equals(Gate.get("ASSEMBLYCHECK"))
+                ? assembleOnVariables(variable, detachedReps) : null;
         IdAssembly.Assembled core;
         try {
             core = graph.assembleOnIds(variable, virtualFieldComputer != null,
@@ -1628,7 +1632,7 @@ class WriteLinksAndModification {
         Links.Builder followed = graph.linksBuilder(core.followed());
         Assembly onIds = new Assembly(followed, followed, graph.linksBuilder(core.links()), core.afterExpansion());
         if (!ASSEMBLY_CHECK) return onIds;
-        Assembly java = assembleOnVariables(variable, detachedReps);
+        Assembly java = javaFirst != null ? javaFirst : assembleOnVariables(variable, detachedReps);
         ASSEMBLY_CHECKED.incrementAndGet();
         List<String> j = new ArrayList<>();
         for (Link l : java.builder().linkSet()) {
