@@ -1393,7 +1393,7 @@ public final class VertexTable {
         }
     }
 
-    private String typeName(int t) {
+    public String typeName(int t) {
         if (t < 0) return "NONE";
         int ti = typeInfoOf.get(t);
         int[] args = typeParameterInfos.get(t);

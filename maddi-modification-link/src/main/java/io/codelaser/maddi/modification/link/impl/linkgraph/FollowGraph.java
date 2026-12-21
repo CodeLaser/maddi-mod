@@ -70,12 +70,40 @@ public record FollowGraph(Graph graph) {
             List<String> core = onIds.links().stream().map(l -> l.from() + " " + l.linkNature() + " " + l.to()).toList();
             CHECKED.incrementAndGet();
             if (!java.equals(core) && DIFFER.incrementAndGet() <= 50) {
-                System.out.println("FOLLOWCHECK " + primary + "\n  java " + builder.linkSet() + "\n  core "
-                                   + materialize(primary, onIds).linkSet());
+                StringBuilder sb = new StringBuilder("FOLLOWCHECK " + primary + "\n  java " + builder.linkSet()
+                                                     + "\n  core " + materialize(primary, onIds).linkSet());
+                List<Link> javaLinks = new ArrayList<>();
+                builder.linkSet().forEach(javaLinks::add);
+                for (int i = 0; i < Math.max(javaLinks.size(), core.size()); i++) {
+                    String j = i < java.size() ? java.get(i) : "-";
+                    String c = i < core.size() ? core.get(i) : "-";
+                    if (j.equals(c)) continue;
+                    sb.append("\n  at ").append(i);
+                    if (i < javaLinks.size()) {
+                        Link l = javaLinks.get(i);
+                        sb.append("\n    java ").append(describe(l.from())).append(" | ").append(describe(l.to()));
+                    }
+                    if (i < core.size()) {
+                        IdLink l = onIds.links().get(i);
+                        sb.append("\n    core ").append(describeId(l.from())).append(" | ").append(describeId(l.to()));
+                    }
+                }
+                System.out.println(sb);
             }
             if (ID_FOLLOW) return materialize(primary, onIds);
         }
         return builder;
+    }
+
+    private String describe(Variable v) {
+        return v + " : " + v.parameterizedType() + " -> " + describeId(graph.id(v));
+    }
+
+    private String describeId(int id) {
+        var t = graph.vertexIds().table();
+        int f = t.kind(id) == io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind.FIELD ? t.fieldOf(id) : -1;
+        return "#" + id + " " + t.printed(id) + " type " + t.typeName(t.type(id))
+               + (f < 0 ? "" : " field " + f + " " + t.fieldKey(f));
     }
 
     private Links.Builder materialize(Variable primary, IdLinks links) {
