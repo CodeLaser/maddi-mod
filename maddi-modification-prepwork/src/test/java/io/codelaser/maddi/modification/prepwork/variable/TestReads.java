@@ -17,6 +17,8 @@
 
 package io.codelaser.maddi.modification.prepwork.variable;
 
+import io.codelaser.maddi.cst.api.variable.LocalVariable;
+import io.codelaser.maddi.modification.prepwork.ParameterLocals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.intellij.lang.annotations.Language;
@@ -82,7 +84,16 @@ public class TestReads extends CommonTest {
         VariableData vd = VariableDataImpl.of(ieInInner);
         ParameterInfo fromIndex = method.parameters().get(2);
         VariableInfo viFromIndex = vd.variableInfo(fromIndex);
-        assertEquals("0.1.2-E, 0.1.2.0.0-E, 0.1.2.0.0.0.1.0.0-E, 0.1.2;E", viFromIndex.reads().toString());
+        if (ParameterLocals.ON) {
+            // #9 (PARAMLOCAL): fromIndex is reassigned, so the body reads its local; the parameter is read once, at
+            // the entry of the method, where it gives the local its value
+            assertEquals("0-E", viFromIndex.reads().toString());
+            LocalVariable local = ParameterLocals.locals(runtime, method).get(fromIndex);
+            assertEquals("0.1.2-E, 0.1.2.0.0-E, 0.1.2.0.0.0.1.0.0-E, 0.1.2;E",
+                    vd.variableInfo(local).reads().toString());
+        } else {
+            assertEquals("0.1.2-E, 0.1.2.0.0-E, 0.1.2.0.0.0.1.0.0-E, 0.1.2;E", viFromIndex.reads().toString());
+        }
     }
 
 

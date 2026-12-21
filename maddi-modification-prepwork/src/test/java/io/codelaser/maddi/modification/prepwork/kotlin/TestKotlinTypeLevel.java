@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.prepwork.kotlin;
 
+import io.codelaser.maddi.modification.prepwork.ParameterLocals;
 import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.PART_OF_CONSTRUCTION;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -149,7 +150,14 @@ public class TestKotlinTypeLevel extends CommonKotlinTest {
                 .methodBody().print(p.runtime().qualificationSimpleNames()).toString());
         // the `$default` bridge reassigns its parameter; prep sees an ordinary conditional parameter assignment
         MethodInfo bridge = method(p.kotlinX(), "withDefault$default");
-        assertEquals("""
+        // #9 (PARAMLOCAL): the bridge assigns b, so its body reads b's local, which the parameter b initialises at
+        // the entry (0-E)
+        assertEquals(ParameterLocals.ON ? """
+                $mask: D:-, A:[] | R 0-E
+                a: D:-, A:[] | R 1
+                b: D:-, A:[] | R 0-E
+                b: D:-, A:[0-E, 0.0.0] | R 1
+                return withDefault$default: D:-, A:[1] | R -""" : """
                 $mask: D:-, A:[] | R 0-E
                 a: D:-, A:[] | R 1
                 b: D:-, A:[0.0.0] | R 1
