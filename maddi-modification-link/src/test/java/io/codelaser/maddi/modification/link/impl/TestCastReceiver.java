@@ -108,7 +108,12 @@ public class TestCastReceiver extends CommonTest {
             assertTrue(out.contains(clean + "\n"), clean + " in\n" + out);
         }
         // ⛔ the alternatives of getVt conflated through T.UNKNOWN; the boolean result itself is clean
-        assertTrue(out.contains("viaCast: [0:o≻T.UNKNOWN,0:o.inferred∈this.processor.types.§<$$>s[-2],"), out);
+        // F's fields through 'Object o' print with a cast since REALFIELDONOBJECT ('((F)0:o).inferred', not a copy
+        // 'java.lang.Object.inferred' printed '0:o.inferred'): the same links, sorted by their new names
+        String viaCast = out.lines().filter(l -> l.startsWith("viaCast: ")).findFirst().orElseThrow();
+        String o = io.codelaser.maddi.modification.link.impl.Gate.isSet("NOREALFIELDONOBJECT") ? "0:o" : "((F)0:o)";
+        assertTrue(viaCast.contains(o + ".inferred∈this.processor.types.§<$$>s[-2],"), out);
+        assertTrue(viaCast.contains("0:o≻T.UNKNOWN,"), out);
         assertTrue(out.contains("] --> -\ngetVt: "), out);
     }
 }
