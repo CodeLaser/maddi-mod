@@ -89,6 +89,25 @@ public final class IncrementalFixpointEngine<V, L> {
     // INSERTIONORDER: the closure's rows keep insertion order (Closure), so the successors need no sort; the seeds
     // and the orphans still get their canonical order
     private static final boolean CANONICAL = SORTED_SUCC || Closure.INSERTION_ORDER;
+    // PRINTDUP=live (#173, diagnostic): two distinct vertices among one statement's seeds that print alike, the tie
+    // the canonical order breaks by the vertex comparator; once per printed name and pair, process-wide
+    private static final boolean PRINT_DUP_LIVE = "live".equals(Gate.get("PRINTDUP"));
+    private static final Set<String> PRINT_DUP_SEEN = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private void printDupLive(List<Fact<V, L>> seeds) {
+        Map<String, V> byName = new HashMap<>();
+        for (Fact<V, L> f : seeds) {
+            for (V v : List.of(f.source(), f.target())) {
+                String p = vertexPrinter.apply(v);
+                V earlier = byName.putIfAbsent(p, v);
+                if (earlier != null && !earlier.equals(v) && PRINT_DUP_SEEN.add(p + " " + earlier + " " + v)) {
+                    System.out.println("PRINTDUPLIVE " + p + " | " + earlier + " | " + v + " | seed "
+                                       + vertexPrinter.apply(f.source()) + " " + f.label() + " "
+                                       + vertexPrinter.apply(f.target()));
+                }
+            }
+        }
+    }
 
     private Iterable<Map.Entry<V, L>> ordered(Iterable<Map.Entry<V, L>> successors) {
         if (!SORTED_SUCC) return successors;
@@ -2041,6 +2060,7 @@ public final class IncrementalFixpointEngine<V, L> {
                     .thenComparing(Fact::target, vertexComparator)
                     .thenComparing(f -> String.valueOf(f.label())));
         }
+        if (PRINT_DUP_LIVE) printDupLive(sortedSeeds);
         if (STRONG_FIRST) sortedSeeds.sort(this::strongerFirst); // stable: the name order stays within one label
         int newFacts = 0;
         Deque<Fact<V, L>> queue = STRONG_FIRST ? new StrongFirstQueue() : new ArrayDeque<>();

@@ -574,7 +574,28 @@ public final class CanonicalVirtuals {
 
     // D3: one table per model, kept by its runtime
     private static Table table(Runtime runtime) {
+        if (NAME_UNICITY) SEEN.put(runtime, Boolean.TRUE);
         return runtime.modelLocal(CanonicalVirtuals.class, Table::new);
+    }
+
+    /*
+     Diagnostic NAMEUNICITY (no behaviour change): when an analysis ends, sharedNames on every model the analysis used,
+     the check TestVirtualNameUnicity makes on one type, over a whole corpus. Prints "NAMEUNICITY <n> names" and the
+     names, each with the identities behind it.
+     */
+    private static final boolean NAME_UNICITY = System.getenv("NAMEUNICITY") != null;
+    private static final Map<Runtime, Boolean> SEEN = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    private static void reportNameUnicity() {
+        List<Runtime> runtimes;
+        synchronized (SEEN) {
+            runtimes = List.copyOf(SEEN.keySet());
+        }
+        for (Runtime runtime : runtimes) {
+            List<String> shared = sharedNames(runtime);
+            System.out.println("NAMEUNICITY " + shared.size() + " names, table " + size(runtime));
+            shared.forEach(n -> System.out.println("NAMEUNICITY   " + n));
+        }
     }
 
     private static final java.util.concurrent.atomic.AtomicInteger ANALYSES = new java.util.concurrent.atomic.AtomicInteger();
@@ -592,6 +613,7 @@ public final class CanonicalVirtuals {
         if (ANALYSES.decrementAndGet() <= 0) {
             ANALYSES.set(0);
             VirtualNameCensus.report();
+            if (NAME_UNICITY) reportNameUnicity();
         }
     }
 
@@ -770,6 +792,15 @@ public final class CanonicalVirtuals {
                     () -> equalityFieldKey(t, newOwner, name, type, field),
                     () -> VirtualFieldComputer.newFieldKeepName(runtime, name, type, newOwner));
         } else {
+            // HIDDENREALFIELD (opt-in): on an owner that sees another field of that name (ScheduledListeningDecorator.delegate
+            // re-owned onto ListeningDecorator, which declares its own delegate), a copy, or a one field made there, would
+            // print as that field: the hiding declaration stays itself and prints with a cast (NAMEUNICITY, Guava:
+            // ImmutableMap.keySet, MoreExecutors.ListeningDecorator.delegate). Not for a one field (oneRealField finds it)
+            if (HIDDEN_REAL_FIELD && !t.oneFields.containsKey(new Id(field))) {
+                FieldInfo declaration = t.declarations.getOrDefault(new Id(field), field);
+                FieldInfo visible = visibleField(newOwner, declaration.name());
+                if (visible != null && visible != declaration) return declaration;
+            }
             if (ONE_REAL_FIELD) {
                 FieldInfo one = oneRealField(runtime, t, field, newOwner);
                 if (one != null) return one;
@@ -787,6 +818,11 @@ public final class CanonicalVirtuals {
             // ONEREALFIELD: a declaration that does not merge with the others of its name below 'newOwner' stays itself,
             // and prints with a cast ('((OrderHolder)hold).delegate'): two fields, two names
             if (ONE_REAL_FIELD && unmergedSibling(t, declaration, newOwner)) return declaration;
+            // On java.lang.Object (opt out with NOREALFIELDONOBJECT), which has no fields, a real field stays its declaration
+            // and prints with a cast, as ONEREALFIELD's unmerged declarations do. A copy per declaration gave
+            // 'java.lang.Object.array' for ImmutableList's, RegularImmutableMap's, ... array: distinct fields, one
+            // name (NAMEUNICITY: Guava 34 names, vavr 7, fernflower 2, langchain4j 1)
+            if (REAL_FIELD_ON_OBJECT && newOwner.isJavaLangObject()) return declaration;
             r = t.get(new ReownedKey(new Id(declaration), new Id(newOwner)), () -> {
                 if (!"none".equals(REAL_FIELD_KEEP)
                     && newOwner.superTypesExcludingJavaLangObject().contains(declaration.owner())) {
@@ -828,6 +864,8 @@ public final class CanonicalVirtuals {
      */
     // default since 12-21, opt-out NOONEREALFIELD
     public static final boolean ONE_REAL_FIELD = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOONEREALFIELD");
+    private static final boolean REAL_FIELD_ON_OBJECT = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOREALFIELDONOBJECT");
+    private static final boolean HIDDEN_REAL_FIELD = io.codelaser.maddi.modification.link.impl.Gate.isSet("HIDDENREALFIELD");
     private static final boolean ONE_REAL_FIELD_CENSUS =
             io.codelaser.maddi.modification.link.impl.Gate.isSet("ONEREALFIELDCENSUS");
 

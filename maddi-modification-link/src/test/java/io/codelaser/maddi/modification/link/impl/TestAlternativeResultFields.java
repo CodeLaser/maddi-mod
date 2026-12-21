@@ -175,7 +175,9 @@ public class TestAlternativeResultFields extends CommonTest {
                 "writeLocal [0:a*.array∋3:x,0:a*≈1:b*, 1:b*.array∋3:x,1:b*≈0:a*, -, 3:x∈0:a*.array,3:x∈1:b*.array,3:x≤0:a*,3:x≤1:b*] --> -  MOD[a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):0:a, a.b.X.writeLocal(a.b.X.Reg,a.b.X.Reg,boolean,Object):1:b]", lines);
         // a conditional in the method itself ('r = c ? EMPTYR : new Reg(e)') is not covered: a value made in the
         // statement exempts the recipient (TestNullGraph countedFillGuava reads the group), so both arms agree
-        check("writeLocalNew", !Gate.isSet("NOELEMSIB") ? "writeLocalNew [0:e*∋2:x,0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*,2:x∈0:e*,2:x→0:e*[0]] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]" : "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]",
+        // #212 RESPELLSCOPE (default): EMPTYR's array, written through 'r.array' after 'Reg r = c ? EMPTYR : ..', is
+        // modified, and its modification face is spelled through it
+        check("writeLocalNew", respell(!Gate.isSet("NOELEMSIB") ? "writeLocalNew [0:e*∋2:x,0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*,2:x∈0:e*,2:x→0:e*[0]] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]" : "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]"),
                 "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]", lines);
         // since #243 (ExpressionVisitor, NOEXPRSCOPEPART) 'pick(e, c).array' is the call result's field that pick's
         // summary links, as 'r.array' after 'Reg r = pick(e, c)': read's summary, no longer 'X.pick(e,c)@33-16.array'
@@ -188,5 +190,11 @@ public class TestAlternativeResultFields extends CommonTest {
                 "asList1 [-] --> asList1.array←0:elements,asList1.array←X.EMPTY2.array,asList1←X.EMPTY2,asList1.array.§$s←0:elements.§$s,asList1.array.§$s←X.EMPTY2.array.§$s,asList1.array.§m≡0:elements.§m,asList1.array.§m≡X.EMPTY2.array.§m  MOD[]", lines);
         check("asList1/3", "asList1 [-] --> asList1.array←0:elements,asList1.array∋asList1.element,asList1.array[0]←0:elements[0],asList1.array[0]→asList1.element,asList1←X.EMPTY3,asList1.element∈0:elements,asList1.element←0:elements[0],asList1.array.§m≡0:elements.§m  MOD[]",
                 "asList1 [-] --> asList1.array←0:elements,asList1.array∋0:elements[0],asList1.array∋asList1.element,asList1.array←X.EMPTY3.array,asList1.array∋X.EMPTY3.array[0],asList1.array[0]∈asList1.array,asList1.array[0]∈0:elements,asList1.array[0]←0:elements[0],asList1.array[0]≡asList1.element,asList1.array[0]∈X.EMPTY3.array,asList1.array[0]←X.EMPTY3.array[0],asList1←X.EMPTY3,asList1.element∈0:elements,asList1.element←0:elements[0],asList1.element∈X.EMPTY3.array,asList1.element←X.EMPTY3.array[0],asList1.array.§m≡0:elements.§m,asList1.array.§m≡X.EMPTY3.array.§m  MOD[]", lines);
+    }
+
+    private static String respell(String s) {
+        if (Gate.isSet("NORESPELLSCOPE")) return s;
+        return s.replace("0:e*.§m≡X.EMPTYR*.array.§m", "0:e*.§m≡X.EMPTYR.array*.§m")
+                .replace("MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew", "MOD[a.b.X.EMPTYR, a.b.X.EMPTYR.array, a.b.X.writeLocalNew");
     }
 }

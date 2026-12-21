@@ -234,7 +234,7 @@ public final class VertexTable {
         int id = newVertex(key, name, kind, NONE, type, flags);
         this.parameterIndex[id] = parameterIndex;
         simple.set(id, simpleName);
-        printed.set(id, kind == Kind.PARAMETER ? ((flags & UNNAMED) != 0 ? "_" : parameterIndex + ":" + simpleName)
+        setPrinted(id, kind == Kind.PARAMETER ? ((flags & UNNAMED) != 0 ? "_" : parameterIndex + ":" + simpleName)
                 : simpleName);
         return id;
     }
@@ -254,7 +254,7 @@ public final class VertexTable {
         int id = newVertex(key, name, Kind.FIELD, NONE, type, flags);
         this.field[id] = field;
         simple.set(id, fieldNames.get(field));
-        printed.set(id, fieldVariableNames.get(field));
+        setPrinted(id, fieldVariableNames.get(field));
         return id;
     }
 
@@ -266,7 +266,7 @@ public final class VertexTable {
         int id = newVertex(key, key, Kind.ELEMENT, NONE, type, flags);
         setIndex(id, indexVertex, indexKey, indexKey, indexSimple, indexConstant);
         simple.set(id, simpleName);
-        printed.set(id, simpleName);
+        setPrinted(id, simpleName);
         return id;
     }
 
@@ -335,6 +335,9 @@ public final class VertexTable {
      */
     private static final boolean SCOPE_TYPE_FROM_PARENT = io.codelaser.maddi.modification.link.impl.Gate.isSet("SCOPETYPEFROMPARENT");
 
+    private static final boolean M_FIELD_FROM_SCOPE = io.codelaser.maddi.modification.link.impl.Gate.isSet("MFIELDFROMSCOPE");
+    private static final boolean M_FIELD_BY_OWNER = "owner".equals(io.codelaser.maddi.modification.link.impl.Gate.get("MFIELDFROMSCOPE"));
+
     private int scopeTypeFor(int scope, int scopeTypeOfReference) {
         if (!SCOPE_TYPE_FROM_PARENT || scope < 0 || this.type[scope] == NONE) return scopeTypeOfReference;
         return this.type[scope];
@@ -372,9 +375,28 @@ public final class VertexTable {
         this.field[id] = field;
         this.scopeType[id] = scopeTypeOfReference;
         simple.set(id, fieldNames.get(field));
-        printed.set(id, printed.get(scope) + "." + fieldVariableNames.get(field));
+        setPrinted(id, printed.get(scope) + "." + fieldVariableNames.get(field));
         if (FIELD_TRAP != null && printed.get(id).endsWith(FIELD_TRAP)) fieldTrap(id, scope, field);
         return id;
+    }
+
+    // PRINTDUP (#173, diagnostic): a vertex that prints as an earlier, distinct vertex of this table; its key and
+    // the earlier one's say what tells them apart. Once per pair of keys, process-wide
+    private static final boolean PRINT_CANON = io.codelaser.maddi.modification.link.impl.Gate.isSet("PRINTCANON");
+    private static final boolean PRINT_DUP = io.codelaser.maddi.modification.link.impl.Gate.isSet("PRINTDUP")
+                                             && !"live".equals(io.codelaser.maddi.modification.link.impl.Gate.get("PRINTDUP"));
+    private static final java.util.Set<String> PRINT_DUP_SEEN = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private Map<String, Integer> byPrinted;
+
+    private void setPrinted(int id, String s) {
+        printed.set(id, s);
+        if (!PRINT_DUP || s == null) return;
+        if (byPrinted == null) byPrinted = new HashMap<>();
+        Integer earlier = byPrinted.putIfAbsent(s, id);
+        if (earlier == null || earlier == id) return;
+        String line = "PRINTDUP " + s + " | " + kinds.get(earlier) + " " + keys.get(earlier) + " : " + typeName(type[earlier])
+                      + " | " + kinds.get(id) + " " + keys.get(id) + " : " + typeName(type[id]);
+        if (PRINT_DUP_SEEN.add(keys.get(earlier) + " | " + keys.get(id))) System.out.println(line);
     }
 
     // FIELDTRAP=<printed suffix> (#258, diagnostic): where a field vertex of that spelling is made, once per call path
@@ -437,7 +459,10 @@ public final class VertexTable {
         setIndex(id, index, indexKeyPart, indexNamePart, indexSimplePart, constant);
         String s = simple.get(array) + "[" + indexSimplePart + "]";
         simple.set(id, s);
-        printed.set(id, s);
+        // PRINTCANON (#173, opt-in): an element prints by its array's printed name, as LinkGraph.canonicalVertexPrinter
+        // does: by the simple name, 'map.§<$$>s[-2]' and '$__sv_map.§<$$>s[-2]' were both '§$$s[-2]', two live
+        // vertices of one name (PRINTDUP=live: ~90% of them, langchain4j and Guava)
+        setPrinted(id, PRINT_CANON ? printed.get(array) + "[" + (index != NONE ? printed.get(index) : indexSimplePart) + "]" : s);
         return id;
     }
 
@@ -828,6 +853,16 @@ public final class VertexTable {
                         : kinds.get(p) == Kind.ELEMENT && elementType != NONE ? elementType
                         : scopeType[variable];
                 st = scopeTypeFor(np, st);
+                // #275 MFIELDFROMSCOPE: '§m' is one per owner; owned by the scope's own type, not by the type this
+                // derivation gives the scope, so a rescope does not make a second 'x.entrySet.§m'
+                if (M_FIELD_FROM_SCOPE && isVirtualModification(variable) && type[np] != NONE) {
+                    st = type[np];
+                    // MFIELDFROMSCOPE=owner: one '§m' per class of the scope, whatever its type arguments or retypes
+                    if (M_FIELD_BY_OWNER && !(virtual(np) && !isVirtualModification(np))) {
+                        int mf = mField(typeOwner.get(st));
+                        if (mf != NONE) yield rebuilt(field(np, mf, type[variable], st), NONE);
+                    }
+                }
                 if (virtual(np) && !isVirtualModification(np) && isVirtualModification(variable)) {
                     np = firstRealVariable(np);
                     st = type[np];
@@ -904,7 +939,7 @@ public final class VertexTable {
         }
         int id = newVertex(name, name, Kind.SHARED, NONE, type, flagsOfDerived(type));
         simple.set(id, name);
-        printed.set(id, name);
+        setPrinted(id, name);
         return id;
     }
 
