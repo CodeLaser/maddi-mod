@@ -3530,11 +3530,11 @@ R immutableType=@Immutable(hc=true) independentType=@Independent
 R.conditional(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
 R.conditional(String):0:r unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 R.constant(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-R.constant(String):0:q unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+R.constant(String):0:q unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 R.decode(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
 R.decode(String):0:s unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 R.incoming(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
-R.incoming(String):0:value unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+R.incoming(String):0:value unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 R.length(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 R.length(String):0:t unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 R.loop(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N

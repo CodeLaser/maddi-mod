@@ -25,6 +25,7 @@ import java.util.Map;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.codelaser.maddi.modification.prepwork.ParameterLocals;
 import org.junit.jupiter.api.TestInstance;
 
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -104,7 +105,9 @@ public class TestReassignedSource extends CommonTest {
     @DisplayName("a modification through the old value of a twice reassigned parameter reaches the parameter (y, z as before)")
     @Test
     public void modifyOldParameter() {
-        assertEquals("""
+        // #9 (Bart, 12-21): y and z are only assigned to p's local, neither is modified
+        assertEquals(ParameterLocals.ON ? """
+                [0:p*.next←$_ce0, -, -] --> -  MOD[a.b.C.modifyOldParameter(a.b.C.Entry,a.b.C.Entry,a.b.C.Entry):0:p]""" : """
                 [0:p*.next←$_ce0, 1:y*≈2:z*, 2:z*≈1:y*] --> -  MOD[a.b.C.modifyOldParameter(a.b.C.Entry,a.b.C.Entry,a.b.C.Entry):0:p, a.b.C.modifyOldParameter(a.b.C.Entry,a.b.C.Entry,a.b.C.Entry):1:y, a.b.C.modifyOldParameter(a.b.C.Entry,a.b.C.Entry,a.b.C.Entry):2:z]""", mlv("modifyOldParameter"));
     }
 }

@@ -1328,7 +1328,22 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         // TODO: copy linked variables of a variable in closure to others in the closure, to that closure
+        // #9 (gate PARAMLOCAL): the reassigned parameters and their locals; the first statement of the body
+        private java.util.Map<ParameterInfo, LocalVariable> parameterLocals = java.util.Map.of();
+        private Statement firstStatementOfMethod;
+
         public MethodLinkedVariables go() {
+            // #9 (gate PARAMLOCAL): a reassigned parameter is a local of the body, starting as the caller's object
+            parameterLocals = io.codelaser.maddi.modification.prepwork.ParameterLocals
+                    .locals(javaInspector.runtime(), methodInfo);
+            if (!parameterLocals.isEmpty() && !methodInfo.methodBody().isEmpty()) {
+                firstStatementOfMethod = methodInfo.methodBody().statements().getFirst();
+                // stamped before the method: the join at a first statement that forks must not take it for a link
+                // made in its alternatives
+                String first = io.codelaser.maddi.modification.prepwork.StatementIndex.BEFORE_METHOD;
+                parameterLocals.forEach((pi, lv) -> linkGraph.addBeforeBlock(first,
+                        new LinksImpl.Builder(lv).add(LinkNatureImpl.IS_ASSIGNED_FROM, pi).build()));
+            }
             VariableData vd = doBlock(methodInfo.methodBody(), null, true);
             Links ofReturnValue = vd == null || returnVariable == null
                                   || !vd.isKnown(returnVariable.fullyQualifiedName())

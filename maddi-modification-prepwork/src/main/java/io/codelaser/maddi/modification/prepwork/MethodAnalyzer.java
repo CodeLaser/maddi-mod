@@ -20,6 +20,8 @@ package io.codelaser.maddi.modification.prepwork;
 import static io.codelaser.maddi.modification.prepwork.StatementIndex.*;
 
 import java.util.*;
+
+import io.codelaser.maddi.cst.api.variable.LocalVariable;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -109,6 +111,10 @@ public class MethodAnalyzer {
     private final Runtime runtime;
     private final PrepAnalyzer prepAnalyzer;
     private final ApplyGetSetTranslation applyGetSetTranslation;
+    // #9: the reassigned parameters of the method being prepared (ParameterLocals)
+    private Map<ParameterInfo, LocalVariable> pendingParameterLocals;
+    private Map<ParameterInfo, LocalVariable> currentParameterLocals = Map.of();
+    private io.codelaser.maddi.cst.api.translate.TranslationMap parameterTranslation;
 
     public MethodAnalyzer(Runtime runtime, PrepAnalyzer prepAnalyzer) {
         this.runtime = runtime;
@@ -399,6 +405,14 @@ public class MethodAnalyzer {
         VariableInfoMap closure = methodInfo.typeInfo().analysis()
                 .getOrDefault(VARIABLES_OF_ENCLOSING_METHOD, EMPTY_VARIABLE_INFO_MAP);
         InternalVariables iv = new InternalVariables(rv, closure);
+        Map<ParameterInfo, LocalVariable> parameterLocals = ParameterLocals.locals(runtime, methodInfo);
+        // a lambda's or anonymous class's body may be prepared from within this one: restore afterwards
+        Map<ParameterInfo, LocalVariable> outerPending = pendingParameterLocals;
+        Map<ParameterInfo, LocalVariable> outerCurrent = currentParameterLocals;
+        currentParameterLocals = parameterLocals;
+        io.codelaser.maddi.cst.api.translate.TranslationMap outerTranslation = parameterTranslation;
+        pendingParameterLocals = parameterLocals.isEmpty() ? null : parameterLocals;
+        parameterTranslation = ParameterLocals.translation(runtime, methodInfo);
         try {
             VariableData lastOfMainBlock = doBlock(methodInfo, methodBody, null, iv);
             if (lastOfMainBlock != null) {
@@ -413,6 +427,10 @@ public class MethodAnalyzer {
         } catch (Throwable t) {
             LOGGER.error("Caught exception in method {}", methodInfo);
             throw t;
+        } finally {
+            pendingParameterLocals = outerPending;
+            currentParameterLocals = outerCurrent;
+            parameterTranslation = outerTranslation;
         }
         registerImplementation(methodInfo, prepAnalyzer.heldTestImplementations());
     }
@@ -770,7 +788,8 @@ public class MethodAnalyzer {
 
         readWriteData.seenFirstTime.forEach((v, i) -> {
             VariableInfoContainer vic = initialVariable(i, v, readWriteData, previousVd, iv,
-                    hasMerge && localComponents(v).isEmpty());
+                    // #9: a reassigned parameter's local lives through the body, as the parameter: it merges
+                    hasMerge && currentParameterLocals.values().containsAll(localComponents(v)));
             vdBuilder.put(v, vic);
             String limitedScope = readWriteData.restrictToScope.get(v);
             // the flow scope is for the statements after this one; a field's initializer (iv without a parent) is one
@@ -1077,6 +1096,8 @@ public class MethodAnalyzer {
             return StatementIndex.ENCLOSING_METHOD;
         }
         if (v instanceof LocalVariable) {
+            // #9: a reassigned parameter's local belongs to the whole body, as the parameter does
+            if (currentParameterLocals.containsValue(v)) return BEFORE_METHOD;
             // NEW!
             return index;
         }
@@ -1121,6 +1142,15 @@ public class MethodAnalyzer {
         }
         Set<String> knownVariableNames = previous == null ? Set.of() : previous.knownVariableNames();
         Visitor v = new Visitor(index, knownVariableNames, statement, previous, current, methodInfo, iv);
+        // #9 (gate PARAMLOCAL): the body begins with 'P p = p$0' for a reassigned parameter
+        if (pendingParameterLocals != null) {
+            Map<ParameterInfo, LocalVariable> locals = pendingParameterLocals;
+            pendingParameterLocals = null;
+            locals.forEach((pi, lv) -> {
+                v.markRead(pi);
+                v.assignedAdd(lv);
+            });
+        }
         boolean eval = true;
         if (statement instanceof ReturnStatement || statement instanceof ThrowStatement) {
             // #151: A FIELD INITIALIZER HAS NO ENCLOSING METHOD, SO IT HAS NO RETURN VARIABLE.
@@ -1281,7 +1311,8 @@ public class MethodAnalyzer {
 
         @Override
         public boolean beforeExpression(Expression expressionIn) {
-            Expression e = expressionIn.translate(applyGetSetTranslation);
+            Expression e0 = parameterTranslation == null ? expressionIn : expressionIn.translate(parameterTranslation);
+            Expression e = e0.translate(applyGetSetTranslation);
             if (e instanceof Lambda lambda) {
                 if (visitedAnonymous.put(lambda, true) == null) {
                     // we plan to catch all variables that we already know, but not to introduce NEW variables

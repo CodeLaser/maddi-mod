@@ -29,6 +29,7 @@ import java.util.List;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.codelaser.maddi.modification.prepwork.ParameterLocals;
 
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
@@ -107,7 +108,11 @@ public class TestIndependentOfByteArray extends CommonTest {
         MethodInfo read = B.findUniqueMethod("read", 3);
         // b[off] (then-branch of 'if (len == 1)') is an element at the parameter's index; b[off++] (its else-branch)
         // is at a side-effecting index, an element like any other: '0:b* ∋ this*.back' (#188)
-        assertEquals("""
+        // #9 (Bart, 12-21): the body's 'off' is a local; the caller's off is not assigned, and the index of b[off],
+        // that local, does not show in the summary (the element link stays)
+        assertEquals(ParameterLocals.ON ? """
+                [0:b*∋this*.back,0:b*.§$←this*.arrayIn.§$, -, 2:len→this*.arrayInPtr] --> -\
+                """ : """
                 [0:b*∋this*.back,0:b*[1:off]←this*.back,\
                 0:b*.§$←this*.arrayIn.§$, 1:off←$_ce7, 2:len←$_ce8,2:len→this*.arrayInPtr] --> -\
                 """, read.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class).toString());
@@ -118,14 +123,20 @@ public class TestIndependentOfByteArray extends CommonTest {
             Statement s312 = ((IfElseStatement) s3).elseBlock().statements().get(2);
             VariableData vd312 = VariableDataImpl.of(s312);
             VariableInfo viB = vd312.variableInfo(b);
-            assertEquals("""
+            // #9: the index is the body's local 'off'
+            assertEquals(ParameterLocals.ON ? """
+                    0:b∋this.back,0:b[off++]←this.back,0:b[off]←this.back,0:b.§$←this.arrayIn.§$\
+                    """ : """
                     0:b∋this.back,0:b[1:off]←this.back,0:b[off++]←this.back,0:b.§$←this.arrayIn.§$\
                     """, viB.linkedVariables().toString());
         }
         {
             VariableData vd3 = VariableDataImpl.of(s3);
             VariableInfo viB = vd3.variableInfo(b);
-            assertEquals("""
+            // #9: the index is the body's local 'off'
+            assertEquals(ParameterLocals.ON ? """
+                    0:b∋this.back,0:b[off++]←this.back,0:b[off]←this.back,0:b.§$←this.arrayIn.§$\
+                    """ : """
                     0:b∋this.back,0:b[1:off]←this.back,0:b[off++]←this.back,0:b.§$←this.arrayIn.§$\
                     """, viB.linkedVariables().toString());
         }

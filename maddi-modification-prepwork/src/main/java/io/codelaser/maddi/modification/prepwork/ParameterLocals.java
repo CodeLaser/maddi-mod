@@ -1,0 +1,75 @@
+package io.codelaser.maddi.modification.prepwork;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import io.codelaser.maddi.cst.api.expression.Assignment;
+import io.codelaser.maddi.cst.api.info.MethodInfo;
+import io.codelaser.maddi.cst.api.info.ParameterInfo;
+import io.codelaser.maddi.cst.api.runtime.Runtime;
+import io.codelaser.maddi.cst.api.translate.TranslationMap;
+import io.codelaser.maddi.cst.api.variable.LocalVariable;
+
+/**
+ * A parameter that the body reassigns holds another object afterwards, and '0:p' in a summary stands for the
+ * caller's object only (CodeLaser/maddi-mod#9). Such a parameter gets a local of its name for the whole body, as if
+ * the method began with {@code P p = p$0;}: the preparation and the link engine translate every expression of the
+ * body with {@link #translation}, and start the local from the parameter before the first statement. Facts about the
+ * local reach the parameter only through that first link, as for any local assigned from it.
+ * <p>
+ * Default since 2026-12-21 (Bart); opt-out NOPARAMLOCAL. One local per parameter, made once per runtime.
+ */
+public final class ParameterLocals {
+
+    public static final boolean ON = System.getenv("NOPARAMLOCAL") == null;
+
+    private ParameterLocals() {
+    }
+
+    private record Key(MethodInfo methodInfo) {
+    }
+
+    private record Made(Map<ParameterInfo, LocalVariable> locals, TranslationMap translation) {
+    }
+
+    /** the reassigned parameters of the method and their locals, in parameter order; empty when none or gate off */
+    public static Map<ParameterInfo, LocalVariable> locals(Runtime runtime, MethodInfo methodInfo) {
+        Made made = made(runtime, methodInfo);
+        return made == null ? Map.of() : made.locals();
+    }
+
+    /** parameter → local for the body's expressions; null when there is nothing to translate */
+    public static TranslationMap translation(Runtime runtime, MethodInfo methodInfo) {
+        Made made = made(runtime, methodInfo);
+        return made == null ? null : made.translation();
+    }
+
+    private static Made made(Runtime runtime, MethodInfo methodInfo) {
+        if (!ON || methodInfo == null || methodInfo.parameters().isEmpty() || methodInfo.methodBody() == null
+            || methodInfo.methodBody().isEmpty()) {
+            return null;
+        }
+        Made made = runtime.modelLocal(new Key(methodInfo), () -> make(runtime, methodInfo));
+        return made.locals().isEmpty() ? null : made;
+    }
+
+    private static Made make(Runtime runtime, MethodInfo methodInfo) {
+        java.util.Set<ParameterInfo> assigned = new java.util.HashSet<>();
+        methodInfo.methodBody().visit(e -> {
+            if (e instanceof Assignment a && a.variableTarget() instanceof ParameterInfo pi
+                && pi.methodInfo() == methodInfo) {
+                assigned.add(pi);
+            }
+            return true;
+        });
+        Map<ParameterInfo, LocalVariable> locals = new LinkedHashMap<>();
+        TranslationMap.Builder tmb = runtime.newTranslationMapBuilder();
+        for (ParameterInfo pi : methodInfo.parameters()) {
+            if (!assigned.contains(pi)) continue;
+            LocalVariable lv = runtime.newLocalVariable(pi.name(), pi.parameterizedType(), runtime.newEmptyExpression());
+            locals.put(pi, lv);
+            tmb.put(pi, lv);
+        }
+        return new Made(java.util.Collections.unmodifiableMap(locals), locals.isEmpty() ? null : tmb.build());
+    }
+}
