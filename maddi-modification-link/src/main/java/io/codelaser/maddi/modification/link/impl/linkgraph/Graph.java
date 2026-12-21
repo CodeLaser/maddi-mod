@@ -98,6 +98,38 @@ public final class Graph {
         return new IdAssembly(builder.table(), ids).assemble(id(variable), onIds, mEquivalence, volumeCeiling);
     }
 
+    /** ASSEMBLYCHECK: per differing position, what the core answers for the Java link and the core's, now. */
+    public String describeAssemblyDifference(Iterable<Link> javaLinks, IdLinks core) {
+        List<Link> j = new ArrayList<>();
+        javaLinks.forEach(j::add);
+        List<IdLink> c = core.links();
+        VertexTable t = builder.table();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.max(j.size(), c.size()); i++) {
+            IdLink jl = i < j.size() ? new IdLink(id(j.get(i).from()), j.get(i).linkNature(), id(j.get(i).to()),
+                    j.get(i).mediated(), j.get(i).derived()) : null;
+            IdLink cl = i < c.size() ? c.get(i) : null;
+            if (jl != null && jl.equals(cl)) continue;
+            sb.append("\n  at ").append(i);
+            for (IdLink l : new IdLink[]{jl, cl}) {
+                if (l == null) continue;
+                sb.append(l == jl ? "\n    java " : "\n    core ").append(l).append(" rank ")
+                        .append(l.linkNature().rank()).append(" direct ").append(ids.isDirect(l.from(), l.linkNature(), l.to()))
+                        .append(" mediatedPair ").append(ids.isMediatedPair(l.from(), l.to()))
+                        .append(" | ").append(t.printed(l.from())).append(" : ").append(t.typeName(t.type(l.from())))
+                        .append(" | ").append(t.printed(l.to())).append(" : ").append(t.typeName(t.type(l.to())))
+                        .append(" | m2 ").append(java.util.Arrays.toString(t.modificationFieldEquivalence(l.from(), l.to())));
+                if (l == jl) {
+                    Link v = j.get(i);
+                    sb.append(" | java types ").append(v.from().parameterizedType()).append(" , ")
+                            .append(v.to().parameterizedType());
+                }
+            }
+            if (sb.length() > 6000) break;
+        }
+        return sb.toString();
+    }
+
     /** The links as Java's builder, materialised, with their flags. */
     public Links.Builder linksBuilder(IdLinks links) {
         Links.Builder result = new LinksImpl.Builder(variable(links.primary()));

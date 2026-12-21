@@ -1641,7 +1641,8 @@ class WriteLinksAndModification {
             && ASSEMBLY_DIFFER.incrementAndGet() <= 50) {
             System.out.println("ASSEMBLYCHECK " + variable + " after expansion " + java.afterExpansion() + " / "
                                + core.afterExpansion() + "\n  java " + j + " " + java.builder().linkSet()
-                               + "\n  core " + c + " " + onIds.builder().linkSet());
+                               + "\n  core " + c + " " + onIds.builder().linkSet()
+                               + graph.describeAssemblyDifference(java.builder().linkSet(), core.links()));
         }
         return ID_ASSEMBLE ? onIds : java;
     }
