@@ -574,7 +574,28 @@ public final class CanonicalVirtuals {
 
     // D3: one table per model, kept by its runtime
     private static Table table(Runtime runtime) {
+        if (NAME_UNICITY) SEEN.put(runtime, Boolean.TRUE);
         return runtime.modelLocal(CanonicalVirtuals.class, Table::new);
+    }
+
+    /*
+     Diagnostic NAMEUNICITY (no behaviour change): when an analysis ends, sharedNames on every model the analysis used,
+     the check TestVirtualNameUnicity makes on one type, over a whole corpus. Prints "NAMEUNICITY <n> names" and the
+     names, each with the identities behind it.
+     */
+    private static final boolean NAME_UNICITY = System.getenv("NAMEUNICITY") != null;
+    private static final Map<Runtime, Boolean> SEEN = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    private static void reportNameUnicity() {
+        List<Runtime> runtimes;
+        synchronized (SEEN) {
+            runtimes = List.copyOf(SEEN.keySet());
+        }
+        for (Runtime runtime : runtimes) {
+            List<String> shared = sharedNames(runtime);
+            System.out.println("NAMEUNICITY " + shared.size() + " names, table " + size(runtime));
+            shared.forEach(n -> System.out.println("NAMEUNICITY   " + n));
+        }
     }
 
     private static final java.util.concurrent.atomic.AtomicInteger ANALYSES = new java.util.concurrent.atomic.AtomicInteger();
@@ -592,6 +613,7 @@ public final class CanonicalVirtuals {
         if (ANALYSES.decrementAndGet() <= 0) {
             ANALYSES.set(0);
             VirtualNameCensus.report();
+            if (NAME_UNICITY) reportNameUnicity();
         }
     }
 
