@@ -391,9 +391,10 @@ methods in `typelink/TestStaticBiFunction` (CongoCC parser regression). Watch fo
 `IllegalStateException: tree.starImportScope is null` / `CompilationProblems` — that is the openjdk
 parser's javac concurrency issue (mitigated by `-XDuseUnsharedTable=true` and a synchronized lazy
 `getOrLoad`); it is not a linking bug. For the full story see maddi's
-`maddi-inspection-openjdk/parsing-stability.md`. Run `impl/large/TestParSeqLinkBench` after every engine-level
-change (`sv-reconstruction-techniques.md` §6b), and the corpus A/B (`FPDUMP`, repository README) before quoting a
-verdict change.
+`maddi-inspection-openjdk/parsing-stability.md`. Run `TestParSeqLinkBench` (in `maddi-run-analysis`,
+`run/openjdkmain`) after every engine-level change (`sv-reconstruction-techniques.md` §6b): it needs a jfocus compile
+log captured first (its class comment; `-Djfocus.log=`), and without one it is skipped, not passed. Run the corpus
+A/B (`FPDUMP`, repository README) before quoting a verdict change.
 
 ---
 

@@ -117,8 +117,11 @@ public class TestCallResultFieldOfReceiver extends CommonTest {
         // was 'MOD[]' each (gate NOCALLRESULTFIELD): the containment filter dropped 'w ≺ 0:parent', as it drops an
         // accessor copy's
         assertEquals("[-] --> -  MOD[a.b.C.viaLoop(a.b.C.Node):0:parent]", mlv("viaLoop"));
-        assertEquals("[0:parent*.parent≻parent.getWrapper()@22-41.x,0:parent*≻parent.getWrapper()@22-41.x] --> -"
-                     + "  MOD[a.b.C.viaChain(a.b.C.Node):0:parent]", mlv("viaChain"));
+        // #212: the call result's face leaves the summary (opt-out KEEPCALLRESULTFACES); viaChain reads as viaLoop
+        assertEquals(Gate.isSet("KEEPCALLRESULTFACES") || Gate.isSet("NORESPELLSCOPE")
+                ? "[0:parent*.parent≻parent.getWrapper()@22-41.x,0:parent*≻parent.getWrapper()@22-41.x] --> -"
+                  + "  MOD[a.b.C.viaChain(a.b.C.Node):0:parent]"
+                : "[-] --> -  MOD[a.b.C.viaChain(a.b.C.Node):0:parent]", mlv("viaChain"));
         assertEquals("[-] --> -  MOD[a.b.C.viaCall(a.b.C.Node):0:parent]", mlv("viaCall"));
         assertEquals("[-] --> -  MOD[a.b.C.viaLocalCall(a.b.C.Node):0:parent]", mlv("viaLocalCall"));
     }

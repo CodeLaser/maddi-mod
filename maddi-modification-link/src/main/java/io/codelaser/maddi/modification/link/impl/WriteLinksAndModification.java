@@ -1824,9 +1824,10 @@ class WriteLinksAndModification {
      carried 'c.get()@20-90.sb', or, written through a local, lost that the field's content was modified
      ('d.set(k.sb); d.get().append(..)': Cond.sb read unmodified). The scope's source is the one variable a caller can
      name that the scope is assigned from: 'c.§v' for both, since 'k ← $__rv ← c.§v'. More than one source (a join of
-     alternatives) is no spelling.
+     alternatives) is no spelling. Default since 2026-12-21 (verdicts identical on langchain4j, fernflower, vavr,
+     guava); opt-out NORESPELLSCOPE.
      */
-    static final boolean RESPELL_SCOPE = Gate.isSet("RESPELLSCOPE");
+    static final boolean RESPELL_SCOPE = !Gate.isSet("NORESPELLSCOPE");
 
     private List<Variable> scopeRespellings(Variable variable) {
         if (!(variable instanceof FieldReference fr) || Util.virtual(fr.fieldInfo())) return List.of();

@@ -14,7 +14,7 @@ import io.codelaser.maddi.modification.link.CommonTest;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 
 /**
- * CodeLaser/maddi-mod#212, gates RESPELLSCOPE and DROPCALLRESULTFACES. A field of a call's result ('current.get()
+ * CodeLaser/maddi-mod#212, opt-out gates NORESPELLSCOPE and KEEPCALLRESULTFACES. A field of a call's result ('current.get()
  * .collector', 'c.get().sb') or of a local ('k.sb' after 'Cond k = c.get()') is no variable a caller can name. It is
  * spelled through the one variable its scope is assigned from ('X.current.§t', 'c.§v'), in the links and in the
  * modified set, so that each form below has the summary of its twin through a local. Each pair is pinned side by side.
@@ -67,8 +67,14 @@ public class TestScopeRespelled extends CommonTest {
         return cache.get(name);
     }
 
-    // both gates or neither: the arms in between are not pinned
-    private static final boolean ON = WriteLinksAndModification.RESPELL_SCOPE && System.getenv("DROPCALLRESULTFACES") != null;
+    // the default, or one of the opt-outs (NORESPELLSCOPE implies KEEPCALLRESULTFACES); KEEPCALLRESULTFACES alone is not
+    // pinned
+    private static final boolean ON = WriteLinksAndModification.RESPELL_SCOPE && System.getenv("KEEPCALLRESULTFACES") == null;
+
+    @org.junit.jupiter.api.BeforeEach
+    public void onlyPinnedArms() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(ON || !WriteLinksAndModification.RESPELL_SCOPE);
+    }
 
     @Test
     public void threadLocalContent() {

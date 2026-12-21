@@ -109,7 +109,9 @@ public class TestHolderIsNotElement extends CommonTest {
     @DisplayName("d.set(c.get().sb), then d's hidden content modified: c's element's field is, so c is")
     @Test
     public void refFieldDeep() {
-        assertEquals("MOD[0:d, 1:c, c.get().sb]", modOnly("refFieldDeep"));
+        // #212 RESPELLSCOPE (default): the field is also spelled through what 'c.get()' returns, 'c.§v.sb'
+        assertEquals(Gate.isSet("NORESPELLSCOPE") ? "MOD[0:d, 1:c, c.get().sb]" : "MOD[0:d, 1:c, c.get().sb, c.§v.sb]",
+                modOnly("refFieldDeep"));
     }
 
     @DisplayName("d's hidden content modified: one of c's elements is, so c is, deeply")

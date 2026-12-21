@@ -1022,12 +1022,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      CodeLaser/maddi-mod#212: a field of a call's result inside the method ('n.kids.get(0)@18-39.kids') is no
      variable a caller can name, as a face of a created object is not (maddi#91): 'kid2∈n.kids.get(0)@18-39.kids.§es'
      besides 'kid2≤0:n.kids.§es', and one more such variable, with its links to the parameter, per level of the
-     chain. The links that name one leave the summary; the modified set keeps them. Opt-in DROPCALLRESULTFACES: such a
-     face can be the only spelling of where a value went. 'current.get().collector = c' (TestThreadLocalContext
-     startDirect) has no other link for c, and dropping it made c unmodified and independent. That face has to be
-     spelled through what the call returns ('X.current.§t.collector', as startTL gets) before it can go.
+     chain. The links that name one leave the summary; the modified set keeps them. Such a face can be the only spelling
+     of where a value went ('current.get().collector = c', TestThreadLocalContext startDirect, has no other link for c):
+     WriteLinksAndModification respells it through what the call returns first ('X.current.§t.collector', RESPELLSCOPE).
+     Default since 2026-12-21 (verdicts identical on langchain4j, fernflower, vavr, guava); opt-out KEEPCALLRESULTFACES,
+     and implied by NORESPELLSCOPE: without the respelling, dropping the face dropped startDirect's only link for c.
      */
-    private static final boolean KEEP_CALL_RESULT_FACES = !Gate.isSet("DROPCALLRESULTFACES");
+    private static final boolean KEEP_CALL_RESULT_FACES = Gate.isSet("KEEPCALLRESULTFACES")
+                                                          || !WriteLinksAndModification.RESPELL_SCOPE;
 
     /*
      #218 plan (a) and CodeLaser/maddi-mod#43: a lambda that modifies a field of a local it captured
