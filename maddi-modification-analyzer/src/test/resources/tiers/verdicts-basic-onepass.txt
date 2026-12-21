@@ -1124,24 +1124,6 @@ X.Point.translate(int,int):0:dx unmodifiedParameter=false independentParameter=@
 X.Point.translate(int,int):1:dy unmodifiedParameter=false independentParameter=@Dependent
 X.Point.x() nonModifyingMethod=false independentMethod=@Dependent
 X.Point.y() nonModifyingMethod=false independentMethod=@Dependent
-== analyzer TestImplLessModified 52ad6c93
-X immutableType=@Mutable independentType=@Dependent
-X.Contracted immutableType=@Mutable independentType=@Dependent
-X.Contracted.add(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
-X.Contracted.add(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent
-X.Contracted.increment() nonModifyingMethod=true independentMethod=@Independent
-X.Hidden immutableType=@Mutable independentType=@Dependent
-X.Hidden.add(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
-X.Hidden.add(java.util.List):0:list unmodifiedParameter=false independentParameter=@Dependent
-X.Hidden.increment() nonModifyingMethod=false independentMethod=@Dependent
-X.Immutables immutableType=@Mutable independentType=@Dependent
-X.Immutables.set(String,int) nonModifyingMethod=false independentMethod=@Dependent
-X.Immutables.set(String,int):0:s unmodifiedParameter=false independentParameter=@Dependent
-X.Immutables.set(String,int):1:i unmodifiedParameter=false independentParameter=@Dependent
-X.Open immutableType=@Mutable independentType=@Dependent
-X.Open.add(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
-X.Open.add(java.util.List):0:list unmodifiedParameter=false independentParameter=@Dependent
-X.Open.increment() nonModifyingMethod=false independentMethod=@Dependent
 == analyzer TestIndependent 3709432c
 X immutableType=@Mutable independentType=@Dependent
 X.Copy immutableType=@Mutable independentType=@Dependent

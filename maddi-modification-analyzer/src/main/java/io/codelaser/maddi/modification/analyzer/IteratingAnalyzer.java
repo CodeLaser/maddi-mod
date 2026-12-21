@@ -174,10 +174,10 @@ public interface IteratingAnalyzer {
         /**
          * CodeLaser/maddi-mod#168: in an open world ({@link #closedWorld()} off), a source abstract method no analysed
          * class implements is modifying, unless no implementation can be added (a sealed or effectively private type).
-         * Off by default until the corpus gates have measured it; the environment's {@code IMPLLESSMODIFIED} turns it on.
+         * On by default; the builder takes the environment's {@code NOIMPLLESSMODIFIED} to turn it off.
          */
         default boolean implLessModified() {
-            return false;
+            return true;
         }
 
         /**

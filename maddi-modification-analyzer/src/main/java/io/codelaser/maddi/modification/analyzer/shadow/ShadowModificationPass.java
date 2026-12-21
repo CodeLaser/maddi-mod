@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.analyzer.shadow;
 
+import io.codelaser.maddi.modification.prepwork.MethodReferenceImplementation;
 import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.neverCalled;
 import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.writesAreNoModification;
 
@@ -421,6 +422,7 @@ public class ShadowModificationPass {
                 addEdge(mi.parameters().get(i), op);
             }
         }
+        methodReferenceEdges(mi);
         // soundness seeds: a degraded body contributes no reliable evidence
         Value.Bool degraded = mi.analysis().getOrNull(PropertyImpl.DEGRADED_ANALYSIS_METHOD, ValueImpl.BoolImpl.class);
         if (degraded != null && degraded.isTrue()) {
@@ -450,7 +452,10 @@ public class ShadowModificationPass {
             // (a materialized contract) seeds; an undecided no-impl abstract stays unseeded, which
             // is what lets the cutover decide it null->TRUE (the Codec class).
             Set<MethodInfo> impls = implementationsOf(mi);
-            boolean anyImpl = !impls.isEmpty();
+            // CodeLaser/maddi-mod#282: a method reference implementing mi is an implementation; methodReferenceEdges
+            // carries it, mapped onto its target
+            boolean methodReferences = MethodReferenceImplementation.any(mi);
+            boolean anyImpl = !impls.isEmpty() || methodReferences;
             // an implementation is E6-re-derivable only when it is in the analysis order AND its
             // overrides() actually carry the edge — a method-reference implementation
             // (this::methodBody registered on a SAM) is in IMPLEMENTATIONS but has no override
@@ -883,7 +888,8 @@ public class ShadowModificationPass {
     private boolean implLessExempt(MethodInfo mi) {
         if (closedWorld) return true;
         TypeInfo type = mi.typeInfo();
-        if (type.isAnnotation()
+        // a sealed hierarchy without a non-sealed member: every subtype is known, and none implements the method
+        if (type.isAnnotation() || closedHierarchy(type)
             || io.codelaser.maddi.modification.analyzer.impl.AbstractMethodAnalyzerImpl.isObjectQueryRedeclaration(mi)) {
             return true;
         }
@@ -892,6 +898,16 @@ public class ShadowModificationPass {
         }
         var access = type.effectiveAccess();
         return access != null && access.isPrivate();
+    }
+
+    // #168: sealed all the way down (no permitted subtype is non-sealed, or extensible); an implicit permits clause
+    // that the inspector leaves empty counts as open
+    private static boolean closedHierarchy(TypeInfo type) {
+        if (!type.isSealed() || type.permittedWhenSealed().isEmpty()) return false;
+        for (TypeInfo p : type.permittedWhenSealed()) {
+            if (p.isSealed() ? !closedHierarchy(p) : p.isExtensible()) return false;
+        }
+        return true;
     }
 
     // #168: any maddi annotation on the element counts as an authored contract
@@ -1096,6 +1112,8 @@ public class ShadowModificationPass {
             || explicitlyContractedModified(method)) return false;
         Set<MethodInfo> impls = implementationsOf(method);
         if (impls.isEmpty()) return false;
+        // #282: a method reference is no override, no E6 edge carries it
+        if (MethodReferenceImplementation.any(method)) return false;
         for (MethodInfo impl : impls) {
             if (beyondE6(method, impl)) return false;
         }
@@ -3641,5 +3659,41 @@ public class ShadowModificationPass {
             && !Util.virtual(link.from())
             && !Util.virtual(link.to()) && link.to() instanceof FieldReference fr) return fr;
         return null;
+    }
+
+    /*
+     CodeLaser/maddi-mod#282: the E6 edges of the method references implementing mi, mapped onto their targets
+     (MethodReferenceImplementation): a bound reference's target receiver into mi's receiver; the target's parameter
+     into the abstract method's parameter it stands for, the target's receiver into parameter 0 for an unbound one. A
+     target outside the order (a library method) is evidence, not a node the walk reaches: its FALSE seeds.
+     */
+    private void methodReferenceEdges(MethodInfo mi) {
+        if (!mi.isAbstract() || !Util.unionOverImplementations(mi)) return;
+        for (MethodInfo target : MethodReferenceImplementation.of(mi)) {
+            MethodReferenceImplementation.Kind kind = MethodReferenceImplementation.kind(mi, target);
+            if (kind == null) continue;
+            boolean inOrder = orderMethods.contains(target);
+            if (kind == MethodReferenceImplementation.Kind.BOUND) methodReferenceEdge(mi, target, target, mi, inOrder);
+            for (ParameterInfo pi : mi.parameters()) {
+                int index = MethodReferenceImplementation.targetIndex(kind, pi.index());
+                Object from = index == MethodReferenceImplementation.RECEIVER ? target : target.parameters().get(index);
+                methodReferenceEdge(mi, target, from, pi, inOrder);
+            }
+        }
+    }
+
+    private void methodReferenceEdge(MethodInfo mi, MethodInfo target, Object from, Object to, boolean inOrder) {
+        if (inOrder) {
+            addEdge(from, to);
+            return;
+        }
+        Value.Bool frozen = switch (from) {
+            case MethodInfo m -> m.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+            case ParameterInfo p -> p.analysis().getOrNull(PropertyImpl.UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
+            default -> null;
+        };
+        if (frozen != null && frozen.isFalse()) {
+            seedWithOrigin(to, mi, "method reference " + target.fullyQualifiedName() + " modifies");
+        }
     }
 }

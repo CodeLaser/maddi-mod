@@ -99,11 +99,9 @@ public class TestBook045Linking extends BookTest {
                 "LinkExample2.<init>(xs) = @Modified",
                 "LinkExample2.add() = @Modified",
                 "LinkExample2.add(x) = @NotModified",
-                // DEVIATION: the book says @FinalFields @Container, as Counter is accessible content of Counters and
-                // the constructor's parameter is therefore dependent. Computed immutable because the interface Counter
-                // has no implementation here: its increment() folds over none and is @NotModified, so Counter itself
-                // is @Immutable(hc=true). With a mutable class in its place Counters is @FinalFields (maddi-mod#159)
-                "Counters = @Immutable(hc=true) @Container",
+                // Counter has no implementation here: in an open world its increment() is @Modified (maddi-mod#168),
+                // so Counter is mutable, accessible content of Counters, and Counters is @FinalFields
+                "Counters = @FinalFields @Container",
                 "Counters.getCounter() = @NotModified",
                 "Counters.getValue() = @NotModified");
     }

@@ -17,15 +17,20 @@
 
 package io.codelaser.maddi.modification.analyzer.roadtoimmutability;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
+
+import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 
 import java.io.IOException;
 import java.util.Map;
 
 /**
  * CodeLaser/maddi-mod#168, the book's §030: an abstract method without an implementation is modifying in an open world
- * ({@code Configuration.implLessModified}), unless no implementation can be added: an effectively private type. In a
+ * ({@code Configuration.implLessModified}), unless no implementation can be added: an effectively private or a sealed type. On by default
+ * ({@code NOIMPLLESSMODIFIED} opts out). In a
  * closed world it never runs, and modifies nothing.
  */
 public class TestImplLessModified extends BookTest {
@@ -40,6 +45,13 @@ public class TestImplLessModified extends BookTest {
                 private interface Hidden { void increment(); void add(List<String> list); }
                 interface Contracted { @NotModified void increment(); void add(@NotModified List<String> list); }
                 interface Immutables { void set(String s, int i); }
+                sealed interface Sealed permits Only { void increment(); void add(List<String> list); }
+                static final class Only implements Sealed {
+                    public void increment() { }
+                    public void add(List<String> list) { }
+                }
+                sealed interface SealedNone permits Base { void touch(List<String> list); }
+                static abstract non-sealed class Base implements SealedNone { }
             }
             """;
 
@@ -54,7 +66,16 @@ public class TestImplLessModified extends BookTest {
                 "Contracted.increment() = @NotModified",
                 "Contracted.add(list) = @NotModified",
                 "Immutables.set(s) = @NotModified",
-                "Immutables.set(i) = @NotModified");
+                "Immutables.set(i) = @NotModified",
+                "Sealed.increment() = @NotModified",
+                "Sealed.add(list) = @NotModified",
+                "SealedNone.touch(list) = @Modified");
+    }
+
+    @Test
+    public void defaultIsOn() {
+        assertTrue(new IteratingAnalyzerImpl.ConfigurationBuilder().build().implLessModified()
+                   || System.getenv("NOIMPLLESSMODIFIED") != null);
     }
 
     @Test

@@ -198,8 +198,8 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         private boolean nullabilityOpenWorld;
         private boolean ownership;
         private boolean ownershipClosedWorld;
-        // CodeLaser/maddi-mod#168: the environment's IMPLLESSMODIFIED until the corpus gates have measured it
-        private boolean implLessModified = io.codelaser.maddi.modification.link.impl.Gate.isSet("IMPLLESSMODIFIED");
+        // CodeLaser/maddi-mod#168: on by default, the environment's NOIMPLLESSMODIFIED opts out
+        private boolean implLessModified = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOIMPLLESSMODIFIED");
         private Duration maxDuration; // null = unlimited
         private NearMissPolicy nearMissPolicy = NearMissPolicy.STRICT;
         private CycleBreakingStrategy cycleBreakingStrategy = CycleBreakingStrategy.NONE;

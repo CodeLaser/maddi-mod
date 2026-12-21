@@ -533,6 +533,8 @@ public class PrepAnalyzer {
         // initializers. Setting the marker here covers those too.
         // the library methods this type overrides, when a contract says they do not modify (CodeLaser/maddi-mod#178)
         InheritedModification.markOverriddenContracts(typeInfo);
+        // the source interfaces' methods that its method references implement, on every run (CodeLaser/maddi-mod#282)
+        MethodReferenceImplementation.register(typeInfo);
         if (typeInfo.analysis().haveAnalyzedValueFor(PREPPED)) {
             if (typeInfo.isPrimaryType()) skipped.add(typeInfo);
             // kept, or rewired with its prep data carried: only the side effect on other types is repeated, for
