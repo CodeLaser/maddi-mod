@@ -321,7 +321,13 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                     LOGGER.debug("Getters/setters cannot modify the field {}", fieldInfo);
                 } else if (!writesAreNoModification(fieldInfo.owner(), methodInfo)) { // construction, or never called (#83)
                     // a degraded method may have modified the field: its variable data cannot tell
-                    if (isDegraded(methodInfo)) return FALSE;
+                    if (isDegraded(methodInfo)) {
+                        if (FieldLinkTrace.traced(fieldInfo)) {
+                            System.out.println("FIELDLINKTRACE modified " + fieldInfo.fullyQualifiedName() + " by degraded "
+                                               + methodInfo.fullyQualifiedName());
+                        }
+                        return FALSE;
+                    }
                     for (Statement statement : endsOfBlocks(methodInfo)) {
                         VariableData vd = VariableDataImpl.of(statement);
                         if (vd == null) continue; // a nested statement's data may have been flattened away
@@ -331,6 +337,12 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                                 if (v == null) {
                                     undecided = true;
                                 } else if (v.isFalse()) {
+                                    if (FieldLinkTrace.traced(fieldInfo)) {
+                                        System.out.println("FIELDLINKTRACE modified " + fieldInfo.fullyQualifiedName()
+                                                           + " structural=" + structural + " by " + methodInfo.fullyQualifiedName()
+                                                           + " at " + statement.source().index() + " variable " + vi.variable()
+                                                           + " links " + vi.linkedVariables());
+                                    }
                                     return FALSE;
                                 }
                             }
@@ -340,7 +352,12 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
             }
             Value.Bool viaInheritedDefault = modifiableThroughInheritedDefaultMethod(fieldInfo);
             if (viaInheritedDefault == null) undecided = true;
-            else if (viaInheritedDefault.isFalse()) return FALSE;
+            else if (viaInheritedDefault.isFalse()) {
+                if (FieldLinkTrace.traced(fieldInfo)) {
+                    System.out.println("FIELDLINKTRACE modified " + fieldInfo.fullyQualifiedName() + " via inherited default");
+                }
+                return FALSE;
+            }
             return undecided ? null : TRUE;
         }
 
