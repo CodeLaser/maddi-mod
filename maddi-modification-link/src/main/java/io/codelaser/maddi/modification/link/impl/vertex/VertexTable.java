@@ -29,6 +29,8 @@ import java.util.function.IntBinaryOperator;
 import java.util.function.IntPredicate;
 import java.util.function.IntUnaryOperator;
 
+import io.codelaser.maddi.modification.link.impl.Gate;
+
 /**
  * The variables of one method's link graph as integer ids ("vertices"), with what the graph layer asks of a variable:
  * its scope, field, index, type and the questions of {@code Util}, answered on ids without the CST. It also makes the
@@ -158,7 +160,8 @@ public final class VertexTable {
     private IntBinaryOperator typeOrder = (a, b) -> 0;
 
     public void setTypeOrder(IntBinaryOperator typeOrder) {
-        this.typeOrder = typeOrder;
+        Memo memo = new Memo("typeOrder");
+        this.typeOrder = (a, b) -> memo.get(pair(a, b), () -> typeOrder.applyAsInt(a, b));
     }
 
     public int typeOrder(int type1, int type2) {
@@ -553,7 +556,118 @@ public final class VertexTable {
     private FieldMaker fieldMaker;
 
     public void setFieldMaker(FieldMaker fieldMaker) {
-        this.fieldMaker = fieldMaker;
+        this.fieldMaker = fieldMaker == null ? null : new MemoFieldMaker(fieldMaker);
+    }
+
+    /*
+     The field maker and the type order are the core's calls into Java (core-boundary.txt), and the core asks the same
+     questions over and over: on langchain4j 31 M calls in 70 K statements, of which 1.2% distinct within a method's
+     graph (BOUNDARYSTATS). Every answer is a function of its int arguments within one table, so the table keeps
+     them. Gate NOFIELDMAKERMEMO asks Java every time; FIELDMAKERMEMOCHECK asks Java on every hit as well and counts
+     the answers that differ from the kept one (printed at exit).
+     */
+    private static final boolean NO_MEMO = Gate.isSet("NOFIELDMAKERMEMO");
+    private static final boolean MEMO_CHECK = Gate.isSet("FIELDMAKERMEMOCHECK");
+    private static final Map<String, java.util.concurrent.atomic.AtomicLong> MEMO_CHECKED = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, java.util.concurrent.atomic.AtomicLong> MEMO_DIFFER = new java.util.concurrent.ConcurrentHashMap<>();
+
+    static {
+        if (MEMO_CHECK) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> MEMO_CHECKED.forEach((what, n) ->
+                    System.out.println("FIELDMAKERMEMOCHECK " + what + " hits checked " + n.get() + ", differ "
+                                       + MEMO_DIFFER.computeIfAbsent(what, _ -> new java.util.concurrent.atomic.AtomicLong()).get()))));
+        }
+    }
+
+    private static long pair(int a, int b) {
+        return ((long) a << 32) ^ (b & 0xffffffffL);
+    }
+
+    private static final class Memo {
+        private final String what;
+        private final Map<Long, Integer> answers = new HashMap<>();
+
+        Memo(String what) {
+            this.what = what;
+        }
+
+        int get(long key, java.util.function.IntSupplier ask) {
+            if (NO_MEMO) return ask.getAsInt();
+            Integer known = answers.get(key);
+            if (known == null) {
+                int answer = ask.getAsInt();
+                answers.put(key, answer);
+                return answer;
+            }
+            if (MEMO_CHECK) {
+                MEMO_CHECKED.computeIfAbsent(what, _ -> new java.util.concurrent.atomic.AtomicLong()).incrementAndGet();
+                if (ask.getAsInt() != known) {
+                    MEMO_DIFFER.computeIfAbsent(what, _ -> new java.util.concurrent.atomic.AtomicLong()).incrementAndGet();
+                }
+            }
+            return known;
+        }
+    }
+
+    private static final class MemoFieldMaker implements FieldMaker {
+        private final FieldMaker maker;
+        private final Memo reowned = new Memo("reowned");
+        private final Memo reownedForType = new Memo("reownedForType");
+        private final Memo ownContent = new Memo("ownContent");
+        private final Memo mFieldForType = new Memo("mFieldForType");
+        private final Memo mField = new Memo("mField");
+        private final Memo fieldTypeIn = new Memo("fieldTypeIn");
+        private final Memo elementType = new Memo("elementType");
+        private final Memo sliceType = new Memo("sliceType");
+
+        MemoFieldMaker(FieldMaker maker) {
+            this.maker = maker;
+        }
+
+        @Override
+        public String describe(int field, int type) {
+            return maker.describe(field, type);
+        }
+
+        @Override
+        public int reowned(int field, int ownerTypeInfo) {
+            return reowned.get(pair(field, ownerTypeInfo), () -> maker.reowned(field, ownerTypeInfo));
+        }
+
+        @Override
+        public int reownedForType(int field, int type) {
+            return reownedForType.get(pair(field, type), () -> maker.reownedForType(field, type));
+        }
+
+        @Override
+        public int ownContent(int field, int type) {
+            return ownContent.get(pair(field, type), () -> maker.ownContent(field, type));
+        }
+
+        @Override
+        public int mFieldForType(int type) {
+            return mFieldForType.get(type, () -> maker.mFieldForType(type));
+        }
+
+        @Override
+        public int mField(int ownerTypeInfo) {
+            return mField.get(ownerTypeInfo, () -> maker.mField(ownerTypeInfo));
+        }
+
+        @Override
+        public int fieldTypeIn(int field, int scopeType) {
+            return fieldTypeIn.get(pair(field, scopeType), () -> maker.fieldTypeIn(field, scopeType));
+        }
+
+        @Override
+        public int elementType(int type) {
+            return elementType.get(type, () -> maker.elementType(type));
+        }
+
+        @Override
+        public int sliceType(int type, int negativeIndex) {
+            return sliceType.get(pair(type, negativeIndex), () -> maker.sliceType(type, negativeIndex));
+        }
     }
 
     private final Map<Integer, Integer> containerIdentity = new HashMap<>();
