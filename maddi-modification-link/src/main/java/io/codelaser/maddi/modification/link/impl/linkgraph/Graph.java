@@ -20,6 +20,7 @@ import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdAssembly;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdFollowGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLink;
@@ -88,6 +89,22 @@ public final class Graph {
 
     Variable variable(int id) {
         return builder.materialize(id, runtime);
+    }
+
+    /** {@code IdAssembly.assemble} on this graph: the graph-reading half of WriteLinksAndModification's assembly */
+    public IdAssembly.Assembled assembleOnIds(Variable variable, boolean mEquivalence, int volumeCeiling) {
+        Predicate<Variable> ow = overlapWanted();
+        java.util.function.IntPredicate onIds = ow == null ? null : id -> ow.test(variable(id));
+        return new IdAssembly(builder.table(), ids).assemble(id(variable), onIds, mEquivalence, volumeCeiling);
+    }
+
+    /** The links as Java's builder, materialised, with their flags. */
+    public Links.Builder linksBuilder(IdLinks links) {
+        Links.Builder result = new LinksImpl.Builder(variable(links.primary()));
+        for (IdLink l : links.links()) {
+            result.add(variable(l.from()), l.linkNature(), variable(l.to()), l.mediated(), l.derived());
+        }
+        return result;
     }
 
     /** {@code IdFollowGraph.followGraph} on this graph; see FollowGraph */

@@ -348,7 +348,9 @@ public final class VertexTableBuilder {
             // a field with an identity is equal by it (and its scope), not by name
             String key = fr.fieldInfo().identity() == null ? v.fullyQualifiedName()
                     : fr.isStatic() ? table.fieldKey(f) : table.fieldKey(f) + "#" + v.fullyQualifiedName();
-            return table.addOpaqueField(key, v.fullyQualifiedName(), f, t, vertexFlags(v));
+            int opaque = table.addOpaqueField(key, v.fullyQualifiedName(), f, t, vertexFlags(v));
+            if (!NO_EXPRESSION_SCOPE_FIELD && expressionScoped(v)) table.setExpressionScopedRoot(opaque);
+            return opaque;
         }
         if (v instanceof DependentVariable dv) {
             Variable array = dv.arrayVariable();
@@ -375,6 +377,22 @@ public final class VertexTableBuilder {
                     vertexFlags(v), parameterIndex);
         }
         return table.addRoot(v.fullyQualifiedName(), v.simpleName(), kind(v), t, vertexFlags(v), parameterIndex);
+    }
+
+    private static final boolean NO_EXPRESSION_SCOPE_FIELD = io.codelaser.maddi.modification.link.impl.Gate.isSet("NOEXPRSCOPEFIELD");
+
+    // WriteLinksAndModification.expressionScoped
+    private static boolean expressionScoped(Variable variable) {
+        Variable v = variable;
+        while (v instanceof FieldReference fr) {
+            Variable scope = fr.scopeVariable();
+            if (scope == null) {
+                return fr.scope() != null
+                       && !(fr.scope() instanceof io.codelaser.maddi.cst.api.expression.VariableExpression);
+            }
+            v = scope;
+        }
+        return false;
     }
 
     private int vertexFlags(Variable v) {

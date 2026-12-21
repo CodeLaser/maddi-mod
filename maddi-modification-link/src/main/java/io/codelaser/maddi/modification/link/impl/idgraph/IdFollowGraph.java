@@ -56,7 +56,7 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
      *                      (FollowGraph's virtualFieldComputer != null)
      */
     public IdLinks followGraph(int primary, IntPredicate overlapWanted, boolean mEquivalence) {
-        Builder builder = new Builder(primary);
+        IdLinksBuilder builder = new IdLinksBuilder(t, primary);
         boolean primaryIsShared = t.kind(primary) == Kind.SHARED;
         List<FromPair> fromList = new ArrayList<>();
         if (t.kind(primary) == Kind.THIS) {
@@ -275,30 +275,5 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
         if (t.isPartOf(v1, v2)) return 1;
         if (t.isPartOf(v2, v1)) return -1;
         return t.isPartOfComparator(v1, v2);
-    }
-
-    // LinksImpl.Builder: a list, in order; a link with a '§m' on top of a virtual field is not represented
-    private final class Builder {
-        private final int primary;
-        private final List<IdLink> links = new ArrayList<>();
-        private final Set<Edge> triplets = new HashSet<>();
-
-        Builder(int primary) {
-            this.primary = primary;
-        }
-
-        void add(int from, LinkNature linkNature, int to) {
-            if (!t.doNotStackMOnTopOfVirtualField(from) || !t.doNotStackMOnTopOfVirtualField(to)) return;
-            links.add(new IdLink(from, linkNature, to));
-            triplets.add(new Edge(from, linkNature, to));
-        }
-
-        boolean contains(int from, LinkNature linkNature, int to) {
-            return triplets.contains(new Edge(from, linkNature, to));
-        }
-
-        IdLinks build() {
-            return new IdLinks(primary, List.copyOf(links));
-        }
     }
 }

@@ -1135,6 +1135,23 @@ public final class VertexTable {
         return kinds.get(v);
     }
 
+    // the opaque fields whose chain starts at an expression, not at a variable ('m().f'): set by the builder
+    private final java.util.BitSet expressionScopedRoot = new java.util.BitSet();
+
+    public void setExpressionScopedRoot(int v) {
+        expressionScopedRoot.set(v);
+    }
+
+    /** {@code WriteLinksAndModification.expressionScoped}: a field whose scope chain starts at an expression. */
+    public boolean expressionScoped(int v) {
+        int x = v;
+        while (kinds.get(x) == Kind.FIELD) {
+            if (parent[x] == NONE) return expressionScopedRoot.get(x);
+            x = parent[x];
+        }
+        return false;
+    }
+
     public int parent(int v) {
         return parent[v];
     }
