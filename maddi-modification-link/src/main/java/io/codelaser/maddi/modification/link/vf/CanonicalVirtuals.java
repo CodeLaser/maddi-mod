@@ -809,6 +809,11 @@ public final class CanonicalVirtuals {
             // ONEREALFIELD: a declaration that does not merge with the others of its name below 'newOwner' stays itself,
             // and prints with a cast ('((OrderHolder)hold).delegate'): two fields, two names
             if (ONE_REAL_FIELD && unmergedSibling(t, declaration, newOwner)) return declaration;
+            // REALFIELDONOBJECT (opt-in): on java.lang.Object, which has no fields, a real field stays its declaration
+            // and prints with a cast, as ONEREALFIELD's unmerged declarations do. A copy per declaration gave
+            // 'java.lang.Object.array' for ImmutableList's, RegularImmutableMap's, ... array: distinct fields, one
+            // name (NAMEUNICITY: Guava 34 names, vavr 7, fernflower 2, langchain4j 1)
+            if (REAL_FIELD_ON_OBJECT && newOwner.isJavaLangObject()) return declaration;
             r = t.get(new ReownedKey(new Id(declaration), new Id(newOwner)), () -> {
                 if (!"none".equals(REAL_FIELD_KEEP)
                     && newOwner.superTypesExcludingJavaLangObject().contains(declaration.owner())) {
@@ -850,6 +855,7 @@ public final class CanonicalVirtuals {
      */
     // default since 12-21, opt-out NOONEREALFIELD
     public static final boolean ONE_REAL_FIELD = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOONEREALFIELD");
+    private static final boolean REAL_FIELD_ON_OBJECT = io.codelaser.maddi.modification.link.impl.Gate.isSet("REALFIELDONOBJECT");
     private static final boolean ONE_REAL_FIELD_CENSUS =
             io.codelaser.maddi.modification.link.impl.Gate.isSet("ONEREALFIELDCENSUS");
 
