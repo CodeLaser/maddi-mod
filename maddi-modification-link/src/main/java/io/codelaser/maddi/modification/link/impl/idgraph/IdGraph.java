@@ -1219,8 +1219,10 @@ public class IdGraph {
 
     /*
      A variable reassigned from a marker (a constant: 'l = p; l = "x"; return l;') stayed in the group of its old
-     value, so the method returned 'p' too. The group branch below only handles non-marker sources. Opt-out
-     NOMARKERREASSIGN.
+     value, so the method returned 'p' too. The group branch below only handles non-marker sources. Not inside an
+     alternative: the join of a branch where the variable left its group with one where it did not loses the
+     constant's edge (TestNullFlowProbe.locals), and keeping the old value there is what the join gives anyway.
+     Opt-out NOMARKERREASSIGN.
      */
     public static final boolean MARKER_REASSIGN = !Gate.isSet("NOMARKERREASSIGN");
 
@@ -1242,7 +1244,8 @@ public class IdGraph {
             virtualModificationIdenticals.groupsOfMember(to).forEach(g -> touchAll(g.members()));
             return change;
         }
-        if (MARKER_REASSIGN && !NOSV && linkNature.isAssignedFrom() && isMarker(to) && !t.virtual(from)
+        if (MARKER_REASSIGN && !NOSV && !sharedVariables.inAlternatives()
+            && linkNature.isAssignedFrom() && isMarker(to) && !t.virtual(from)
             && t.kind(from) != Kind.RETURN && sharedVariables.isKnown(from)
             && sharedVariables.isReassignment(from, statementIndex)) {
             // 'l = p; l = "x";': a constant (a marker) forms no group, but the target still leaves its old one

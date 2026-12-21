@@ -1195,6 +1195,10 @@ public class IdSharedVariables {
         alternativeDepth--;
     }
 
+    public boolean inAlternatives() {
+        return alternativeDepth > 0;
+    }
+
     private IdSharedVariable create(int referenceVariable, int firstAssignedTo) {
         String newName = makeName(IdSharedVariable.PREFIX + t.simpleName(referenceVariable));
         // the table interns by name; when a vertex named newName exists already (a rep of an earlier,
