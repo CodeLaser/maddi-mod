@@ -365,7 +365,8 @@ public final class VertexTable {
 
     // PRINTDUP (#173, diagnostic): a vertex that prints as an earlier, distinct vertex of this table; its key and
     // the earlier one's say what tells them apart. Once per pair of keys, process-wide
-    private static final boolean PRINT_DUP = io.codelaser.maddi.modification.link.impl.Gate.isSet("PRINTDUP");
+    private static final boolean PRINT_DUP = io.codelaser.maddi.modification.link.impl.Gate.isSet("PRINTDUP")
+                                             && !"live".equals(io.codelaser.maddi.modification.link.impl.Gate.get("PRINTDUP"));
     private static final java.util.Set<String> PRINT_DUP_SEEN = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private Map<String, Integer> byPrinted;
 
