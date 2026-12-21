@@ -98,15 +98,27 @@ public record LinkMethodCall(JavaInspector javaInspector,
             ParameterInfo pi = formalParameters.get(Math.min(formalParameters.size() - 1, i));
             if (!Util.isFunctionType(pi.parameterizedType())) {
                 if (r.links() != null && r.links().primary() != null) {
-                    extra.merge(r.links().primary(), r.links(), Links::merge);
+                    extra.merge(r.links().primary(), r.links(), LinkMethodCall::mergeExtra);
                 }
                 r.extra().forEach(e ->
-                        extra.merge(e.getKey(), e.getValue(), Links::merge));
+                        extra.merge(e.getKey(), e.getValue(), LinkMethodCall::mergeExtra));
             }// else: the extra information will be used, but it will not be passed on
             // it contains links related to the lambda parameters, lambda return variable, etc.
             // See e.g. TestForEachLambda,4
             ++i;
         }
+    }
+
+    /*
+    An entry of an argument's extra can be empty and without a primary: the parameter of a lambda that links to
+    nothing, left by expandFunctionalInterfaceVariables (an external callee). When the same lambda reaches one call
+    through two arguments, the entry arrives twice, and LinksImpl.merge requires a primary (CodeLaser/maddi-mod#273).
+    An empty side adds nothing, so the other side is the merge.
+     */
+    private static Links mergeExtra(Links existing, Links incoming) {
+        if (incoming.isEmpty() && (incoming.primary() == null || existing.primary() != null)) return existing;
+        if (existing.isEmpty() && existing.primary() == null) return incoming;
+        return existing.merge(incoming);
     }
 
     private record LM(Links links, Set<Variable> extraModified, Set<Variable> extraDeepOnly) {
