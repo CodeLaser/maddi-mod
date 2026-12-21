@@ -248,6 +248,11 @@ class WriteLinksAndModification {
 
         RedundantLinks redundantLinks = new RedundantLinks();
         Map<Link, Variable> flipOwner = new HashMap<>();
+        if ("eager".equals(io.codelaser.maddi.modification.link.impl.idgraph.IdGraph.MIRROR_MARK)) {
+            for (VariableInfo vi : vd.variableInfoIterable(Stage.EVALUATION)) {
+                followGraph.graph().markMirrors(vi.variable());
+            }
+        }
         for (VariableInfo vi : vd.variableInfoIterable(Stage.EVALUATION)) {
             List<Link> tr = doVariableReturnRecompute(statement, lastStatement, vi, unmarkedModifications,
                     previouslyModified, previouslyStructurallyModified, expandedModifiedDuringEvaluation,

@@ -846,6 +846,20 @@ public class IdGraph {
         return true;
     }
 
+    /*
+     MIRRORMARK: reading the group edges marks the field-level mirrors of a direct whole-object assignment direct
+     (below), so a link's derived flag depends on which variables' group edges were read before. MIRRORMARK=off: the
+     read marks nothing; MIRRORMARK=eager: WriteLinksAndModification reads every variable's group edges of the
+     statement before writing out the first one (markMirrors), so all marks precede every expansion.
+     */
+    public static final String MIRROR_MARK = Gate.isSet("MIRRORMARK") ? Gate.get("MIRRORMARK") : "";
+    private static final boolean MIRROR_MARK_OFF = "off".equals(MIRROR_MARK);
+
+    /** MIRRORMARK=eager: the marks the read of the variable's group edges makes, without the edges. */
+    public void markMirrors(int primary) {
+        sharedAssignmentEdgeStream(primary);
+    }
+
     public Stream<IdLink> sharedAssignmentEdgeStream(int primary) {
         List<IdLink> result = new ArrayList<>();
         sharedVariables.assignmentEdgeStream(primary, this::isMediatedPair).forEach(link -> {
@@ -861,7 +875,7 @@ public class IdGraph {
                         int fromSub = rehome(v, repFrom, from);
                         int toSub = rehome(v, repFrom, to);
                         if (t.doNotStackMOnTopOfVirtualField(fromSub) && t.doNotStackMOnTopOfVirtualField(toSub)) {
-                            if (direct) markDirect(fromSub, link.linkNature(), toSub);
+                            if (direct && !MIRROR_MARK_OFF) markDirect(fromSub, link.linkNature(), toSub);
                             result.add(new IdLink(fromSub, link.linkNature(), toSub, link.mediated()));
                         }
                     }
@@ -871,7 +885,7 @@ public class IdGraph {
                     sharedVariables.memberFieldsOf(to).forEach(m -> {
                         int rehomed = rehome(m, to, from);
                         if (t.doNotStackMOnTopOfVirtualField(rehomed) && t.doNotStackMOnTopOfVirtualField(m)) {
-                            if (direct) markDirect(rehomed, link.linkNature(), m);
+                            if (direct && !MIRROR_MARK_OFF) markDirect(rehomed, link.linkNature(), m);
                             result.add(new IdLink(rehomed, link.linkNature(), m, link.mediated()));
                             // ... and what that member-field was itself assigned from in its own group (#23)
                             if (!MIRROR_SOURCES_OFF && link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM) {
