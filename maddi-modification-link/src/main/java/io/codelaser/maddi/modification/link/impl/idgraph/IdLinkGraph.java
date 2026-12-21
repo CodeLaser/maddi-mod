@@ -24,12 +24,16 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BinaryOperator;
 import java.util.function.IntUnaryOperator;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
+import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
+import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 
 /** One statement's links into the graph, then the expansion to a fixpoint. */
@@ -37,6 +41,43 @@ public class IdLinkGraph {
     private final VertexTable t;
     private final IdGraph graph;
     private final IdMakeGraph makeGraph;
+
+    /**
+     * A method's link graph, with its engine. Everything the engine is made of is the core's own: the labels'
+     * algebra, the table's order and printer, the composite filters; the caller hands in only facts.
+     *
+     * @param objectGraphLinks {@code Options.objectGraphLinks}: the closure keeps '∩', '≤' and '≥' (otherwise
+     *                         PRODUCTION drops them, as linking's applications do not consume them and they are
+     *                         quadratic on deep structures), and '∩' is computed per statement (#92)
+     * @param nullTerminal     {@code Options.nullConstantReturns}, see {@link IdComposite}
+     * @param altSourcesOff    no alternatives: the retry after a work ceiling, see {@link IdGraph#alternativesMarked}
+     */
+    public static IdLinkGraph create(VertexTable table, boolean objectGraphLinks, boolean nullTerminal,
+                                     boolean altSourcesOff) {
+        BinaryOperator<LinkNature> best = LinkNatureImpl.COMBO_LABELS ? LinkNatureImpl::join : LinkNature::best;
+        Predicate<LinkNature> valid = objectGraphLinks ? LinkNature::valid
+                : ln -> ln.valid() && ln != LinkNatureImpl.OBJECT_GRAPH_OVERLAPS
+                        && ln != LinkNatureImpl.IS_IN_OBJECT_GRAPH && ln != LinkNatureImpl.OBJECT_GRAPH_CONTAINS;
+        IdComposite composite = new IdComposite(table, nullTerminal);
+        IncrementalFixpointEngine<Integer, LinkNature> engine = new IncrementalFixpointEngine<>(LinkNature::combine,
+                best, valid, LinkNature::score, LinkNature::reverse, table::printed, table::compare,
+                composite.acceptForComposite(), composite.acceptComposite());
+        if (LinkNatureImpl.COMBO_LABELS) {
+            engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::implied, LinkNatureImpl::outward);
+            if (!Gate.isSet("NOSELFEDGES")) {
+                engine.setLoopLabel(LinkNatureImpl::loop, !"raw".equals(Gate.get("SELFEDGES")));
+            }
+        }
+        if (objectGraphLinks && (Gate.isSet("REACHCHECK") || Gate.isSet("REACHIMPLICIT"))) {
+            engine.setReachCheck(LinkNatureImpl.OBJECT_GRAPH_CONTAINS);
+        }
+        // CodeLaser/maddi-mod#92: '∩' is computed once per statement from the rest of the closure, not derived and stored
+        if (objectGraphLinks) {
+            engine.setImplicitLabel(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS, composite.implicitMiddleOk(),
+                    composite.implicitPairOk());
+        }
+        return new IdLinkGraph(table, new IdGraph(table, engine, altSourcesOff));
+    }
 
     public IdLinkGraph(VertexTable t, IdGraph graph) {
         this.t = t;
@@ -59,15 +100,14 @@ public class IdLinkGraph {
     }
 
     /**
-     * {@code LinkGraph.compute}. {@code newLinks} in the caller's iteration order (the original iterates a map of
-     * Variables, and the first reducible intermediate found is the one reduced); {@code replaceConstants} translates
-     * a vertex as the statement's constant map does (null: none).
+     * {@code LinkGraph.compute}, first half: removes what the statement ends, reduces and respells its links, and
+     * returns them per recipient, in the order the second half adds them. {@code newLinks} in the caller's iteration
+     * order (the original iterates a map of Variables, and the first reducible intermediate found is the one
+     * reduced). The caller translates the result through the statement's constant map, which is Java's (CST
+     * expressions: an index or a scope expression that holds a constant), and hands it to {@link #computeFinish}.
      */
-    public void compute(String statementIndex,
-                        Map<Integer, IdLinks> newLinks,
-                        Set<Integer> toRemove,
-                        IntUnaryOperator replaceConstants,
-                        Set<Integer> modifiedInThisEvaluation) {
+    public List<IdLinks> computeStart(String statementIndex, Map<Integer, IdLinks> newLinks, Set<Integer> toRemove) {
+        graph.newStatement();
         graph.dropDetached(toRemove);
         graph.evictReassignedSources(toRemove, statementIndex);
         graph.dropReassignedFaces(toRemove, statementIndex);
@@ -97,14 +137,20 @@ public class IdLinkGraph {
             newLinks2 = new LinkedHashMap<>(newLinks2);
             newLinks2.put(r.clear, now == null ? carried : now.merge(carried));
         }
-        IntUnaryOperator constants = replaceConstants == null ? v -> v : replaceConstants;
-        List<IdLink> statementLinks = new ArrayList<>();
-        newLinks2.entrySet()
+        return newLinks2.entrySet()
                 .stream()
                 .filter(e -> t.kind(e.getKey()) != Kind.THIS)
                 .filter(e -> e.getValue().primary() != VertexTable.NONE)
                 .sorted((e1, e2) -> t.compare(e1.getKey(), e2.getKey()))
-                .forEach(e -> statementLinks.addAll(e.getValue().translate(constants).links()));
+                .map(Map.Entry::getValue)
+                .toList();
+    }
+
+    /** {@code LinkGraph.compute}, second half: {@code statementLinks} is {@link #computeStart}'s result, translated. */
+    public void computeFinish(String statementIndex, List<IdLinks> statementLinksPerRecipient,
+                              Set<Integer> modifiedInThisEvaluation) {
+        List<IdLink> statementLinks = new ArrayList<>();
+        statementLinksPerRecipient.forEach(links -> statementLinks.addAll(links.links()));
         // a recipient of several values in this statement forms no group with them
         graph.markMultiValuedRecipients(statementLinks);
         if (Gate.get("TRACEVAR") != null) {
@@ -112,7 +158,7 @@ public class IdLinkGraph {
             for (IdLink link : statementLinks) {
                 if (t.printed(link.from()).contains(tv) || t.printed(link.to()).contains(tv)) {
                     System.out.println("CTRACE stmtlink " + statementIndex + " " + t.printed(link.from()) + " "
-                                       + link.linkNature() + " " + t.printed(link.to()) + "   in " + IdGraph.methodName());
+                                       + link.linkNature() + " " + t.printed(link.to()) + "   in " + t.methodName());
                 }
             }
         }

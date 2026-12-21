@@ -125,7 +125,7 @@ record IdExpandSlice(IdGraph graph) {
                     sb.append(" | ").append(completeWhy(t, fields)).append(" ");
                     for (F2 f2 : fields) sb.append(t.fieldFqn(f2.kv)).append('/').append(t.fieldFqn(f2.k)).append(' ');
                 }
-                System.out.println(sb + "   in " + IdGraph.methodName());
+                System.out.println(sb + "   in " + t.methodName());
             }
         }
         return map.entrySet().stream()

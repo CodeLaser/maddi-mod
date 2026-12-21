@@ -39,7 +39,6 @@ import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.link.CommonTest;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
-import io.codelaser.maddi.modification.link.impl.linkgraph.Graph;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTableBuilder;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
@@ -182,7 +181,7 @@ public class TestAlternativeSources extends CommonTest {
         TypeInfo c = javaInspector.parse("a.b.C", INPUT);
         new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(c);
         MethodInfo modifyEither = c.findUniqueMethod("modifyEither", 3);
-        Graph.DEGRADE_ON_ALT_SOURCES_FOR_TESTING = true;
+        IdGraph.DEGRADE_ON_ALT_SOURCES_FOR_TESTING = true;
         try {
             MethodLinkedVariables mlv = new LinkComputerImpl(javaInspector).doMethod(modifyEither);
             // the summary without alternatives (NOALTSOURCES), not modifyEither()'s, nor a degraded one
@@ -190,7 +189,7 @@ public class TestAlternativeSources extends CommonTest {
             assertFalse(modifyEither.analysis().getOrDefault(PropertyImpl.DEGRADED_ANALYSIS_METHOD,
                     ValueImpl.BoolImpl.FALSE).isTrue());
         } finally {
-            Graph.DEGRADE_ON_ALT_SOURCES_FOR_TESTING = false;
+            IdGraph.DEGRADE_ON_ALT_SOURCES_FOR_TESTING = false;
         }
     }
 
@@ -203,9 +202,9 @@ public class TestAlternativeSources extends CommonTest {
                 .filter(m -> !m.name().equals(name)).forEach(lc::recurseMethod);
         MethodInfo method = c.recursiveSubTypeStream().flatMap(TypeInfo::constructorAndMethodStream)
                 .filter(m -> m.name().equals(name)).findFirst().orElseThrow();
-        long before = Graph.ALT_MARKS.get();
+        long before = IdGraph.ALT_MARKS.get();
         lc.doMethod(method);
-        return Graph.ALT_MARKS.get() - before;
+        return IdGraph.ALT_MARKS.get() - before;
     }
 
     @DisplayName("#89: a value without identity is no recipient of alternatives")
@@ -237,8 +236,7 @@ public class TestAlternativeSources extends CommonTest {
         VertexTableBuilder ids = new VertexTableBuilder(new VertexTable());
         IdGraph graph = new IdGraph(ids.table(), new IncrementalFixpointEngine<>(LinkNature::combine, LinkNature::best,
                 LinkNature::valid, LinkNature::score, LinkNature::reverse, ids.table()::printed, ids.table()::compare,
-                _ -> true, (_, _) -> true), () -> false, _ -> {
-        });
+                _ -> true, (_, _) -> true), false);
         assertTrue(graph.aliasingIsMoot(ids.id(a), Set.of(ids.id(oc1), ids.id(oc2))));
         // a variable of the method among the sources: the group would alias it
         assertFalse(graph.aliasingIsMoot(ids.id(a), Set.of(ids.id(oc1), ids.id(b))));

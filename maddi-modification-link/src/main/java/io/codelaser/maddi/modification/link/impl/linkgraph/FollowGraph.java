@@ -17,11 +17,14 @@ import io.codelaser.maddi.modification.link.impl.localvar.MarkerVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.SharedVariable;
 import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.prepwork.Util;
+import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
 import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
 import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdLink;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdLinks;
 
 public record FollowGraph(Graph graph) {
 
@@ -33,12 +36,86 @@ public record FollowGraph(Graph graph) {
     private record FromPair(Variable queryFrom, Variable emitFrom) {
     }
 
+    /*
+     IDFOLLOW: the extraction on ids, in the core (IdFollowGraph). FOLLOWCHECK: both, and every difference in the
+     links or their order is printed (the first 50) and counted (at exit).
+     */
+    private static final boolean ID_FOLLOW = Gate.isSet("IDFOLLOW");
+    private static final boolean FOLLOW_CHECK = Gate.isSet("FOLLOWCHECK");
+    private static final java.util.concurrent.atomic.AtomicLong CHECKED = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong DIFFER = new java.util.concurrent.atomic.AtomicLong();
+
+    static {
+        if (FOLLOW_CHECK) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println(
+                    "FOLLOWCHECK extractions " + CHECKED.get() + ", differ " + DIFFER.get())));
+        }
+    }
+
     public Links.Builder followGraph(VirtualFieldComputer virtualFieldComputer, Variable primary) {
-        Links.Builder builder = new LinksImpl.Builder(primary);
         if (Gate.isSet("SBDUMP") && Gate.get("SBDUMP").equals(primary.simpleName())) {
             System.out.println("SBDUMP closure with witnesses:");
             System.out.println(graph.printClosure());
         }
+        if (ID_FOLLOW && !FOLLOW_CHECK) {
+            return materialize(primary, graph.followOnIds(primary, graph.overlapWanted(), virtualFieldComputer != null));
+        }
+        Links.Builder builder = followGraphOnVariables(virtualFieldComputer, primary);
+        if (FOLLOW_CHECK) {
+            IdLinks onIds = graph.followOnIds(primary, graph.overlapWanted(), virtualFieldComputer != null);
+            List<String> java = new ArrayList<>();
+            for (Link l : builder.linkSet()) {
+                java.add(graph.id(l.from()) + " " + l.linkNature() + " " + graph.id(l.to()));
+            }
+            List<String> core = onIds.links().stream().map(l -> l.from() + " " + l.linkNature() + " " + l.to()).toList();
+            CHECKED.incrementAndGet();
+            if (!java.equals(core) && DIFFER.incrementAndGet() <= 50) {
+                StringBuilder sb = new StringBuilder("FOLLOWCHECK " + primary + "\n  java " + builder.linkSet()
+                                                     + "\n  core " + materialize(primary, onIds).linkSet());
+                List<Link> javaLinks = new ArrayList<>();
+                builder.linkSet().forEach(javaLinks::add);
+                for (int i = 0; i < Math.max(javaLinks.size(), core.size()); i++) {
+                    String j = i < java.size() ? java.get(i) : "-";
+                    String c = i < core.size() ? core.get(i) : "-";
+                    if (j.equals(c)) continue;
+                    sb.append("\n  at ").append(i);
+                    if (i < javaLinks.size()) {
+                        Link l = javaLinks.get(i);
+                        sb.append("\n    java ").append(describe(l.from())).append(" | ").append(describe(l.to()));
+                    }
+                    if (i < core.size()) {
+                        IdLink l = onIds.links().get(i);
+                        sb.append("\n    core ").append(describeId(l.from())).append(" | ").append(describeId(l.to()));
+                    }
+                }
+                System.out.println(sb);
+            }
+            if (ID_FOLLOW) return materialize(primary, onIds);
+        }
+        return builder;
+    }
+
+    private String describe(Variable v) {
+        return v + " : " + v.parameterizedType() + " -> " + describeId(graph.id(v));
+    }
+
+    private String describeId(int id) {
+        var t = graph.vertexIds().table();
+        int f = t.kind(id) == io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind.FIELD ? t.fieldOf(id) : -1;
+        return "#" + id + " " + t.printed(id) + " type " + t.typeName(t.type(id))
+               + (f < 0 ? "" : " field " + f + " " + t.fieldKey(f));
+    }
+
+    private Links.Builder materialize(Variable primary, IdLinks links) {
+        Links.Builder builder = new LinksImpl.Builder(primary);
+        for (IdLink l : links.links()) {
+            builder.add(graph.variable(l.from()), l.linkNature(), graph.variable(l.to()));
+        }
+        return builder;
+    }
+
+    private Links.Builder followGraphOnVariables(VirtualFieldComputer virtualFieldComputer, Variable primary) {
+        Links.Builder builder = new LinksImpl.Builder(primary);
         // A vertex contributes when it, or one of its shared-variable-rep expansions (a rep as the whole vertex
         // or nested in a field scope, e.g. '$__sv_list1.§$s' -> 'a.list1.§$s'), is part of the primary. We read
         // the closure of the graph vertex (queryFrom) but key the emitted link on the member form (emitFrom).

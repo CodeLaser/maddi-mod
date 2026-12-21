@@ -2,8 +2,6 @@ package io.codelaser.maddi.modification.link.impl.linkgraph;
 
 import java.util.ArrayList;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdVirtualModificationIdenticals;
-import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 import java.util.function.UnaryOperator;
@@ -21,8 +19,9 @@ import java.util.stream.Stream;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.Gate;
-import io.codelaser.maddi.modification.link.impl.graph.Fact;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdAssembly;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdFollowGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLink;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinks;
@@ -92,6 +91,62 @@ public final class Graph {
         return builder.materialize(id, runtime);
     }
 
+    /** {@code IdAssembly.assemble} on this graph: the graph-reading half of WriteLinksAndModification's assembly */
+    public IdAssembly.Assembled assembleOnIds(Variable variable, boolean mEquivalence, int volumeCeiling) {
+        Predicate<Variable> ow = overlapWanted();
+        java.util.function.IntPredicate onIds = ow == null ? null : id -> ow.test(variable(id));
+        return new IdAssembly(builder.table(), ids).assemble(id(variable), onIds, mEquivalence, volumeCeiling);
+    }
+
+    /** ASSEMBLYCHECK: per differing position, what the core answers for the Java link and the core's, now. */
+    public String describeAssemblyDifference(Iterable<Link> javaLinks, IdLinks core) {
+        List<Link> j = new ArrayList<>();
+        javaLinks.forEach(j::add);
+        List<IdLink> c = core.links();
+        VertexTable t = builder.table();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.max(j.size(), c.size()); i++) {
+            IdLink jl = i < j.size() ? new IdLink(id(j.get(i).from()), j.get(i).linkNature(), id(j.get(i).to()),
+                    j.get(i).mediated(), j.get(i).derived()) : null;
+            IdLink cl = i < c.size() ? c.get(i) : null;
+            // IdLink's equality ignores the flags
+            if (jl != null && jl.equals(cl) && cl != null && jl.mediated() == cl.mediated()
+                && jl.derived() == cl.derived()) continue;
+            sb.append("\n  at ").append(i);
+            for (IdLink l : new IdLink[]{jl, cl}) {
+                if (l == null) continue;
+                sb.append(l == jl ? "\n    java " : "\n    core ").append(l).append(" rank ")
+                        .append(l.linkNature().rank()).append(" direct ").append(ids.isDirect(l.from(), l.linkNature(), l.to()))
+                        .append(" mediatedPair ").append(ids.isMediatedPair(l.from(), l.to()))
+                        .append(" | ").append(t.printed(l.from())).append(" : ").append(t.typeName(t.type(l.from())))
+                        .append(" | ").append(t.printed(l.to())).append(" : ").append(t.typeName(t.type(l.to())))
+                        .append(" | m2 ").append(java.util.Arrays.toString(t.modificationFieldEquivalence(l.from(), l.to())));
+                if (l == jl) {
+                    Link v = j.get(i);
+                    sb.append(" | java types ").append(v.from().parameterizedType()).append(" , ")
+                            .append(v.to().parameterizedType());
+                }
+            }
+            if (sb.length() > 6000) break;
+        }
+        return sb.toString();
+    }
+
+    /** The links as Java's builder, materialised, with their flags. */
+    public Links.Builder linksBuilder(IdLinks links) {
+        Links.Builder result = new LinksImpl.Builder(variable(links.primary()));
+        for (IdLink l : links.links()) {
+            result.add(variable(l.from()), l.linkNature(), variable(l.to()), l.mediated(), l.derived());
+        }
+        return result;
+    }
+
+    /** {@code IdFollowGraph.followGraph} on this graph; see FollowGraph */
+    IdLinks followOnIds(Variable primary, Predicate<Variable> overlapWanted, boolean mEquivalence) {
+        java.util.function.IntPredicate onIds = overlapWanted == null ? null : id -> overlapWanted.test(variable(id));
+        return new IdFollowGraph(builder.table(), ids).followGraph(id(primary), onIds, mEquivalence);
+    }
+
     private Set<Variable> variables(Collection<Integer> some) {
         Set<Variable> result = new LinkedHashSet<>();
         for (int id : some) result.add(variable(id));
@@ -104,10 +159,6 @@ public final class Graph {
 
     private Map.Entry<Variable, LinkNature> entry(Map.Entry<Integer, LinkNature> e) {
         return Map.entry(variable(e.getKey()), e.getValue());
-    }
-
-    private Predicate<Fact<Integer, LinkNature>> onVariables(Predicate<Fact<Variable, LinkNature>> predicate) {
-        return f -> predicate.test(new Fact<>(variable(f.source()), variable(f.target()), f.label()));
     }
 
     // ------------------------------------------------------------------------------------------ states
@@ -169,16 +220,16 @@ public final class Graph {
         ids.clear(id(variable), statementIndex);
     }
 
-    public void recompute(Set<Variable> affected, String statementIndex,
-                          Predicate<Fact<Variable, LinkNature>> acceptRemoval) {
-        ids.recompute(ids(affected), statementIndex, onVariables(acceptRemoval));
+    public void recompute(Set<Variable> affected, String statementIndex, List<LinkNature> removable) {
+        ids.recompute(ids(affected), statementIndex, removable);
     }
 
+    /** @param flipOwner see {@link IdGraph#replaceReturnAffected}; null: every raw fact */
     public Set<Variable> replaceReturnAffected(Variable from, Variable to, LinkNature currentLinkNature,
                                                LinkNature newLinkNature, String skipStatementIndex,
-                                               Predicate<Fact<Variable, LinkNature>> acceptRaw) {
+                                               Variable flipOwner) {
         return variables(ids.replaceReturnAffected(id(from), id(to), currentLinkNature, newLinkNature,
-                skipStatementIndex, onVariables(acceptRaw)));
+                skipStatementIndex, flipOwner == null ? VertexTable.NONE : id(flipOwner)));
     }
 
     public void liftElementsLeavingScope(Set<Variable> toRemove, String statementIndex) {
@@ -341,6 +392,16 @@ public final class Graph {
         return ids.vmiDirectionalFacts(id(owner)).stream().map(this::link).toList();
     }
 
+    /** see IdGraph.MIRROR_UPDATE */
+    public int markGroupMirrors(Collection<Variable> primaries) {
+        return ids.markGroupMirrors(ids(primaries));
+    }
+
+    /** see IdGraph.MIRROR_MARK */
+    public void markMirrors(Variable primary) {
+        ids.markMirrors(id(primary));
+    }
+
     public Stream<Link> sharedAssignmentEdgeStream(Variable primary) {
         return ids.sharedAssignmentEdgeStream(id(primary)).map(this::link);
     }
@@ -491,39 +552,8 @@ public final class Graph {
         return overlapWanted;
     }
 
-
-    /*
-    Plain edges cost more than a group, and some shapes cost more than the work ceiling allows (guava's
-    ImmutableMapTest.testEquals, fernflower's StructClass.create). LinkComputerImpl.doMethod then computes the method
-    once more with alternatives off, as before this change, rather than degrading it: per thread, because one method's
-    links are computed on one thread, and saved and restored per method, because a method's computation computes its
-    callees'. ALT_SOURCES_USED says whether an attempt marked any alternatives, i.e. whether a retry differs.
-     */
-    private static final ThreadLocal<Boolean> ALT_SOURCES_OFF = ThreadLocal.withInitial(() -> false);
-    private static final ThreadLocal<Boolean> ALT_SOURCES_USED = ThreadLocal.withInitial(() -> false);
-    // the work ceiling, as soon as a statement marks alternatives: TestAlternativeSources' retry test
-    public static volatile boolean DEGRADE_ON_ALT_SOURCES_FOR_TESTING;
-    // recipients marked as alternatives, over the whole run: what the tests read (TestAlternativeSources)
-    public static final AtomicLong ALT_MARKS = new AtomicLong();
-
-    public static boolean altSourcesOff() {
-        return ALT_SOURCES_OFF.get();
-    }
-
-    public static boolean altSourcesUsed() {
-        return ALT_SOURCES_USED.get();
-    }
-
-    public static void setAltSources(boolean off, boolean used) {
-        ALT_SOURCES_OFF.set(off);
-        ALT_SOURCES_USED.set(used);
-    }
-
-    static void alternativesMarked(int recipients) {
-        ALT_MARKS.addAndGet(recipients);
-        ALT_SOURCES_USED.set(true);
-        if (DEGRADE_ON_ALT_SOURCES_FOR_TESTING) {
-            throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
-        }
+    /** recipients this method's graph marked as alternatives: whether a retry without them differs */
+    public int alternativesMarked() {
+        return ids.alternativesMarked();
     }
 }

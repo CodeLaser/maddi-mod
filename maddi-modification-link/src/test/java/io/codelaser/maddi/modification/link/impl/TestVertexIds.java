@@ -268,9 +268,7 @@ public class TestVertexIds extends CommonTest {
     public void testIdGraphReadsNoCst() throws IOException {
         Path idGraph = Path.of("src/main/java/io/codelaser/maddi/modification/link/impl/idgraph");
         Set<String> allowed = Set.of("modification.prepwork.variable.LinkNature;", "modification.link.impl.Gate;",
-                "modification.link.impl.LinkNatureImpl;", "modification.link.impl.LinkNatureImpl.CONTAINS_AS_FIELD;",
-                // IdGraph.methodName, for a trace
-                "cst.api.info.MethodInfo;", "modification.link.impl.LinkComputerImpl;");
+                "modification.link.impl.LinkNatureImpl;", "modification.link.impl.LinkNatureImpl.CONTAINS_AS_FIELD;");
         List<String> offending = new ArrayList<>();
         try (Stream<Path> files = Files.list(idGraph)) {
             for (Path file : files.filter(f -> f.getFileName().toString().startsWith("Id")).toList()) {

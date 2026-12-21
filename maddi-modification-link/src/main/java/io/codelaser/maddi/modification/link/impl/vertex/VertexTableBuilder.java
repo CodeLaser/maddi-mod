@@ -295,7 +295,7 @@ public final class VertexTableBuilder {
             }
             long n = LOCAL_DECL_CLASHES.incrementAndGet();
             if (n <= 20000) {
-                System.out.println("LOCALDECL " + VertexTable.LinkComputerImplRef.current() + " | " + lv.fullyQualifiedName()
+                System.out.println("LOCALDECL " + io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod() + " | " + lv.fullyQualifiedName()
                                    + " | " + seen.size() + " before | first " + first.parameterizedType() + " = "
                                    + first.assignmentExpression() + " | now " + lv.parameterizedType() + " = "
                                    + lv.assignmentExpression());
@@ -348,7 +348,9 @@ public final class VertexTableBuilder {
             // a field with an identity is equal by it (and its scope), not by name
             String key = fr.fieldInfo().identity() == null ? v.fullyQualifiedName()
                     : fr.isStatic() ? table.fieldKey(f) : table.fieldKey(f) + "#" + v.fullyQualifiedName();
-            return table.addOpaqueField(key, v.fullyQualifiedName(), f, t, vertexFlags(v));
+            int opaque = table.addOpaqueField(key, v.fullyQualifiedName(), f, t, vertexFlags(v));
+            if (!NO_EXPRESSION_SCOPE_FIELD && expressionScoped(v)) table.setExpressionScopedRoot(opaque);
+            return opaque;
         }
         if (v instanceof DependentVariable dv) {
             Variable array = dv.arrayVariable();
@@ -375,6 +377,22 @@ public final class VertexTableBuilder {
                     vertexFlags(v), parameterIndex);
         }
         return table.addRoot(v.fullyQualifiedName(), v.simpleName(), kind(v), t, vertexFlags(v), parameterIndex);
+    }
+
+    private static final boolean NO_EXPRESSION_SCOPE_FIELD = io.codelaser.maddi.modification.link.impl.Gate.isSet("NOEXPRSCOPEFIELD");
+
+    // WriteLinksAndModification.expressionScoped
+    private static boolean expressionScoped(Variable variable) {
+        Variable v = variable;
+        while (v instanceof FieldReference fr) {
+            Variable scope = fr.scopeVariable();
+            if (scope == null) {
+                return fr.scope() != null
+                       && !(fr.scope() instanceof io.codelaser.maddi.cst.api.expression.VariableExpression);
+            }
+            v = scope;
+        }
+        return false;
     }
 
     private int vertexFlags(Variable v) {
@@ -458,7 +476,7 @@ public final class VertexTableBuilder {
         String key = fi.identity() == null ? fqn : "⟨" + fields.size() + "⟩" + fqn;
         int id = table.addField(key, fqn, fi.name(), fi.variableName(), flags, typeInfo(fi.owner()), tp, fieldType);
         fields.put(fi, id);
-        fieldInfos.putIfAbsent(id, fi);
+        if (fieldInfos.putIfAbsent(id, fi) == null) table.setFieldToken(id, CanonicalVirtuals.token(fi.identity()));
         if ((flags & VertexTable.F_MODIFICATION) != 0) table.setAtomicBooleanType(fieldType);
         return id;
     }
@@ -573,6 +591,15 @@ public final class VertexTableBuilder {
                 java.util.Map<io.codelaser.maddi.cst.api.type.NamedType, ParameterizedType> map = concreteOwner.initialTypeParameterMap();
                 if (map.isEmpty()) return VertexTableBuilder.this.type(declared);
                 return VertexTableBuilder.this.type(declared.applyTranslation(runtime, map));
+            }
+
+            // the decision of VirtualFieldComputer.addModificationFieldEquivalence, on the two types
+            @Override
+            public int modificationEquivalence(int fromType, int toType) {
+                ParameterizedType from = typeOfId.get(fromType);
+                ParameterizedType to = typeOfId.get(toType);
+                if (from == null || to == null) return 0;
+                return vfc.modificationEquivalence(from, to) ? 1 : 0;
             }
 
             @Override

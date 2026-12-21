@@ -41,8 +41,7 @@ public class TestExpandRepInIndex extends CommonTest {
         ids = new VertexTableBuilder(new VertexTable());
         graph = new IdGraph(ids.table(), new IncrementalFixpointEngine<>(LinkNature::combine, LinkNature::best,
                 LinkNature::valid, LinkNature::score, LinkNature::reverse, ids.table()::printed, ids.table()::compare,
-                _ -> true, (_, _) -> true), () -> false, _ -> {
-        });
+                _ -> true, (_, _) -> true), false);
         members = Map.of(ids.id(rep), List.of(ids.id(i), ids.id(k)));
         DependentVariable dv = runtime.newDependentVariable(runtime.newVariableExpression(namesRef),
                 runtime.newVariableExpression(rep), runtime.stringParameterizedType());

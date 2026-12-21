@@ -35,8 +35,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
-import java.util.function.IntConsumer;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -44,11 +43,10 @@ import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
 import io.codelaser.maddi.modification.link.impl.Gate;
-import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
+import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
 import io.codelaser.maddi.modification.link.impl.graph.Fact;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
 import io.codelaser.maddi.modification.link.impl.graph.LabeledGraph;
@@ -64,10 +62,14 @@ public class IdGraph {
     private IncrementalFixpointEngine<Integer, LinkNature> engine;
     private IdVirtualModificationIdenticals virtualModificationIdenticals;
     private final IdSharedVariables sharedVariables;
-    // Graph.altSourcesOff(), a thread-local of the analysis: the caller hands it in
-    private final BooleanSupplier altSourcesOff;
-    // Graph.alternativesMarked(n): whether a retry without them makes sense, and a test's count
-    private final IntConsumer alternativesMarked;
+    // this attempt at the method computes without alternatives: the retry after a work ceiling (LinkComputerImpl)
+    private final boolean altSourcesOff;
+    // recipients this graph marked as alternatives: whether a retry without them makes sense
+    private int alternativesMarked;
+    // the work ceiling, as soon as a statement marks alternatives: TestAlternativeSources' retry test
+    public static volatile boolean DEGRADE_ON_ALT_SOURCES_FOR_TESTING;
+    // recipients marked as alternatives, over the whole run: what the tests read (TestAlternativeSources)
+    public static final AtomicLong ALT_MARKS = new AtomicLong();
     private final LabeledGraph.VertexListener<Integer> vertexListener = new LabeledGraph.VertexListener<>() {
         @Override
         public void vertexAdded(Integer v) {
@@ -80,17 +82,20 @@ public class IdGraph {
         }
     };
 
-    public IdGraph(VertexTable t, IncrementalFixpointEngine<Integer, LinkNature> engine, BooleanSupplier altSourcesOff,
-                   IntConsumer alternativesMarked) {
+    public IdGraph(VertexTable t, IncrementalFixpointEngine<Integer, LinkNature> engine, boolean altSourcesOff) {
         this.t = t;
         this.engine = engine;
         this.altSourcesOff = altSourcesOff;
-        this.alternativesMarked = alternativesMarked;
         this.virtualModificationIdenticals = new IdVirtualModificationIdenticals(t);
         // engine(): a restore and a join replace it
         t.derivingIn(v -> !engine().vertices().contains(v));
         this.sharedVariables = new IdSharedVariables(t);
         engine.setVertexListener(vertexListener);
+    }
+
+    /** recipients this graph marked as alternatives, over all its statements */
+    public int alternativesMarked() {
+        return alternativesMarked;
     }
 
     public VertexTable table() {
@@ -618,6 +623,10 @@ public class IdGraph {
     private void putDirect(DirectKey key, LinkNature linkNature) {
         Map<Integer, List<DirectKey>> index = directOut();
         if (directEdges.put(key, linkNature) == null) {
+            if (MIRROR_UPDATE) {
+                touchVariable(key.from());
+                touchVariable(key.to());
+            }
             if (directLog != null) directLog.add(key);
             index.computeIfAbsent(key.from, _ -> new ArrayList<>()).add(key);
             directOutSize = directEdges.size();
@@ -652,7 +661,59 @@ public class IdGraph {
     }
 
     public boolean isDirect(int from, LinkNature linkNature, int to) {
-        return directEdges.containsKey(directKey(from, linkNature, to));
+        DirectKey key = directKey(from, linkNature, to);
+        boolean direct = directEdges.containsKey(key);
+        if (MIRROR_MARK_STATS && !direct) {
+            if (answeredIndirect == null) answeredIndirect = new java.util.HashSet<>();
+            answeredIndirect.add(key);
+        }
+        return direct;
+    }
+
+    /*
+     MIRRORMARKSTATS: what the group-edge read's marks do. 'new' counts the mirrors it marks direct that were not;
+     'late' those of them that isDirect had answered 'not direct' before in this graph, i.e. links flagged derived
+     that an earlier read would have flagged direct. The first 30 late ones are printed.
+     */
+    public static final boolean MIRROR_MARK_STATS = Gate.isSet("MIRRORMARKSTATS");
+    private static final java.util.concurrent.atomic.AtomicLong MIRROR_NEW = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong MIRROR_LATE = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.ConcurrentHashMap<String, Boolean> MIRROR_LATE_METHODS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private java.util.Set<DirectKey> answeredIndirect;
+
+    /** MIRRORMARKSTATS: a mark made in a later statement is no late one. */
+    public void newStatement() {
+        answeredIndirect = null;
+    }
+
+    static {
+        if (MIRROR_MARK_STATS) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("MIRRORMARKSTATS new "
+                    + MIRROR_NEW.get() + " late " + MIRROR_LATE.get() + " in " + MIRROR_LATE_METHODS.size()
+                    + " methods; rounds capped " + IdGraph.MIRROR_ROUNDS_CAPPED.get())));
+        }
+    }
+
+    private void markMirrorDirect(int from, LinkNature linkNature, int to) {
+        if (!MIRROR_MARK_STATS) {
+            markDirect(from, linkNature, to);
+            return;
+        }
+        DirectKey key = directKey(from, linkNature, to);
+        DirectKey reverse = directKey(to, linkNature.reverse(), from);
+        boolean known = directEdges.containsKey(key);
+        markDirect(from, linkNature, to);
+        if (known) return;
+        MIRROR_NEW.incrementAndGet();
+        if (answeredIndirect != null && (answeredIndirect.contains(key) || answeredIndirect.contains(reverse))) {
+            long n = MIRROR_LATE.incrementAndGet();
+            MIRROR_LATE_METHODS.put(t.methodName(), true);
+            if (n <= 30) {
+                System.out.println("MIRRORMARKSTATS late " + t.printed(from) + " " + linkNature + " "
+                                   + t.printed(to) + " in " + t.methodName());
+            }
+        }
     }
 
     /*
@@ -773,7 +834,7 @@ public class IdGraph {
     public List<IdLink> vmiDirectionalFacts(int owner) {
         List<IdLink> result = new ArrayList<>();
         virtualModificationIdenticals.groupsOf(owner).forEach(group -> {
-            if (!group.linkNature().pass().isEmpty()) return;
+            if (LinkNatureImpl.hasPass(group.linkNature())) return;
             Integer face = group.members().stream()
                     .filter(v -> owner == t.firstRealVariable(v))
                     .filter(t::doNotStackMOnTopOfVirtualField)
@@ -841,7 +902,56 @@ public class IdGraph {
         return true;
     }
 
+    /*
+     MIRRORMARK: reading the group edges marks the field-level mirrors of a direct whole-object assignment direct
+     (below), so a link's derived flag depends on which variables' group edges were read before. MIRRORMARK=off: the
+     read marks nothing; MIRRORMARK=eager: WriteLinksAndModification reads every variable's group edges of the
+     statement before writing out the first one (markMirrors), so all marks precede every expansion.
+     */
+    public static final String MIRROR_MARK = Gate.isSet("MIRRORMARK") ? Gate.get("MIRRORMARK") : "";
+    private static final boolean MIRROR_MARK_OFF = "off".equals(MIRROR_MARK);
+
+    /** MIRRORMARK=eager: the marks the read of the variable's group edges makes, without the edges. */
+    public void markMirrors(int primary) {
+        groupEdges(primary, !MIRROR_MARK_OFF);
+    }
+
     public Stream<IdLink> sharedAssignmentEdgeStream(int primary) {
+        return groupEdges(primary, !MIRROR_MARK_OFF && !MIRROR_UPDATE).stream();
+    }
+
+    /*
+     MIRRORMARK=update (CodeLaser/maddi-mod#284): the mirrors are marked direct when the graph is updated, for all the
+     statement's variables before their write-out (markGroupMirrors, to a fixpoint: a mirror marked for one variable
+     can be the whole-object edge of another's group), and the read marks nothing; every new direct edge dirties its
+     ends for the reuse of the next extractions (putDirect).
+     */
+    public static final boolean MIRROR_UPDATE = "update".equals(MIRROR_MARK);
+
+    /** MIRRORMARK=update: statements whose marking stopped at the round cap with marks still being added. */
+    public static final AtomicLong MIRROR_ROUNDS_CAPPED = new AtomicLong();
+    private static final int MIRROR_ROUNDS = 5;
+
+    /**
+     MIRRORMARK=update: mark the group mirrors of these variables, until no new mark; the number of rounds. Stopping at
+     the cap leaves the fixpoint unfinished, and with it the order dependence of #284: it is counted and said.
+     */
+    public int markGroupMirrors(Collection<Integer> primaries) {
+        for (int round = 1; ; round++) {
+            int before = directEdges.size();
+            for (int p : primaries) groupEdges(p, true);
+            if (directEdges.size() == before) return round;
+            if (round == MIRROR_ROUNDS) {
+                MIRROR_ROUNDS_CAPPED.incrementAndGet();
+                System.err.println("MIRRORMARK=update: the mirror marks of " + t.methodName() + " did not settle in "
+                                   + MIRROR_ROUNDS + " rounds (" + (directEdges.size() - before)
+                                   + " new in the last); the marks may depend on order");
+                return round;
+            }
+        }
+    }
+
+    private List<IdLink> groupEdges(int primary, boolean mark) {
         List<IdLink> result = new ArrayList<>();
         sharedVariables.assignmentEdgeStream(primary, this::isMediatedPair).forEach(link -> {
             result.add(link);
@@ -856,7 +966,7 @@ public class IdGraph {
                         int fromSub = rehome(v, repFrom, from);
                         int toSub = rehome(v, repFrom, to);
                         if (t.doNotStackMOnTopOfVirtualField(fromSub) && t.doNotStackMOnTopOfVirtualField(toSub)) {
-                            if (direct) markDirect(fromSub, link.linkNature(), toSub);
+                            if (direct && mark) markMirrorDirect(fromSub, link.linkNature(), toSub);
                             result.add(new IdLink(fromSub, link.linkNature(), toSub, link.mediated()));
                         }
                     }
@@ -866,7 +976,7 @@ public class IdGraph {
                     sharedVariables.memberFieldsOf(to).forEach(m -> {
                         int rehomed = rehome(m, to, from);
                         if (t.doNotStackMOnTopOfVirtualField(rehomed) && t.doNotStackMOnTopOfVirtualField(m)) {
-                            if (direct) markDirect(rehomed, link.linkNature(), m);
+                            if (direct && mark) markMirrorDirect(rehomed, link.linkNature(), m);
                             result.add(new IdLink(rehomed, link.linkNature(), m, link.mediated()));
                             // ... and what that member-field was itself assigned from in its own group (#23)
                             if (!MIRROR_SOURCES_OFF && link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM) {
@@ -882,7 +992,7 @@ public class IdGraph {
                 }
             }
         });
-        return result.stream();
+        return result;
     }
 
     // another member of 'variable's shared group: it survives clearing 'variable' (a reassignment) and stands for
@@ -995,7 +1105,7 @@ public class IdGraph {
 
     void markMultiValuedRecipients(List<IdLink> statementLinks) {
         multiValued.clear();
-        if (NO_ALT_SOURCES || altSourcesOff.getAsBoolean()) return;
+        if (NO_ALT_SOURCES || altSourcesOff) return;
         Map<Integer, Set<Integer>> sources = new LinkedHashMap<>();
         for (IdLink link : statementLinks) {
             if (link.linkNature().isAssignedFrom() && !isMarker(link.to())
@@ -1032,7 +1142,13 @@ public class IdGraph {
         candidates.forEach((recipient, values) -> {
             if (values.stream().allMatch(v -> uses.get(v) == 1)) multiValued.add(recipient);
         });
-        if (!multiValued.isEmpty()) alternativesMarked.accept(multiValued.size());
+        if (!multiValued.isEmpty()) {
+            alternativesMarked += multiValued.size();
+            ALT_MARKS.addAndGet(multiValued.size());
+            if (DEGRADE_ON_ALT_SOURCES_FOR_TESTING) {
+                throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
+            }
+        }
     }
 
     /*
@@ -1178,14 +1294,9 @@ public class IdGraph {
         return result;
     }
 
-    // the method being linked, for traces: set by the link computer
-    public static String methodName() {
-        MethodInfo methodInfo = LinkComputerImpl.currentMethod();
-        return methodInfo == null ? "?" : methodInfo.fullyQualifiedName();
-    }
-
-    private static String inMethod() {
-        return methodName();
+    // the method being linked, for traces
+    private String inMethod() {
+        return t.methodName();
     }
 
     public String groupState(int v) {
@@ -1678,9 +1789,19 @@ public class IdGraph {
         return engine.printClosure();
     }
 
-    public void recompute(Set<Integer> affected, String statementIndex,
-                          Predicate<Fact<Integer, LinkNature>> acceptRemoval) {
-        engine.recompute(affected, statementIndex, acceptRemoval);
+    /**
+     * Re-derive the closure around {@code affected}; a derived fact may be removed only when its label is one of
+     * {@code removable} (by identity: the labels are singletons).
+     */
+    public void recompute(Set<Integer> affected, String statementIndex, List<LinkNature> removable) {
+        engine.recompute(affected, statementIndex, fact -> isOneOf(fact.label(), removable));
+    }
+
+    private static boolean isOneOf(LinkNature label, List<LinkNature> labels) {
+        for (LinkNature l : labels) {
+            if (l == label) return true;
+        }
+        return false;
     }
 
     /*
@@ -1946,11 +2067,27 @@ public class IdGraph {
         forgetDirect(toRemove);
     }
 
+    /**
+     * @param flipOwner the variable whose modification invalidates the fact: only raw facts it owns are rewritten
+     *                  (see {@link #ownsFact}); {@link VertexTable#NONE}: every raw fact
+     */
     public Set<Integer> replaceReturnAffected(int from, int to, LinkNature currentLinkNature, LinkNature newLinkNature,
-                                              String skipStatementIndex,
-                                              Predicate<Fact<Integer, LinkNature>> acceptRaw) {
+                                              String skipStatementIndex, int flipOwner) {
+        Predicate<Fact<Integer, LinkNature>> acceptRaw = flipOwner == VertexTable.NONE ? _ -> true
+                : fact -> ownsFact(flipOwner, fact);
         return engine.replaceReturnAffected(from, to, currentLinkNature, newLinkNature, skipStatementIndex,
                 acceptRaw);
+    }
+
+    // the raw fact touches the flip owner: one endpoint's primary is the owner itself, or a shared-variable
+    // rep whose members include a face of the owner
+    private boolean ownsFact(int owner, Fact<Integer, LinkNature> fact) {
+        return touches(owner, fact.source()) || touches(owner, fact.target());
+    }
+
+    private boolean touches(int owner, int v) {
+        int p = t.primary(v);
+        return owner == p || expandRepToMembers(p).anyMatch(m -> t.primary(m) == owner);
     }
 
     public int size() {

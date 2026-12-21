@@ -190,7 +190,7 @@ public record IdMakeGraph(VertexTable t, IdGraph graph, List<String> changes, bo
         String tv = Gate.get("TRACEVAR");
         if (tv != null && (t.printed(f).contains(tv) || t.printed(to).contains(tv))) {
             System.out.println("CTRACE mirror " + t.printed(f) + " " + ln + " " + t.printed(to) + " <- " + t.printed(vFrom)
-                               + " " + l0 + " " + t.printed(vTo) + "   in " + IdGraph.methodName());
+                               + " " + l0 + " " + t.printed(vTo) + "   in " + t.methodName());
         }
     }
 }

@@ -29,6 +29,8 @@ import java.util.function.IntBinaryOperator;
 import java.util.function.IntPredicate;
 import java.util.function.IntUnaryOperator;
 
+import io.codelaser.maddi.modification.link.impl.Gate;
+
 /**
  * The variables of one method's link graph as integer ids ("vertices"), with what the graph layer asks of a variable:
  * its scope, field, index, type and the questions of {@code Util}, answered on ids without the CST. It also makes the
@@ -72,6 +74,17 @@ public final class VertexTable {
     public static final int T_PRIMITIVE = 8;          // isPrimitiveExcludingVoid
     public static final int T_STRING = 16;            // isJavaLangString
 
+    // the method whose graph this table serves, for traces: set by the Java side, not looked up
+    private String methodName = "?";
+
+    public void setMethodName(String methodName) {
+        this.methodName = methodName;
+    }
+
+    public String methodName() {
+        return methodName;
+    }
+
     // ---- vertices
     private final Map<String, Integer> byKey = new HashMap<>();
     // the same answers as byKey for a field of a scope, and for an element at an index variable, by their ids
@@ -105,6 +118,8 @@ public final class VertexTable {
     // the name a variable of the field carries (FieldInfo.variableName: its position's under position identity, e.g.
     // 'List.§es' for a field named '§$s'): its key and printed form; the simple name stays the field's own
     private final List<String> fieldVariableNames = new ArrayList<>();
+    // CanonicalVirtuals.token(FieldInfo.identity()): "" without an identity; the builder sets it
+    private final List<String> fieldTokens = new ArrayList<>();
     private final List<Integer> fieldFlags = new ArrayList<>();
     private final List<Integer> fieldOwner = new ArrayList<>();          // type info id
     private final List<Integer> fieldTypeParameter = new ArrayList<>();  // the field type's type parameter index, or NONE
@@ -147,7 +162,8 @@ public final class VertexTable {
     private IntBinaryOperator typeOrder = (a, b) -> 0;
 
     public void setTypeOrder(IntBinaryOperator typeOrder) {
-        this.typeOrder = typeOrder;
+        Memo memo = new Memo("typeOrder");
+        this.typeOrder = (a, b) -> memo.get(pair(a, b), () -> typeOrder.applyAsInt(a, b));
     }
 
     public int typeOrder(int type1, int type2) {
@@ -199,6 +215,7 @@ public final class VertexTable {
         fieldFqns.add(fqn);
         fieldNames.add(name);
         fieldVariableNames.add(variableName);
+        fieldTokens.add("");
         fieldFlags.add(flags);
         fieldOwner.add(ownerTypeInfo);
         fieldTypeParameter.add(typeParameter);
@@ -479,6 +496,20 @@ public final class VertexTable {
                 atomicBooleanType());
     }
 
+    /**
+     * {@code VirtualFieldComputer.addModificationFieldEquivalence(from, to)}: the pair 'from.§m ≡ to.§m', each on the
+     * '§m' of the owner of its vertex's type; null when the pair carries none.
+     */
+    public int[] modificationFieldEquivalence(int from, int to) {
+        if (fieldMaker == null || type[from] == NONE || type[to] == NONE
+            || fieldMaker.modificationEquivalence(type[from], type[to]) == 0) {
+            return null;
+        }
+        int m1 = field(from, mFieldForType(type[from]), atomicBooleanType());
+        int m2 = field(to, mFieldForType(type[to]), atomicBooleanType());
+        return new int[]{m1, m2};
+    }
+
     /** The type of the '§m' fields; the builder sets it when it meets one, else a stand-in is made. */
     public int atomicBooleanType() {
         if (atomicBooleanType == NONE) {
@@ -523,6 +554,14 @@ public final class VertexTable {
         /** NONE when it cannot be made there */
         int mField(int ownerTypeInfo);
 
+        /**
+         * {@code VirtualFieldComputer.addModificationFieldEquivalence} on values of these two types: 1 when the pair
+         * carries a '§m' equivalence (both need virtual fields, and one of them is mutable or undecided), else 0
+         */
+        default int modificationEquivalence(int fromType, int toType) {
+            return 0;
+        }
+
         /** the type of {@code field} on a scope of {@code scopeType} (#275); NONE: unknown, keep the given one */
         default int fieldTypeIn(int field, int scopeType) {
             return NONE;
@@ -542,7 +581,125 @@ public final class VertexTable {
     private FieldMaker fieldMaker;
 
     public void setFieldMaker(FieldMaker fieldMaker) {
-        this.fieldMaker = fieldMaker;
+        this.fieldMaker = fieldMaker == null ? null : new MemoFieldMaker(fieldMaker);
+    }
+
+    /*
+     The field maker and the type order are the core's calls into Java (core-boundary.txt), and the core asks the same
+     questions over and over: on langchain4j 31 M calls in 70 K statements, of which 1.2% distinct within a method's
+     graph (BOUNDARYSTATS). Every answer is a function of its int arguments within one table, so the table keeps
+     them. Gate NOFIELDMAKERMEMO asks Java every time; FIELDMAKERMEMOCHECK asks Java on every hit as well and counts
+     the answers that differ from the kept one (printed at exit).
+     */
+    private static final boolean NO_MEMO = Gate.isSet("NOFIELDMAKERMEMO");
+    private static final boolean MEMO_CHECK = Gate.isSet("FIELDMAKERMEMOCHECK");
+    private static final Map<String, java.util.concurrent.atomic.AtomicLong> MEMO_CHECKED = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, java.util.concurrent.atomic.AtomicLong> MEMO_DIFFER = new java.util.concurrent.ConcurrentHashMap<>();
+
+    static {
+        if (MEMO_CHECK) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> MEMO_CHECKED.forEach((what, n) ->
+                    System.out.println("FIELDMAKERMEMOCHECK " + what + " hits checked " + n.get() + ", differ "
+                                       + MEMO_DIFFER.computeIfAbsent(what, _ -> new java.util.concurrent.atomic.AtomicLong()).get()))));
+        }
+    }
+
+    private static long pair(int a, int b) {
+        return ((long) a << 32) ^ (b & 0xffffffffL);
+    }
+
+    private static final class Memo {
+        private final String what;
+        private final Map<Long, Integer> answers = new HashMap<>();
+
+        Memo(String what) {
+            this.what = what;
+        }
+
+        int get(long key, java.util.function.IntSupplier ask) {
+            if (NO_MEMO) return ask.getAsInt();
+            Integer known = answers.get(key);
+            if (known == null) {
+                int answer = ask.getAsInt();
+                answers.put(key, answer);
+                return answer;
+            }
+            if (MEMO_CHECK) {
+                MEMO_CHECKED.computeIfAbsent(what, _ -> new java.util.concurrent.atomic.AtomicLong()).incrementAndGet();
+                if (ask.getAsInt() != known) {
+                    MEMO_DIFFER.computeIfAbsent(what, _ -> new java.util.concurrent.atomic.AtomicLong()).incrementAndGet();
+                }
+            }
+            return known;
+        }
+    }
+
+    private static final class MemoFieldMaker implements FieldMaker {
+        private final FieldMaker maker;
+        private final Memo reowned = new Memo("reowned");
+        private final Memo reownedForType = new Memo("reownedForType");
+        private final Memo ownContent = new Memo("ownContent");
+        private final Memo mFieldForType = new Memo("mFieldForType");
+        private final Memo mField = new Memo("mField");
+        private final Memo fieldTypeIn = new Memo("fieldTypeIn");
+        private final Memo elementType = new Memo("elementType");
+        private final Memo sliceType = new Memo("sliceType");
+        private final Memo modificationEquivalence = new Memo("modificationEquivalence");
+
+        MemoFieldMaker(FieldMaker maker) {
+            this.maker = maker;
+        }
+
+        @Override
+        public String describe(int field, int type) {
+            return maker.describe(field, type);
+        }
+
+        @Override
+        public int reowned(int field, int ownerTypeInfo) {
+            return reowned.get(pair(field, ownerTypeInfo), () -> maker.reowned(field, ownerTypeInfo));
+        }
+
+        @Override
+        public int reownedForType(int field, int type) {
+            return reownedForType.get(pair(field, type), () -> maker.reownedForType(field, type));
+        }
+
+        @Override
+        public int ownContent(int field, int type) {
+            return ownContent.get(pair(field, type), () -> maker.ownContent(field, type));
+        }
+
+        @Override
+        public int mFieldForType(int type) {
+            return mFieldForType.get(type, () -> maker.mFieldForType(type));
+        }
+
+        @Override
+        public int mField(int ownerTypeInfo) {
+            return mField.get(ownerTypeInfo, () -> maker.mField(ownerTypeInfo));
+        }
+
+        @Override
+        public int modificationEquivalence(int fromType, int toType) {
+            return modificationEquivalence.get(pair(fromType, toType),
+                    () -> maker.modificationEquivalence(fromType, toType));
+        }
+
+        @Override
+        public int fieldTypeIn(int field, int scopeType) {
+            return fieldTypeIn.get(pair(field, scopeType), () -> maker.fieldTypeIn(field, scopeType));
+        }
+
+        @Override
+        public int elementType(int type) {
+            return elementType.get(type, () -> maker.elementType(type));
+        }
+
+        @Override
+        public int sliceType(int type, int negativeIndex) {
+            return sliceType.get(pair(type, negativeIndex), () -> maker.sliceType(type, negativeIndex));
+        }
     }
 
     private final Map<Integer, Integer> containerIdentity = new HashMap<>();
@@ -583,10 +740,9 @@ public final class VertexTable {
     private static final String REHOME_FILTER = "1".equals(io.codelaser.maddi.modification.link.impl.Gate.get("REHOMECHECK"))
             || REHOME_ALL ? null : io.codelaser.maddi.modification.link.impl.Gate.get("REHOMECHECK");
 
-    private static boolean rehomeReport(java.util.concurrent.atomic.AtomicInteger counter, int cap) {
+    private boolean rehomeReport(java.util.concurrent.atomic.AtomicInteger counter, int cap) {
         if (REHOME_FILTER == null) return counter.incrementAndGet() <= cap;
-        Object m = LinkComputerImplRef.current();
-        return m != null && m.toString().contains(REHOME_FILTER);
+        return methodName.contains(REHOME_FILTER);
     }
     private static final java.util.concurrent.atomic.AtomicInteger REHOME_REPORTS = new java.util.concurrent.atomic.AtomicInteger();
     private int retypes, rescopes, reachedThroughs;
@@ -620,7 +776,7 @@ public final class VertexTable {
         if (again && (retypes != r0 || rescopes != s0)) REHOME_RETYPING.incrementAndGet();
         if (again && (retypes != r0 || rescopes != s0 || reachedThroughs != t0 || keys.size() != n0)
             && rehomeReport(REHOME_SIDE, 300)) {
-            System.out.println("REHOMESIDE " + LinkComputerImplRef.current() + " | rehome(" + printed.get(variable)
+            System.out.println("REHOMESIDE " + methodName + " | rehome(" + printed.get(variable)
                                + ", " + printed.get(from) + ", " + printed.get(to) + ") = "
                                + (result < 0 ? "NONE" : printed.get(result)) + " | retypes " + (retypes - r0)
                                + ", rescopes " + (rescopes - s0) + ", reachedThrough " + (reachedThroughs - t0)
@@ -631,8 +787,7 @@ public final class VertexTable {
         int[] now = {result, retypes, rescopes, reachedThroughs};
         if (seen != null && seen[0] != result) REHOME_DIFFER.incrementAndGet();
         if (seen != null && seen[0] != result && (REHOME_ALL || rehomeReport(REHOME_REPORTS, 200))) {
-            Object method = LinkComputerImplRef.current();
-            System.out.println("REHOMECHECK " + method + " | rehome(" + printed.get(variable) + ", " + printed.get(from)
+                        System.out.println("REHOMECHECK " + methodName + " | rehome(" + printed.get(variable) + ", " + printed.get(from)
                                + ", " + printed.get(to) + ") was " + (seen[0] < 0 ? "NONE" : printed.get(seen[0]))
                                + " now " + (result < 0 ? "NONE" : printed.get(result)) + " | since: retypes "
                                + (retypes - seen[1]) + ", rescopes " + (rescopes - seen[2]) + ", reachedThrough "
@@ -906,6 +1061,64 @@ public final class VertexTable {
         return fieldKeys.get(field);
     }
 
+    /** {@code FieldInfo.variableName} */
+    public String fieldVariableName(int field) {
+        return fieldVariableNames.get(field);
+    }
+
+    public void setFieldToken(int field, String token) {
+        fieldTokens.set(field, token);
+    }
+
+    /**
+     * {@code CanonicalVirtuals.chainToken}: the identity tokens along the vertex's chain, "" without identities. With
+     * the name, the canonical order of two variables ({@code CanonicalVirtuals.TIE_BREAK}).
+     */
+    public String chainToken(int v) {
+        StringBuilder sb = new StringBuilder();
+        appendToken(v, sb);
+        return sb.toString();
+    }
+
+    private void appendToken(int v, StringBuilder sb) {
+        Kind k = kinds.get(v);
+        if (k == Kind.FIELD) {
+            sb.append(fieldTokens.get(field[v])).append('@');
+            if (parent[v] != NONE) appendToken(parent[v], sb);
+        } else if (k == Kind.ELEMENT) {
+            if (parent[v] != NONE) appendToken(parent[v], sb);
+            sb.append('[');
+            int index = indexVertex(v);
+            if (index != NONE) appendToken(index, sb);
+            sb.append(']');
+        }
+    }
+
+    /** {@code Util.isPartOfComparator} */
+    public int isPartOfComparator(int v1, int v2) {
+        Kind k1 = kinds.get(v1), k2 = kinds.get(v2);
+        if (k1 == Kind.FIELD && k2 == Kind.FIELD) {
+            int c = fieldVariableNames.get(field[v1]).compareTo(fieldVariableNames.get(field[v2]));
+            if (c != 0) return c;
+            if (parent[v1] != NONE && parent[v2] != NONE) return isPartOfComparator(parent[v1], parent[v2]);
+        }
+        if (k1 == Kind.ELEMENT && k2 == Kind.ELEMENT && parent[v1] != NONE && parent[v2] != NONE) {
+            int c = isPartOfComparator(parent[v1], parent[v2]);
+            if (c != 0) return c;
+        }
+        return names.get(v1).compareTo(names.get(v2));
+    }
+
+    /** {@code Util.isPrimary} */
+    public boolean isPrimary(int v) {
+        return primary(v) == v;
+    }
+
+    /** {@code Util.acceptModificationLink} */
+    public boolean acceptModificationLink(int from, int to) {
+        return isVirtualModification(from) == isVirtualModification(to);
+    }
+
     public int fieldOwner(int field) {
         return fieldOwner.get(field);
     }
@@ -920,6 +1133,23 @@ public final class VertexTable {
 
     public Kind kind(int v) {
         return kinds.get(v);
+    }
+
+    // the opaque fields whose chain starts at an expression, not at a variable ('m().f'): set by the builder
+    private final java.util.BitSet expressionScopedRoot = new java.util.BitSet();
+
+    public void setExpressionScopedRoot(int v) {
+        expressionScopedRoot.set(v);
+    }
+
+    /** {@code WriteLinksAndModification.expressionScoped}: a field whose scope chain starts at an expression. */
+    public boolean expressionScoped(int v) {
+        int x = v;
+        while (kinds.get(x) == Kind.FIELD) {
+            if (parent[x] == NONE) return expressionScopedRoot.get(x);
+            x = parent[x];
+        }
+        return false;
     }
 
     public int parent(int v) {
@@ -1176,11 +1406,11 @@ public final class VertexTable {
             String by = java.util.Arrays.stream(Thread.currentThread().getStackTrace()).skip(3).limit(8)
                     .map(e -> e.getClassName().substring(e.getClassName().lastIndexOf('.') + 1) + "." + e.getMethodName()
                               + ":" + e.getLineNumber()).collect(java.util.stream.Collectors.joining(" < "));
-            System.out.println(what + " " + LinkComputerImplRef.current() + " | " + change + " | " + by);
+            System.out.println(what + " " + methodName + " | " + change + " | " + by);
         }
     }
 
-    private String typeName(int t) {
+    public String typeName(int t) {
         if (t < 0) return "NONE";
         int ti = typeInfoOf.get(t);
         int[] args = typeParameterInfos.get(t);
@@ -1188,11 +1418,5 @@ public final class VertexTable {
                 .mapToObj(x -> x < 0 ? "?" : typeInfoFqns.get(x).substring(typeInfoFqns.get(x).lastIndexOf('.') + 1))
                 .collect(java.util.stream.Collectors.joining(",", "<", ">"));
         return "#" + t + " " + (ti < 0 ? "?" : typeInfoFqns.get(ti)) + a + "[]".repeat(Math.max(0, typeArrays.get(t)));
-    }
-
-    static final class LinkComputerImplRef {
-        static Object current() {
-            return io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
-        }
     }
 }

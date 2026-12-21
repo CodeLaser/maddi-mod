@@ -5,7 +5,6 @@ import static io.codelaser.maddi.modification.prepwork.variable.impl.VariableInf
 import static io.codelaser.maddi.modification.prepwork.variable.impl.VariableInfoImpl.UNMODIFIED_VARIABLE;
 
 import java.util.*;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -28,7 +27,7 @@ import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
 import io.codelaser.maddi.modification.common.util.TolerantWrite;
-import io.codelaser.maddi.modification.link.impl.graph.Fact;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdAssembly;
 import io.codelaser.maddi.modification.link.impl.linkgraph.FollowGraph;
 import io.codelaser.maddi.modification.link.impl.linkgraph.Graph;
 import io.codelaser.maddi.modification.link.impl.linkgraph.RedundantLinks;
@@ -202,6 +201,11 @@ class WriteLinksAndModification {
         structurallyModifiedNow = Map.of();
         Map<Variable, Links.Builder> newLinkedVariables = new HashMap<>();
         List<Link> toRemove = new ArrayList<>();
+        if (io.codelaser.maddi.modification.link.impl.idgraph.IdGraph.MIRROR_UPDATE) {
+            List<Variable> variables = new ArrayList<>();
+            for (VariableInfo vi : vd.variableInfoIterable(Stage.EVALUATION)) variables.add(vi.variable());
+            followGraph.graph().markGroupMirrors(variables);
+        }
         ReuseContext prepared = prepareReuse();
         reuseStat(0);
         if (prepared == null) reuseStat(1);
@@ -251,6 +255,11 @@ class WriteLinksAndModification {
 
         RedundantLinks redundantLinks = new RedundantLinks();
         Map<Link, Variable> flipOwner = new HashMap<>();
+        if ("eager".equals(io.codelaser.maddi.modification.link.impl.idgraph.IdGraph.MIRROR_MARK)) {
+            for (VariableInfo vi : vd.variableInfoIterable(Stage.EVALUATION)) {
+                followGraph.graph().markMirrors(vi.variable());
+            }
+        }
         for (VariableInfo vi : vd.variableInfoIterable(Stage.EVALUATION)) {
             List<Link> tr = doVariableReturnRecompute(statement, lastStatement, vi, unmarkedModifications,
                     previouslyModified, previouslyStructurallyModified, expandedModifiedDuringEvaluation,
@@ -280,21 +289,17 @@ class WriteLinksAndModification {
                 // modification — only raw edges the MODIFIED variable itself owns are stale. Without this, the
                 // iterator's modification (next()) flipped the raw 'entries.§kvs ⊆ this.map.§kvs' (both
                 // unmodified) because the iterator's derived ⊆ descended to it (TestMap test2Reverse0).
-                Variable owner = flipOwner.get(link);
-                Predicate<Fact<Variable, LinkNature>> acceptRaw =
-                        owner == null || Gate.isSet("NOFLIPOWN")
-                                ? _ -> true
-                                : fact -> ownsFact(owner, fact);
+                Variable owner = Gate.isSet("NOFLIPOWN") ? null : flipOwner.get(link);
                 Set<Variable> set = followGraph.graph()
                         .replaceReturnAffected(link.from(), link.to(), link.linkNature(), SHARES_ELEMENTS,
-                                skipStatementIndex, acceptRaw);
+                                skipStatementIndex, owner);
                 affected.add(link.from());
                 affected.add(link.to());
                 updateNewLinks(newLinkedVariables, link);
                 // a flipped builder no longer matches its reused instance
                 if (reuse != null) reuse.untouched.remove(Util.primary(link.from()));
             }
-            followGraph.graph().recompute(affected, statement.source().index(), this::acceptRemoval);
+            followGraph.graph().recompute(affected, statement.source().index(), REMOVABLE);
         }
         Map<Variable, Links> builtNewLinkedVariables = new HashMap<>();
         int sum = newLinkedVariables.entrySet().stream().mapToInt(e -> {
@@ -765,27 +770,10 @@ class WriteLinksAndModification {
         }
     }
 
+    // the derived facts the recompute after a modification may remove
     // FIXME should be replaced by real code that goes as far as §m equivalence: anything @Dependent
     //  should be removed
-    private boolean acceptRemoval(Fact<Variable, LinkNature> fact) {
-        return fact.label() == IS_SUBSET_OF || fact.label() == IS_SUPERSET_OF;
-    }
-
-    // the raw fact touches the flip owner: one endpoint's primary is the owner itself, or a shared-variable
-    // rep whose members include a face of the owner
-    private boolean ownsFact(Variable owner, Fact<Variable, LinkNature> fact) {
-        return touches(owner, fact.source()) || touches(owner, fact.target());
-    }
-
-    private boolean touches(Variable owner, Variable v) {
-        Variable p = Util.primary(v);
-        if (owner.equals(p)) return true;
-        if (p != null) {
-            return followGraph.graph().expandRepToMembers(p)
-                    .anyMatch(m -> owner.equals(Util.primary(m)));
-        }
-        return false;
-    }
+    private static final List<LinkNature> REMOVABLE = List.of(IS_SUBSET_OF, IS_SUPERSET_OF);
 
     private void updateNewLinks(Map<Variable, Links.Builder> newLinkedVariables, Link toUpdate) {
         Variable primary = Util.primary(toUpdate.from());
@@ -893,119 +881,11 @@ class WriteLinksAndModification {
             builder = new LinksImpl.Builder(assembledPrev);
             break assembly;
         }
-        Links.Builder builder2;
-        // step one, multiple real variables map onto a single shared variable
-        Variable toFollow = followGraph.graph().translateForward(variable);
-        Links.Builder builder1 = followGraph.followGraph(virtualFieldComputer, toFollow);
-        if (toFollow != variable) {
-            builder2 = new LinksImpl.Builder(variable);
-            // A pure assignment source (a value that flows INTO the collapsed variable, e.g. 'alternative' in
-            // 'x ← alternative') must not inherit the rep's incoming edges: 'rep ← optional.§x' belongs to the
-            // recipient x (and whatever x flows into), not to the source. Attributing it would produce the spurious
-            // 'alternative ← optional.§x'. So drop the rep's incoming-assignment edges when rehoming onto a source.
-            boolean pureSource = followGraph.graph().isPureAssignmentSource(variable);
-            builder1.linkSet().forEach(link -> {
-                if (pureSource && link.linkNature().isAssignedFrom() && link.from().equals(toFollow)) return;
-                VariableTranslationMap vtm = new VariableTranslationMap(runtime);
-                vtm.put(toFollow, variable);
-                Link translated = link.translateFrom(vtm);
-                builder2.add(translated.from(), translated.linkNature(), translated.to(), translated.mediated());
-            });
-        } else {
-            builder2 = builder1;
-        }
-        /*
-         A variable a join evicted from its groups (IdSharedVariables.planJoin: its alternatives disagreed on its
-         group) no longer reaches the facts on those groups' reps through translateForward, but in the alternative
-         it came from it held that value. It gets the reps' facts, translated onto itself -- what membership gave
-         it, without the identity with the other members. The plain join edge 'x ← rep' does not carry them: the
-         engine derives no composite TARGETING a return value (a return evicted by a loop join lost 'm ∈ 0:g[0]').
-         */
-        for (SharedVariable rep : detachedReps) {
-            Links.Builder repLinks = followGraph.followGraph(virtualFieldComputer, rep);
-            VariableTranslationMap repToVariable = new VariableTranslationMap(runtime);
-            repToVariable.put(rep, variable);
-            for (Link link : repLinks.linkSet()) {
-                Link translated = link.translateFrom(repToVariable);
-                if (translated.to().equals(variable) || translated.to().equals(translated.from())) continue;
-                // the rep's facts are the union over the alternatives; one that lands on the variable's own
-                // field path ('rv → rv.delegate' from 'rv.delegate ← rep' in the OTHER branch) describes no
-                // execution and seeds unbounded growth (see LinkComputerImpl's engine filter)
-                if (isInternalSelfFieldLink(translated.from(), translated.to())) continue;
-                if (!builder2.contains(translated.from(), translated.linkNature(), translated.to())) {
-                    builder2.add(translated.from(), translated.linkNature(), translated.to(), translated.mediated());
-                }
-            }
-        }
-
-        builder = new LinksImpl.Builder(builder2.primary());
-        // components of the variable can also be part of the shared variables...
-        for (Link link : builder2.linkSet()) {
-            // Directionality: on an assignment edge the recipient side (the 'from' of ←, the 'to' of →) must expand
-            // only to recipient members of the rep, not to a pure source. 'optional.§x → rep' ({x, alternative})
-            // means optional.§x flowed into x, not into the source 'alternative'; expanding to 'alternative' would
-            // produce the spurious 'optional.§x → alternative'.
-            boolean fromRecipient = link.linkNature().isAssignedFrom();
-            boolean toRecipient = link.linkNature() == IS_ASSIGNED_TO;
-            expandShared(link.from(), fromRecipient).forEach(from -> expandShared(link.to(), toRecipient)
-                    .forEach(to -> {
-                        // Expanding a shared-variable rep can surface two bad links that the rep previously masked:
-                        // (1) an internal self-field link ('choose ≻ $__sv_s1' → 'choose ≻ choose.s1'), which
-                        //     FollowGraph's internal-reference filter would have dropped;
-                        // (2) an INVALID containment: a 'field ← param' collapse groups the field with the param, so
-                        //     'wrap ≻ $__sv_v' expands to both 'wrap ≻ wrap.v' (valid, internal) and 'wrap ≻ 0:y'
-                        //     (invalid — 0:y is the value source, not a field of wrap). A ≻/≺ asserts the field is
-                        //     part of the container; drop the expansion when that does not hold.
-                        if (!isInternalSelfFieldLink(from, to)
-                            && !isInvalidFieldContainment(from, link.linkNature(), to)) {
-                            // mediation provenance: the flag is erased inside the engine/collapse; recover it
-                            // from the graph's direct-pair registry at this final emission point (task #39)
-                            builder.add(from, link.linkNature(), to,
-                                    link.mediated() || followGraph.graph().isMediatedPair(from, to),
-                                    !followGraph.graph().isDirect(from, link.linkNature(), to));
-                            checkLinkVolume(builder, variable, "expansion", builder2.size());
-                        }
-                    }));
-        }
-        int afterExpansion = builder.size();
-        // reconstruct intra-group shared-variable assignment edges (the collapse stores 'field ← param' once;
-        // e.g. a record constructor's this.s1 ← 0:s1). Unlike the §m fold below we do not gate on
-        // containsPrimaryOf: the summary of a both-fresh group has no external edge yet to anchor to.
-        followGraph.graph().sharedAssignmentEdgeStream(variable)
-                // rank-desc, FollowGraph's convention: when the stream carries both directions of a pair
-                // ('s.r.j → s.k' and 's.k ← s.r.j'), the higher-ranked → is processed first and wins the dedup
-                .sorted((l1, l2) -> l2.linkNature().rank() - l1.linkNature().rank())
-                .filter(link -> !builder.contains(link.from(), link.linkNature(), link.to())
-                                // reverse-dedup, mirroring FollowGraph's block: if 's.r.j → s.k' is already in the
-                                // builder, do not also add the reconstructed 's.k ← s.r.j'
-                                && !builder.contains(link.to(), link.linkNature().reverse(), link.from())
-                                // the internal self-reference filter, as in the expansion above: after a join, a
-                                // return value evicted from the group of its argument and its own field face
-                                // ('rv.delegate ← rep' from the other branch) share that group, and the
-                                // reconstructed edge read 'rv → rv.delegate' -- the seed of unbounded field-path
-                                // growth (EC's CollectionAdapter.wrapList; TestAdapterChainGrowth)
-                                && !isInternalSelfFieldLink(link.from(), link.to()))
-                .forEach(link -> {
-                    builder.add(link.from(), link.linkNature(), link.to(),
-                            link.mediated() || followGraph.graph().isMediatedPair(link.from(), link.to()),
-                            !followGraph.graph().isDirect(link.from(), link.linkNature(), link.to()));
-                    // a real assignment graph edge gets its §m modification-equivalence generated in FollowGraph;
-                    // a reconstructed intra-group edge bypasses it, so add it here too (this.list ← 0:l yields
-                    // 0:l.§m ≡ this.list.§m). Same guards as FollowGraph: skip return values and virtual fields.
-                    Variable f = link.from(), t = link.to();
-                    // whole-return endpoints get no §m companion (FollowGraph's convention), but a return's
-                    // FIELD FACE does: 'withException.exit.exception ← 0:e' carries
-                    // 'withException.exit.exception.§m ≡ 0:e.§m' into the summary — the §m is what modification
-                    // propagation consumes at the call site
-                    if (!(f instanceof ReturnVariable) && !(t instanceof ReturnVariable)
-                        && !Util.virtual(f) && !Util.virtual(t) && virtualFieldComputer != null) {
-                        VirtualFieldComputer.M2 m2 = virtualFieldComputer.addModificationFieldEquivalence(f, t);
-                        LinkNature id = LinkNatureImpl.makeIdenticalTo(null);
-                        if (m2 != null && !builder.contains(m2.m1(), id, m2.m2())) {
-                            builder.add(m2.m1(), id, m2.m2());
-                        }
-                    }
-                });
+        Assembly assembly = assemble(variable, detachedReps);
+        Links.Builder builder1 = assembly.builder1();
+        Links.Builder builder2 = assembly.builder2();
+        builder = assembly.builder();
+        int afterExpansion = assembly.afterExpansion();
         int afterGroupEdges = builder.size();
         // finally, modification edges
         // a pass-carrying ☷ edge is kept on its own: it IS the relation between the two objects (an inner-class
@@ -1743,6 +1623,181 @@ class WriteLinksAndModification {
 
     // mirrors the internal-reference filter in FollowGraph.followGraph: a link between two variables sharing the
     // same primary, where one is (part of) the primary itself, is an internal self-reference and not emitted.
+    private record Assembly(Links.Builder builder1, Links.Builder builder2, Links.Builder builder, int afterExpansion) {
+    }
+
+    /*
+     IDASSEMBLE: the graph-reading half of the assembly on ids, in the core (IdAssembly). ASSEMBLYCHECK: both, and
+     every difference in the links, their flags or their order is printed (the first 50) and counted (at exit).
+     */
+    private static final boolean ID_ASSEMBLE = Gate.isSet("IDASSEMBLE");
+    private static final boolean ASSEMBLY_CHECK = Gate.isSet("ASSEMBLYCHECK");
+    private static final java.util.concurrent.atomic.AtomicLong ASSEMBLY_CHECKED = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong ASSEMBLY_DIFFER = new java.util.concurrent.atomic.AtomicLong();
+
+    static {
+        if (ASSEMBLY_CHECK) {
+            java.lang.Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println(
+                    "ASSEMBLYCHECK assemblies " + ASSEMBLY_CHECKED.get() + ", differ " + ASSEMBLY_DIFFER.get())));
+        }
+    }
+
+    private Assembly assemble(Variable variable, Set<SharedVariable> detachedReps) {
+        if (!ID_ASSEMBLE && !ASSEMBLY_CHECK) return assembleOnVariables(variable, detachedReps);
+        Graph graph = followGraph.graph();
+        // ASSEMBLYCHECK=javafirst: the Java original first (reading the group edges marks their mirrors direct, so
+        // the one that runs second sees the first one's marks)
+        Assembly javaFirst = ASSEMBLY_CHECK && "javafirst".equals(Gate.get("ASSEMBLYCHECK"))
+                ? assembleOnVariables(variable, detachedReps) : null;
+        IdAssembly.Assembled core;
+        try {
+            core = graph.assembleOnIds(variable, virtualFieldComputer != null,
+                    NO_LINK_VOLUME ? Integer.MAX_VALUE : LINK_VOLUME_CEILING);
+        } catch (IdAssembly.LinkVolumeExceeded e) {
+            LOGGER.info("LINKVOLUME {} links writing {}, in the expansion: followed {}", e.size,
+                    nameForLog(variable), e.followed);
+            throw new DegradedAnalysisException(DegradedAnalysisException.Reason.LINK_VOLUME);
+        }
+        Links.Builder followed = graph.linksBuilder(core.followed());
+        Assembly onIds = new Assembly(followed, followed, graph.linksBuilder(core.links()), core.afterExpansion());
+        if (!ASSEMBLY_CHECK) return onIds;
+        Assembly java = javaFirst != null ? javaFirst : assembleOnVariables(variable, detachedReps);
+        ASSEMBLY_CHECKED.incrementAndGet();
+        List<String> j = new ArrayList<>();
+        for (Link l : java.builder().linkSet()) {
+            j.add(graph.vertexIds().id(l.from()) + " " + l.linkNature() + " " + graph.vertexIds().id(l.to())
+                  + (l.mediated() ? " M" : "") + (l.derived() ? " D" : ""));
+        }
+        List<String> c = core.links().links().stream().map(l -> l.from() + " " + l.linkNature() + " " + l.to()
+                + (l.mediated() ? " M" : "") + (l.derived() ? " D" : "")).toList();
+        if ((!j.equals(c) || java.afterExpansion() != core.afterExpansion())
+            && ASSEMBLY_DIFFER.incrementAndGet() <= 50) {
+            System.out.println("ASSEMBLYCHECK " + variable + " after expansion " + java.afterExpansion() + " / "
+                               + core.afterExpansion() + "\n  java " + j + " " + java.builder().linkSet()
+                               + "\n  core " + c + " " + onIds.builder().linkSet()
+                               + graph.describeAssemblyDifference(java.builder().linkSet(), core.links()));
+        }
+        return ID_ASSEMBLE ? onIds : java;
+    }
+
+    private Assembly assembleOnVariables(Variable variable, Set<SharedVariable> detachedReps) {
+        Links.Builder builder2;
+        Links.Builder builder;
+        // step one, multiple real variables map onto a single shared variable
+        Variable toFollow = followGraph.graph().translateForward(variable);
+        Links.Builder builder1 = followGraph.followGraph(virtualFieldComputer, toFollow);
+        if (toFollow != variable) {
+            builder2 = new LinksImpl.Builder(variable);
+            // A pure assignment source (a value that flows INTO the collapsed variable, e.g. 'alternative' in
+            // 'x ← alternative') must not inherit the rep's incoming edges: 'rep ← optional.§x' belongs to the
+            // recipient x (and whatever x flows into), not to the source. Attributing it would produce the spurious
+            // 'alternative ← optional.§x'. So drop the rep's incoming-assignment edges when rehoming onto a source.
+            boolean pureSource = followGraph.graph().isPureAssignmentSource(variable);
+            builder1.linkSet().forEach(link -> {
+                if (pureSource && link.linkNature().isAssignedFrom() && link.from().equals(toFollow)) return;
+                VariableTranslationMap vtm = new VariableTranslationMap(runtime);
+                vtm.put(toFollow, variable);
+                Link translated = link.translateFrom(vtm);
+                builder2.add(translated.from(), translated.linkNature(), translated.to(), translated.mediated());
+            });
+        } else {
+            builder2 = builder1;
+        }
+        /*
+         A variable a join evicted from its groups (IdSharedVariables.planJoin: its alternatives disagreed on its
+         group) no longer reaches the facts on those groups' reps through translateForward, but in the alternative
+         it came from it held that value. It gets the reps' facts, translated onto itself -- what membership gave
+         it, without the identity with the other members. The plain join edge 'x ← rep' does not carry them: the
+         engine derives no composite TARGETING a return value (a return evicted by a loop join lost 'm ∈ 0:g[0]').
+         */
+        for (SharedVariable rep : detachedReps) {
+            Links.Builder repLinks = followGraph.followGraph(virtualFieldComputer, rep);
+            VariableTranslationMap repToVariable = new VariableTranslationMap(runtime);
+            repToVariable.put(rep, variable);
+            for (Link link : repLinks.linkSet()) {
+                Link translated = link.translateFrom(repToVariable);
+                if (translated.to().equals(variable) || translated.to().equals(translated.from())) continue;
+                // the rep's facts are the union over the alternatives; one that lands on the variable's own
+                // field path ('rv → rv.delegate' from 'rv.delegate ← rep' in the OTHER branch) describes no
+                // execution and seeds unbounded growth (see LinkComputerImpl's engine filter)
+                if (isInternalSelfFieldLink(translated.from(), translated.to())) continue;
+                if (!builder2.contains(translated.from(), translated.linkNature(), translated.to())) {
+                    builder2.add(translated.from(), translated.linkNature(), translated.to(), translated.mediated());
+                }
+            }
+        }
+
+        builder = new LinksImpl.Builder(builder2.primary());
+        // components of the variable can also be part of the shared variables...
+        for (Link link : builder2.linkSet()) {
+            // Directionality: on an assignment edge the recipient side (the 'from' of ←, the 'to' of →) must expand
+            // only to recipient members of the rep, not to a pure source. 'optional.§x → rep' ({x, alternative})
+            // means optional.§x flowed into x, not into the source 'alternative'; expanding to 'alternative' would
+            // produce the spurious 'optional.§x → alternative'.
+            boolean fromRecipient = link.linkNature().isAssignedFrom();
+            boolean toRecipient = link.linkNature() == IS_ASSIGNED_TO;
+            expandShared(link.from(), fromRecipient).forEach(from -> expandShared(link.to(), toRecipient)
+                    .forEach(to -> {
+                        // Expanding a shared-variable rep can surface two bad links that the rep previously masked:
+                        // (1) an internal self-field link ('choose ≻ $__sv_s1' → 'choose ≻ choose.s1'), which
+                        //     FollowGraph's internal-reference filter would have dropped;
+                        // (2) an INVALID containment: a 'field ← param' collapse groups the field with the param, so
+                        //     'wrap ≻ $__sv_v' expands to both 'wrap ≻ wrap.v' (valid, internal) and 'wrap ≻ 0:y'
+                        //     (invalid — 0:y is the value source, not a field of wrap). A ≻/≺ asserts the field is
+                        //     part of the container; drop the expansion when that does not hold.
+                        if (!isInternalSelfFieldLink(from, to)
+                            && !isInvalidFieldContainment(from, link.linkNature(), to)) {
+                            // mediation provenance: the flag is erased inside the engine/collapse; recover it
+                            // from the graph's direct-pair registry at this final emission point (task #39)
+                            builder.add(from, link.linkNature(), to,
+                                    link.mediated() || followGraph.graph().isMediatedPair(from, to),
+                                    !followGraph.graph().isDirect(from, link.linkNature(), to));
+                            checkLinkVolume(builder, variable, "expansion", builder2.size());
+                        }
+                    }));
+        }
+        int afterExpansion = builder.size();
+        // reconstruct intra-group shared-variable assignment edges (the collapse stores 'field ← param' once;
+        // e.g. a record constructor's this.s1 ← 0:s1). Unlike the §m fold below we do not gate on
+        // containsPrimaryOf: the summary of a both-fresh group has no external edge yet to anchor to.
+        followGraph.graph().sharedAssignmentEdgeStream(variable)
+                // rank-desc, FollowGraph's convention: when the stream carries both directions of a pair
+                // ('s.r.j → s.k' and 's.k ← s.r.j'), the higher-ranked → is processed first and wins the dedup
+                .sorted((l1, l2) -> l2.linkNature().rank() - l1.linkNature().rank())
+                .filter(link -> !builder.contains(link.from(), link.linkNature(), link.to())
+                                // reverse-dedup, mirroring FollowGraph's block: if 's.r.j → s.k' is already in the
+                                // builder, do not also add the reconstructed 's.k ← s.r.j'
+                                && !builder.contains(link.to(), link.linkNature().reverse(), link.from())
+                                // the internal self-reference filter, as in the expansion above: after a join, a
+                                // return value evicted from the group of its argument and its own field face
+                                // ('rv.delegate ← rep' from the other branch) share that group, and the
+                                // reconstructed edge read 'rv → rv.delegate' -- the seed of unbounded field-path
+                                // growth (EC's CollectionAdapter.wrapList; TestAdapterChainGrowth)
+                                && !isInternalSelfFieldLink(link.from(), link.to()))
+                .forEach(link -> {
+                    builder.add(link.from(), link.linkNature(), link.to(),
+                            link.mediated() || followGraph.graph().isMediatedPair(link.from(), link.to()),
+                            !followGraph.graph().isDirect(link.from(), link.linkNature(), link.to()));
+                    // a real assignment graph edge gets its §m modification-equivalence generated in FollowGraph;
+                    // a reconstructed intra-group edge bypasses it, so add it here too (this.list ← 0:l yields
+                    // 0:l.§m ≡ this.list.§m). Same guards as FollowGraph: skip return values and virtual fields.
+                    Variable f = link.from(), t = link.to();
+                    // whole-return endpoints get no §m companion (FollowGraph's convention), but a return's
+                    // FIELD FACE does: 'withException.exit.exception ← 0:e' carries
+                    // 'withException.exit.exception.§m ≡ 0:e.§m' into the summary — the §m is what modification
+                    // propagation consumes at the call site
+                    if (!(f instanceof ReturnVariable) && !(t instanceof ReturnVariable)
+                        && !Util.virtual(f) && !Util.virtual(t) && virtualFieldComputer != null) {
+                        VirtualFieldComputer.M2 m2 = virtualFieldComputer.addModificationFieldEquivalence(f, t);
+                        LinkNature id = LinkNatureImpl.makeIdenticalTo(null);
+                        if (m2 != null && !builder.contains(m2.m1(), id, m2.m2())) {
+                            builder.add(m2.m1(), id, m2.m2());
+                        }
+                    }
+                });
+        return new Assembly(builder1, builder2, builder, afterExpansion);
+    }
+
     private static boolean isInternalSelfFieldLink(Variable from, Variable to) {
         Variable primaryFrom = Util.primary(from);
         Variable primaryTo = Util.primary(to);

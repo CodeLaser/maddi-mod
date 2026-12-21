@@ -1,12 +1,12 @@
 package io.codelaser.maddi.modification.link.impl.linkgraph;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BinaryOperator;
+import java.util.function.IntBinaryOperator;
 import java.util.function.IntUnaryOperator;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import io.codelaser.maddi.cst.api.info.MethodInfo;
@@ -20,18 +20,14 @@ import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.translate.TranslationMap;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
-import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
-import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdComposite;
-import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdLink;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinkGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinks;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTableBuilder;
-import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
-import io.codelaser.maddi.modification.link.impl.Gate;
 
 /** One method's link graph, for callers that speak in variables: the computation is {@link IdLinkGraph}'s; see {@link Graph}. */
 public final class LinkGraph {
@@ -44,66 +40,74 @@ public final class LinkGraph {
     private final VertexTable table;
 
     /**
-     * @param valid        the labels the closure keeps ({@code Options.objectGraphLinks})
-     * @param nullTerminal {@code Options.nullConstantReturns}, see {@link IdComposite}
-     * @param implicit     whether '∩' is computed per statement (#92)
+     * @param methodName       the method whose links this graph computes, for traces
+     * @param objectGraphLinks {@code Options.objectGraphLinks}, see {@link IdLinkGraph#create}
+     * @param nullTerminal     {@code Options.nullConstantReturns}, see {@link IdComposite}
+     * @param altSourcesOff    no alternatives: the retry after a work ceiling, see {@link Graph#alternativesMarked}
      */
-    public static LinkGraph create(JavaInspector javaInspector, boolean checkDuplicateNames,
-                                           BinaryOperator<LinkNature> best, Predicate<LinkNature> valid,
-                                           boolean nullTerminal, boolean implicit) {
-        return new LinkGraph(javaInspector, checkDuplicateNames, new Graph(javaInspector.runtime()),
-                best, valid, nullTerminal, implicit);
+    public static LinkGraph create(JavaInspector javaInspector, String methodName, boolean checkDuplicateNames,
+                                   boolean objectGraphLinks, boolean nullTerminal, boolean altSourcesOff) {
+        return new LinkGraph(javaInspector, methodName, checkDuplicateNames, new Graph(javaInspector.runtime()),
+                objectGraphLinks, nullTerminal, altSourcesOff);
     }
 
-    private LinkGraph(JavaInspector javaInspector, boolean checkDuplicateNames, Graph graph,
-                              BinaryOperator<LinkNature> best, Predicate<LinkNature> valid,
-                              boolean nullTerminal, boolean implicit) {
+    private LinkGraph(JavaInspector javaInspector, String methodName, boolean checkDuplicateNames, Graph graph,
+                      boolean objectGraphLinks, boolean nullTerminal, boolean altSourcesOff) {
         this.runtime = javaInspector.runtime();
         this.checkDuplicateNames = checkDuplicateNames;
         this.graph = graph;
         VertexTableBuilder builder = new VertexTableBuilder(new VertexTable());
-        builder.table().setTypeOrder(builder.typeOrder(runtime));
-        builder.table().setFieldMaker(builder.fieldMaker(runtime, new VirtualFieldComputer(javaInspector)));
+        builder.table().setMethodName(methodName);
+        IntBinaryOperator typeOrder = builder.typeOrder(runtime);
+        VertexTable.FieldMaker fieldMaker = builder.fieldMaker(runtime, new VirtualFieldComputer(javaInspector));
+        if (BoundaryStats.ON) {
+            BoundaryStats.GRAPHS.incrementAndGet();
+            typeOrder = BoundaryStats.typeOrder(typeOrder);
+            fieldMaker = BoundaryStats.fieldMaker(fieldMaker);
+        }
+        builder.table().setTypeOrder(typeOrder);
+        builder.table().setFieldMaker(fieldMaker);
         this.table = builder.table();
-        IdComposite composite = new IdComposite(table, nullTerminal);
-        IncrementalFixpointEngine<Integer, LinkNature> engine = new IncrementalFixpointEngine<>(LinkNature::combine,
-                best, valid, LinkNature::score, LinkNature::reverse, table::printed, table::compare,
-                composite.acceptForComposite(), composite.acceptComposite());
-        if (LinkNatureImpl.COMBO_LABELS) {
-            engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::implied, LinkNatureImpl::outward);
-            if (!Gate.isSet("NOSELFEDGES")) {
-                engine.setLoopLabel(LinkNatureImpl::loop, !"raw".equals(Gate.get("SELFEDGES")));
-            }
-        }
-        if (implicit && (Gate.isSet("REACHCHECK") || Gate.isSet("REACHIMPLICIT"))) {
-            engine.setReachCheck(LinkNatureImpl.OBJECT_GRAPH_CONTAINS);
-        }
-        // CodeLaser/maddi-mod#92: '∩' is computed once per statement from the rest of the closure, not derived and stored
-        if (implicit) {
-            engine.setImplicitLabel(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS, composite.implicitMiddleOk(),
-                    composite.implicitPairOk());
-        }
-        IdGraph idGraph = new IdGraph(table, engine, Graph::altSourcesOff, Graph::alternativesMarked);
-        graph.install(idGraph, builder);
-        this.ids = new IdLinkGraph(table, idGraph);
+        this.ids = IdLinkGraph.create(table, objectGraphLinks, nullTerminal, altSourcesOff);
+        graph.install(ids.graph(), builder);
     }
 
     public void compute(String statementIndex, Map<Variable, Links> newLinks, Set<Variable> toRemove,
                         TranslationMap replaceConstants, Map<Variable, Set<MethodInfo>> modifiedInThisEvaluation) {
         Map<Integer, IdLinks> in = new LinkedHashMap<>();
         newLinks.forEach((v, links) -> in.put(graph.id(v), graph.idLinks(links)));
-        IntUnaryOperator constants = replaceConstants == null ? null : id -> {
-            Variable v = graph.variable(id);
-            Variable translated = replaceConstants.translateVariableRecursively(v);
-            return translated == v ? id : graph.id(translated);
-        };
+        if (BoundaryStats.ON) BoundaryStats.STATEMENTS.incrementAndGet();
         try {
-            ids.compute(statementIndex, in, graph.ids(toRemove), constants,
-                    graph.ids(modifiedInThisEvaluation.keySet()));
+            List<IdLinks> statementLinks = ids.computeStart(statementIndex, in, graph.ids(toRemove));
+            if (replaceConstants != null) {
+                statementLinks = statementLinks.stream().map(links -> translate(links, replaceConstants)).toList();
+            }
+            ids.computeFinish(statementIndex, statementLinks, graph.ids(modifiedInThisEvaluation.keySet()));
             checkNames();
         } catch (IdLinkGraph.ExpansionRounds e) {
             throw degraded(e);
         }
+    }
+
+    /*
+     The statement's constant map on one recipient's links, as IdLinks.translate does it: the primary, then both ends
+     of every link, in order. Translating may add vertices to the table, so the order is kept.
+     */
+    private IdLinks translate(IdLinks links, TranslationMap replaceConstants) {
+        IntUnaryOperator constants = id -> {
+            Variable v = graph.variable(id);
+            Variable translated = replaceConstants.translateVariableRecursively(v);
+            return translated == v ? id : graph.id(translated);
+        };
+        int primary = constants.applyAsInt(links.primary());
+        if (primary == VertexTable.NONE) return IdLinks.EMPTY;
+        List<IdLink> translated = new ArrayList<>(links.links().size());
+        for (IdLink l : links.links()) {
+            int from = constants.applyAsInt(l.from());
+            int to = constants.applyAsInt(l.to());
+            translated.add(new IdLink(from, l.linkNature(), to, l.mediated(), l.derived()));
+        }
+        return new IdLinks(primary, translated);
     }
 
     public void addBeforeBlock(String statementIndex, Links links) {
@@ -116,8 +120,8 @@ public final class LinkGraph {
     }
 
     // the links that still change are what tells a cause; the exception itself is reported without them
-    private static DegradedAnalysisException degraded(IdLinkGraph.ExpansionRounds e) {
-        LOGGER.info("Expansion does not settle: expansion-rounds in {}: {}", IdGraph.methodName(), e.getMessage());
+    private DegradedAnalysisException degraded(IdLinkGraph.ExpansionRounds e) {
+        LOGGER.info("Expansion does not settle: expansion-rounds in {}: {}", table.methodName(), e.getMessage());
         return new DegradedAnalysisException(DegradedAnalysisException.Reason.EXPANSION_ROUNDS);
     }
 
