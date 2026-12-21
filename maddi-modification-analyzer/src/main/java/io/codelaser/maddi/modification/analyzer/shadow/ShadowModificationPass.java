@@ -865,7 +865,8 @@ public class ShadowModificationPass {
     private boolean implLessExempt(MethodInfo mi) {
         if (closedWorld) return true;
         TypeInfo type = mi.typeInfo();
-        if (type.isAnnotation()
+        // a sealed hierarchy without a non-sealed member: every subtype is known, and none implements the method
+        if (type.isAnnotation() || closedHierarchy(type)
             || io.codelaser.maddi.modification.analyzer.impl.AbstractMethodAnalyzerImpl.isObjectQueryRedeclaration(mi)) {
             return true;
         }
@@ -874,6 +875,16 @@ public class ShadowModificationPass {
         }
         var access = type.effectiveAccess();
         return access != null && access.isPrivate();
+    }
+
+    // #168: sealed all the way down (no permitted subtype is non-sealed, or extensible); an implicit permits clause
+    // that the inspector leaves empty counts as open
+    private static boolean closedHierarchy(TypeInfo type) {
+        if (!type.isSealed() || type.permittedWhenSealed().isEmpty()) return false;
+        for (TypeInfo p : type.permittedWhenSealed()) {
+            if (p.isSealed() ? !closedHierarchy(p) : p.isExtensible()) return false;
+        }
+        return true;
     }
 
     // #168: any maddi annotation on the element counts as an authored contract
