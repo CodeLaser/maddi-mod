@@ -170,9 +170,11 @@ public class TestMapManual extends CommonTest {
         MethodInfo getOrDefault = X.findUniqueMethod("getOrDefault", 2);
         LinkComputer tlc = new LinkComputerImpl(javaInspector, doNotRecurse);
         MethodLinkedVariables mlv = tlc.doMethod(getOrDefault);
-        assertEquals("""
-                getOrDefault←1:defaultValue,getOrDefault∈this.map.eArray[-1].v\
-                """, mlv.ofReturnValue().toString());
+        // the same two links; their order follows the field object, the declaration since #252 (Bart, 12-21)
+        String expected = io.codelaser.maddi.modification.link.vf.CanonicalVirtuals.REAL_FIELD_RELATED
+                ? "getOrDefault∈this.map.eArray[-1].v,getOrDefault←1:defaultValue"
+                : "getOrDefault←1:defaultValue,getOrDefault∈this.map.eArray[-1].v";
+        assertEquals(expected, mlv.ofReturnValue().toString());
     }
 
 

@@ -976,9 +976,10 @@ public final class CanonicalVirtuals {
     private static final boolean UNRELATED_COPY_TRAP =
             io.codelaser.maddi.modification.link.impl.Gate.isSet("UNRELATEDCOPYTRAP");
     private static final java.util.Set<String> TRAPPED_COPIES = ConcurrentHashMap.newKeySet();
-    // gate REALFIELDRELATED: a real field on an owner unrelated to its declaring type stays its declaration
+    // #252, default since 12-21 (opt-out NOREALFIELDRELATED): a real field on an owner unrelated to its declaring type
+    // stays its declaration
     public static final boolean REAL_FIELD_RELATED =
-            io.codelaser.maddi.modification.link.impl.Gate.isSet("REALFIELDRELATED");
+            !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOREALFIELDRELATED");
 
     private static FieldInfo field(Table t, char kind, TypeInfo owner, String name, ParameterizedType type,
                                    Object source, Supplier<FieldInfo> make) {
