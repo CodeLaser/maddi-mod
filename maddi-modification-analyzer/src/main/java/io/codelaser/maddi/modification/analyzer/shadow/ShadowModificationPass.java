@@ -404,6 +404,7 @@ public class ShadowModificationPass {
                 addEdge(mi.parameters().get(i), op);
             }
         }
+        methodReferenceEdges(mi);
         // soundness seeds: a degraded body contributes no reliable evidence
         Value.Bool degraded = mi.analysis().getOrNull(PropertyImpl.DEGRADED_ANALYSIS_METHOD, ValueImpl.BoolImpl.class);
         if (degraded != null && degraded.isTrue()) {
@@ -433,16 +434,15 @@ public class ShadowModificationPass {
             // (a materialized contract) seeds; an undecided no-impl abstract stays unseeded, which
             // is what lets the cutover decide it null->TRUE (the Codec class).
             Set<MethodInfo> impls = implementationsOf(mi);
-            // CodeLaser/maddi-mod#282: a method reference implementing mi is an implementation, but no E6 edge carries
-            // it (it overrides nothing, and its parameters are mapped): as one outside the order, the fold's verdict
-            // (AbstractMethodAnalyzerImpl, over the targets) seeds
+            // CodeLaser/maddi-mod#282: a method reference implementing mi is an implementation; methodReferenceEdges
+            // carries it, mapped onto its target
             boolean methodReferences = MethodReferenceImplementation.any(mi);
             boolean anyImpl = !impls.isEmpty() || methodReferences;
             // an implementation is E6-re-derivable only when it is in the analysis order AND its
             // overrides() actually carry the edge — a method-reference implementation
             // (this::methodBody registered on a SAM) is in IMPLEMENTATIONS but has no override
             // relation, so its aggregated verdict is invisible to the graph
-            boolean outOfOrderImpl = methodReferences;
+            boolean outOfOrderImpl = false;
             for (MethodInfo impl : impls) {
                 if (beyondE6(mi, impl)) {
                     outOfOrderImpl = true;
@@ -3641,5 +3641,41 @@ public class ShadowModificationPass {
             && !Util.virtual(link.from())
             && !Util.virtual(link.to()) && link.to() instanceof FieldReference fr) return fr;
         return null;
+    }
+
+    /*
+     CodeLaser/maddi-mod#282: the E6 edges of the method references implementing mi, mapped onto their targets
+     (MethodReferenceImplementation): a bound reference's target receiver into mi's receiver; the target's parameter
+     into the abstract method's parameter it stands for, the target's receiver into parameter 0 for an unbound one. A
+     target outside the order (a library method) is evidence, not a node the walk reaches: its FALSE seeds.
+     */
+    private void methodReferenceEdges(MethodInfo mi) {
+        if (!mi.isAbstract() || !Util.unionOverImplementations(mi)) return;
+        for (MethodInfo target : MethodReferenceImplementation.of(mi)) {
+            MethodReferenceImplementation.Kind kind = MethodReferenceImplementation.kind(mi, target);
+            if (kind == null) continue;
+            boolean inOrder = orderMethods.contains(target);
+            if (kind == MethodReferenceImplementation.Kind.BOUND) methodReferenceEdge(mi, target, target, mi, inOrder);
+            for (ParameterInfo pi : mi.parameters()) {
+                int index = MethodReferenceImplementation.targetIndex(kind, pi.index());
+                Object from = index == MethodReferenceImplementation.RECEIVER ? target : target.parameters().get(index);
+                methodReferenceEdge(mi, target, from, pi, inOrder);
+            }
+        }
+    }
+
+    private void methodReferenceEdge(MethodInfo mi, MethodInfo target, Object from, Object to, boolean inOrder) {
+        if (inOrder) {
+            addEdge(from, to);
+            return;
+        }
+        Value.Bool frozen = switch (from) {
+            case MethodInfo m -> m.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+            case ParameterInfo p -> p.analysis().getOrNull(PropertyImpl.UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
+            default -> null;
+        };
+        if (frozen != null && frozen.isFalse()) {
+            seedWithOrigin(to, mi, "method reference " + target.fullyQualifiedName() + " modifies");
+        }
     }
 }

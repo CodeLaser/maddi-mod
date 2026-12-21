@@ -129,4 +129,38 @@ public class TestLambdaImplementation extends CommonTest {
                      + "ByBound 0+1 modifying unmodified; ByUnbound 0+1 non-modifying modified; "
                      + "ByUnboundQuery 0+1 non-modifying unmodified; ByCtor 0+1 non-modifying unmodified; ", run(true));
     }
+
+    @Language("java")
+    private static final String TYPE_VARIABLE = """
+            package a.b;
+            import java.util.*;
+            public class Y {
+                public interface EtA<V> { Object t(String k, V v); }
+                public interface EtR<V> { Object t(String k, V v); }
+                static class H {
+                    Object transform(String k, List<String> values) { values.add(k); return k; }
+                    EtA<List<String>> a() {
+                        return new EtA<>() { public Object t(String k, List<String> v) { return transform(k, v); } };
+                    }
+                    EtR<List<String>> r() { return this::transform; }
+                }
+            }
+            """;
+
+    @DisplayName("a parameter of a type variable: a method reference modifies it as an anonymous class does")
+    @Test
+    public void typeVariable() {
+        TypeInfo y = javaInspector.parse("a.b.Y", TYPE_VARIABLE);
+        List<Info> ao = prepWork(y);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(30).setModificationViaReachability(true).setFinishPessimistically(true).build())
+                .analyze(ao);
+        StringBuilder sb = new StringBuilder();
+        for (String n : List.of("EtA", "EtR")) {
+            MethodInfo t = y.findSubType(n).findUniqueMethod("t", 2);
+            sb.append(n).append(t.isModifying() ? " modifying" : " non-modifying")
+                    .append(t.parameters().get(1).isUnmodified() ? " unmodified" : " modified").append("; ");
+        }
+        assertEquals("EtA non-modifying modified; EtR non-modifying modified; ", sb.toString());
+    }
 }
