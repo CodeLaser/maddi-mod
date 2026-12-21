@@ -814,6 +814,8 @@ public final class CanonicalVirtuals {
      showed depended on the order of the branches.
      */
     public static final boolean ONE_REAL_FIELD = io.codelaser.maddi.modification.link.impl.Gate.isSet("ONEREALFIELD");
+    private static final boolean ONE_REAL_FIELD_CENSUS =
+            io.codelaser.maddi.modification.link.impl.Gate.isSet("ONEREALFIELDCENSUS");
 
     /**
      * Record the instance fields of {@code type} and its nested types under every supertype that does not declare
@@ -880,6 +882,11 @@ public final class CanonicalVirtuals {
             made.builder().setInitializer(runtime.newEmptyExpression()).commit();
             t.declarations.put(new Id(made), first);
             t.oneFields.put(new Id(made), key);
+            if (ONE_REAL_FIELD_CENSUS) {
+                System.out.println("ONEREALFIELD made " + newOwner.fullyQualifiedName() + "." + name + " n=" + sorted.size()
+                                   + " type=" + made.type() + " from " + sorted.stream()
+                                           .map(f -> f.owner().simpleName() + ":" + f.type()).limit(6).toList());
+            }
             return made;
         });
     }
