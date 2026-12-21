@@ -17,11 +17,11 @@ import io.codelaser.maddi.cst.api.variable.LocalVariable;
  * body with {@link #translation}, and start the local from the parameter before the first statement. Facts about the
  * local reach the parameter only through that first link, as for any local assigned from it.
  * <p>
- * Gate PARAMLOCAL (off by default). One local per parameter, made once per runtime.
+ * Default since 2026-12-21 (Bart); opt-out NOPARAMLOCAL. One local per parameter, made once per runtime.
  */
 public final class ParameterLocals {
 
-    public static final boolean ON = System.getenv("PARAMLOCAL") != null;
+    public static final boolean ON = System.getenv("NOPARAMLOCAL") == null;
 
     private ParameterLocals() {
     }

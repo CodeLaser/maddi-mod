@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import io.codelaser.maddi.modification.prepwork.ParameterLocals;
 
 /*
  Kotlin's own type shapes, linked: a data class (constructor, componentN, destructuring, copy), a property of
@@ -96,7 +97,12 @@ public class TestKotlinLinkTypes extends CommonKotlinLinkTest {
         // reverse, through the group of the copy's property with both its sources: a property (a field path) is no
         // recipient of alternatives (Graph.markMultiValuedRecipients), only a whole variable is.
         // a constant takes no fields (#158, KEEPCONSTFACES restores the two '§m≡$_ce0*.§m' links)
-        assertEquals("[-, 1:a*.§m≡0:d*.a.§m,1:a*→0:d*.a] --> "
+        // #9 (Bart, 12-21): the bridge assigns its parameters' locals: no modification, and b takes the null
+        assertEquals(ParameterLocals.ON
+                     ? "[-, 1:a.§m≡0:d.a.§m,1:a→0:d.a] --> "
+                       + "copyD.a.§m≡0:d.a.§m,copyD.a.§m≡1:a.§m,copyD.b.§m≡0:d.b.§m,"
+                       + "copyD.a←0:d.a,copyD.a←1:a,copyD.b←$_ce0,copyD.b←0:d.b"
+                     : "[-, 1:a*.§m≡0:d*.a.§m,1:a*→0:d*.a] --> "
                      + "copyD.a.§m≡0:d*.a.§m,copyD.a.§m≡1:a*.§m,copyD.b.§m≡0:d*.b.§m,"
                      + "copyD.a←0:d*.a,copyD.a←1:a*,copyD.b→$_ce0,copyD.b←0:d*.b",
                 p.kotlinLinks("copyD"));

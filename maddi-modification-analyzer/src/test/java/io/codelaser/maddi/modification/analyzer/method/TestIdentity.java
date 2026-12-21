@@ -26,6 +26,7 @@ import java.util.Objects;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.codelaser.maddi.modification.prepwork.ParameterLocals;
 
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
@@ -159,7 +160,9 @@ public class TestIdentity extends CommonTest {
         // the openjdk parser zero-pads statement indices to the block's digit width (this method body has >= 10
         // statements), so '1' -> '01' and '3' -> '03'
         assertEquals("D:-, A:[01.0.0, 03]", viRv.assignments().toString());
-        assertEquals("method←1:num", viRv.linkedVariables().toString());
+        // #9 (Bart, 12-21): 'num = amb' in the loop, so the result can be the caller's amb
+        assertEquals(ParameterLocals.ON ? "method←0:amb,method←1:num" : "method←1:num",
+                viRv.linkedVariables().toString());
 
         assertFalse(method.isIdentity());
     }
