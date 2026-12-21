@@ -19,7 +19,6 @@ import java.util.stream.Stream;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.Gate;
-import io.codelaser.maddi.modification.link.impl.graph.Fact;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLink;
@@ -104,10 +103,6 @@ public final class Graph {
         return Map.entry(variable(e.getKey()), e.getValue());
     }
 
-    private Predicate<Fact<Integer, LinkNature>> onVariables(Predicate<Fact<Variable, LinkNature>> predicate) {
-        return f -> predicate.test(new Fact<>(variable(f.source()), variable(f.target()), f.label()));
-    }
-
     // ------------------------------------------------------------------------------------------ states
 
     /*
@@ -167,16 +162,16 @@ public final class Graph {
         ids.clear(id(variable), statementIndex);
     }
 
-    public void recompute(Set<Variable> affected, String statementIndex,
-                          Predicate<Fact<Variable, LinkNature>> acceptRemoval) {
-        ids.recompute(ids(affected), statementIndex, onVariables(acceptRemoval));
+    public void recompute(Set<Variable> affected, String statementIndex, List<LinkNature> removable) {
+        ids.recompute(ids(affected), statementIndex, removable);
     }
 
+    /** @param flipOwner see {@link IdGraph#replaceReturnAffected}; null: every raw fact */
     public Set<Variable> replaceReturnAffected(Variable from, Variable to, LinkNature currentLinkNature,
                                                LinkNature newLinkNature, String skipStatementIndex,
-                                               Predicate<Fact<Variable, LinkNature>> acceptRaw) {
+                                               Variable flipOwner) {
         return variables(ids.replaceReturnAffected(id(from), id(to), currentLinkNature, newLinkNature,
-                skipStatementIndex, onVariables(acceptRaw)));
+                skipStatementIndex, flipOwner == null ? VertexTable.NONE : id(flipOwner)));
     }
 
     public void liftElementsLeavingScope(Set<Variable> toRemove, String statementIndex) {

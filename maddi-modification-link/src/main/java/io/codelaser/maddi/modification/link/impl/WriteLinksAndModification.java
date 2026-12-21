@@ -5,7 +5,6 @@ import static io.codelaser.maddi.modification.prepwork.variable.impl.VariableInf
 import static io.codelaser.maddi.modification.prepwork.variable.impl.VariableInfoImpl.UNMODIFIED_VARIABLE;
 
 import java.util.*;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -28,7 +27,6 @@ import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
 import io.codelaser.maddi.modification.common.util.TolerantWrite;
-import io.codelaser.maddi.modification.link.impl.graph.Fact;
 import io.codelaser.maddi.modification.link.impl.linkgraph.FollowGraph;
 import io.codelaser.maddi.modification.link.impl.linkgraph.Graph;
 import io.codelaser.maddi.modification.link.impl.linkgraph.RedundantLinks;
@@ -278,21 +276,17 @@ class WriteLinksAndModification {
                 // modification — only raw edges the MODIFIED variable itself owns are stale. Without this, the
                 // iterator's modification (next()) flipped the raw 'entries.§kvs ⊆ this.map.§kvs' (both
                 // unmodified) because the iterator's derived ⊆ descended to it (TestMap test2Reverse0).
-                Variable owner = flipOwner.get(link);
-                Predicate<Fact<Variable, LinkNature>> acceptRaw =
-                        owner == null || Gate.isSet("NOFLIPOWN")
-                                ? _ -> true
-                                : fact -> ownsFact(owner, fact);
+                Variable owner = Gate.isSet("NOFLIPOWN") ? null : flipOwner.get(link);
                 Set<Variable> set = followGraph.graph()
                         .replaceReturnAffected(link.from(), link.to(), link.linkNature(), SHARES_ELEMENTS,
-                                skipStatementIndex, acceptRaw);
+                                skipStatementIndex, owner);
                 affected.add(link.from());
                 affected.add(link.to());
                 updateNewLinks(newLinkedVariables, link);
                 // a flipped builder no longer matches its reused instance
                 if (reuse != null) reuse.untouched.remove(Util.primary(link.from()));
             }
-            followGraph.graph().recompute(affected, statement.source().index(), this::acceptRemoval);
+            followGraph.graph().recompute(affected, statement.source().index(), REMOVABLE);
         }
         Map<Variable, Links> builtNewLinkedVariables = new HashMap<>();
         int sum = newLinkedVariables.entrySet().stream().mapToInt(e -> {
@@ -752,27 +746,10 @@ class WriteLinksAndModification {
         }
     }
 
+    // the derived facts the recompute after a modification may remove
     // FIXME should be replaced by real code that goes as far as §m equivalence: anything @Dependent
     //  should be removed
-    private boolean acceptRemoval(Fact<Variable, LinkNature> fact) {
-        return fact.label() == IS_SUBSET_OF || fact.label() == IS_SUPERSET_OF;
-    }
-
-    // the raw fact touches the flip owner: one endpoint's primary is the owner itself, or a shared-variable
-    // rep whose members include a face of the owner
-    private boolean ownsFact(Variable owner, Fact<Variable, LinkNature> fact) {
-        return touches(owner, fact.source()) || touches(owner, fact.target());
-    }
-
-    private boolean touches(Variable owner, Variable v) {
-        Variable p = Util.primary(v);
-        if (owner.equals(p)) return true;
-        if (p != null) {
-            return followGraph.graph().expandRepToMembers(p)
-                    .anyMatch(m -> owner.equals(Util.primary(m)));
-        }
-        return false;
-    }
+    private static final List<LinkNature> REMOVABLE = List.of(IS_SUBSET_OF, IS_SUPERSET_OF);
 
     private void updateNewLinks(Map<Variable, Links.Builder> newLinkedVariables, Link toUpdate) {
         Variable primary = Util.primary(toUpdate.from());

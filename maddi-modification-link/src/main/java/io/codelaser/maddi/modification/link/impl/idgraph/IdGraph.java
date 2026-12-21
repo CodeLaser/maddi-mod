@@ -1684,9 +1684,19 @@ public class IdGraph {
         return engine.printClosure();
     }
 
-    public void recompute(Set<Integer> affected, String statementIndex,
-                          Predicate<Fact<Integer, LinkNature>> acceptRemoval) {
-        engine.recompute(affected, statementIndex, acceptRemoval);
+    /**
+     * Re-derive the closure around {@code affected}; a derived fact may be removed only when its label is one of
+     * {@code removable} (by identity: the labels are singletons).
+     */
+    public void recompute(Set<Integer> affected, String statementIndex, List<LinkNature> removable) {
+        engine.recompute(affected, statementIndex, fact -> isOneOf(fact.label(), removable));
+    }
+
+    private static boolean isOneOf(LinkNature label, List<LinkNature> labels) {
+        for (LinkNature l : labels) {
+            if (l == label) return true;
+        }
+        return false;
     }
 
     /*
@@ -1952,11 +1962,27 @@ public class IdGraph {
         forgetDirect(toRemove);
     }
 
+    /**
+     * @param flipOwner the variable whose modification invalidates the fact: only raw facts it owns are rewritten
+     *                  (see {@link #ownsFact}); {@link VertexTable#NONE}: every raw fact
+     */
     public Set<Integer> replaceReturnAffected(int from, int to, LinkNature currentLinkNature, LinkNature newLinkNature,
-                                              String skipStatementIndex,
-                                              Predicate<Fact<Integer, LinkNature>> acceptRaw) {
+                                              String skipStatementIndex, int flipOwner) {
+        Predicate<Fact<Integer, LinkNature>> acceptRaw = flipOwner == VertexTable.NONE ? _ -> true
+                : fact -> ownsFact(flipOwner, fact);
         return engine.replaceReturnAffected(from, to, currentLinkNature, newLinkNature, skipStatementIndex,
                 acceptRaw);
+    }
+
+    // the raw fact touches the flip owner: one endpoint's primary is the owner itself, or a shared-variable
+    // rep whose members include a face of the owner
+    private boolean ownsFact(int owner, Fact<Integer, LinkNature> fact) {
+        return touches(owner, fact.source()) || touches(owner, fact.target());
+    }
+
+    private boolean touches(int owner, int v) {
+        int p = t.primary(v);
+        return owner == p || expandRepToMembers(p).anyMatch(m -> t.primary(m) == owner);
     }
 
     public int size() {

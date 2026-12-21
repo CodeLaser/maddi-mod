@@ -18,10 +18,6 @@ link.impl.graph.DegradedAnalysisException$Reason.label()String  <- link.impl.Lin
 link.impl.graph.DegradedAnalysisException.<init>(DegradedAnalysisException$Reason)void  <- link.impl.LinkComputerImpl, link.impl.WriteLinksAndModification, link.impl.linkgraph.LinkGraph
 link.impl.graph.DegradedAnalysisException.THROWN: AtomicLong  <- link.impl.LinkComputerImpl
 link.impl.graph.DegradedAnalysisException.reason()DegradedAnalysisException$Reason  <- link.impl.LinkComputerImpl
-link.impl.graph.Fact.<init>(Object,Object,Object)void  <- link.impl.linkgraph.Graph
-link.impl.graph.Fact.label()Object  <- link.impl.WriteLinksAndModification, link.impl.linkgraph.Graph
-link.impl.graph.Fact.source()Object  <- link.impl.WriteLinksAndModification, link.impl.linkgraph.Graph
-link.impl.graph.Fact.target()Object  <- link.impl.WriteLinksAndModification, link.impl.linkgraph.Graph
 link.impl.graph.IncrementalFixpointEngine.EXACT_STATS: Map  <- link.impl.LinkComputerImpl
 link.impl.graph.IncrementalFixpointEngine.PATH_CONTEXT: Supplier  <- link.impl.LinkComputerImpl
 link.impl.graph.IncrementalFixpointEngine.PATH_EXAMPLES: Map  <- link.impl.LinkComputerImpl
@@ -98,10 +94,10 @@ link.impl.idgraph.IdGraph.print()String  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.printClosure()String  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.printEquivalence()String  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.printShared()String  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.recompute(Set,String,Predicate)void  [callback]  <- link.impl.linkgraph.Graph
+link.impl.idgraph.IdGraph.recompute(Set,String,List)void  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.refreshImplicit()void  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.rehome(int,int,int)int  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.replaceReturnAffected(int,int,LinkNature,LinkNature,String,Predicate)Set  [callback]  <- link.impl.linkgraph.Graph
+link.impl.idgraph.IdGraph.replaceReturnAffected(int,int,LinkNature,LinkNature,String,int)Set  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.restore(IdGraph$State)void  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.sharedAssignmentEdgeStream(int)Stream  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.sharedVariables()IdSharedVariables  <- link.impl.linkgraph.Graph
