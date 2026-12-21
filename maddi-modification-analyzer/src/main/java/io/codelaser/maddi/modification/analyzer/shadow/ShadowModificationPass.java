@@ -38,6 +38,7 @@ import io.codelaser.maddi.cst.api.statement.Statement;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
+import io.codelaser.maddi.cst.api.statement.LocalVariableCreation;
 import io.codelaser.maddi.cst.api.variable.LocalVariable;
 import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.api.variable.Variable;
@@ -536,6 +537,9 @@ public class ShadowModificationPass {
         if (constructorBodyOnlyActive()) seedStatementLevelParameterModifications(mi);
     }
 
+    // #263: the statement-level seeds for every parameter, not only for what a 'new' holds (heldByNew)
+    private static final boolean NO_HELD_BY_NEW = Gate.isSet("NOHELDBYNEW");
+
     private static boolean constructorBodyOnlyActive() {
         return !SHADOW_CTOR_VERDICT;
     }
@@ -576,6 +580,9 @@ public class ShadowModificationPass {
         for (VariableInfo vi : vd.variableInfoIterable()) {
             if (!(vi.variable() instanceof ParameterInfo pi) || pi.methodInfo() != mi) continue;
             if (pi.isIgnoreModifications()) continue;
+            // #263: only for what a 'new' holds, the route the walk lost with the constructor's verdict; elsewhere the
+            // engine's marks (a library call's varargs, a receiver's link) are no better than the walk's
+            if (!NO_HELD_BY_NEW && !heldByNew(pi)) continue;
             Value.Bool unmodified = vi.analysis().getOrNull(VariableInfoImpl.UNMODIFIED_VARIABLE,
                     ValueImpl.BoolImpl.class);
             if (unmodified == null || !unmodified.isFalse()) continue;
@@ -584,13 +591,14 @@ public class ShadowModificationPass {
             Set<MethodInfo> causes = Util.NO_VARIABLE_CAUSES ? null
                     : mi.analysis().getOrDefault(Util.VARIABLE_CAUSES,
                     io.codelaser.maddi.modification.prepwork.VariableCauses.EMPTY).get(pi);
-            boolean throughOthers = causes != null && !causes.isEmpty()
-                                    && causes.stream().allMatch(c -> c != mi && orderMethods.contains(c));
+            boolean allInOrder = causes != null && causes.stream().allMatch(c -> c == mi || orderMethods.contains(c));
             // the method's own mark in a recursive method may be the cycle's pessimism: left to the walk
-            if (!throughOthers && recursiveMethod(mi)
-                && (causes == null || causes.stream().allMatch(c -> c == mi || orderMethods.contains(c)))) {
+            if (recursiveMethod(mi) && (causes == null || causes.isEmpty() || allInOrder && causes.contains(mi))) {
                 continue;
             }
+            // #263: so it is beside other methods of the order (size and sizeAll calling each other, each marking its
+            // parameter with both as causes): the others carry it as edges
+            boolean throughOthers = allInOrder && causes.stream().anyMatch(c -> c != mi);
             if (throughOthers) {
                 // by role: the cause's receiver (the object reached the call as, or through, its receiver), and its
                 // parameter k only where pi itself is argument k of a call to it. Every parameter of the cause, as the
@@ -598,6 +606,7 @@ public class ShadowModificationPass {
                 // to its builder parameter (QueryBuilder.append, Q.EqOp lost @Immutable(hc))
                 Map<MethodInfo, Set<Integer>> asArgument = directArgumentIndices(mi, pi);
                 for (MethodInfo c : causes) {
+                    if (c == mi) continue;
                     addEdge(c, to);
                     for (int k : asArgument.getOrDefault(c, Set.of())) {
                         if (k < c.parameters().size()) addEdge(c.parameters().get(k), to);
@@ -692,6 +701,8 @@ public class ShadowModificationPass {
      */
     private boolean markedBeyondTheWalk(MethodInfo mi, FieldReference fr) {
         if (!constructorBodyOnlyActive() || Util.NO_VARIABLE_CAUSES) return false;
+        // #263: only for a field a 'new' holds ('Box b = box.copy(); b.add("x")'), as for parameters
+        if (!NO_HELD_BY_NEW && !handsToNew(mi, v -> v.equals(fr))) return false;
         Set<MethodInfo> causes = mi.analysis().getOrDefault(Util.VARIABLE_CAUSES,
                 io.codelaser.maddi.modification.prepwork.VariableCauses.EMPTY).get(fr);
         // no entry: the method's own (LinkComputerImpl.writeVariableCauses leaves '{mi}' out); but in a recursive
@@ -1513,13 +1524,142 @@ public class ShadowModificationPass {
      stored in, so 'Box b = new Box(a); return b.size()' modified a in production (TestConstructorArgumentEscapes,
      the read controls). The same reading at a 'new' whose constructor has a summary; a constructor without one
      (a library's) keeps the verdict.
-     Opt-in, gate SHADOWBODYONLY (with seedStatementLevelParameterModifications and markedBeyondTheWalk): it gives
-     TestConstructorArgumentEscapes one pass's answer in production, but moves about 25 production verdicts of the
-     tier inputs both ways; the engine's statement-level marks inside a call cycle are pessimistic, and seeded here
-     they undo the pass's optimistic fixpoint (QueryBuilder.append, Q.EqOp loses @Immutable(hc)). Not yet a default.
+     The default since CodeLaser/maddi-mod#263 ('new Box(box.items, mode)' modified box once anything modified
+     Box.items), with seedStatementLevelParameterModifications for what a 'new' holds only (heldByNew), the method's
+     own mark in a call cycle left to the walk, and markedBeyondTheWalk opt-in (BEYONDWALK). Gate SHADOWCTORVERDICT:
+     the constructor's verdict at a 'new', as before.
      */
-    private static final boolean SHADOW_CTOR_VERDICT = !Gate.isSet("SHADOWBODYONLY");
+    private static final boolean SHADOW_CTOR_VERDICT = Gate.isSet("SHADOWCTORVERDICT");
     private java.util.function.Predicate<ParameterInfo> constructorBodyOnly;
+    /*
+     #263: a parameter is held by a new object when its method hands it, inside an argument, to a 'new' whose
+     constructor's verdict the walk does not take (constructorBodyOnly drops that parameter), or to a parameter of a
+     method of the order that is held so ('wrap(a).add(..)', 'put(a, o)'), or as the receiver of such a method whose
+     receiver is held. A method's receiver is held when its own fields go the same way ('copy() { return new Box(l); }').
+     Only there do the engine's statement-level marks stand in for the route the walk lost. Memoized per parameter, or
+     per method for its receiver; a cycle answers false while it is being computed.
+     */
+    private final Map<Object, Boolean> heldByNew = new HashMap<>();
+
+    private boolean heldByNew(ParameterInfo pi) {
+        return heldByNew(pi, pi.methodInfo(), v -> Util.primary(v) == pi);
+    }
+
+    private boolean receiverHeldByNew(MethodInfo mi) {
+        return heldByNew(mi, mi, v -> v instanceof This || v instanceof FieldReference fr && fr.scopeIsRecursivelyThis());
+    }
+
+    private boolean heldByNew(Object key, MethodInfo mi, java.util.function.Predicate<Variable> held) {
+        Boolean known = heldByNew.get(key);
+        if (known != null) return known;
+        heldByNew.put(key, false);
+        boolean result = handsToNew(mi, held);
+        heldByNew.put(key, result);
+        return result;
+    }
+
+    private static boolean verdictUnmodified(ParameterInfo pi) {
+        Value.Bool v = pi.analysis().getOrNull(PropertyImpl.UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
+        return v != null && v.isTrue();
+    }
+
+    // the expression is the variable itself, so the object goes in ('new Box(a)', 'this.l'); not one computed from it
+    // ('new Builder<>(list.size())')
+    private static boolean passes(Expression expression, java.util.function.Predicate<Variable> held) {
+        Expression e = expression;
+        while (true) {
+            if (e instanceof EnclosedExpression ee) e = ee.inner();
+            else if (e instanceof Cast c) e = c.expression();
+            else break;
+        }
+        return e instanceof VariableExpression ve && held.test(ve.variable());
+    }
+
+    /*
+     the local variables of mi that may be (part of) what 'held' accepts: initialized or assigned from it, or from a
+     field or element of it ('Line line = this.lines[0]'), transitively; widened to accept them
+     */
+    private static java.util.function.Predicate<Variable> withLocals(MethodInfo mi,
+                                                                     java.util.function.Predicate<Variable> held) {
+        Set<Variable> locals = new HashSet<>();
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            List<Map.Entry<Variable, Expression>> sources = new ArrayList<>();
+            mi.methodBody().visit(e -> {
+                if (e instanceof LocalVariableCreation lvc) {
+                    lvc.localVariableStream().forEach(lv -> {
+                        if (lv.assignmentExpression() != null) sources.add(Map.entry(lv, lv.assignmentExpression()));
+                    });
+                } else if (e instanceof Assignment a && a.variableTarget() instanceof LocalVariable lv) {
+                    sources.add(Map.entry(lv, a.value()));
+                }
+                return true;
+            });
+            for (Map.Entry<Variable, Expression> entry : sources) {
+                if (locals.contains(entry.getKey())) continue;
+                // the variable itself, or a field or element of it; not a value computed from it
+                // ('new Builder<>(list.size())')
+                Expression value = entry.getValue();
+                while (true) {
+                    if (value instanceof EnclosedExpression ee) value = ee.inner();
+                    else if (value instanceof Cast c) value = c.expression();
+                    else break;
+                }
+                if (value instanceof VariableExpression ve
+                    && ve.variable().variableStreamDescendIntoScope().anyMatch(v -> held.test(v) || locals.contains(v))) {
+                    locals.add(entry.getKey());
+                    changed = true;
+                }
+            }
+        }
+        return locals.isEmpty() ? held : v -> held.test(v) || locals.contains(v);
+    }
+
+    // a call of mi's body takes a variable 'held' accepts into a new object, as above
+    private boolean handsToNew(MethodInfo mi, java.util.function.Predicate<Variable> heldOnly) {
+        if (mi.methodBody() == null || mi.methodBody().isEmpty()) return false;
+        java.util.function.Predicate<Variable> held = withLocals(mi, heldOnly);
+        boolean[] found = {false};
+        mi.methodBody().visit(e -> {
+            if (found[0]) return false;
+            MethodInfo callee;
+            List<Expression> args;
+            java.util.function.Predicate<ParameterInfo> dropped;
+            Expression receiver = null;
+            if (e instanceof ConstructorCall cc && cc.constructor() != null && cc.callsConstructorOfCreatedType()) {
+                callee = cc.constructor();
+                args = cc.parameterExpressions();
+                java.util.function.Predicate<ParameterInfo> body = constructorBodyOnly(callee);
+                // dropped: the body does not modify it, but the verdict does not say unmodified either (a verdict
+                // of unmodified loses nothing: 'MinimalCollection.of(elements)')
+                dropped = body == null ? p -> false : p -> !body.test(p) && !verdictUnmodified(p);
+            } else if (e instanceof MethodCall mc && mc.methodInfo() != null) {
+                callee = mc.methodInfo();
+                args = mc.parameterExpressions();
+                dropped = p -> false;
+                receiver = mc.object();
+            } else {
+                return true;
+            }
+            boolean analyzed = orderMethods.contains(callee) && callee != mi;
+            for (int i = 0; i < args.size() && i < callee.parameters().size(); i++) {
+                ParameterInfo cp = callee.parameters().get(i);
+                if (!passes(args.get(i), held)) continue;
+                if (dropped.test(cp) || analyzed && heldByNew(cp)) {
+                    found[0] = true;
+                    return false;
+                }
+            }
+            if (receiver != null && analyzed && !callee.isStatic() && passes(receiver, held)
+                && receiverHeldByNew(callee)) {
+                found[0] = true;
+                return false;
+            }
+            return true;
+        });
+        return found[0];
+    }
 
     private static java.util.function.Predicate<ParameterInfo> constructorBodyOnly(MethodInfo constructor) {
         if (SHADOW_CTOR_VERDICT || constructor.methodBody() == null || constructor.methodBody().isEmpty()) return null;
@@ -2541,8 +2681,10 @@ public class ShadowModificationPass {
                 continue;
             }
             Variable to = Util.firstRealVariable(l.to());
-            if (to instanceof This) fromReceiver = true;
-            else if (!NO_ELEMENT_SOURCES && to instanceof ParameterInfo pi && pi.methodInfo() == call.methodInfo()) {
+            // #263: or a field of the receiver, of a parameter ('pending(box)': 'pending.§$s ⊆ 0:box.items.§$s')
+            Variable root = to == null || NO_FIELD_ELEMENT_SOURCES ? to : Util.primary(to);
+            if (root instanceof This) fromReceiver = true;
+            else if (!NO_ELEMENT_SOURCES && root instanceof ParameterInfo pi && pi.methodInfo() == call.methodInfo()) {
                 fromParameters.add(pi);
             }
         }
@@ -2562,6 +2704,8 @@ public class ShadowModificationPass {
      their type checks. Gate NOELEMENTSOURCES.
      */
     private static final boolean NO_ELEMENT_SOURCES = Gate.isSet("NOELEMENTSOURCES");
+    // #263: a source's field ('0:box.items.§$s') counts as its holder's; gate NOFIELDELEMENTSOURCES
+    private static final boolean NO_FIELD_ELEMENT_SOURCES = Gate.isSet("NOFIELDELEMENTSOURCES");
     // #233, the two halves: a call result as an argument, and an element of a view of another container
     private static final boolean NO_CALL_RESULT_ARGUMENT = Gate.isSet("NOCALLRESULTARGUMENT");
     private static final boolean NO_ELEMENT_OWNER_REACH = Gate.isSet("NOELEMENTOWNERREACH");

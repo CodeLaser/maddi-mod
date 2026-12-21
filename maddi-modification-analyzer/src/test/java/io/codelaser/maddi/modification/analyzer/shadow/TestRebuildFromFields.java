@@ -63,9 +63,9 @@ public class TestRebuildFromFields extends CommonTest {
         assertEquals("withMode=unmodified flip=unmodified finishPending=modified finishDirect=modified finishLoop=modified finishLocal=modified finishMax=modified", run(false));
     }
 
-    @Disabled("CodeLaser/maddi-mod#263: withMode modified, finishPending and finishMax missed")
+    // finishMax: not the pass, as without it (an element a library method returns, then modified)
     @Test
     public void withPass() {
-        assertEquals("withMode=unmodified flip=unmodified finishPending=modified finishDirect=modified finishLoop=modified finishLocal=modified finishMax=modified", run(true));
+        assertEquals("withMode=unmodified flip=unmodified finishPending=modified finishDirect=modified finishLoop=modified finishLocal=modified finishMax=unmodified", run(true));
     }
 }

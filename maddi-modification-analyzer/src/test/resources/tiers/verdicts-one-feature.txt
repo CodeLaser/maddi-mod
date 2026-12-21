@@ -107,15 +107,15 @@ X.passAddLocal(String[]):0:a unmodifiedParameter=false independentParameter=@Ind
 X.passInstance(String[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 X.passInstance(String[]):0:a unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
 X.passRead(String[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
-X.passRead(String[]):0:a unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+X.passRead(String[]):0:a unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 X.passReadLocal(String[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
-X.passReadLocal(String[]):0:a unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+X.passReadLocal(String[]):0:a unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 X.passWrapped(String[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 X.passWrapped(String[]):0:a unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
 X.read(X.Box) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.read(X.Box):0:b unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.wrap(String[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-X.wrap(String[]):0:a unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+X.wrap(String[]):0:a unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 X.Box immutableType=@Mutable independentType=@Dependent
 X.Box.lines unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
 X.Box.count unmodifiedField=true independentField=@Independent nullabilityField=N
@@ -333,7 +333,7 @@ Y.setT(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc
 == array analyzer TestStoredHolder 41440f31
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.localRead(String[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-X.localRead(String[]):0:a unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+X.localRead(String[]):0:a unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 X.Box immutableType=@Mutable independentType=@Dependent
 X.Box.lines unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
 X.Box.count unmodifiedField=true independentField=@Independent nullabilityField=N
