@@ -6,7 +6,7 @@
 
 ## reaches: what the core and the shared values use outside themselves (each line is a leak)
 link.impl.LinkNatureImpl -> io.codelaser.maddi.cst.api.info.Info.fullyQualifiedName()String
-link.impl.LinkNatureImpl -> io.codelaser.maddi.cst.api.info.MethodInfo
+link.impl.LinkNatureImpl -> io.codelaser.maddi.cst.api.info.MethodInfo.fullyQualifiedName()String
 prepwork.variable.LinkNature -> io.codelaser.maddi.cst.api.info.MethodInfo
 
 ## calls in: members of the core used by Java's side, and who uses them
@@ -203,3 +203,44 @@ link.impl.vertex.VertexTable.typeName(int)String  <- link.impl.linkgraph.FollowG
 ## implemented by Java: core types that Java code implements (the core calls Java)
 link.impl.vertex.VertexTable$FieldMaker by link.impl.linkgraph.BoundaryStats$1
 link.impl.vertex.VertexTable$FieldMaker by link.impl.vertex.VertexTableBuilder$1
+
+## labels: members of the shared values the core uses, and where
+link.impl.LinkNatureImpl.COMBO_LABELS: boolean  <- link.impl.idgraph.IdGraph, link.impl.idgraph.IdLinkGraph
+link.impl.LinkNatureImpl.CONTAINS_AS_FIELD: LinkNature  <- link.impl.idgraph.IdAssembly, link.impl.idgraph.IdGraph
+link.impl.LinkNatureImpl.CONTAINS_AS_MEMBER: LinkNature  <- link.impl.idgraph.IdGraph, link.impl.idgraph.IdSharedVariables
+link.impl.LinkNatureImpl.COULD_BE_ELEMENT_OF: LinkNature  <- link.impl.idgraph.IdGraph
+link.impl.LinkNatureImpl.COULD_CONTAIN_AS_MEMBER: LinkNature  <- link.impl.idgraph.IdGraph
+link.impl.LinkNatureImpl.IS_ASSIGNED_FROM: LinkNature  <- link.impl.idgraph.IdComposite, link.impl.idgraph.IdGraph, link.impl.idgraph.IdLinkGraph, link.impl.idgraph.IdSharedVariables
+link.impl.LinkNatureImpl.IS_ASSIGNED_TO: LinkNature  <- link.impl.idgraph.IdAssembly, link.impl.idgraph.IdComposite, link.impl.idgraph.IdGraph, link.impl.idgraph.IdSharedVariables
+link.impl.LinkNatureImpl.IS_ELEMENT_OF: LinkNature  <- link.impl.idgraph.IdExpandSlice, link.impl.idgraph.IdGraph, link.impl.idgraph.IdSharedVariables
+link.impl.LinkNatureImpl.IS_FIELD_OF: LinkNature  <- link.impl.idgraph.IdAssembly, link.impl.idgraph.IdGraph
+link.impl.LinkNatureImpl.IS_IN_OBJECT_GRAPH: LinkNature  <- link.impl.idgraph.IdGraph, link.impl.idgraph.IdLinkGraph, link.impl.idgraph.IdMakeGraph
+link.impl.LinkNatureImpl.IS_SUBSET_OF: LinkNature  <- link.impl.idgraph.IdGraph
+link.impl.LinkNatureImpl.IS_SUPERSET_OF: LinkNature  <- link.impl.idgraph.IdGraph
+link.impl.LinkNatureImpl.MAY_BE_SAME: LinkNature  <- link.impl.idgraph.IdComposite, link.impl.idgraph.IdSharedVariables
+link.impl.LinkNatureImpl.OBJECT_GRAPH_CONTAINS: LinkNature  <- link.impl.idgraph.IdGraph, link.impl.idgraph.IdLinkGraph
+link.impl.LinkNatureImpl.OBJECT_GRAPH_OVERLAPS: LinkNature  <- link.impl.idgraph.IdFollowGraph, link.impl.idgraph.IdLinkGraph
+link.impl.LinkNatureImpl.SAME: boolean  <- link.impl.idgraph.IdSharedVariables
+link.impl.LinkNatureImpl.SHARES_ELEMENTS: LinkNature  <- link.impl.idgraph.IdComposite, link.impl.idgraph.IdExpandSlice, link.impl.idgraph.IdGraph
+link.impl.LinkNatureImpl.hasPass(LinkNature)boolean  <- link.impl.idgraph.IdGraph
+link.impl.LinkNatureImpl.implied(LinkNature)List  <- link.impl.idgraph.IdLinkGraph
+link.impl.LinkNatureImpl.join(LinkNature,LinkNature)LinkNature  <- link.impl.idgraph.IdLinkGraph
+link.impl.LinkNatureImpl.loop(LinkNature)LinkNature  <- link.impl.idgraph.IdLinkGraph
+link.impl.LinkNatureImpl.makeIdenticalTo(Collection)LinkNature  <- link.impl.idgraph.IdAssembly, link.impl.idgraph.IdFollowGraph, link.impl.idgraph.IdMakeGraph, link.impl.idgraph.IdSharedVariables
+link.impl.LinkNatureImpl.outward(LinkNature)LinkNature  <- link.impl.idgraph.IdLinkGraph
+link.impl.LinkNatureImpl.samePass(LinkNature,LinkNature)boolean  <- link.impl.idgraph.IdVirtualModificationIdenticals
+link.impl.LinkNatureImpl.split(LinkNature)List  <- link.impl.idgraph.IdLinkGraph
+prepwork.variable.LinkNature.best(LinkNature)LinkNature  <- link.impl.idgraph.IdLinkGraph
+prepwork.variable.LinkNature.combine(LinkNature)LinkNature  <- link.impl.idgraph.IdGraph, link.impl.idgraph.IdLinkGraph
+prepwork.variable.LinkNature.equals(Object)boolean  <- link.impl.idgraph.IdExpandSlice
+prepwork.variable.LinkNature.isAssignedFrom()boolean  <- link.impl.idgraph.IdAssembly, link.impl.idgraph.IdGraph
+prepwork.variable.LinkNature.isIdenticalTo()boolean  <- link.impl.idgraph.IdComposite, link.impl.idgraph.IdGraph
+prepwork.variable.LinkNature.isIdenticalToOrAssignedFromTo()boolean  <- link.impl.idgraph.IdExpandSlice, link.impl.idgraph.IdFollowGraph, link.impl.idgraph.IdGraph, link.impl.idgraph.IdMakeGraph
+prepwork.variable.LinkNature.rank()int  <- link.impl.idgraph.IdAssembly, link.impl.idgraph.IdFollowGraph, link.impl.idgraph.IdGraph
+prepwork.variable.LinkNature.redundantFromUp()List  <- link.impl.idgraph.IdFollowGraph
+prepwork.variable.LinkNature.redundantToUp()List  <- link.impl.idgraph.IdFollowGraph
+prepwork.variable.LinkNature.redundantUp()List  <- link.impl.idgraph.IdFollowGraph
+prepwork.variable.LinkNature.reverse()LinkNature  <- link.impl.idgraph.IdAssembly, link.impl.idgraph.IdFollowGraph, link.impl.idgraph.IdGraph, link.impl.idgraph.IdLinkGraph
+prepwork.variable.LinkNature.score()int  <- link.impl.idgraph.IdLinkGraph
+prepwork.variable.LinkNature.toString()String  <- link.impl.idgraph.IdGraph
+prepwork.variable.LinkNature.valid()boolean  <- link.impl.idgraph.IdFollowGraph, link.impl.idgraph.IdGraph, link.impl.idgraph.IdLinkGraph

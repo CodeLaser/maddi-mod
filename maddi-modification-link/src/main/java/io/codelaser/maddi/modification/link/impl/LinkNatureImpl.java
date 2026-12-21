@@ -111,6 +111,10 @@ public class LinkNatureImpl implements LinkNature {
     private final String symbol;
     private final int rank;
     private final Set<MethodInfo> pass;
+    // the pass set as method ids (methodId), ascending: what equality, hashing and the intersection read, so that
+    // the core's label operations never touch a MethodInfo
+    private final int[] passIds;
+    private final int passHash;
     private final int score;
     // COMBOLABELS: the members of a combination as a set of ranks, 0 for a nature that is not one
     private final int members;
@@ -124,7 +128,36 @@ public class LinkNatureImpl implements LinkNature {
         this.rank = rank;
         this.score = score;
         this.pass = Set.of();
+        this.passIds = NO_IDS;
+        this.passHash = 0;
         this.members = members;
+    }
+
+    private static final int[] NO_IDS = new int[0];
+    // a method is identified by its fully qualified name, as the pass set's order (and its equality) does
+    private static final java.util.concurrent.ConcurrentHashMap<String, Integer> METHOD_IDS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.atomic.AtomicInteger NEXT_METHOD_ID =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /** The id of a method in pass sets: one per fully qualified name, for the life of the process. */
+    public static int methodId(MethodInfo methodInfo) {
+        return METHOD_IDS.computeIfAbsent(methodInfo.fullyQualifiedName(), _ -> NEXT_METHOD_ID.getAndIncrement());
+    }
+
+    /** The pass set as method ids, ascending; empty for a label without one. */
+    public int[] passIds() {
+        return passIds;
+    }
+
+    /** Whether the label lets some methods pass (a '☷'). */
+    public static boolean hasPass(LinkNature ln) {
+        return ((LinkNatureImpl) ln).passIds.length != 0;
+    }
+
+    /** Whether the two labels let the same methods pass. */
+    public static boolean samePass(LinkNature a, LinkNature b) {
+        return java.util.Arrays.equals(((LinkNatureImpl) a).passIds, ((LinkNatureImpl) b).passIds);
     }
 
     private LinkNatureImpl(String symbol, int rank, int score, Set<MethodInfo> pass) {
@@ -136,11 +169,15 @@ public class LinkNatureImpl implements LinkNature {
         // run-to-run nondeterminism (the composed-dogfood 24 ↔ 10 bistability)
         if (pass.isEmpty()) {
             this.pass = pass;
+            this.passIds = NO_IDS;
+            this.passHash = 0;
         } else {
             TreeSet<MethodInfo> sorted =
                     new TreeSet<>(Comparator.comparing(MethodInfo::fullyQualifiedName));
             sorted.addAll(pass);
             this.pass = Collections.unmodifiableSortedSet(sorted);
+            this.passIds = sorted.stream().mapToInt(LinkNatureImpl::methodId).sorted().toArray();
+            this.passHash = this.pass.hashCode();
         }
         this.score = score;
     }
@@ -450,7 +487,7 @@ public class LinkNatureImpl implements LinkNature {
     public boolean equals(Object object) {
         if (this == object) return true;
         if (!(object instanceof LinkNatureImpl that)) return false;
-        return rank == that.rank && Objects.equals(symbol, that.symbol) && Objects.equals(pass, that.pass);
+        return rank == that.rank && Objects.equals(symbol, that.symbol) && java.util.Arrays.equals(passIds, that.passIds);
     }
 
     @Override
@@ -459,7 +496,7 @@ public class LinkNatureImpl implements LinkNature {
         // common empty-pass singletons, Objects.hash the rare ☷ variants
         if (members != 0) return symbol.hashCode();
         if (pass.isEmpty()) return hashCode[rank];
-        return Objects.hash(symbol, rank, pass);
+        return Objects.hash(symbol, rank, passHash);
     }
 
     @Override
@@ -560,8 +597,12 @@ public class LinkNatureImpl implements LinkNature {
     }
 
     private LinkNature intersection(LinkNature other) {
-        Set<MethodInfo> intersection = new HashSet<>(pass);
-        intersection.retainAll(other.pass());
+        int[] otherIds = ((LinkNatureImpl) other).passIds;
+        if (java.util.Arrays.equals(passIds, otherIds)) return makeIdenticalTo(pass);
+        Set<MethodInfo> intersection = new HashSet<>();
+        for (MethodInfo m : pass) {
+            if (java.util.Arrays.binarySearch(otherIds, methodId(m)) >= 0) intersection.add(m);
+        }
         return makeIdenticalTo(Set.copyOf(intersection));
     }
 

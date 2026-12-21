@@ -778,7 +778,7 @@ public class IdGraph {
     public List<IdLink> vmiDirectionalFacts(int owner) {
         List<IdLink> result = new ArrayList<>();
         virtualModificationIdenticals.groupsOf(owner).forEach(group -> {
-            if (!group.linkNature().pass().isEmpty()) return;
+            if (LinkNatureImpl.hasPass(group.linkNature())) return;
             Integer face = group.members().stream()
                     .filter(v -> owner == t.firstRealVariable(v))
                     .filter(t::doNotStackMOnTopOfVirtualField)

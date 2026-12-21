@@ -219,6 +219,18 @@ public class TestCoreBoundary {
             }
         }
 
+        // 4. the label algebra the core uses: what a Rust core implements on labels (Gate is the environment)
+        Map<String, Set<String>> labelApi = new TreeMap<>();
+        for (ClassModel cm : inside) {
+            String n = cm.thisClass().asInternalName();
+            if (!isCore(n)) continue;
+            for (MemberRefEntry ref : memberRefs(cm)) {
+                String owner = ref.owner().asInternalName();
+                if (!isShared(owner) || outer(owner).endsWith("/Gate")) continue;
+                labelApi.computeIfAbsent(member(ref), _ -> new TreeSet<>()).add(shortName(outer(n)));
+            }
+        }
+
         StringBuilder sb = new StringBuilder();
         sb.append("""
                 # The boundary of the link core, generated from the bytecode by TestCoreBoundary; see id-graph.md.
@@ -234,6 +246,8 @@ public class TestCoreBoundary {
         surface.forEach((m, froms) -> sb.append(m).append("  <- ").append(String.join(", ", froms)).append('\n'));
         sb.append("\n## implemented by Java: core types that Java code implements (the core calls Java)\n");
         implemented.forEach(i -> sb.append(i).append('\n'));
+        sb.append("\n## labels: members of the shared values the core uses, and where\n");
+        labelApi.forEach((m, froms) -> sb.append(m).append("  <- ").append(String.join(", ", froms)).append('\n'));
         String actual = sb.toString();
 
         Path expectedFile = Path.of("core-boundary.txt");

@@ -17,6 +17,8 @@
 
 package io.codelaser.maddi.modification.link.impl.idgraph;
 
+import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
+
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -175,7 +177,7 @@ public class IdVirtualModificationIdenticals {
     // pass semantics are per-EDGE: a strict ≡ and a pass-marked ☷ between the same members live in
     // DIFFERENT groups (matched on the pass set), never merged
     private static boolean sameNature(LinkNature a, LinkNature b) {
-        return a.pass().equals(b.pass());
+        return LinkNatureImpl.samePass(a, b);
     }
 
     private Integer groupWithNature(int v, LinkNature linkNature) {
