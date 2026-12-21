@@ -21,6 +21,20 @@ when the analysis verdicts were the same on both (langchain4j, 10,368 lines of `
 - The table gives equal variables one id, and keeps the type of the first one it saw; `enterAs` replaces it when a
   name comes back with another type and its vertex is not in the graph.
 
+## The boundary
+
+The *core* is the part a Rust engine would replace: `link.impl.idgraph`, `link.impl.graph` (the fixpoint engine),
+`VertexTable` and `IdPairMap`. `LinkNature`, `LinkNatureImpl` and `Gate` are *shared*: values both sides hold.
+Everything else is Java's side; `linkgraph.Graph`, `LinkGraph` and `VertexTableBuilder` are where it meets the core.
+
+`core-boundary.txt` writes the boundary down, generated from the bytecode by `TestCoreBoundary`, which fails when the
+file and the code disagree (the actual text is then in `build/core-boundary.txt`):
+
+- *reaches*: what the core and the shared values use outside themselves. Each line is a leak to remove.
+- *calls in*: the members of the core that Java's side calls, and from where; `[callback]` marks a call that hands
+  the core a function.
+- *implemented by Java*: core interfaces with a Java implementation, through which the core calls Java.
+
 ## From variables to ids
 
 | on variables | on ids (`t` is the table) |
