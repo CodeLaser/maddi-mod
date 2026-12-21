@@ -199,6 +199,11 @@ class WriteLinksAndModification {
         structurallyModifiedNow = Map.of();
         Map<Variable, Links.Builder> newLinkedVariables = new HashMap<>();
         List<Link> toRemove = new ArrayList<>();
+        if (io.codelaser.maddi.modification.link.impl.idgraph.IdGraph.MIRROR_UPDATE) {
+            List<Variable> variables = new ArrayList<>();
+            for (VariableInfo vi : vd.variableInfoIterable(Stage.EVALUATION)) variables.add(vi.variable());
+            followGraph.graph().markGroupMirrors(variables);
+        }
         ReuseContext prepared = prepareReuse();
         reuseStat(0);
         if (prepared == null) reuseStat(1);

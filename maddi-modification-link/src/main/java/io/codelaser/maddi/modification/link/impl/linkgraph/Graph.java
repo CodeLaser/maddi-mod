@@ -392,6 +392,11 @@ public final class Graph {
         return ids.vmiDirectionalFacts(id(owner)).stream().map(this::link).toList();
     }
 
+    /** see IdGraph.MIRROR_UPDATE */
+    public int markGroupMirrors(Collection<Variable> primaries) {
+        return ids.markGroupMirrors(ids(primaries));
+    }
+
     /** see IdGraph.MIRROR_MARK */
     public void markMirrors(Variable primary) {
         ids.markMirrors(id(primary));

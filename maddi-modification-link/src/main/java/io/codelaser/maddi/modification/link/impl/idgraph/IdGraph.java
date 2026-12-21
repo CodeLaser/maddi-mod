@@ -623,6 +623,10 @@ public class IdGraph {
     private void putDirect(DirectKey key, LinkNature linkNature) {
         Map<Integer, List<DirectKey>> index = directOut();
         if (directEdges.put(key, linkNature) == null) {
+            if (MIRROR_UPDATE) {
+                touchVariable(key.from());
+                touchVariable(key.to());
+            }
             if (directLog != null) directLog.add(key);
             index.computeIfAbsent(key.from, _ -> new ArrayList<>()).add(key);
             directOutSize = directEdges.size();
@@ -909,10 +913,31 @@ public class IdGraph {
 
     /** MIRRORMARK=eager: the marks the read of the variable's group edges makes, without the edges. */
     public void markMirrors(int primary) {
-        sharedAssignmentEdgeStream(primary);
+        groupEdges(primary, !MIRROR_MARK_OFF);
     }
 
     public Stream<IdLink> sharedAssignmentEdgeStream(int primary) {
+        return groupEdges(primary, !MIRROR_MARK_OFF && !MIRROR_UPDATE).stream();
+    }
+
+    /*
+     MIRRORMARK=update (CodeLaser/maddi-mod#284): the mirrors are marked direct when the graph is updated, for all the
+     statement's variables before their write-out (markGroupMirrors, to a fixpoint: a mirror marked for one variable
+     can be the whole-object edge of another's group), and the read marks nothing; every new direct edge dirties its
+     ends for the reuse of the next extractions (putDirect).
+     */
+    public static final boolean MIRROR_UPDATE = "update".equals(MIRROR_MARK);
+
+    /** MIRRORMARK=update: mark the group mirrors of these variables, until no new mark; the number of rounds. */
+    public int markGroupMirrors(Collection<Integer> primaries) {
+        for (int round = 1; ; round++) {
+            int before = directEdges.size();
+            for (int p : primaries) groupEdges(p, true);
+            if (directEdges.size() == before || round == 5) return round;
+        }
+    }
+
+    private List<IdLink> groupEdges(int primary, boolean mark) {
         List<IdLink> result = new ArrayList<>();
         sharedVariables.assignmentEdgeStream(primary, this::isMediatedPair).forEach(link -> {
             result.add(link);
@@ -927,7 +952,7 @@ public class IdGraph {
                         int fromSub = rehome(v, repFrom, from);
                         int toSub = rehome(v, repFrom, to);
                         if (t.doNotStackMOnTopOfVirtualField(fromSub) && t.doNotStackMOnTopOfVirtualField(toSub)) {
-                            if (direct && !MIRROR_MARK_OFF) markMirrorDirect(fromSub, link.linkNature(), toSub);
+                            if (direct && mark) markMirrorDirect(fromSub, link.linkNature(), toSub);
                             result.add(new IdLink(fromSub, link.linkNature(), toSub, link.mediated()));
                         }
                     }
@@ -937,7 +962,7 @@ public class IdGraph {
                     sharedVariables.memberFieldsOf(to).forEach(m -> {
                         int rehomed = rehome(m, to, from);
                         if (t.doNotStackMOnTopOfVirtualField(rehomed) && t.doNotStackMOnTopOfVirtualField(m)) {
-                            if (direct && !MIRROR_MARK_OFF) markMirrorDirect(rehomed, link.linkNature(), m);
+                            if (direct && mark) markMirrorDirect(rehomed, link.linkNature(), m);
                             result.add(new IdLink(rehomed, link.linkNature(), m, link.mediated()));
                             // ... and what that member-field was itself assigned from in its own group (#23)
                             if (!MIRROR_SOURCES_OFF && link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM) {
@@ -953,7 +978,7 @@ public class IdGraph {
                 }
             }
         });
-        return result.stream();
+        return result;
     }
 
     // another member of 'variable's shared group: it survives clearing 'variable' (a reassignment) and stands for
