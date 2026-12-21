@@ -318,6 +318,8 @@ public final class VertexTable {
      */
     private static final boolean SCOPE_TYPE_FROM_PARENT = io.codelaser.maddi.modification.link.impl.Gate.isSet("SCOPETYPEFROMPARENT");
 
+    private static final boolean M_FIELD_FROM_SCOPE = io.codelaser.maddi.modification.link.impl.Gate.isSet("MFIELDFROMSCOPE");
+
     private int scopeTypeFor(int scope, int scopeTypeOfReference) {
         if (!SCOPE_TYPE_FROM_PARENT || scope < 0 || this.type[scope] == NONE) return scopeTypeOfReference;
         return this.type[scope];
@@ -673,6 +675,9 @@ public final class VertexTable {
                         : kinds.get(p) == Kind.ELEMENT && elementType != NONE ? elementType
                         : scopeType[variable];
                 st = scopeTypeFor(np, st);
+                // #275 MFIELDFROMSCOPE: '§m' is one per owner; owned by the scope's own type, not by the type this
+                // derivation gives the scope, so a rescope does not make a second 'x.entrySet.§m'
+                if (M_FIELD_FROM_SCOPE && isVirtualModification(variable) && type[np] != NONE) st = type[np];
                 if (virtual(np) && !isVirtualModification(np) && isVirtualModification(variable)) {
                     np = firstRealVariable(np);
                     st = type[np];
