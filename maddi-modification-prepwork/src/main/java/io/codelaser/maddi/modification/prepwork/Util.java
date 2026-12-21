@@ -914,7 +914,7 @@ public class Util {
      */
     private static final boolean NO_CAST_PRINT = System.getenv("NOCASTPRINT") != null;
 
-    private static boolean throughCast(FieldReference fr) {
+    public static boolean throughCast(FieldReference fr) {
         if (NO_CAST_PRINT || fr.isStatic() || virtual(fr.fieldInfo())) return false;
         TypeInfo scopeType = fr.scopeVariable().parameterizedType().bestTypeInfo();
         if (scopeType == null || fr.scopeVariable().parameterizedType().arrays() > 0) return false;

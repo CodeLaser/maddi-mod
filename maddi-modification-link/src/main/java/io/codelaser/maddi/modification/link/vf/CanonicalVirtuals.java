@@ -784,6 +784,9 @@ public final class CanonicalVirtuals {
             // REALFIELDKEEP=none: the copy on every owner, as before; =all: the declaration on every owner.
             // =identity: as by default, but the copies of two declarations are not equal (#251).
             if ("all".equals(REAL_FIELD_KEEP)) return declaration;
+            // ONEREALFIELD: a declaration that does not merge with the others of its name below 'newOwner' stays itself,
+            // and prints with a cast ('((OrderHolder)hold).delegate'): two fields, two names
+            if (ONE_REAL_FIELD && unmergedSibling(t, declaration, newOwner)) return declaration;
             r = t.get(new ReownedKey(new Id(declaration), new Id(newOwner)), () -> {
                 if (!"none".equals(REAL_FIELD_KEEP)
                     && newOwner.superTypesExcludingJavaLangObject().contains(declaration.owner())) {
@@ -797,6 +800,7 @@ public final class CanonicalVirtuals {
                     return declaration;
                 }
                 FieldInfo copy = declaration.withOwner(newOwner);
+                // ONEREALFIELD: declarations that do not merge are distinct fields of one name on that owner
                 if ("identity".equals(REAL_FIELD_KEEP)) copy.setIdentity(new RealFieldIdentity(declaration, newOwner));
                 t.declarations.put(new Id(copy), declaration);
                 return copy;
@@ -893,19 +897,20 @@ public final class CanonicalVirtuals {
         });
     }
 
-    // fields that only share a name are not one field: declarations of a primitive or array type merge only when all
-    // have that type ('Collection.size' joined int, long and Integer into a Long, 'Serializable.array' Object[] and
-    // boolean[] into an Object), reference types only when they have a common supertype other than Object
-    // (Guava ran out of memory with those merged, 12-21)
+    // fields that only share a name are not one field: they merge only when one declaration's type covers all others,
+    // i.e. the join is a declared type (List and ArrayList: List). A join that no declaration has (Object, a DTO base
+    // class, Serializable) puts unrelated objects in one variable: 'Collection.size' joined int, long and Integer into
+    // a Long, 'Serializable.array' Object[] and boolean[] into an Object, and Guava ran out of memory (12-21)
     private static boolean mergeable(List<FieldInfo> declarations, ParameterizedType common) {
-        ParameterizedType first = declarations.getFirst().type();
-        boolean special = declarations.stream().anyMatch(fi -> fi.type().arrays() > 0
-                || fi.type().isPrimitiveExcludingVoid() || fi.type().typeInfo() == null);
-        if (special) {
-            return declarations.stream().allMatch(fi -> fi.type().arrays() == first.arrays()
-                    && fi.type().typeInfo() != null && fi.type().typeInfo() == first.typeInfo());
-        }
-        return common != null && common.typeInfo() != null && !common.typeInfo().isJavaLangObject();
+        if (common == null || common.typeInfo() == null) return false;
+        return declarations.stream().anyMatch(fi -> fi.type().typeInfo() == common.typeInfo()
+                                                    && fi.type().arrays() == common.arrays());
+    }
+
+    /** a real field re-owned to {@code owner} that is not merged although other declarations of its name are below it */
+    private static boolean unmergedSibling(Table t, FieldInfo declaration, TypeInfo owner) {
+        java.util.Set<FieldInfo> below = t.declarationsBelow.get(new OneFieldKey(new Id(owner), declaration.name()));
+        return below != null && below.size() > 1 && below.contains(declaration);
     }
 
     // the instance field named 'name' that Java finds from 'type': declared there or in a superclass

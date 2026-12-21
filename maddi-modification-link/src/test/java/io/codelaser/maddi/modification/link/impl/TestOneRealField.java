@@ -1,6 +1,7 @@
 package io.codelaser.maddi.modification.link.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -71,6 +72,47 @@ public class TestOneRealField extends CommonTest {
         assertSame(one.getFirst(), two.getFirst());
         assertEquals("a.b.X.MutableList", one.getFirst().owner().fullyQualifiedName());
         assertEquals("java.util.List", one.getFirst().type().typeInfo().fullyQualifiedName());
+    }
+
+    @Language("java")
+    private static final String DTO = """
+            package a.b;
+            class X {
+                static class BaseDto { String id; }
+                static class OrderDto extends BaseDto { }
+                static class CustomerDto extends BaseDto { }
+                interface Holder { }
+                static class OrderHolder implements Holder {
+                    final OrderDto delegate;
+                    OrderHolder(OrderDto d) { delegate = d; }
+                }
+                static class CustomerHolder implements Holder {
+                    final CustomerDto delegate;
+                    CustomerHolder(CustomerDto d) { delegate = d; }
+                }
+                static Holder hold(Object o) {
+                    if (o instanceof OrderDto od) return new OrderHolder(od);
+                    if (o instanceof CustomerDto cd) return new CustomerHolder(cd);
+                    return null;
+                }
+            }
+            """;
+
+    /*
+     fields that only share a name are not one field: OrderDto and CustomerDto join to BaseDto, which no declaration
+     has; the two stay two fields, distinct although of one name on Holder
+     */
+    @Test
+    public void unrelatedTypesStayApart() {
+        assumeTrue(CanonicalVirtuals.ONE_REAL_FIELD);
+        TypeInfo X = javaInspector.parse("a.b.X", DTO);
+        new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(X);
+        new LinkComputerImpl(javaInspector).doPrimaryType(X);
+
+        List<FieldInfo> fields = delegates(X.findUniqueMethod("hold", 1));
+        assertEquals(List.of("a.b.X.CustomerDto", "a.b.X.OrderDto"),
+                fields.stream().map(f -> f.type().typeInfo().fullyQualifiedName()).sorted().toList(), fields.toString());
+        assertNotEquals(fields.get(0), fields.get(1));
     }
 
     private static List<FieldInfo> delegates(MethodInfo mi) {

@@ -138,7 +138,10 @@ public final class LinkGraph {
             return stringForDuplicate(dv.arrayVariable()) + "[" + stringForDuplicate(dv.indexVariable()) + "]";
         }
         if (v instanceof FieldReference fr && fr.scopeVariable() != null) {
-            return stringForDuplicate(fr.scopeVariable()) + "." + fr.fieldInfo().variableName();
+            // as the links print it: a field read through a type that does not have it with a cast
+            String scope = stringForDuplicate(fr.scopeVariable());
+            if (Util.throughCast(fr)) scope = "((" + fr.fieldInfo().owner().simpleName() + ")" + scope + ")";
+            return scope + "." + fr.fieldInfo().variableName();
         }
         // as the links print it: a scope that is no variable with its position (#198)
         if (v instanceof FieldReference fr && !fr.scopeIsThis()) {
