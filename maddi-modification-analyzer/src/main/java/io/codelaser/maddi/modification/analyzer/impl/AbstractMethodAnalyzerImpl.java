@@ -17,6 +17,7 @@
 
 package io.codelaser.maddi.modification.analyzer.impl;
 
+import io.codelaser.maddi.modification.prepwork.MethodReferenceImplementation;
 import static io.codelaser.maddi.cst.impl.analysis.PropertyImpl.*;
 import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.BoolImpl.FALSE;
 import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.BoolImpl.TRUE;
@@ -109,7 +110,28 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 methodNonModifying(List.of(), methodInfo);
                 methodStructurallyNonModifying(List.of(), methodInfo);
             }
-            if (implementations.isEmpty()) {
+            boolean methodReferences = methodInfo.isAbstract() && MethodReferenceImplementation.any(methodInfo);
+            if (implementations.isEmpty() && methodReferences) {
+                // CodeLaser/maddi-mod#282: implemented by method references only. Modification and independence fold
+                // over them (mapped onto the targets' parameters); the rest is as without implementations
+                for (ParameterInfo pi : methodInfo.parameters()) {
+                    if (!queryByContract) {
+                        unmodified(List.of(), pi);
+                        structurallyUnmodified(List.of(), pi);
+                    }
+                    independent(List.of(), pi);
+                }
+                if (!queryByContract) {
+                    methodNonModifying(List.of(), methodInfo);
+                    methodStructurallyNonModifying(List.of(), methodInfo);
+                }
+                methodIndependent(List.of(), methodInfo);
+                if (!methodInfo.analysis().haveAnalyzedValueFor(IMMUTABLE_METHOD)) {
+                    TolerantWrite.setOnce(methodInfo.analysis(), IMMUTABLE_METHOD, ValueImpl.ImmutableImpl.IMMUTABLE,
+                            methodInfo);
+                    propertyChanges.incrementAndGet();
+                }
+            } else if (implementations.isEmpty()) {
                 // every pass, not only the first: it writes only what is absent, and the reachability pass's
                 // re-derivation (IteratingAnalyzerImpl.clearDerivedFamily) clears the independence family after the
                 // first pass; written once, an abstract method without implementations, and its interface, stayed
@@ -262,6 +284,18 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
             fromImplementations = fromImplementations.min(independentImpl);
             if (fromImplementations.isDependent()) break; // no need to try others
         }
+        // #282: a bound method reference keeps its receiver; parameter i is its target's parameter i
+        for (MethodInfo target : MethodReferenceImplementation.of(pi.methodInfo())) {
+            if (fromImplementations.isDependent()) break;
+            anyCounted = true;
+            if (MethodReferenceImplementation.kind(pi.methodInfo(), target) != MethodReferenceImplementation.Kind.BOUND) {
+                continue;
+            }
+            Value.Independent one = target.parameters().get(pi.index()).analysis().getOrNull(INDEPENDENT_PARAMETER,
+                    ValueImpl.IndependentImpl.class);
+            if (one == null) undecided = true;
+            else fromImplementations = fromImplementations.min(one);
+        }
         if (undecided && !fromImplementations.isDependent()) return;
         // every implementation only hands the parameter on into the union: nothing ever keeps it
         if (!anyCounted) fromImplementations = INDEPENDENT;
@@ -290,6 +324,7 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 break;
             }
         }
+        if (fromImplementations.isTrue()) fromImplementations = methodReferencesNonModifying(methodInfo, false);
         if (TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), NON_MODIFYING_METHOD, fromImplementations, methodInfo)) {
             DECIDE.debug("AM: Decide non-modifying of method {} = {}", methodInfo, fromImplementations);
         }
@@ -310,6 +345,7 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 break;
             }
         }
+        if (fromImplementations.isTrue()) fromImplementations = methodReferencesNonModifying(methodInfo, true);
         if (TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), STRUCTURALLY_NON_MODIFYING_METHOD,
                 fromImplementations, methodInfo)) {
             DECIDE.debug("AM: Decide structurally non-modifying of method {} = {}", methodInfo, fromImplementations);
@@ -354,6 +390,7 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 break;
             }
         }
+        if (fromImplementations.isTrue()) fromImplementations = methodReferencesUnmodified(pi, true);
         if (TolerantWrite.setAllowControlledOverwrite(pi.analysis(), STRUCTURALLY_UNMODIFIED_PARAMETER,
                 fromImplementations, pi)) {
             DECIDE.debug("AM: Decide structurally unmodified of param {} = {}", pi, fromImplementations);
@@ -545,6 +582,17 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
             }
             fromImplementations = fromImplementations.min(independentImpl);
             if (fromImplementations.isDependent()) break;
+        }
+        // #282: what a bound method reference returns may be its receiver's state; the other kinds hold nothing
+        for (MethodInfo target : MethodReferenceImplementation.of(methodInfo)) {
+            if (fromImplementations.isDependent()) break;
+            anyCounted = true;
+            if (MethodReferenceImplementation.kind(methodInfo, target) != MethodReferenceImplementation.Kind.BOUND) {
+                continue;
+            }
+            Value.Independent one = target.analysis().getOrNull(INDEPENDENT_METHOD, ValueImpl.IndependentImpl.class);
+            if (one == null) undecided = true;
+            else fromImplementations = fromImplementations.min(one);
         }
         if (undecided && !fromImplementations.isDependent()) return;
         // every implementation only delegates back into the family: nothing ever hands out this object's own
@@ -803,9 +851,50 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 break;
             }
         }
+        if (fromImplementations.isTrue()) fromImplementations = methodReferencesUnmodified(pi, false);
         if (TolerantWrite.setAllowControlledOverwrite(pi.analysis(), UNMODIFIED_PARAMETER, fromImplementations, pi)) {
             DECIDE.debug("Decide unmodified of param {} = {}", pi, fromImplementations);
         }
     }
-}
 
+    /*
+     CodeLaser/maddi-mod#282: the method references implementing a source single abstract method, mapped onto their
+     targets (MethodReferenceImplementation). Only a bound reference holds something, its receiver: its target modifying
+     that receiver modifies the functional object. Parameter i is the target's parameter i, or for an unbound reference
+     T::m, parameter 0 is the target's receiver and parameter i the target's i - 1. An undecided target counts as
+     modifying, as an undecided implementation does in the folds above.
+     */
+    private static Value.Bool methodReferencesNonModifying(MethodInfo methodInfo, boolean structural) {
+        for (MethodInfo target : MethodReferenceImplementation.of(methodInfo)) {
+            if (MethodReferenceImplementation.kind(methodInfo, target) != MethodReferenceImplementation.Kind.BOUND) {
+                continue;
+            }
+            if (!nonModifying(target, structural)) return FALSE;
+        }
+        return TRUE;
+    }
+
+    private static Value.Bool methodReferencesUnmodified(ParameterInfo pi, boolean structural) {
+        MethodInfo methodInfo = pi.methodInfo();
+        for (MethodInfo target : MethodReferenceImplementation.of(methodInfo)) {
+            MethodReferenceImplementation.Kind kind = MethodReferenceImplementation.kind(methodInfo, target);
+            if (kind == null) continue;
+            int index = MethodReferenceImplementation.targetIndex(kind, pi.index());
+            boolean unmodified;
+            if (index == MethodReferenceImplementation.RECEIVER) {
+                unmodified = nonModifying(target, structural);
+            } else {
+                ParameterInfo tp = target.parameters().get(index);
+                unmodified = structural ? tp.isStructurallyUnmodified()
+                        : tp.analysis().getOrDefault(UNMODIFIED_PARAMETER, FALSE).isTrue();
+            }
+            if (!unmodified) return FALSE;
+        }
+        return TRUE;
+    }
+
+    private static boolean nonModifying(MethodInfo target, boolean structural) {
+        return structural ? target.isStructurallyNonModifying()
+                : target.analysis().getOrDefault(NON_MODIFYING_METHOD, FALSE).isTrue();
+    }
+}

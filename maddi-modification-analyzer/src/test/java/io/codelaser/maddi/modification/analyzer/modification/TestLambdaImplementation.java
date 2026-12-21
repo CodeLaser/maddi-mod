@@ -37,8 +37,10 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * CodeLaser/maddi-mod#282: a lambda implementing a source functional interface is one of its implementations, as an
  * anonymous class is. The CST gives a lambda's method no overrides, so before, an interface implemented only by
  * lambdas had none: non-modifying in a closed world whatever the lambdas do ({@code ByLambdaAdd}), modifying in an
- * open world (#168) whatever they do ({@code ByLambda}). A method reference is not yet one ({@code ByMethodRef}),
- * and a library interface keeps its contract ({@code java.util.function.Consumer}).
+ * open world (#168) whatever they do ({@code ByLambda}). A method reference implements it through its target
+ * (PropertyImpl.METHOD_REFERENCE_IMPLEMENTATIONS): static {@code X::addTo}, bound {@code h::bump} (the functional
+ * object holds h, which bump modifies), unbound {@code List::clear} (parameter 0 is the receiver) and
+ * {@code ArrayList::new}. A library interface keeps its contract ({@code java.util.function.Consumer}).
  */
 public class TestLambdaImplementation extends CommonTest {
 
@@ -55,6 +57,17 @@ public class TestLambdaImplementation extends CommonTest {
                 public interface ByMethodRef { void apply(List<String> list); }
                 public interface ByAnon { void apply(List<String> list); }
                 public interface ByNone { void apply(List<String> list); }
+                public interface ByStaticAdd { void apply(List<String> list); }
+                public interface ByBound { void apply(List<String> list); }
+                public interface ByUnbound { void apply(List<String> list); }
+                public interface ByUnboundQuery { int apply(List<String> list); }
+                public interface ByCtor { Object apply(List<String> list); }
+                static class Holder { int n; void bump(List<String> l) { n += l.size(); } }
+                static void addTo(List<String> l) { l.add("s"); }
+                static void refs(ByStaticAdd a, ByBound b, ByUnbound c, ByUnboundQuery d, ByCtor e) { }
+                static void refCaller(Holder h) {
+                    refs(X::addTo, h::bump, List::clear, List::size, java.util.ArrayList::new);
+                }
                 static void use(ByLambda a, ByLambdaAdd b, ByBoth c, ByMethodRef d, ByAnon e, Consumer<List<String>> f) { }
                 static void useNested(Runnable r) { r.run(); }
                 static void useBoth(ByBoth c) { }
@@ -76,18 +89,21 @@ public class TestLambdaImplementation extends CommonTest {
                 .setMaxIterations(30).setModificationViaReachability(true).setFinishPessimistically(true)
                 .setOwnershipClosedWorld(closedWorld).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
-        for (String n : List.of("ByLambda", "ByLambdaAdd", "ByBoth", "ByNested", "ByMethodRef", "ByAnon", "ByNone")) {
+        for (String n : List.of("ByLambda", "ByLambdaAdd", "ByBoth", "ByNested", "ByMethodRef", "ByAnon", "ByNone",
+                "ByStaticAdd", "ByBound", "ByUnbound", "ByUnboundQuery", "ByCtor")) {
             MethodInfo mi = x.findSubType(n).findUniqueMethod("apply", 1);
-            int impls = count(mi);
-            sb.append(n).append(' ').append(impls).append(mi.isModifying() ? " modifying" : " non-modifying")
+            int impls = count(mi, PropertyImpl.IMPLEMENTATIONS);
+            int refs = count(mi, PropertyImpl.METHOD_REFERENCE_IMPLEMENTATIONS);
+            sb.append(n).append(' ').append(impls).append('+').append(refs)
+                    .append(mi.isModifying() ? " modifying" : " non-modifying")
                     .append(mi.parameters().getFirst().isUnmodified() ? " unmodified" : " modified").append("; ");
         }
         return sb.toString();
     }
 
-    private static int count(MethodInfo mi) {
+    private static int count(MethodInfo mi, io.codelaser.maddi.cst.api.analysis.Property property) {
         int n = 0;
-        for (MethodInfo ignored : mi.analysis().getOrDefault(PropertyImpl.IMPLEMENTATIONS,
+        for (MethodInfo ignored : mi.analysis().getOrDefault(property,
                 ValueImpl.SetOfMethodInfoImpl.EMPTY).methodInfoSet()) n++;
         return n;
     }
@@ -95,18 +111,22 @@ public class TestLambdaImplementation extends CommonTest {
     @DisplayName("open world: a lambda implementation decides, as an anonymous class does")
     @Test
     public void openWorld() {
-        assertEquals("ByLambda 1 non-modifying unmodified; ByLambdaAdd 1 non-modifying modified; "
-                     + "ByBoth 2 non-modifying modified; ByNested 1 non-modifying modified; "
-                     + "ByMethodRef 0 modifying modified; ByAnon 1 non-modifying unmodified; "
-                     + "ByNone 0 modifying modified; ", run(false));
+        assertEquals("ByLambda 1+0 non-modifying unmodified; ByLambdaAdd 1+0 non-modifying modified; "
+                     + "ByBoth 2+0 non-modifying modified; ByNested 1+0 non-modifying modified; "
+                     + "ByMethodRef 0+1 non-modifying unmodified; ByAnon 1+0 non-modifying unmodified; "
+                     + "ByNone 0+0 modifying modified; ByStaticAdd 0+1 non-modifying modified; "
+                     + "ByBound 0+1 modifying unmodified; ByUnbound 0+1 non-modifying modified; "
+                     + "ByUnboundQuery 0+1 non-modifying unmodified; ByCtor 0+1 non-modifying unmodified; ", run(false));
     }
 
     @DisplayName("closed world: a lambda implementation runs, and modifies what it modifies")
     @Test
     public void closedWorld() {
-        assertEquals("ByLambda 1 non-modifying unmodified; ByLambdaAdd 1 non-modifying modified; "
-                     + "ByBoth 2 non-modifying modified; ByNested 1 non-modifying modified; "
-                     + "ByMethodRef 0 non-modifying unmodified; ByAnon 1 non-modifying unmodified; "
-                     + "ByNone 0 non-modifying unmodified; ", run(true));
+        assertEquals("ByLambda 1+0 non-modifying unmodified; ByLambdaAdd 1+0 non-modifying modified; "
+                     + "ByBoth 2+0 non-modifying modified; ByNested 1+0 non-modifying modified; "
+                     + "ByMethodRef 0+1 non-modifying unmodified; ByAnon 1+0 non-modifying unmodified; "
+                     + "ByNone 0+0 non-modifying unmodified; ByStaticAdd 0+1 non-modifying modified; "
+                     + "ByBound 0+1 modifying unmodified; ByUnbound 0+1 non-modifying modified; "
+                     + "ByUnboundQuery 0+1 non-modifying unmodified; ByCtor 0+1 non-modifying unmodified; ", run(true));
     }
 }

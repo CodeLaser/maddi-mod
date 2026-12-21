@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.analyzer.shadow;
 
+import io.codelaser.maddi.modification.prepwork.MethodReferenceImplementation;
 import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.neverCalled;
 import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.writesAreNoModification;
 
@@ -432,12 +433,16 @@ public class ShadowModificationPass {
             // (a materialized contract) seeds; an undecided no-impl abstract stays unseeded, which
             // is what lets the cutover decide it null->TRUE (the Codec class).
             Set<MethodInfo> impls = implementationsOf(mi);
-            boolean anyImpl = !impls.isEmpty();
+            // CodeLaser/maddi-mod#282: a method reference implementing mi is an implementation, but no E6 edge carries
+            // it (it overrides nothing, and its parameters are mapped): as one outside the order, the fold's verdict
+            // (AbstractMethodAnalyzerImpl, over the targets) seeds
+            boolean methodReferences = MethodReferenceImplementation.any(mi);
+            boolean anyImpl = !impls.isEmpty() || methodReferences;
             // an implementation is E6-re-derivable only when it is in the analysis order AND its
             // overrides() actually carry the edge — a method-reference implementation
             // (this::methodBody registered on a SAM) is in IMPLEMENTATIONS but has no override
             // relation, so its aggregated verdict is invisible to the graph
-            boolean outOfOrderImpl = false;
+            boolean outOfOrderImpl = methodReferences;
             for (MethodInfo impl : impls) {
                 if (beyondE6(mi, impl)) {
                     outOfOrderImpl = true;
@@ -1089,6 +1094,8 @@ public class ShadowModificationPass {
             || explicitlyContractedModified(method)) return false;
         Set<MethodInfo> impls = implementationsOf(method);
         if (impls.isEmpty()) return false;
+        // #282: a method reference is no override, no E6 edge carries it
+        if (MethodReferenceImplementation.any(method)) return false;
         for (MethodInfo impl : impls) {
             if (beyondE6(method, impl)) return false;
         }
