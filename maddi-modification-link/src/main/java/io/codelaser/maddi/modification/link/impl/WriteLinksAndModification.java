@@ -195,6 +195,8 @@ class WriteLinksAndModification {
         Set<Variable> unmarkedModifications = new HashSet<>(modifiedDuringEvaluation.keySet());
         slotOnlyNow = slotOnlyDuringEvaluation;
         receiverStructurallyModified = new HashSet<>();
+        respelledModified.clear();
+        respelledStructural.clear();
         linkedCauses = new HashMap<>();
         modifiedNow = Map.of();
         structurallyModifiedNow = Map.of();
@@ -310,6 +312,13 @@ class WriteLinksAndModification {
         Set<Variable> unmarkedDeepOnly = deepOnlyDuringEvaluation.isEmpty() ? Set.of()
                 : unmarkedModifications.stream().filter(deepOnlyDuringEvaluation::contains)
                 .collect(Collectors.toUnmodifiableSet());
+        if (!respelledModified.isEmpty()) {
+            Set<Variable> deep = new HashSet<>(unmarkedDeepOnly);
+            for (Variable r : respelledModified) {
+                if (unmarkedModifications.add(r) && !respelledStructural.contains(r)) deep.add(r);
+            }
+            unmarkedDeepOnly = Set.copyOf(deep);
+        }
         // #159: the receiver, modified structurally through an element of one of its fields (holderElementModified)
         unmarkedModifications.addAll(receiverStructurallyModified);
         Map<Variable, Set<MethodInfo>> causes;
@@ -374,6 +383,10 @@ class WriteLinksAndModification {
      (ShadowModificationPass.accessibleReach).
      */
     private Set<Variable> receiverStructurallyModified = new HashSet<>();
+    // #212 RESPELLSCOPE: a modified field of a local or of a call's result, spelled through what that scope was assigned
+    // from; those of this statement, and the ones among them that are modified in their hidden content only
+    private final Set<Variable> respelledModified = new HashSet<>();
+    private final Set<Variable> respelledStructural = new HashSet<>();
     // this statement's views, set per variable by verdictAndFlips
     private Map<Variable, Set<MethodInfo>> modifiedNow = Map.of();
     private Map<Variable, Set<MethodInfo>> structurallyModifiedNow = Map.of();
@@ -1277,6 +1290,12 @@ class WriteLinksAndModification {
                     || !notLinkedToModified(builder, structurallyModifiedInThisEvaluation, true));
         boolean structurallyUnmodified = unmodified
                 || !previouslyStructurallyModified.contains(variable) && !structurallyModifiedInEval;
+        if (RESPELL_SCOPE && !unmodified && modifiedInEval) {
+            for (Variable r : scopeRespellings(variable)) {
+                respelledModified.add(r);
+                if (structurallyModifiedInEval) respelledStructural.add(r);
+            }
+        }
         if (MOD_TRACE != null && variable.fullyQualifiedName().contains(MOD_TRACE)
             && (modifiedInEval || structurallyModifiedInEval || previouslyModified.contains(variable))) {
             System.out.println("MODTRACE " + statement.source().compact2() + " " + variable
@@ -1798,12 +1817,70 @@ class WriteLinksAndModification {
      */
     private static final boolean NO_SCOPE_ALIAS = Gate.isSet("NOSCOPEALIAS");
 
+    /*
+     CodeLaser/maddi-mod#212, gate RESPELLSCOPE. A field of a local ('k.sb' after 'Cond k = c.get()') or of a call's
+     result ('c.get().sb') is no variable a caller can name. Its links were spelled through the local's longer-lived
+     source (above), but its modification was not, and a call result's field was spelled through nothing: the summary
+     carried 'c.get()@20-90.sb', or, written through a local, lost that the field's content was modified
+     ('d.set(k.sb); d.get().append(..)': Cond.sb read unmodified). The scope's source is the one variable a caller can
+     name that the scope is assigned from: 'c.§v' for both, since 'k ← $__rv ← c.§v'. More than one source (a join of
+     alternatives) is no spelling.
+     */
+    static final boolean RESPELL_SCOPE = Gate.isSet("RESPELLSCOPE");
+
+    private List<Variable> scopeRespellings(Variable variable) {
+        if (!(variable instanceof FieldReference fr) || Util.virtual(fr.fieldInfo())) return List.of();
+        List<Variable> scopes = new ArrayList<>();
+        Variable scopeVariable = fr.scopeVariable();
+        if (scopeVariable instanceof io.codelaser.maddi.cst.api.variable.LocalVariable
+            && !(scopeVariable instanceof IntermediateVariable) && !(scopeVariable instanceof MarkerVariable)
+            && !LinkVariable.acceptForLinkedVariables(scopeVariable)) {
+            scopes.add(scopeVariable);
+        } else if (LinkComputerImpl.isFaceOfCallResult(fr)) {
+            // the call's result holds the field: '$__rv0 ≻ c.get().sb' (ExpressionVisitor, #72)
+            Variable face = followGraph.graph().translateForward(fr);
+            if (face == null) return List.of();
+            for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(face)) {
+                if (e.getValue() == IS_FIELD_OF && e.getKey() instanceof IntermediateVariable) scopes.add(e.getKey());
+            }
+        }
+        Set<Variable> sources = new LinkedHashSet<>();
+        for (Variable scope : scopes) {
+            Variable s = followGraph.graph().translateForward(scope);
+            if (s == null) continue;
+            for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(s)) {
+                Variable source = e.getKey();
+                if (e.getValue() == IS_ASSIGNED_FROM && LinkVariable.acceptForLinkedVariables(source)
+                    && !(Util.primary(source) instanceof SharedVariable)
+                    && !(Util.primary(source) instanceof IntermediateVariable)
+                    && !(Util.primary(source) instanceof MarkerVariable)) {
+                    sources.add(source);
+                }
+            }
+        }
+        if (sources.size() != 1) return List.of();
+        Variable respelled = runtime.newFieldReference(fr.fieldInfo(),
+                runtime.newVariableExpression(sources.iterator().next()), fr.parameterizedType());
+        return respelled.equals(variable) ? List.of() : List.of(respelled);
+    }
+
     private void addScopeAliases(Variable variable, Links.Builder builder) {
         List<Link> added = new ArrayList<>();
         ScopeAliasWalk walk = new ScopeAliasWalk(); // the graph does not change here: one memo for all links
         int overflows = 0;
         Variable firstOverflow = null;
         for (Link link : builder.linkSet()) {
+            if (RESPELL_SCOPE && LinkComputerImpl.isFaceOfCallResult(link.to())) {
+                // #212: a link into a field of a call's result, spelled through what the call returned
+                // not onto the source's own object, as for an alias below: 'c ≻ c.get().sb' is 'c ≻ c.§v.sb', a part
+                // of c saying it is a part of c
+                for (Variable r : scopeRespellings(link.to())) {
+                    if (!r.equals(link.from()) && !Objects.equals(Util.primary(r), Util.primary(link.from()))) {
+                        added.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), r, link.mediated()));
+                    }
+                }
+                continue;
+            }
             if (!(link.to() instanceof FieldReference fr) || !rootedInLocal(link.to()) || Util.virtual(link.to())) {
                 continue;
             }

@@ -1501,7 +1501,7 @@ public record ExpressionVisitor(Runtime runtime,
         if (assigned.size() != 1) return r;
         Variable to = assigned.getFirst();
         if (Util.primary(to) instanceof IntermediateVariable || to.simpleName().startsWith("$")
-            || !CALL_RESULT_VIRTUAL && to instanceof FieldReference toField && toField.fieldInfo().name().startsWith("§")
+            || to instanceof FieldReference toField && toField.fieldInfo().name().startsWith("§")
             || !(to instanceof FieldReference || to instanceof LocalVariable || to instanceof ParameterInfo
                  || to instanceof This)) {
             return r;
@@ -1534,8 +1534,6 @@ public record ExpressionVisitor(Runtime runtime,
     private static final boolean NO_CALL_RESULT_EVAL = Gate.isSet("NOCALLRESULTEVAL");
     private static final boolean NO_CALL_RESULT_PARTS = Gate.isSet("NOCALLRESULTPARTS");
     private static final boolean NO_CALL_RESULT_CREATION = Gate.isSet("NOCALLRESULTCREATION");
-    // #212 experiment: a call result assigned from one virtual field of the caller ('current.get()' is 'X.current.§t')
-    private static final boolean CALL_RESULT_VIRTUAL = Gate.isSet("CALLRESULTVIRTUAL");
 
     private Result methodCall(VariableData variableData, Stage stage, MethodCall mc) {
         // recursion, translation
