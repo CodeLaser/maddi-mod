@@ -115,8 +115,9 @@ public final class EngineLog implements EngineTap<Integer, LinkNature> {
         int vertices;
         int[] arrays = new int[64];
         int[] flags = new int[64];
-        // an operation is open between its start and its end; what it does itself is not written
-        IncrementalFixpointEngine<Integer, LinkNature> open;
+        // the operations open, the outer one and those it makes itself (removeSymmetricEdge recomputes); only the
+        // outer one is written
+        int depth;
 
         Root(VertexTable t) {
             this.t = t;
@@ -215,17 +216,15 @@ public final class EngineLog implements EngineTap<Integer, LinkNature> {
 
     // false: an operation is open, this one is part of it
     private boolean start(Object... parts) {
-        if (root.open != null) return false;
+        if (root.depth++ > 0) return false;
         vertices();
         line(parts);
-        root.open = engine;
         return true;
     }
 
     @Override
     public void done(Object result) {
-        if (root.open != engine) return;
-        root.open = null;
+        if (--root.depth > 0) return;
         String r;
         if (result == null) r = "-";
         else if (result instanceof Set<?> set) {
@@ -354,7 +353,7 @@ public final class EngineLog implements EngineTap<Integer, LinkNature> {
     @Override
     public EngineTap<Integer, LinkNature> copied(IncrementalFixpointEngine<Integer, LinkNature> copy) {
         EngineLog log = new EngineLog(root, copy);
-        if (root.open == null) {
+        if (root.depth == 0) {
             vertices();
             log.line("copy", id);
         } else {
@@ -365,7 +364,7 @@ public final class EngineLog implements EngineTap<Integer, LinkNature> {
 
     @Override
     public void drained(Set<Integer> touched) {
-        if (root.open != null) return;
+        if (root.depth != 0) return;
         line("drained", ids(touched));
         for (String s : state()) line(s);
     }
