@@ -319,6 +319,7 @@ public final class VertexTable {
     private static final boolean SCOPE_TYPE_FROM_PARENT = io.codelaser.maddi.modification.link.impl.Gate.isSet("SCOPETYPEFROMPARENT");
 
     private static final boolean M_FIELD_FROM_SCOPE = io.codelaser.maddi.modification.link.impl.Gate.isSet("MFIELDFROMSCOPE");
+    private static final boolean M_FIELD_BY_OWNER = "owner".equals(io.codelaser.maddi.modification.link.impl.Gate.get("MFIELDFROMSCOPE"));
 
     private int scopeTypeFor(int scope, int scopeTypeOfReference) {
         if (!SCOPE_TYPE_FROM_PARENT || scope < 0 || this.type[scope] == NONE) return scopeTypeOfReference;
@@ -677,7 +678,14 @@ public final class VertexTable {
                 st = scopeTypeFor(np, st);
                 // #275 MFIELDFROMSCOPE: '§m' is one per owner; owned by the scope's own type, not by the type this
                 // derivation gives the scope, so a rescope does not make a second 'x.entrySet.§m'
-                if (M_FIELD_FROM_SCOPE && isVirtualModification(variable) && type[np] != NONE) st = type[np];
+                if (M_FIELD_FROM_SCOPE && isVirtualModification(variable) && type[np] != NONE) {
+                    st = type[np];
+                    // MFIELDFROMSCOPE=owner: one '§m' per class of the scope, whatever its type arguments or retypes
+                    if (M_FIELD_BY_OWNER && !(virtual(np) && !isVirtualModification(np))) {
+                        int mf = mField(typeOwner.get(st));
+                        if (mf != NONE) yield rebuilt(field(np, mf, type[variable], st), NONE);
+                    }
+                }
                 if (virtual(np) && !isVirtualModification(np) && isVirtualModification(variable)) {
                     np = firstRealVariable(np);
                     st = type[np];
