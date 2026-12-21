@@ -1592,7 +1592,7 @@ X.useSize(java.util.List):0:in unmodifiedParameter=false independentParameter=@D
 X.useSizeLambda(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
 X.useSizeLambda(java.util.List):0:in unmodifiedParameter=false independentParameter=@Dependent
 X.Fn immutableType=@Mutable independentType=@Dependent
-X.Fn.apply(Object) nonModifyingMethod=true independentMethod=@Independent(hc=true)
+X.Fn.apply(Object) nonModifyingMethod=true independentMethod=@Independent
 X.Fn.apply(Object):0:a unmodifiedParameter=false independentParameter=@Independent
 == functional analyzer TestNestedMapStoredArgument d1216c96
 X immutableType=@Mutable independentType=@Dependent

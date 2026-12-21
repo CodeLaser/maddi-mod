@@ -1530,9 +1530,9 @@ X.go(java.util.Set,String):0:out unmodifiedParameter=false independentParameter=
 X.go(java.util.Set,String):1:in unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.run(String,X.Op) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.run(String,X.Op):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
-X.run(String,X.Op):1:op unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
-X.Op immutableType=@FinalFields independentType=@Independent
-X.Op.apply(String) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+X.run(String,X.Op):1:op unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.Op immutableType=@Immutable(hc=true) independentType=@Independent
+X.Op.apply(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.Op.apply(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 == functional analyzer TestModificationFunctionalE7 5def33e6
 X immutableType=@Mutable independentType=@Independent
@@ -1591,8 +1591,8 @@ X.useSize(java.util.List) nonModifyingMethod=true independentMethod=@Independent
 X.useSize(java.util.List):0:in unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 X.useSizeLambda(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.useSizeLambda(java.util.List):0:in unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
-X.Fn immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
-X.Fn.apply(Object) nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=U
+X.Fn immutableType=@Immutable(hc=true) independentType=@Independent
+X.Fn.apply(Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=U
 X.Fn.apply(Object):0:a unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=U
 == functional analyzer TestNestedMapStoredArgument d1216c96
 X immutableType=@FinalFields independentType=@Dependent
@@ -1680,8 +1680,8 @@ RN.put(String):0:key unmodifiedParameter=true independentParameter=@Independent 
 RN.size(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 RN.size(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
 RN.test() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
-RN.Executable immutableType=@FinalFields independentType=@Independent
-RN.Executable.execute() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
+RN.Executable immutableType=@Immutable(hc=true) independentType=@Independent
+RN.Executable.execute() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 == functional analyzer TestShadowModificationPass 7c35a85a
 X immutableType=@Mutable independentType=@Independent
 X.j unmodifiedField=true independentField=@Independent nullabilityField=N
