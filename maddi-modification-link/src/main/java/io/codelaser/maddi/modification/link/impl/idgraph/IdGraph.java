@@ -44,10 +44,8 @@ import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
 import io.codelaser.maddi.modification.link.impl.Gate;
-import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.graph.Fact;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
@@ -1178,14 +1176,9 @@ public class IdGraph {
         return result;
     }
 
-    // the method being linked, for traces: set by the link computer
-    public static String methodName() {
-        MethodInfo methodInfo = LinkComputerImpl.currentMethod();
-        return methodInfo == null ? "?" : methodInfo.fullyQualifiedName();
-    }
-
-    private static String inMethod() {
-        return methodName();
+    // the method being linked, for traces
+    private String inMethod() {
+        return t.methodName();
     }
 
     public String groupState(int v) {

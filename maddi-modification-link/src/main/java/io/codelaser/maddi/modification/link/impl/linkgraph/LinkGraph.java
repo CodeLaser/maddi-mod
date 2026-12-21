@@ -44,24 +44,26 @@ public final class LinkGraph {
     private final VertexTable table;
 
     /**
+     * @param methodName   the method whose links this graph computes, for traces
      * @param valid        the labels the closure keeps ({@code Options.objectGraphLinks})
      * @param nullTerminal {@code Options.nullConstantReturns}, see {@link IdComposite}
      * @param implicit     whether '∩' is computed per statement (#92)
      */
-    public static LinkGraph create(JavaInspector javaInspector, boolean checkDuplicateNames,
+    public static LinkGraph create(JavaInspector javaInspector, String methodName, boolean checkDuplicateNames,
                                            BinaryOperator<LinkNature> best, Predicate<LinkNature> valid,
                                            boolean nullTerminal, boolean implicit) {
-        return new LinkGraph(javaInspector, checkDuplicateNames, new Graph(javaInspector.runtime()),
+        return new LinkGraph(javaInspector, methodName, checkDuplicateNames, new Graph(javaInspector.runtime()),
                 best, valid, nullTerminal, implicit);
     }
 
-    private LinkGraph(JavaInspector javaInspector, boolean checkDuplicateNames, Graph graph,
+    private LinkGraph(JavaInspector javaInspector, String methodName, boolean checkDuplicateNames, Graph graph,
                               BinaryOperator<LinkNature> best, Predicate<LinkNature> valid,
                               boolean nullTerminal, boolean implicit) {
         this.runtime = javaInspector.runtime();
         this.checkDuplicateNames = checkDuplicateNames;
         this.graph = graph;
         VertexTableBuilder builder = new VertexTableBuilder(new VertexTable());
+        builder.table().setMethodName(methodName);
         builder.table().setTypeOrder(builder.typeOrder(runtime));
         builder.table().setFieldMaker(builder.fieldMaker(runtime, new VirtualFieldComputer(javaInspector)));
         this.table = builder.table();
@@ -116,8 +118,8 @@ public final class LinkGraph {
     }
 
     // the links that still change are what tells a cause; the exception itself is reported without them
-    private static DegradedAnalysisException degraded(IdLinkGraph.ExpansionRounds e) {
-        LOGGER.info("Expansion does not settle: expansion-rounds in {}: {}", IdGraph.methodName(), e.getMessage());
+    private DegradedAnalysisException degraded(IdLinkGraph.ExpansionRounds e) {
+        LOGGER.info("Expansion does not settle: expansion-rounds in {}: {}", table.methodName(), e.getMessage());
         return new DegradedAnalysisException(DegradedAnalysisException.Reason.EXPANSION_ROUNDS);
     }
 

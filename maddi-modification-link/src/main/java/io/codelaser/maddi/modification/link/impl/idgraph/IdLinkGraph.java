@@ -112,7 +112,7 @@ public class IdLinkGraph {
             for (IdLink link : statementLinks) {
                 if (t.printed(link.from()).contains(tv) || t.printed(link.to()).contains(tv)) {
                     System.out.println("CTRACE stmtlink " + statementIndex + " " + t.printed(link.from()) + " "
-                                       + link.linkNature() + " " + t.printed(link.to()) + "   in " + IdGraph.methodName());
+                                       + link.linkNature() + " " + t.printed(link.to()) + "   in " + t.methodName());
                 }
             }
         }

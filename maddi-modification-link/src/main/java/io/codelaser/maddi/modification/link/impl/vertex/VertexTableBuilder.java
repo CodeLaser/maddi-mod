@@ -295,7 +295,7 @@ public final class VertexTableBuilder {
             }
             long n = LOCAL_DECL_CLASHES.incrementAndGet();
             if (n <= 20000) {
-                System.out.println("LOCALDECL " + VertexTable.LinkComputerImplRef.current() + " | " + lv.fullyQualifiedName()
+                System.out.println("LOCALDECL " + io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod() + " | " + lv.fullyQualifiedName()
                                    + " | " + seen.size() + " before | first " + first.parameterizedType() + " = "
                                    + first.assignmentExpression() + " | now " + lv.parameterizedType() + " = "
                                    + lv.assignmentExpression());

@@ -7,10 +7,6 @@
 ## reaches: what the core and the shared values use outside themselves (each line is a leak)
 link.impl.LinkNatureImpl -> io.codelaser.maddi.cst.api.info.Info.fullyQualifiedName()String
 link.impl.LinkNatureImpl -> io.codelaser.maddi.cst.api.info.MethodInfo
-link.impl.idgraph.IdGraph -> io.codelaser.maddi.cst.api.info.MethodInfo.fullyQualifiedName()String
-link.impl.idgraph.IdGraph -> link.impl.LinkComputerImpl.currentMethod()MethodInfo
-link.impl.vertex.VertexTable -> io.codelaser.maddi.cst.api.info.MethodInfo
-link.impl.vertex.VertexTable -> link.impl.LinkComputerImpl.currentMethod()MethodInfo
 prepwork.variable.LinkNature -> io.codelaser.maddi.cst.api.info.MethodInfo
 
 ## calls in: members of the core used by Java's side, and who uses them
@@ -108,7 +104,6 @@ link.impl.idgraph.IdGraph.leftoversOf(int)List  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.liftElementsLeavingScope(Set,String)void  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.markPatternBinding(int,int)void  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.markPatternBindingAlias(int,int)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.methodName()String  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdGraph.print()String  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.printClosure()String  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.printEquivalence()String  <- link.impl.linkgraph.Graph
@@ -165,7 +160,6 @@ link.impl.vertex.VertexTable$Kind.SHARED: VertexTable$Kind  <- link.impl.vertex.
 link.impl.vertex.VertexTable$Kind.THIS: VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable$Kind.ordinal()int  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable$Kind.values()VertexTable$Kind[]  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$LinkComputerImplRef.current()Object  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.<init>()void  <- link.impl.linkgraph.LinkGraph
 link.impl.vertex.VertexTable.addField(String,String,String,String,int,int,int,int)int  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.addOpaqueElement(String,String,int,String,String,Long,int,int)int  <- link.impl.vertex.VertexTableBuilder
@@ -187,6 +181,7 @@ link.impl.vertex.VertexTable.indexKey(int)String  <- link.impl.vertex.VertexTabl
 link.impl.vertex.VertexTable.indexVertex(int)int  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.key(int)String  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.kind(int)VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
+link.impl.vertex.VertexTable.methodName()String  <- link.impl.linkgraph.LinkGraph
 link.impl.vertex.VertexTable.name(int)String  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.parent(int)int  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.printed(int)String  <- link.impl.linkgraph.LinkGraph
@@ -197,6 +192,7 @@ link.impl.vertex.VertexTable.setAtomicBooleanType(int)void  <- link.impl.vertex.
 link.impl.vertex.VertexTable.setContainerFields(int,List)void  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.setContainerIdentity(int,int)void  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.setFieldMaker(VertexTable$FieldMaker)void  [callback]  <- link.impl.linkgraph.LinkGraph
+link.impl.vertex.VertexTable.setMethodName(String)void  <- link.impl.linkgraph.LinkGraph
 link.impl.vertex.VertexTable.setTypeContainerFields(int,List,List)void  <- link.impl.vertex.VertexTableBuilder
 link.impl.vertex.VertexTable.setTypeOrder(IntBinaryOperator)void  [callback]  <- link.impl.linkgraph.LinkGraph
 link.impl.vertex.VertexTable.type(int)int  <- link.impl.vertex.VertexTableBuilder

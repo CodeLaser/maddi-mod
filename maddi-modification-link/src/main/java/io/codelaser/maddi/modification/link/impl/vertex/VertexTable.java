@@ -72,6 +72,17 @@ public final class VertexTable {
     public static final int T_PRIMITIVE = 8;          // isPrimitiveExcludingVoid
     public static final int T_STRING = 16;            // isJavaLangString
 
+    // the method whose graph this table serves, for traces: set by the Java side, not looked up
+    private String methodName = "?";
+
+    public void setMethodName(String methodName) {
+        this.methodName = methodName;
+    }
+
+    public String methodName() {
+        return methodName;
+    }
+
     // ---- vertices
     private final Map<String, Integer> byKey = new HashMap<>();
     // the same answers as byKey for a field of a scope, and for an element at an index variable, by their ids
@@ -583,10 +594,9 @@ public final class VertexTable {
     private static final String REHOME_FILTER = "1".equals(io.codelaser.maddi.modification.link.impl.Gate.get("REHOMECHECK"))
             || REHOME_ALL ? null : io.codelaser.maddi.modification.link.impl.Gate.get("REHOMECHECK");
 
-    private static boolean rehomeReport(java.util.concurrent.atomic.AtomicInteger counter, int cap) {
+    private boolean rehomeReport(java.util.concurrent.atomic.AtomicInteger counter, int cap) {
         if (REHOME_FILTER == null) return counter.incrementAndGet() <= cap;
-        Object m = LinkComputerImplRef.current();
-        return m != null && m.toString().contains(REHOME_FILTER);
+        return methodName.contains(REHOME_FILTER);
     }
     private static final java.util.concurrent.atomic.AtomicInteger REHOME_REPORTS = new java.util.concurrent.atomic.AtomicInteger();
     private int retypes, rescopes, reachedThroughs;
@@ -620,7 +630,7 @@ public final class VertexTable {
         if (again && (retypes != r0 || rescopes != s0)) REHOME_RETYPING.incrementAndGet();
         if (again && (retypes != r0 || rescopes != s0 || reachedThroughs != t0 || keys.size() != n0)
             && rehomeReport(REHOME_SIDE, 300)) {
-            System.out.println("REHOMESIDE " + LinkComputerImplRef.current() + " | rehome(" + printed.get(variable)
+            System.out.println("REHOMESIDE " + methodName + " | rehome(" + printed.get(variable)
                                + ", " + printed.get(from) + ", " + printed.get(to) + ") = "
                                + (result < 0 ? "NONE" : printed.get(result)) + " | retypes " + (retypes - r0)
                                + ", rescopes " + (rescopes - s0) + ", reachedThrough " + (reachedThroughs - t0)
@@ -631,8 +641,7 @@ public final class VertexTable {
         int[] now = {result, retypes, rescopes, reachedThroughs};
         if (seen != null && seen[0] != result) REHOME_DIFFER.incrementAndGet();
         if (seen != null && seen[0] != result && (REHOME_ALL || rehomeReport(REHOME_REPORTS, 200))) {
-            Object method = LinkComputerImplRef.current();
-            System.out.println("REHOMECHECK " + method + " | rehome(" + printed.get(variable) + ", " + printed.get(from)
+                        System.out.println("REHOMECHECK " + methodName + " | rehome(" + printed.get(variable) + ", " + printed.get(from)
                                + ", " + printed.get(to) + ") was " + (seen[0] < 0 ? "NONE" : printed.get(seen[0]))
                                + " now " + (result < 0 ? "NONE" : printed.get(result)) + " | since: retypes "
                                + (retypes - seen[1]) + ", rescopes " + (rescopes - seen[2]) + ", reachedThrough "
@@ -1176,7 +1185,7 @@ public final class VertexTable {
             String by = java.util.Arrays.stream(Thread.currentThread().getStackTrace()).skip(3).limit(8)
                     .map(e -> e.getClassName().substring(e.getClassName().lastIndexOf('.') + 1) + "." + e.getMethodName()
                               + ":" + e.getLineNumber()).collect(java.util.stream.Collectors.joining(" < "));
-            System.out.println(what + " " + LinkComputerImplRef.current() + " | " + change + " | " + by);
+            System.out.println(what + " " + methodName + " | " + change + " | " + by);
         }
     }
 
@@ -1188,11 +1197,5 @@ public final class VertexTable {
                 .mapToObj(x -> x < 0 ? "?" : typeInfoFqns.get(x).substring(typeInfoFqns.get(x).lastIndexOf('.') + 1))
                 .collect(java.util.stream.Collectors.joining(",", "<", ">"));
         return "#" + t + " " + (ti < 0 ? "?" : typeInfoFqns.get(ti)) + a + "[]".repeat(Math.max(0, typeArrays.get(t)));
-    }
-
-    static final class LinkComputerImplRef {
-        static Object current() {
-            return io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod();
-        }
     }
 }
