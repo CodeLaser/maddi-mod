@@ -433,7 +433,7 @@ public class MethodAnalyzer {
             // a concrete method of the sources collects its overrides too, the bodies a call through it may
             // dispatch to (CodeLaser/maddi-mod#84); only an abstract method or a placeholder takes their union
             // (Util.unionOverImplementations), so a reader that folds checks that first
-            methodInfo.overrides().stream()
+            overridden(methodInfo).stream()
                     .filter(override -> override.isAbstract() || Util.isThrowOnlyPlaceholder(override)
                                         || !override.typeInfo().compilationUnit().externalLibrary())
                     .forEach(override -> {
@@ -445,6 +445,35 @@ public class MethodAnalyzer {
                         }
                     });
         }
+    }
+
+    private static final boolean NO_LAMBDA_IMPLEMENTATION = System.getenv("NOLAMBDAIMPLEMENTATION") != null;
+
+    /*
+     CodeLaser/maddi-mod#282: the CST gives a lambda's method no overrides (MethodUses.Kind.IMPLEMENTATION), so a source
+     functional interface implemented only by lambdas had no implementation at all: non-modifying in a closed world
+     whatever the lambdas do, modifying in an open world whatever they do. The lambda's method implements the single
+     abstract method of the one interface its anonymous type implements, when that interface is in the sources. Gate
+     NOLAMBDAIMPLEMENTATION.
+     */
+    static java.util.Collection<MethodInfo> overridden(MethodInfo methodInfo) {
+        java.util.Set<MethodInfo> overrides = methodInfo.overrides();
+        if (!overrides.isEmpty() || NO_LAMBDA_IMPLEMENTATION) return overrides;
+        MethodInfo sam = lambdaImplements(methodInfo);
+        return sam == null ? overrides : List.of(sam);
+    }
+
+    /** The single abstract method a lambda's method implements, or null when this is not a lambda's method. */
+    static MethodInfo lambdaImplements(MethodInfo methodInfo) {
+        TypeInfo type = methodInfo.typeInfo();
+        if (!type.isAnonymous() || methodInfo.isConstructor() || type.interfacesImplemented().size() != 1) return null;
+        TypeInfo functional = type.interfacesImplemented().getFirst().typeInfo();
+        MethodInfo sam = functional == null ? null : functional.singleAbstractMethod();
+        // a library's interface (Function, Runnable) keeps its contract; its EXTERNAL_IMPLEMENTATIONS stay the classes'
+        if (sam == null || sam == methodInfo || sam.typeInfo().compilationUnit().externalLibrary()
+            || !sam.name().equals(methodInfo.name())
+            || sam.parameters().size() != methodInfo.parameters().size()) return null;
+        return sam;
     }
 
     /**
