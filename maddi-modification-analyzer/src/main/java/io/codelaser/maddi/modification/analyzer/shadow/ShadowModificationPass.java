@@ -240,6 +240,8 @@ public class ShadowModificationPass {
      IBlock.set_Line, implemented by MarkdownObject). Gate NOINHERITEDIMPLEMENTATION
      */
     private static final boolean NO_INHERITED_IMPLEMENTATION = Gate.isSet("NOINHERITEDIMPLEMENTATION");
+    private static final String[] SHADOW_WHY = System.getenv("SHADOWWHY") == null ? null
+            : System.getenv("SHADOWWHY").split(",");
     private final Map<MethodInfo, Set<MethodInfo>> inheritedImplementations = new HashMap<>();
     private final Map<MethodInfo, Set<MethodInfo>> implementsByInheritance = new HashMap<>();
 
@@ -306,6 +308,22 @@ public class ShadowModificationPass {
         }
         Set<Object> reached = closure(seeds, cause, false);
         Set<Object> reachedStructural = closure(structuralSeeds, null, true);
+        // gate SHADOWWHY=<part of a label>[,<part>]: the chain from each matching reached element back to its seed
+        if (SHADOW_WHY != null) {
+            for (Object r : reached) {
+                String label = Report.label(r);
+                if (java.util.Arrays.stream(SHADOW_WHY).noneMatch(label::contains)) continue;
+                StringBuilder sb = new StringBuilder("SHADOWWHY " + label);
+                Set<Object> seen = new HashSet<>();
+                Object root = r;
+                for (Object c = cause.get(r); c != null && seen.add(c); c = cause.get(c)) {
+                    sb.append("\n    <= ").append(Report.label(c));
+                    root = c;
+                }
+                sb.append("\n    seed origin ").append(seedOrigin.getOrDefault(root, "?"));
+                System.out.println(sb);
+            }
+        }
         List<Divergence> divergences = new ArrayList<>();
         List<Divergence> reverse = new ArrayList<>();
         for (MethodInfo mi : methodInfos) {
