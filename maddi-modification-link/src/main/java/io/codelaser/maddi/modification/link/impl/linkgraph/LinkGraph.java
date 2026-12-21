@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntBinaryOperator;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.Collectors;
 
@@ -57,8 +58,15 @@ public final class LinkGraph {
         this.graph = graph;
         VertexTableBuilder builder = new VertexTableBuilder(new VertexTable());
         builder.table().setMethodName(methodName);
-        builder.table().setTypeOrder(builder.typeOrder(runtime));
-        builder.table().setFieldMaker(builder.fieldMaker(runtime, new VirtualFieldComputer(javaInspector)));
+        IntBinaryOperator typeOrder = builder.typeOrder(runtime);
+        VertexTable.FieldMaker fieldMaker = builder.fieldMaker(runtime, new VirtualFieldComputer(javaInspector));
+        if (BoundaryStats.ON) {
+            BoundaryStats.GRAPHS.incrementAndGet();
+            typeOrder = BoundaryStats.typeOrder(typeOrder);
+            fieldMaker = BoundaryStats.fieldMaker(fieldMaker);
+        }
+        builder.table().setTypeOrder(typeOrder);
+        builder.table().setFieldMaker(fieldMaker);
         this.table = builder.table();
         this.ids = IdLinkGraph.create(table, objectGraphLinks, nullTerminal, altSourcesOff);
         graph.install(ids.graph(), builder);
@@ -68,6 +76,7 @@ public final class LinkGraph {
                         TranslationMap replaceConstants, Map<Variable, Set<MethodInfo>> modifiedInThisEvaluation) {
         Map<Integer, IdLinks> in = new LinkedHashMap<>();
         newLinks.forEach((v, links) -> in.put(graph.id(v), graph.idLinks(links)));
+        if (BoundaryStats.ON) BoundaryStats.STATEMENTS.incrementAndGet();
         try {
             List<IdLinks> statementLinks = ids.computeStart(statementIndex, in, graph.ids(toRemove));
             if (replaceConstants != null) {

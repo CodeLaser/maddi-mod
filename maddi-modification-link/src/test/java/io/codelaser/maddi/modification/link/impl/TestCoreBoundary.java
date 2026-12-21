@@ -196,7 +196,8 @@ public class TestCoreBoundary {
             String from = shortName(outer(cm.thisClass().asInternalName()));
             for (MemberRefEntry ref : memberRefs(cm)) {
                 String owner = ref.owner().asInternalName();
-                if (!isCore(owner)) continue;
+                // a call on a core interface that Java implements is Java calling Java: see "implemented by Java"
+                if (!isCore(owner) || isJavaImplemented(owner, outside)) continue;
                 String m = member(ref);
                 String type = ref.type().stringValue();
                 Matcher matcher = TYPE_IN_DESCRIPTOR.matcher(type.startsWith("(")

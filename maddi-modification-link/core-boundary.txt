@@ -188,4 +188,5 @@ link.impl.vertex.VertexTable.typeInfo(String)int  <- link.impl.vertex.VertexTabl
 link.impl.vertex.VertexTable.typeInfo(String,String)int  <- link.impl.vertex.VertexTableBuilder
 
 ## implemented by Java: core types that Java code implements (the core calls Java)
+link.impl.vertex.VertexTable$FieldMaker by link.impl.linkgraph.BoundaryStats$1
 link.impl.vertex.VertexTable$FieldMaker by link.impl.vertex.VertexTableBuilder$1
