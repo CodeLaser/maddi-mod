@@ -799,6 +799,15 @@ public final class CanonicalVirtuals {
                     && !newOwner.isJavaLangObject()) {
                     return declaration;
                 }
+                if (UNRELATED_COPY_TRAP && !newOwner.isJavaLangObject()
+                    && !declaration.owner().superTypesExcludingJavaLangObject().contains(newOwner)
+                    && TRAPPED_COPIES.add(declaration.fullyQualifiedName() + " on " + newOwner.fullyQualifiedName())) {
+                    StringBuilder sb = new StringBuilder("UNRELATEDCOPY " + declaration.fullyQualifiedName() + " on "
+                                                         + newOwner.fullyQualifiedName());
+                    StackTraceElement[] st = new Throwable().getStackTrace();
+                    for (int i = 1; i < Math.min(st.length, 12); i++) sb.append("\n    at ").append(st[i]);
+                    System.out.println(sb);
+                }
                 FieldInfo copy = declaration.withOwner(newOwner);
                 // ONEREALFIELD: declarations that do not merge are distinct fields of one name on that owner
                 if ("identity".equals(REAL_FIELD_KEEP)) copy.setIdentity(new RealFieldIdentity(declaration, newOwner));
@@ -963,8 +972,12 @@ public final class CanonicalVirtuals {
     private static final String OWN_CONTENT = VirtualFieldComputer.VF_CHAR + VirtualFieldComputer.VF_CONCRETE;
 
     private static final String REAL_FIELD_KEEP = System.getenv("REALFIELDKEEP");
+    // UNRELATEDCOPYTRAP (#252, diagnostic): a real field copied onto a type unrelated to its declaring type
+    private static final boolean UNRELATED_COPY_TRAP =
+            io.codelaser.maddi.modification.link.impl.Gate.isSet("UNRELATEDCOPYTRAP");
+    private static final java.util.Set<String> TRAPPED_COPIES = ConcurrentHashMap.newKeySet();
     // gate REALFIELDRELATED: a real field on an owner unrelated to its declaring type stays its declaration
-    private static final boolean REAL_FIELD_RELATED =
+    public static final boolean REAL_FIELD_RELATED =
             io.codelaser.maddi.modification.link.impl.Gate.isSet("REALFIELDRELATED");
 
     private static FieldInfo field(Table t, char kind, TypeInfo owner, String name, ParameterizedType type,
