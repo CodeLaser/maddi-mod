@@ -66,6 +66,7 @@ link.impl.idgraph.IdGraph$State.copy()IdGraph$State  <- link.impl.linkgraph.Grap
 link.impl.idgraph.IdGraph.BLOCK_END_GROUPS: boolean  <- link.impl.ExpressionVisitor, link.impl.LinkComputerImpl
 link.impl.idgraph.IdGraph.DRAIN_STATS: AtomicLong[]  <- link.impl.WriteLinksAndModification
 link.impl.idgraph.IdGraph.MIRROR_MARK: String  <- link.impl.WriteLinksAndModification
+link.impl.idgraph.IdGraph.MIRROR_UPDATE: boolean  <- link.impl.WriteLinksAndModification
 link.impl.idgraph.IdGraph.allShared(int)Collection  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.alternativesMarked()int  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.assignmentSources(int)Set  <- link.impl.linkgraph.Graph
@@ -98,6 +99,7 @@ link.impl.idgraph.IdGraph.leaveAlternatives()void  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.leaveScope(Set,String)void  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.leftoversOf(int)List  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.liftElementsLeavingScope(Set,String)void  <- link.impl.linkgraph.Graph
+link.impl.idgraph.IdGraph.markGroupMirrors(Collection)int  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.markMirrors(int)void  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.markPatternBinding(int,int)void  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.markPatternBindingAlias(int,int)void  <- link.impl.linkgraph.Graph
