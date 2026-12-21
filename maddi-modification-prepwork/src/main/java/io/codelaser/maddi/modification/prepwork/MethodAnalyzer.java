@@ -759,7 +759,8 @@ public class MethodAnalyzer {
 
         readWriteData.seenFirstTime.forEach((v, i) -> {
             VariableInfoContainer vic = initialVariable(i, v, readWriteData, previousVd, iv,
-                    hasMerge && localComponents(v).isEmpty());
+                    // #9: a reassigned parameter's local lives through the body, as the parameter: it merges
+                    hasMerge && currentParameterLocals.values().containsAll(localComponents(v)));
             vdBuilder.put(v, vic);
             String limitedScope = readWriteData.restrictToScope.get(v);
             // the flow scope is for the statements after this one; a field's initializer (iv without a parent) is one
