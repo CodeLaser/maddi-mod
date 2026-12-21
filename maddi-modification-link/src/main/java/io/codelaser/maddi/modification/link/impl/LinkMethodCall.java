@@ -721,9 +721,16 @@ public record LinkMethodCall(JavaInspector javaInspector,
                 if (slotKnown(allLinks, link.from(), varargs)) return true;
                 nature = LinkNatureImpl.IS_ASSIGNED_FROM;
                 targets = elements;
+            } else if (!NO_VARARGS_ELEMENTS && nature == LinkNatureImpl.SHARES_ELEMENTS && !link.from().equals(rvPrimary)) {
+                // #277: 'of.§es ~ 0:vs', the result's elements are the array's: each argument is one of them
+                nature = LinkNatureImpl.CONTAINS_AS_MEMBER;
+                targets = elements;
             } else {
                 return true; // any other relation with the array: it is fresh, and relates to no argument as a whole
             }
+        } else if (!NO_VARARGS_ELEMENTS && to instanceof FieldReference fr && fr.scopeVariable() != null
+                   && varargs.equals(fr.scopeVariable()) && fr.parameterizedType().arrays() >= 2) {
+            return varargHiddenContentToReturnValue(tm, link, rvPrimary, newPrimary, varargs, elements, builder);
         } else if (to instanceof DependentVariable dv && varargs.equals(dv.arrayVariable())) {
             if (dv.indexExpression() instanceof IntConstant ic) {
                 int k = ic.constant();
@@ -738,6 +745,39 @@ public record LinkMethodCall(JavaInspector javaInspector,
         Variable from = link.from().equals(rvPrimary) ? newPrimary : tm.translateVariableRecursively(link.from());
         for (Variable element : targets) {
             if (Util.acceptModificationLink(from, element)) builder.add(from, nature, element);
+        }
+        return true;
+    }
+
+    /*
+     CodeLaser/maddi-mod#277: the return value relates to the hidden content of an expanded varargs array, the
+     objects inside all its elements: 'merge(List<V>... lists)' summarises as 'merge.§es ∩ 0:lists.§ess'. The array
+     is made at the call, and its hidden content is that of each argument: 'rv.§es ∩ m.§es, rv.§es ∩ n.§es'. When the
+     array's element type is a type parameter ('of(V... vs)', 'ofA.§es ∩ 0:vs.§$ss'), the arguments are themselves
+     the hidden content: 'rv.§es ∋ a, rv.§es ∋ b'. Translated as before, the parameter stood for the LAST argument
+     only, and modifying the result's elements modified n but not m. Gate NOVARARGSELEMENTS.
+     */
+    private static final boolean NO_VARARGS_ELEMENTS = Gate.isSet("NOVARARGSELEMENTS");
+
+    private boolean varargHiddenContentToReturnValue(TranslationMap tm, Link link, Variable rvPrimary,
+                                                     Variable newPrimary, ParameterInfo varargs,
+                                                     List<Variable> elements, Links.Builder builder) {
+        Variable from = link.from().equals(rvPrimary) ? newPrimary : tm.translateVariableRecursively(link.from());
+        boolean elementIsTypeParameter = varargs.parameterizedType().copyWithOneFewerArrays().isTypeParameter();
+        for (Variable element : elements) {
+            Variable target;
+            LinkNature nature;
+            if (elementIsTypeParameter) {
+                target = element;
+                nature = LinkNatureImpl.CONTAINS_AS_MEMBER;
+            } else {
+                VirtualFields vf = virtualFieldComputer.compute(element.parameterizedType(), false).virtualFields();
+                if (vf == null || vf.hiddenContent() == null) continue;
+                target = runtime.newFieldReference(vf.hiddenContent(), runtime.newVariableExpression(element),
+                        vf.hiddenContent().type());
+                nature = link.linkNature();
+            }
+            if (Util.acceptModificationLink(from, target)) builder.add(from, nature, target);
         }
         return true;
     }
