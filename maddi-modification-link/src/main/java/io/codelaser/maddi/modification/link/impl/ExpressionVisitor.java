@@ -146,7 +146,13 @@ public record ExpressionVisitor(Runtime runtime,
     static final Result EMPTY = new Result(LinksImpl.EMPTY, LinkedVariablesImpl.EMPTY, Map.of(), Set.of(), List.of(),
             Map.of(), Set.of(), Set.of());
 
-    public Result visit(Expression expression, VariableData variableData, Stage stage) {
+    public Result visit(Expression expressionIn, VariableData variableData, Stage stage) {
+        // #9 (gate PARAMLOCAL): a reassigned parameter is read and written as its local in the body
+        io.codelaser.maddi.cst.api.translate.TranslationMap parameterLocals =
+                io.codelaser.maddi.modification.prepwork.ParameterLocals.ON
+                        ? io.codelaser.maddi.modification.prepwork.ParameterLocals.translation(runtime, currentMethod)
+                        : null;
+        Expression expression = parameterLocals == null ? expressionIn : expressionIn.translate(parameterLocals);
         Result r = switch (expression) {
             case VariableExpression ve -> variableExpression(ve, variableData, stage);
             case Assignment a -> assignment(variableData, stage, a);
