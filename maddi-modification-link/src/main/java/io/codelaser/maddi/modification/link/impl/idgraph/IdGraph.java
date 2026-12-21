@@ -1217,6 +1217,13 @@ public class IdGraph {
 
     private static final boolean SELF_VERTEX = Gate.isSet("SELFVERTEX");
 
+    /*
+     A variable reassigned from a marker (a constant: 'l = p; l = "x"; return l;') stayed in the group of its old
+     value, so the method returned 'p' too. The group branch below only handles non-marker sources. Opt-out
+     NOMARKERREASSIGN.
+     */
+    public static final boolean MARKER_REASSIGN = !Gate.isSet("NOMARKERREASSIGN");
+
     private boolean mergeEdgeBi0(int from, LinkNature linkNature, int to, String statementIndex) {
         if (CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to))) return false;
         if (!engine.isValid(linkNature)) {
@@ -1234,6 +1241,17 @@ public class IdGraph {
             virtualModificationIdenticals.groupsOfMember(from).forEach(g -> touchAll(g.members()));
             virtualModificationIdenticals.groupsOfMember(to).forEach(g -> touchAll(g.members()));
             return change;
+        }
+        if (MARKER_REASSIGN && !NOSV && linkNature.isAssignedFrom() && isMarker(to) && !t.virtual(from)
+            && t.kind(from) != Kind.RETURN && sharedVariables.isKnown(from)
+            && sharedVariables.isReassignment(from, statementIndex)) {
+            // 'l = p; l = "x";': a constant (a marker) forms no group, but the target still leaves its old one
+            clearRepExpansionCache();
+            touchVariable(from);
+            int oldRep = sharedVariables.translateForward(from);
+            if (oldRep != from) touchVariable(oldRep);
+            touchAll(sharedVariables.allShared(from));
+            sharedVariables.remove(from);
         }
         // only collapse whole-object assignment aliases
         if (!NOSV && linkNature.isAssignedFrom() && !isMarker(to) && !t.virtual(from) && !t.virtual(to)) {
