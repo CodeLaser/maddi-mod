@@ -2683,6 +2683,36 @@ X.Return immutableType=@Mutable independentType=@Dependent
 X.Return.value unmodifiedField=false independentField=@Dependent
 X.Return.<init>(Object):0:value unmodifiedParameter=false independentParameter=@Dependent
 X.Return.value() nonModifyingMethod=false independentMethod=@Dependent
+== hierarchy analyzer TestImplLessModified efb77879
+X immutableType=@Mutable independentType=@Dependent
+X.Base immutableType=@Mutable independentType=@Dependent
+X.Contracted immutableType=@Mutable independentType=@Dependent
+X.Contracted.add(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.Contracted.add(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent
+X.Contracted.increment() nonModifyingMethod=true independentMethod=@Independent
+X.Hidden immutableType=@Mutable independentType=@Dependent
+X.Hidden.add(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.Hidden.add(java.util.List):0:list unmodifiedParameter=false independentParameter=@Dependent
+X.Hidden.increment() nonModifyingMethod=false independentMethod=@Dependent
+X.Immutables immutableType=@Mutable independentType=@Dependent
+X.Immutables.set(String,int) nonModifyingMethod=false independentMethod=@Dependent
+X.Immutables.set(String,int):0:s unmodifiedParameter=false independentParameter=@Dependent
+X.Immutables.set(String,int):1:i unmodifiedParameter=false independentParameter=@Dependent
+X.Only immutableType=@Mutable independentType=@Dependent
+X.Only.add(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.Only.add(java.util.List):0:list unmodifiedParameter=false independentParameter=@Dependent
+X.Only.increment() nonModifyingMethod=false independentMethod=@Dependent
+X.Open immutableType=@Mutable independentType=@Dependent
+X.Open.add(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.Open.add(java.util.List):0:list unmodifiedParameter=false independentParameter=@Dependent
+X.Open.increment() nonModifyingMethod=false independentMethod=@Dependent
+X.Sealed immutableType=@Mutable independentType=@Dependent
+X.Sealed.add(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.Sealed.add(java.util.List):0:list unmodifiedParameter=false independentParameter=@Dependent
+X.Sealed.increment() nonModifyingMethod=false independentMethod=@Dependent
+X.SealedNone immutableType=@Mutable independentType=@Dependent
+X.SealedNone.touch(java.util.List) nonModifyingMethod=false independentMethod=@Dependent
+X.SealedNone.touch(java.util.List):0:list unmodifiedParameter=false independentParameter=@Dependent
 == hierarchy analyzer TestIndependenceNotWrittenWhileUndecided 9eb0c89a
 X immutableType=@Mutable independentType=@Dependent
 X.Box immutableType=@Mutable independentType=@Dependent

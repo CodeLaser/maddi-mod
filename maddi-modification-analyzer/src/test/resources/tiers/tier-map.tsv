@@ -1020,7 +1020,7 @@ analyzer	TestBook055Finalizers	db1f6b88	1	library-functional,method-reference,ne
 analyzer	TestBook070ModificationPart2	df8b33d6	basic	nested-static-type,library-calls	
 analyzer	TestBook080HiddenContent	4bfbc530	6	array-access,array-field,cast,for-each,generic-type,inner-class,interface,lambda,method-reference,nested-static-type,own-hierarchy,own-override,library-calls	
 analyzer	TestIgnoreModificationsBodiless	666f419e	1	generic-type,interface,nested-static-type,own-hierarchy,own-override,library-calls	
-analyzer	TestImplLessModified	52ad6c93	basic	interface,nested-static-type	
+analyzer	TestImplLessModified	efb77879	1	interface,nested-static-type,own-hierarchy,own-override	
 analyzer	TestListElementGetter	e0909b59	1	array-access,array-field,generic-type,nested-static-type,library-calls	
 analyzer	TestForeignParameterNode	008dcd77	3	cast,for-each,library-functional,method-reference,nested-static-type,library-calls	
 analyzer	TestImmutableObjectOfInitializer	3db05653	4	array-field,cast,nested-static-type,own-hierarchy,own-override,recursive-type,library-calls	
