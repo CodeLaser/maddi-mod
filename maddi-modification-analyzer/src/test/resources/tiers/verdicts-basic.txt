@@ -440,15 +440,15 @@ X.two unmodifiedField=false independentField=@Independent nullabilityField=N
 X.<init>(X.Sink):0:sink unmodifiedParameter=false independentParameter=@Dependent nullabilityParameter=N
 X.addOnCopy() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 X.assignOnAlias() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
-X.assignOnCopy() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+X.assignOnCopy() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.assignOneOfTwo() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.assignOneOfTwoAddOther() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
-X.countOnCopy() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+X.countOnCopy() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.maybeSetOnCopy(boolean) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.maybeSetOnCopy(boolean):0:c unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
-X.setOnCopy() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+X.setOnCopy() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.setOnOpenCopy() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
-X.setThenAdd() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+X.setThenAdd() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.sinkCopy() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 X.trySetOnCopy(boolean) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.trySetOnCopy(boolean):0:c unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
@@ -458,7 +458,7 @@ X.Box.n unmodifiedField=true independentField=@Independent nullabilityField=N
 X.Box.<init>(java.util.List):0:l unmodifiedParameter=false independentParameter=@Dependent nullabilityParameter=N(N)
 X.Box.add(String) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 X.Box.add(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
-X.Box.copy() nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N
+X.Box.copy() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
 X.Box.count() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 X.Box.maybeSet(boolean,java.util.List) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 X.Box.maybeSet(boolean,java.util.List):0:c unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
@@ -470,7 +470,7 @@ X.Box.trySet(java.util.List):0:x unmodifiedParameter=false independentParameter=
 X.Open immutableType=@Mutable independentType=@Dependent
 X.Open.l unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
 X.Open.<init>(java.util.List):0:l unmodifiedParameter=false independentParameter=@Dependent nullabilityParameter=N(N)
-X.Open.copy() nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N
+X.Open.copy() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
 X.Open.set(java.util.List) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 X.Open.set(java.util.List):0:x unmodifiedParameter=false independentParameter=@Dependent nullabilityParameter=N(N)
 X.Sink immutableType=@FinalFields independentType=@Independent
@@ -481,7 +481,7 @@ X.Two.l unmodifiedField=true independentField=@Dependent nullabilityField=N(N)
 X.Two.k unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
 X.Two.<init>(java.util.List,java.util.List):0:l unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N(N)
 X.Two.<init>(java.util.List,java.util.List):1:k unmodifiedParameter=false independentParameter=@Dependent nullabilityParameter=N(N)
-X.Two.copy() nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N
+X.Two.copy() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
 == analyzer TestCopyStoredInAnotherObjectsField da90a51f
 P immutableType=@Mutable independentType=@Dependent
 P.direct unmodifiedField=false independentField=@Dependent nullabilityField=Q
@@ -705,10 +705,10 @@ X.M.set(int):0:i unmodifiedParameter=true independentParameter=@Independent null
 C immutableType=@Immutable(hc=true) independentType=@Independent
 C.either(boolean,java.util.List,C.V) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 C.either(boolean,java.util.List,C.V):0:c unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
-C.either(boolean,java.util.List,C.V):1:in unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+C.either(boolean,java.util.List,C.V):1:in unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 C.either(boolean,java.util.List,C.V):2:other unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 C.one(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-C.one(java.util.List):0:in unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
+C.one(java.util.List):0:in unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 C.readNew(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 C.readNew(java.util.List):0:in unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 C.readOne(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N

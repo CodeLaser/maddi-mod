@@ -85,9 +85,9 @@ public class TestReads extends CommonTest {
         ParameterInfo fromIndex = method.parameters().get(2);
         VariableInfo viFromIndex = vd.variableInfo(fromIndex);
         if (ParameterLocals.ON) {
-            // #9 (PARAMLOCAL): fromIndex is reassigned, so the body reads its local; the parameter is read once, at
-            // the entry of the method, where it gives the local its value
-            assertEquals("0-E", viFromIndex.reads().toString());
+            // #9 (PARAMLOCAL): fromIndex is reassigned, so the body reads its local, which holds the caller's object
+            // from before the method; the parameter itself is not read in the body
+            assertEquals("-", viFromIndex.reads().toString());
             LocalVariable local = ParameterLocals.locals(runtime, method).get(fromIndex);
             assertEquals("0.1.2-E, 0.1.2.0.0-E, 0.1.2.0.0.0.1.0.0-E, 0.1.2;E",
                     vd.variableInfo(local).reads().toString());
@@ -293,4 +293,38 @@ public class TestReads extends CommonTest {
         prepAnalyzer.doPrimaryType(X);
     }
 
+
+    @Language("java")
+    private static final String INPUT_FIRST = """
+            package a.b;
+            public class Y {
+                static int bump(int p, int q) {
+                    System.out.println(q);
+                    p = p + q;
+                    return p;
+                }
+            }
+            """;
+
+    // #9 (PARAMLOCAL), what a source-level consumer reads (refactor-base's firstAssignmentVariables): the first
+    // statement neither assigns the local of the reassigned parameter nor reads the parameter; the local is defined
+    // before the method, and the assignment 'p = p + q' is the local's, in statement 1
+    @DisplayName("a reassigned parameter's local is not assigned in the first statement")
+    @Test
+    public void parameterLocalFirstStatement() {
+        TypeInfo Y = javaInspector.parse("a.b.Y", INPUT_FIRST);
+        MethodInfo method = Y.findUniqueMethod("bump", 2);
+        new PrepAnalyzer(runtime).doMethod(method);
+        ParameterInfo p = method.parameters().getFirst();
+        VariableData vd0 = VariableDataImpl.of(method.methodBody().statements().getFirst());
+        if (!ParameterLocals.ON) return;
+        LocalVariable local = ParameterLocals.locals(runtime, method).get(p);
+        VariableInfo localAt0 = vd0.variableInfo(local);
+        assertEquals("D:-, A:[]", localAt0.assignments().toString());
+        assertEquals("-", localAt0.reads().toString());
+        assertEquals("D:-, A:[]", vd0.variableInfo(p).assignments().toString());
+        assertEquals("-", vd0.variableInfo(p).reads().toString());
+        VariableData vd1 = VariableDataImpl.of(method.methodBody().statements().get(1));
+        assertEquals("D:-, A:[1]", vd1.variableInfo(local).assignments().toString());
+    }
 }

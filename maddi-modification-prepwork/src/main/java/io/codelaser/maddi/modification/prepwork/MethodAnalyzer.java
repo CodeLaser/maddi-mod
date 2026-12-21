@@ -111,6 +111,7 @@ public class MethodAnalyzer {
     private final Runtime runtime;
     private final PrepAnalyzer prepAnalyzer;
     private final ApplyGetSetTranslation applyGetSetTranslation;
+    private static final boolean PARAM_LOCAL_AT_FIRST = System.getenv("PARAMLOCALATFIRST") != null;
     // #9: the reassigned parameters of the method being prepared (ParameterLocals)
     private Map<ParameterInfo, LocalVariable> pendingParameterLocals;
     private Map<ParameterInfo, LocalVariable> currentParameterLocals = Map.of();
@@ -1142,13 +1143,25 @@ public class MethodAnalyzer {
         }
         Set<String> knownVariableNames = previous == null ? Set.of() : previous.knownVariableNames();
         Visitor v = new Visitor(index, knownVariableNames, statement, previous, current, methodInfo, iv);
-        // #9 (gate PARAMLOCAL): the body begins with 'P p = p$0' for a reassigned parameter
+        // #9 (gate PARAMLOCAL): a reassigned parameter's local is known from the first statement on, defined and
+        // holding the caller's object before the method (indexOfDefinition), as the parameter would: no assignment
+        // in, and no read of the parameter by, the first statement, which a source-level consumer would take for
+        // the code's own ('p = ..' at statement 0: refactor-base's firstAssignmentVariables). The link engine links
+        // it to the parameter itself (LinkComputerImpl.go). Gate PARAMLOCALATFIRST: the assignment and read at the
+        // first statement, as before.
         if (pendingParameterLocals != null) {
             Map<ParameterInfo, LocalVariable> locals = pendingParameterLocals;
             pendingParameterLocals = null;
             locals.forEach((pi, lv) -> {
-                v.markRead(pi);
-                v.assignedAdd(lv);
+                if (PARAM_LOCAL_AT_FIRST) {
+                    v.markRead(pi);
+                    v.assignedAdd(lv);
+                } else {
+                    // the parameter stays known, unread: the engine's graph keeps the link 'lv ← pi' only between
+                    // variables of the statement's data
+                    v.knownFromHere(pi);
+                    v.knownFromHere(lv);
+                }
             });
         }
         boolean eval = true;
@@ -1269,6 +1282,13 @@ public class MethodAnalyzer {
             this.statement = statement;
             this.currentMethod = currentMethod;
             this.internalVariables = internalVariables;
+        }
+
+        // #9: known from this statement on, without being assigned or read in it
+        public void knownFromHere(Variable variable) {
+            if (!knownVariableNames.contains(variable.fullyQualifiedName()) && !seenFirstTime.containsKey(variable)) {
+                seenFirstTime.put(variable, index);
+            }
         }
 
         public void assignedAdd(Variable variable) {

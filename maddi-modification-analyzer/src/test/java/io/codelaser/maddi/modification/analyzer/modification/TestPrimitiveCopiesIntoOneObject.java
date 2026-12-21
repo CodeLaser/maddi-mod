@@ -65,10 +65,21 @@ public class TestPrimitiveCopiesIntoOneObject extends CommonTest {
 
     @Test
     public void test() {
+        run(false);
+    }
+
+    // #263: with the pass, which takes only what Holder's constructor body does at 'new Holder(line, ..)': the
+    // modification of the new holder's line reaches this.lines through the local it was read into
+    @Test
+    public void reachability() {
+        run(true);
+    }
+
+    private void run(boolean reach) {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(10).build()).analyze(ao);
+                .setMaxIterations(10).setModificationViaReachability(reach).build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
         for (String name : List.of("join", "split", "keep")) {
             MethodInfo m = X.findUniqueMethod(name, 1);
