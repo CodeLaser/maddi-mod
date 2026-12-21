@@ -1,6 +1,7 @@
 package io.codelaser.maddi.modification.link.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -24,6 +25,7 @@ public class TestFieldThroughCastPrinted extends CommonTest {
     @Language("java")
     private static final String INPUT = """
             package a.b;
+            import java.util.*;
             class C {
                 interface Elem { }
                 static class A implements Elem { String description; String description() { return description; } }
@@ -37,6 +39,28 @@ public class TestFieldThroughCastPrinted extends CommonTest {
                 static String m2(Elem element) {
                     if (element instanceof A) return ((A) element).description;
                     return ((B) element).description;
+                }
+                static class P implements Elem { private final String description; P(String d) { description = d; } String description() { return description; } }
+                static class Q implements Elem {
+                    private final String description; private final List<String> values;
+                    Q(String d, List<String> v) { description = d; values = v; }
+                    String description() { return description; }
+                    List<String> values() { return values; }
+                }
+                static Map<String, Object> typed(String type, String description) {
+                    Map<String, Object> map = new LinkedHashMap<>();
+                    map.put("type", type);
+                    if (description != null) map.put("description", description);
+                    return map;
+                }
+                static Map<String, Object> toMapCast(Elem element) {
+                    if (element instanceof Q) {
+                        Map<String, Object> map = typed("string", ((Q) element).description());
+                        map.put("enum", new ArrayList<>(((Q) element).values()));
+                        return map;
+                    }
+                    if (element instanceof P) return typed("string", ((P) element).description());
+                    return null;
                 }
                 static String declared(Sub sub) { return sub.description; }
                 static String pattern(Elem element) {
@@ -67,6 +91,10 @@ public class TestFieldThroughCastPrinted extends CommonTest {
                 : "[-] --> m1←$_ce0,m1←((A)0:element).description,m1←((B)0:element).description", mlv("m1"));
         assertEquals(off ? "[-] --> m2←0:element.description,m2←0:element.description"
                 : "[-] --> m2←((A)0:element).description,m2←((B)0:element).description", mlv("m2"));
+        // with NOCASTPRINT, the graph's duplicate-name check (on in Options.TEST) failed on toMapCast:
+        // 'colliding: toMapCast:0.description@'. Its constants print with an identity, so only the two spellings are pinned.
+        String toMapCast = mlv("toMapCast");
+        assertTrue(toMapCast.contains("((P)0:element).description∩((Q)0:element).description"), toMapCast);
         assertEquals("[-] --> declared←0:sub.description", mlv("declared"));
         // the binding 'a' is one object with 'element'; the field read through it is spelled as part of element
         assertEquals("[-] --> pattern←$_ce0,pattern≺0:element", mlv("pattern"));
