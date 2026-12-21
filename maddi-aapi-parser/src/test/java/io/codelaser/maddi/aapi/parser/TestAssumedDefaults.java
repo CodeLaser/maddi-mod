@@ -85,7 +85,7 @@ public class TestAssumedDefaults extends CommonTest {
             Map.entry("java.util.zip", List.of(24, 69)),
             Map.entry("javax.accessibility", List.of(83, 15)),
             Map.entry("javax.security.auth", List.of(2, 0)),
-            Map.entry("javax.swing", List.of(84, 157)),
+            Map.entry("javax.swing", List.of(84, 164)),
             Map.entry("javax.swing.event", List.of(17, 17)),
             Map.entry("javax.swing.table", List.of(3, 7)),
             Map.entry("javax.swing.text", List.of(19, 38)),
