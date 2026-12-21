@@ -799,7 +799,12 @@ public final class CanonicalVirtuals {
             if (HIDDEN_REAL_FIELD && !t.oneFields.containsKey(new Id(field))) {
                 FieldInfo declaration = t.declarations.getOrDefault(new Id(field), field);
                 FieldInfo visible = visibleField(newOwner, declaration.name());
-                if (visible != null && visible != declaration) return declaration;
+                // not a @GetSet stand-in (an interface's accessor field, TestModificationFunctional's TryData
+                // .throwingFunction): the implementations' fields are that field, not hidden by it
+                if (visible != null && visible != declaration && !visible.isSynthetic()
+                    && !visible.owner().isInterface()) {
+                    return declaration;
+                }
             }
             if (ONE_REAL_FIELD) {
                 FieldInfo one = oneRealField(runtime, t, field, newOwner);
