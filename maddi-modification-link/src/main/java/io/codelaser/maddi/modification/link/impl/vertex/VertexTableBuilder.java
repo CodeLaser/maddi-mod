@@ -75,6 +75,7 @@ public final class VertexTableBuilder {
      one gets its ordinal ('result⁂1'); the printed name stays. Locals the engine makes ('$_ce7', '$__sv_x') are
      one variable per name: each of their copies has a declaration of its own.
      */
+    private static final boolean FIELD_TYPE_UNRELATED = io.codelaser.maddi.modification.link.impl.Gate.isSet("FIELDTYPEUNRELATED");
     private static final boolean LOCAL_BY_DECL = io.codelaser.maddi.modification.link.impl.Gate.isSet("LOCALBYDECL");
     private final Map<String, List<Object>> declarationsByName = new HashMap<>();
 
@@ -567,11 +568,21 @@ public final class VertexTableBuilder {
                 try {
                     concreteOwner = st.typeInfo() == owner ? st : st.concreteSuperType(owner.asParameterizedType());
                 } catch (RuntimeException e) {
-                    return VertexTable.NONE;
+                    return FIELD_TYPE_UNRELATED ? wildcardOwner(declared, owner) : VertexTable.NONE;
                 }
-                if (concreteOwner == null) return VertexTable.NONE;
+                if (concreteOwner == null) return FIELD_TYPE_UNRELATED ? wildcardOwner(declared, owner) : VertexTable.NONE;
                 java.util.Map<io.codelaser.maddi.cst.api.type.NamedType, ParameterizedType> map = concreteOwner.initialTypeParameterMap();
                 if (map.isEmpty()) return VertexTableBuilder.this.type(declared);
+                return VertexTableBuilder.this.type(declared.applyTranslation(runtime, map));
+            }
+
+            // #275 FIELDTYPEUNRELATED (opt-in): a scope whose type is not a subtype of the field's owner (a hiding or
+            // unmerged declaration reached through a cast) gave NONE, and each derivation's instance type won in turn
+            // ('$__rv6.delegate' EnumSet<?> <-> Collection<?>, 96 retypes in TestUtil.sanityCheckSet): the declared
+            // type with the owner's parameters unknown
+            private int wildcardOwner(ParameterizedType declared, TypeInfo owner) {
+                java.util.Map<io.codelaser.maddi.cst.api.type.NamedType, ParameterizedType> map = new java.util.HashMap<>();
+                owner.typeParameters().forEach(tp -> map.put(tp, runtime.parameterizedTypeWildcard()));
                 return VertexTableBuilder.this.type(declared.applyTranslation(runtime, map));
             }
 
