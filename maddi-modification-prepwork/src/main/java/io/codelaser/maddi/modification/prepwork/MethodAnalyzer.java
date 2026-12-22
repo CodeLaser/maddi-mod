@@ -112,10 +112,6 @@ public class MethodAnalyzer {
     private final PrepAnalyzer prepAnalyzer;
     private final ApplyGetSetTranslation applyGetSetTranslation;
     private static final boolean PARAM_LOCAL_AT_FIRST = System.getenv("PARAMLOCALATFIRST") != null;
-    // #9: the reassigned parameters of the method being prepared (ParameterLocals)
-    private Map<ParameterInfo, LocalVariable> pendingParameterLocals;
-    private Map<ParameterInfo, LocalVariable> currentParameterLocals = Map.of();
-    private io.codelaser.maddi.cst.api.translate.TranslationMap parameterTranslation;
 
     public MethodAnalyzer(Runtime runtime, PrepAnalyzer prepAnalyzer) {
         this.runtime = runtime;
@@ -159,8 +155,27 @@ public class MethodAnalyzer {
         return Objects.requireNonNullElse(map, Map.of());
     }
 
+    /*
+     #9: the reassigned parameters of the method being prepared (ParameterLocals). Per method, in its InternalVariables:
+     one MethodAnalyzer serves all the threads of a parallel prep.
+     */
+    private static class BodyParameterLocals {
+        static final BodyParameterLocals NONE = new BodyParameterLocals(Map.of(), null);
+
+        final Map<ParameterInfo, LocalVariable> locals;
+        final io.codelaser.maddi.cst.api.translate.TranslationMap translation;
+        boolean placed; // the first evaluation of the body knows them; never set on NONE, which threads share
+
+        BodyParameterLocals(Map<ParameterInfo, LocalVariable> locals,
+                            io.codelaser.maddi.cst.api.translate.TranslationMap translation) {
+            this.locals = locals;
+            this.translation = translation;
+        }
+    }
+
     private static class InternalVariables {
         final InternalVariables parent;
+        final BodyParameterLocals parameterLocals;
 
         // variables that are copied
         final ReturnVariable rv;
@@ -174,10 +189,11 @@ public class MethodAnalyzer {
         final Map<String, String> limitedScopeOfPatternVariables = new HashMap<>();
 
         InternalVariables() {
-            this(null, EMPTY_VARIABLE_INFO_MAP);
+            this(null, EMPTY_VARIABLE_INFO_MAP, BodyParameterLocals.NONE);
         }
 
-        InternalVariables(ReturnVariable rv, VariableInfoMap closure) {
+        InternalVariables(ReturnVariable rv, VariableInfoMap closure, BodyParameterLocals parameterLocals) {
+            this.parameterLocals = parameterLocals;
             this.rv = rv;
             this.parent = null;
             loopSwitchStack = new Stack<>();
@@ -188,6 +204,7 @@ public class MethodAnalyzer {
 
         InternalVariables(InternalVariables parent) {
             this.parent = parent;
+            this.parameterLocals = parent.parameterLocals;
             this.rv = parent.rv;
             this.loopSwitchStack = parent.loopSwitchStack;
             this.labelToStatementIndex = parent.labelToStatementIndex;
@@ -405,15 +422,9 @@ public class MethodAnalyzer {
         // start analysis, and copy results of last statement into method
         VariableInfoMap closure = methodInfo.typeInfo().analysis()
                 .getOrDefault(VARIABLES_OF_ENCLOSING_METHOD, EMPTY_VARIABLE_INFO_MAP);
-        InternalVariables iv = new InternalVariables(rv, closure);
         Map<ParameterInfo, LocalVariable> parameterLocals = ParameterLocals.locals(runtime, methodInfo);
-        // a lambda's or anonymous class's body may be prepared from within this one: restore afterwards
-        Map<ParameterInfo, LocalVariable> outerPending = pendingParameterLocals;
-        Map<ParameterInfo, LocalVariable> outerCurrent = currentParameterLocals;
-        currentParameterLocals = parameterLocals;
-        io.codelaser.maddi.cst.api.translate.TranslationMap outerTranslation = parameterTranslation;
-        pendingParameterLocals = parameterLocals.isEmpty() ? null : parameterLocals;
-        parameterTranslation = ParameterLocals.translation(runtime, methodInfo);
+        InternalVariables iv = new InternalVariables(rv, closure, parameterLocals.isEmpty() ? BodyParameterLocals.NONE
+                : new BodyParameterLocals(parameterLocals, ParameterLocals.translation(runtime, methodInfo)));
         try {
             VariableData lastOfMainBlock = doBlock(methodInfo, methodBody, null, iv);
             if (lastOfMainBlock != null) {
@@ -428,10 +439,6 @@ public class MethodAnalyzer {
         } catch (Throwable t) {
             LOGGER.error("Caught exception in method {}", methodInfo);
             throw t;
-        } finally {
-            pendingParameterLocals = outerPending;
-            currentParameterLocals = outerCurrent;
-            parameterTranslation = outerTranslation;
         }
         registerImplementation(methodInfo, prepAnalyzer.heldTestImplementations());
     }
@@ -790,7 +797,7 @@ public class MethodAnalyzer {
         readWriteData.seenFirstTime.forEach((v, i) -> {
             VariableInfoContainer vic = initialVariable(i, v, readWriteData, previousVd, iv,
                     // #9: a reassigned parameter's local lives through the body, as the parameter: it merges
-                    hasMerge && currentParameterLocals.values().containsAll(localComponents(v)));
+                    hasMerge && iv.parameterLocals.locals.values().containsAll(localComponents(v)));
             vdBuilder.put(v, vic);
             String limitedScope = readWriteData.restrictToScope.get(v);
             // the flow scope is for the statements after this one; a field's initializer (iv without a parent) is one
@@ -1098,7 +1105,7 @@ public class MethodAnalyzer {
         }
         if (v instanceof LocalVariable) {
             // #9: a reassigned parameter's local belongs to the whole body, as the parameter does
-            if (currentParameterLocals.containsValue(v)) return BEFORE_METHOD;
+            if (iv.parameterLocals.locals.containsValue(v)) return BEFORE_METHOD;
             // NEW!
             return index;
         }
@@ -1149,10 +1156,9 @@ public class MethodAnalyzer {
         // the code's own ('p = ..' at statement 0: refactor-base's firstAssignmentVariables). The link engine links
         // it to the parameter itself (LinkComputerImpl.go). Gate PARAMLOCALATFIRST: the assignment and read at the
         // first statement, as before.
-        if (pendingParameterLocals != null) {
-            Map<ParameterInfo, LocalVariable> locals = pendingParameterLocals;
-            pendingParameterLocals = null;
-            locals.forEach((pi, lv) -> {
+        if (!iv.parameterLocals.locals.isEmpty() && !iv.parameterLocals.placed) {
+            iv.parameterLocals.placed = true;
+            iv.parameterLocals.locals.forEach((pi, lv) -> {
                 if (PARAM_LOCAL_AT_FIRST) {
                     v.markRead(pi);
                     v.assignedAdd(lv);
@@ -1331,6 +1337,7 @@ public class MethodAnalyzer {
 
         @Override
         public boolean beforeExpression(Expression expressionIn) {
+            var parameterTranslation = internalVariables.parameterLocals.translation;
             Expression e0 = parameterTranslation == null ? expressionIn : expressionIn.translate(parameterTranslation);
             Expression e = e0.translate(applyGetSetTranslation);
             if (e instanceof Lambda lambda) {
