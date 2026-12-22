@@ -746,12 +746,20 @@ class WriteLinksAndModification {
     private void closeOverModificationGroups(Map<Variable, Set<MethodInfo>> modified) {
         if (modified.isEmpty() || Gate.isSet("NOVIEWCHAIN")) return;
         ArrayDeque<Variable> work = new ArrayDeque<>(modified.keySet());
+        // a group that handed these causes to its members already has nothing to add: without this, each member of a
+        // group walks all of them again, and a builder chain has one per statement (CodeLaser/maddi-mod#286)
+        Map<Object, Graph.Group> known = new IdentityHashMap<>();
+        Map<Graph.Group, Set<MethodInfo>> done = new IdentityHashMap<>();
         while (!work.isEmpty()) {
             Variable v = work.removeFirst();
             Set<MethodInfo> causes = modified.get(v);
-            followGraph.graph().eqGroups(v).forEach(group -> {
+            followGraph.graph().eqGroups(v, known).forEach(group -> {
                 Set<MethodInfo> pass = group.linkNature().pass();
                 if (!pass.isEmpty() && Collections.disjoint(pass, causes)) return;
+                Set<MethodInfo> before = done.get(group);
+                if (before != null && before.containsAll(causes)) return;
+                done.put(group, causes);
+                GROUP_MEMBER_VISITS.addAndGet(group.members().size());
                 for (Variable member : group.members()) {
                     Variable real = Util.firstRealVariable(member);
                     if (real == null || real.equals(v)) continue;
@@ -1942,7 +1950,7 @@ class WriteLinksAndModification {
             }
             // one longer-lived member only: a group joining alternatives ('x = c ? a : b') does not make 'x.f' both
             // 'a.f' and 'b.f'. More spellings than MAX_SCOPE_ALIASES: more than one, so none is chosen
-            Collection<Variable> all = scopeAliases(link.to(), walk);
+            Collection<Variable> all = spelledInLocalsOnly(fr, walk) ? List.of() : scopeAliases(link.to(), walk);
             if (all == null && overflows++ == 0) firstOverflow = link.to();
             List<Variable> aliases = all == null ? List.of() : all.stream()
                     .filter(alias -> !alias.equals(link.to()) && !rootedInLocal(alias)).toList();
@@ -2038,8 +2046,39 @@ class WriteLinksAndModification {
         final Set<Variable> visiting = new HashSet<>();
         final Map<Variable, Set<Variable>> memo = new HashMap<>();
         final Set<Variable> overflowed = new HashSet<>();
+        final Map<Variable, Boolean> localsOnly = new HashMap<>(); // per representative
         int cuts;
         boolean overflow;
+    }
+
+    /*
+     CodeLaser/maddi-mod#286: no spelling of this field leaves the method, when every member of the group of its
+     innermost scope is rooted in a local. addScopeAliases keeps the others only, so it need not make them: in a builder
+     chain the group has a member per statement, and so many fields are linked. An element has spellings through its
+     array's group as well: not decided here.
+     */
+    private boolean spelledInLocalsOnly(FieldReference field, ScopeAliasWalk walk) {
+        Variable base = field;
+        while (base instanceof FieldReference fr && fr.scopeVariable() != null) base = fr.scopeVariable();
+        if (!inLocal(base)) return false;
+        Variable member = base;
+        return walk.localsOnly.computeIfAbsent(followGraph.graph().translateForward(base), _ -> {
+            Collection<Variable> shared = followGraph.graph().allShared(member);
+            GROUP_MEMBER_VISITS.addAndGet(shared.size());
+            return shared.stream().allMatch(WriteLinksAndModification::inLocal);
+        });
+    }
+
+    private static boolean inLocal(Variable variable) {
+        return !(variable instanceof DependentVariable) && rootedInLocal(variable);
+    }
+
+    // group members looked at in the write-out by the two loops of #286; TestBuilderChainBench asserts on its growth
+    private static final java.util.concurrent.atomic.AtomicLong GROUP_MEMBER_VISITS =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    public static long groupMemberVisits() {
+        return GROUP_MEMBER_VISITS.get();
     }
 
     // 'variable' spelled through every member of the groups along its scope chain (itself included); null when
