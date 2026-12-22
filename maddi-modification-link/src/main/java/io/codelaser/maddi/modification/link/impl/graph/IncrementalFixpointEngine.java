@@ -1396,6 +1396,11 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     /** An observer of this engine's mutations from now on (the factory's taps are attached at construction). */
+    /** The witness index, key and witness, in no particular order: for a recorder ({@code EngineLog}). */
+    public void forEachWitness(java.util.function.BiConsumer<Fact<V, L>, Witness<V, L>> consumer) {
+        witnessIndex.forEach(consumer);
+    }
+
     public void setTap(EngineTap<V, L> tap) {
         this.tap = tap;
     }

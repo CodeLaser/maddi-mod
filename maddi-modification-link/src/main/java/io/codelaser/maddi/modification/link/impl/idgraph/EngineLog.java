@@ -23,6 +23,7 @@ import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.graph.EngineTap;
 import io.codelaser.maddi.modification.link.impl.graph.Fact;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
+import io.codelaser.maddi.modification.link.impl.graph.Witness;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 
 import java.io.BufferedWriter;
@@ -253,6 +254,25 @@ public final class EngineLog implements EngineTap<Integer, LinkNature> {
         return lines;
     }
 
+    // the witness index after a drain, by key: 'w', the key's pair (its label is not read), then D and the direct witness's fact
+    // and statement, or C, the composite's left and right facts and whether it was inferred
+    private List<String> witnesses() {
+        Map<Long, String> lines = new java.util.TreeMap<>();
+        engine.forEachWitness((f, w) -> {
+            String body = switch (w) {
+                case Witness.DirectWitness<Integer, LinkNature> dw -> "D\t" + fact(dw.fact()) + "\t" + esc(dw.statementIndex());
+                case Witness.CompositeWitness<Integer, LinkNature> cw -> "C\t" + fact(cw.left()) + "\t" + fact(cw.right())
+                                                                         + "\t" + (cw.inferred() ? 1 : 0);
+            };
+            lines.put((long) f.source() << 32 | f.target() & 0xffffffffL, "w\t" + f.source() + " " + f.target() + "\t" + body);
+        });
+        return new ArrayList<>(lines.values());
+    }
+
+    private static String fact(Fact<Integer, LinkNature> f) {
+        return f.source() + " " + f.target() + " " + label(f.label());
+    }
+
     static long digest(List<String> lines) {
         long h = 0xcbf29ce484222325L;
         for (String line : lines) {
@@ -372,5 +392,6 @@ public final class EngineLog implements EngineTap<Integer, LinkNature> {
         if (root.depth != 0) return;
         line("drained", ids(touched));
         for (String s : state()) line(s);
+        for (String s : witnesses()) line(s);
     }
 }

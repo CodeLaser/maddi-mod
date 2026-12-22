@@ -135,6 +135,11 @@ public final class WitnessIndex<V, L> {
         return extra;
     }
 
+    /** Every key and its witness, in no particular order (a recorder's view: {@code EngineLog}). */
+    public void forEach(java.util.function.BiConsumer<Fact<V, L>, Witness<V, L>> consumer) {
+        witnesses.forEach(consumer);
+    }
+
     public int size() {
         return witnesses.size();
     }
