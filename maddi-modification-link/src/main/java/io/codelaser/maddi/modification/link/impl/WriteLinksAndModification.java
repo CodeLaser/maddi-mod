@@ -981,11 +981,17 @@ class WriteLinksAndModification {
             // hop, drop the origin ('stream1.§xs⊆stream.§xs' stays, the transitive 'stream1.§xs⊆0:in.§xs' goes,
             // because 'stream.§xs⊆0:in.§xs' was already emitted for an earlier variable of this statement).
             // Returns stay complete (handled above); in the last statement, parameters stay complete too — the
-            // method summary reads them there. So do they in the statements of its sub-blocks: what those write is
-            // merged into the last statement, and nothing recomputes it (CodeLaser/maddi-mod#292).
+            // method summary reads them there.
             if (!Gate.isSet("NORL")
-                && (!parametersComplete || !(variable instanceof ParameterInfo))) {
-                redundantLinks.redundantLinks(builder);
+                && (!lastStatement || !(variable instanceof ParameterInfo))) {
+                if (parametersComplete && variable instanceof ParameterInfo) {
+                    // CodeLaser/maddi-mod#292: in the sub-blocks of the last statement they stay complete as well: what
+                    // is written there is merged into the last statement, and nothing recomputes it. They do take
+                    // part, on a copy: the variables after this one are pruned against its links as elsewhere.
+                    redundantLinks.redundantLinks(new LinksImpl.Builder(builder.build()));
+                } else {
+                    redundantLinks.redundantLinks(builder);
+                }
             }
             List<Link> respelled = respellTemporaries(variable, builder);
             verdictAndFlips(statement, vi, variable, builder, previouslyModified, previouslyStructurallyModified,
