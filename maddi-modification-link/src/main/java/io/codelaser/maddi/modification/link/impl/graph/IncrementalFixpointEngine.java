@@ -109,6 +109,26 @@ public final class IncrementalFixpointEngine<V, L> {
         }
     }
 
+    /*
+     VERTEXORDER=reverse (maddi-mod#173, diagnostic): every choice the engine makes by the order of its vertices (seeds,
+     repairs, ties between witnesses, implicit classes) is made in the reverse order. The closure must not depend on it. Printing keeps its order: it reverses again.
+     */
+    private static final boolean REVERSE_VERTICES = "reverse".equals(Gate.get("VERTEXORDER"));
+
+    private static <V> Comparator<V> direction(Comparator<V> comparator) {
+        return REVERSE_VERTICES && comparator != null ? comparator.reversed() : comparator;
+    }
+
+    private Comparator<Fact<V, L>> printedOrder() {
+        return direction(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
+                .thenComparing(f -> vertexPrinter.apply(f.target())));
+    }
+
+    // the canonical order of facts: by printed names, and by the vertices where two print alike; the label is not in it
+    private Comparator<Fact<V, L>> factOrder() {
+        return printedOrder().thenComparing(Fact::source, vertexComparator).thenComparing(Fact::target, vertexComparator);
+    }
+
     private Iterable<Map.Entry<V, L>> ordered(Iterable<Map.Entry<V, L>> successors) {
         if (!SORTED_SUCC) return successors;
         List<Map.Entry<V, L>> list = new ArrayList<>();
@@ -1021,8 +1041,8 @@ public final class IncrementalFixpointEngine<V, L> {
                                      Comparator<V> vertexComparator,
                                      Predicate<V> acceptForComposite,
                                      BiPredicate<Fact<V, L>, V> acceptComposite) {
-        this(new LabeledGraph<>(), new Closure<>(best), new WitnessIndex<>(scoreFunction, vertexComparator),
-                combine, best, valid, reverse, vertexPrinter, vertexComparator, acceptForComposite,
+        this(new LabeledGraph<>(), new Closure<>(best), new WitnessIndex<>(scoreFunction, direction(vertexComparator)),
+                combine, best, valid, reverse, vertexPrinter, direction(vertexComparator), acceptForComposite,
                 acceptComposite);
         EngineTap.Factory factory = EngineTap.Install.factory();
         if (factory != null) {
@@ -1288,7 +1308,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public String print() {
         clean();
-        return graph.print(vertexPrinter, vertexComparator);
+        return graph.print(vertexPrinter, direction(vertexComparator));
     }
 
     public String print(Function<V, String> vertexPrinter, Comparator<V> comparator) {
@@ -1297,7 +1317,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public String printEdges() {
-        return graph.printEdges(vertexComparator);
+        return graph.printEdges(direction(vertexComparator));
     }
 
     public List<String> closureLines() {
@@ -1342,13 +1362,13 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public String printClosure() {
         clean();
-        if (implicit == null) return closure.print(vertexPrinter, vertexComparator, witnessIndex);
+        if (implicit == null) return closure.print(vertexPrinter, direction(vertexComparator), witnessIndex);
         // the stored facts and the implicit ones (#92), in one order; an implicit fact prints 'implicit' as witness
         List<V> sources = new ArrayList<>(graph.vertices());
-        sources.sort(vertexComparator);
+        sources.sort(direction(vertexComparator));
         StringBuilder sb = new StringBuilder();
         for (V from : sources) {
-            Map<V, L> row = new TreeMap<>(vertexComparator);
+            Map<V, L> row = new TreeMap<>(direction(vertexComparator));
             closure.successors(from).forEach(e -> row.put(e.getKey(), e.getValue()));
             Map<V, L> implicitRow = implicitSuccessors(from);
             row.putAll(implicitRow);
@@ -1408,10 +1428,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 if (l != null) addLoop(t, l);
             }
         }
-        moved.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
-                .thenComparing(f -> vertexPrinter.apply(f.target()))
-                .thenComparing(Fact::source, vertexComparator)
-                .thenComparing(Fact::target, vertexComparator)
+        moved.sort(factOrder()
                 .thenComparing(f -> String.valueOf(f.label())));
         Set<V> old = new HashSet<>(rename.keySet());
         old.removeIf(v -> v.equals(rename.get(v)));
@@ -1657,10 +1674,7 @@ public final class IncrementalFixpointEngine<V, L> {
             for (Fact<V, L> f : reachBefore) {
                 if (!reachGe.getOrDefault(f.source(), Set.of()).contains(f.target())) lost.add(f);
             }
-            lost.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
-                    .thenComparing(f -> vertexPrinter.apply(f.target()))
-                    .thenComparing(Fact::source, vertexComparator)
-                    .thenComparing(Fact::target, vertexComparator));
+            lost.sort(factOrder());
             for (Fact<V, L> f : lost) {
                 if (closure.label(f.source(), f.target()) != null || closure.label(f.target(), f.source()) != null) continue;
                 graph.addSymmetricEdge(f.source(), f.target(), reachDown, up);
@@ -1711,10 +1725,7 @@ public final class IncrementalFixpointEngine<V, L> {
         }
         List<Fact<V, L>> list = new ArrayList<>();
         through.forEach((f, l) -> list.add(new Fact<>(f.source(), f.target(), l)));
-        list.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
-                .thenComparing(f -> vertexPrinter.apply(f.target()))
-                .thenComparing(Fact::source, vertexComparator)
-                .thenComparing(Fact::target, vertexComparator));
+        list.sort(factOrder());
         return list;
     }
 
@@ -1748,10 +1759,7 @@ public final class IncrementalFixpointEngine<V, L> {
             if (now == null || !best.apply(now, f.label()).equals(now)) lost.add(f);
         }
         if (lost.isEmpty()) return;
-        lost.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
-                .thenComparing(f -> vertexPrinter.apply(f.target()))
-                .thenComparing(Fact::source, vertexComparator)
-                .thenComparing(Fact::target, vertexComparator));
+        lost.sort(factOrder());
         List<Fact<V, L>> seeds = new ArrayList<>();
         for (Fact<V, L> f : lost) {
             L raw = graph.isKnown(f.source()) ? graph.edges(f.source()).get(f.target()) : null;
@@ -1788,10 +1796,7 @@ public final class IncrementalFixpointEngine<V, L> {
         });
         // SORTEDSUCC: each orphan reads the reverse label an earlier one may have upgraded; a canonical order
         if (CANONICAL) {
-            orphans.sort(Comparator.comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
-                    .thenComparing(f -> vertexPrinter.apply(f.target()))
-                    .thenComparing(Fact::source, vertexComparator)
-                    .thenComparing(Fact::target, vertexComparator));
+            orphans.sort(factOrder());
         }
         for (Fact<V, L> fact : orphans) {
             // The closure's two directions derive independently (feature #1: rev(combined) != combine(reversed))
@@ -2047,17 +2052,10 @@ public final class IncrementalFixpointEngine<V, L> {
         // (several were per-JVM salted: Set.of pairs, toUnmodifiableSet re-adds) must not leak into
         // the closure. Sorting here makes every update a function of the seed SET.
         List<Fact<V, L>> sortedSeeds = new ArrayList<>(seeds);
-        sortedSeeds.sort(Comparator
-                .comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
-                .thenComparing(f -> vertexPrinter.apply(f.target()))
-                .thenComparing(f -> String.valueOf(f.label())));
+        sortedSeeds.sort(printedOrder().thenComparing(f -> String.valueOf(f.label())));
         // SORTEDSUCC: two distinct vertices can print the same name ('oc:112-35.§$$s[-2]'); break that tie too
         if (CANONICAL && vertexComparator != null) {
-            sortedSeeds.sort(Comparator
-                    .comparing((Fact<V, L> f) -> vertexPrinter.apply(f.source()))
-                    .thenComparing(f -> vertexPrinter.apply(f.target()))
-                    .thenComparing(Fact::source, vertexComparator)
-                    .thenComparing(Fact::target, vertexComparator)
+            sortedSeeds.sort(factOrder()
                     .thenComparing(f -> String.valueOf(f.label())));
         }
         if (PRINT_DUP_LIVE) printDupLive(sortedSeeds);
