@@ -15,6 +15,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.codelaser.maddi.modification.link.impl.idgraph.IdAssembly;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdSharedVariable;
 import io.codelaser.maddi.modification.link.impl.idgraph.JavaLinkCore;
 
 public class TestLinkCore {
@@ -70,5 +73,22 @@ public class TestLinkCore {
         assertEquals(0, graph.size());
         graph.close();
         assertThrows(AssertionError.class, graph::size);
+    }
+
+    @DisplayName("the counts of a core that counts itself are added to Java's; the Java core has none to add")
+    @Test
+    public void counts() {
+        LinkCore core = new JavaLinkCore();
+        assertEquals(CoreCounts.NONE, core.newGraph(core.newTable(), false, false, false).counts());
+
+        long sources = IdSharedVariable.assignmentSourceComputations();
+        long rebuilds = IdSharedVariable.forwardAssignmentRebuilds();
+        long visits = IdAssembly.groupVisits();
+        long marks = IdGraph.ALT_MARKS.get();
+        new CoreCounts(1, 20, 300, 4000).addToTotals();
+        assertEquals(sources + 1, IdSharedVariable.assignmentSourceComputations());
+        assertEquals(rebuilds + 20, IdSharedVariable.forwardAssignmentRebuilds());
+        assertEquals(visits + 300, IdAssembly.groupVisits());
+        assertEquals(marks + 4000, IdGraph.ALT_MARKS.get());
     }
 }

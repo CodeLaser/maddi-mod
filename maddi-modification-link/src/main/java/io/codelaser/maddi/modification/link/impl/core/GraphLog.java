@@ -591,6 +591,11 @@ public final class GraphLog {
         }
 
         @Override
+        public CoreCounts counts() {
+            return inner.counts();
+        }
+
+        @Override
         public List<IdLinks> computeStart(String statementIndex, Map<Integer, IdLinks> newLinks, Set<Integer> toRemove, Set<Integer> computed) {
             return log.call("computeStart", () -> inner.computeStart(statementIndex, newLinks, toRemove, computed), statementIndex, newLinks, toRemove, computed);
         }

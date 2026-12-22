@@ -45,7 +45,19 @@ public interface CoreGraph extends AutoCloseable {
     default void close() {
     }
 
-    /** Everything the graph knows at one point of the method: an opaque handle, valid on its own graph only. */
+    /**
+     * What this graph has counted and Java's static counters do not have yet; read once, just before {@link #close}, also
+     * after an exception, when it must not throw. The Java core counts in the static counters directly: nothing here.
+     */
+    default CoreCounts counts() {
+        return CoreCounts.NONE;
+    }
+
+    /**
+     * Everything the graph knows at one point of the method: an opaque handle, valid on its own graph only. A state given
+     * to {@link #restore} or {@link #join} belongs to the graph from then on and is not used again; to keep one,
+     * pass a {@link #copyState copy}. A core may refuse the second use.
+     */
     interface State {
     }
 
@@ -55,7 +67,8 @@ public interface CoreGraph extends AutoCloseable {
      * {@code IdLinkGraph.computeStart}: the statement's new links in, the variables leaving it out; {@code computed}:
      * those of them that get a computed value, equal to nothing the graph knows (#289); returns the links per
      * recipient for Java to translate (constants) before {@link #computeFinish}. Throws
-     * {@code IdLinkGraph.ExpansionRounds} and {@code DegradedAnalysisException}.
+     * {@code IdLinkGraph.ExpansionRounds} and {@code DegradedAnalysisException}. The statement index may be null, here
+     * and in the calls below.
      */
     List<IdLinks> computeStart(String statementIndex, Map<Integer, IdLinks> newLinks, Set<Integer> toRemove,
                                Set<Integer> computed);
@@ -172,6 +185,7 @@ public interface CoreGraph extends AutoCloseable {
 
     List<IdLink> vmiDirectionalFacts(int owner);
 
+    /** As long as a group does not change it is the same object each time: Java tells visited groups by identity. */
     Stream<IdVirtualModificationIdenticals.Group> eqGroups(int variable);
 
     Stream<Integer> eqVariables();
@@ -227,6 +241,7 @@ public interface CoreGraph extends AutoCloseable {
 
     String print();
 
+    /** Not only for people: a test compares the text between cores (TestSimpleSharedVariable). */
     String printClosure();
 
     String printEdges();

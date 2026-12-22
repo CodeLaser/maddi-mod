@@ -70,6 +70,12 @@ public final class IdSharedVariable {
         FORWARD_ASSIGNMENT_REBUILDS.reset();
     }
 
+    /** The counts of a core that does not count here itself ({@code CoreCounts}). */
+    public static void addCoreLoopCounts(long assignmentSourceComputations, long forwardAssignmentRebuilds) {
+        ASSIGNMENT_SOURCE_COMPUTATIONS.add(assignmentSourceComputations);
+        FORWARD_ASSIGNMENT_REBUILDS.add(forwardAssignmentRebuilds);
+    }
+
     /** Cache misses on {@code assignmentSources}: the quantity that went cubic in a long straight-line method. */
     public static long assignmentSourceComputations() {
         return ASSIGNMENT_SOURCE_COMPUTATIONS.sum();
