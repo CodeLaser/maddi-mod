@@ -30,6 +30,7 @@ import io.codelaser.maddi.annotation.eventual.Only;
 import io.codelaser.maddi.annotation.eventual.TestMark;
 import io.codelaser.maddi.annotation.method.GetSet;
 import io.codelaser.maddi.annotation.rare.AllowsInterrupt;
+import io.codelaser.maddi.annotation.rare.ExternalEffects;
 import io.codelaser.maddi.annotation.rare.Finalizer;
 import io.codelaser.maddi.annotation.rare.IgnoreModifications;
 import io.codelaser.maddi.annotation.rare.StaticSideEffects;
@@ -89,6 +90,7 @@ public class DecoratorImpl implements Qualification.Decorator {
     private final AnnotationExpression freshAnnotation;
     private final AnnotationExpression borrowedAnnotation;
     private final TypeInfo ownedTi;
+    private final SourceSet sourceSetOfRequest;
 
     private final Set<Class<?>> importsNeeded = new HashSet<>();
     // EXPLICIT mode: print every computed verdict, including the ones this decorator otherwise leaves to a default.
@@ -112,6 +114,7 @@ public class DecoratorImpl implements Qualification.Decorator {
     public DecoratorImpl(Runtime runtime, SourceSet sourceSetOfRequest, Map<Element, Element> translationMap,
                          boolean explicit) {
         this.explicit = explicit;
+        this.sourceSetOfRequest = sourceSetOfRequest;
         this.runtime = runtime;
         notModifiedTi = runtime.getFullyQualified(NotModified.class, true, sourceSetOfRequest);
         notModifiedAnnotation = runtime.newAnnotationExpressionBuilder().setTypeInfo(notModifiedTi).build();
@@ -157,6 +160,21 @@ public class DecoratorImpl implements Qualification.Decorator {
         ownedTi = runtime.getFullyQualified(Owned.class, true, sourceSetOfRequest);
         commutableTi = runtime.getFullyQualified(Commutable.class, true, sourceSetOfRequest);
         getSetTi = runtime.getFullyQualified(GetSet.class, true, sourceSetOfRequest);
+    }
+
+    /**
+     * {@code @ExternalEffects("fileSystem")}, or {@code @ExternalEffects({"fileSystem", "process"})}, sorted. Looked
+     * up only when a method has effects, unlike the others: the annotation is of 2026-12, and a class path with an
+     * older maddi-annotation lacks it. Null then: nothing can be written.
+     */
+    private AnnotationExpression externalEffectsAnnotation(Set<String> kinds) {
+        TypeInfo ti = runtime.getFullyQualified(ExternalEffects.class, false, sourceSetOfRequest);
+        if (ti == null) return null;
+        List<Expression> values = kinds.stream().sorted().<Expression>map(runtime::newStringConstant).toList();
+        Expression value = values.size() == 1 ? values.getFirst()
+                : runtime.newArrayInitializerBuilder().setExpressions(values)
+                .setCommonType(runtime.stringParameterizedType()).build();
+        return runtime.newAnnotationExpressionBuilder().setTypeInfo(ti).addKeyValuePair("value", value).build();
     }
 
     @Override
@@ -212,6 +230,7 @@ public class DecoratorImpl implements Qualification.Decorator {
         TypeInfo extensionOf = null; // EXTENSION_CLASS: @ExtensionClass(of=E.class) in place of @UtilityClass
         Property propertyIgnoreModifications = null;
         Property propertyStaticSideEffects = null;
+        Set<String> externalEffects = Set.of();             // EXTERNAL_EFFECTS_METHOD
         Property propertyAllowInterrupt = null;
         Value.CommutableData commutableData = null;
         Value.FieldValue fieldValue = null;
@@ -253,6 +272,8 @@ public class DecoratorImpl implements Qualification.Decorator {
                 propertyIgnoreModifications = methodInfo.isIgnoreModification() ? IGNORE_MODIFICATION_METHOD : null;
                 propertyStaticSideEffects = analysis.getOrDefault(STATIC_SIDE_EFFECTS_METHOD, FALSE).isTrue()
                         ? STATIC_SIDE_EFFECTS_METHOD : null;
+                externalEffects = analysis.getOrDefault(EXTERNAL_EFFECTS_METHOD,
+                        ValueImpl.SetOfStringsImpl.EMPTY_SET).set();
                 propertyAllowInterrupt = methodInfo.allowsInterrupts() ? METHOD_ALLOWS_INTERRUPTS : null;
                 propertyFinalizer = methodInfo.analysis().getOrDefault(FINALIZER_METHOD, FALSE).isTrue()
                         ? FINALIZER_METHOD : null;
@@ -384,6 +405,13 @@ public class DecoratorImpl implements Qualification.Decorator {
         if (propertyStaticSideEffects != null) {
             importsNeeded.add(StaticSideEffects.class);
             list.add(new AnnotationProperty(staticSideEffectsAnnotation, propertyStaticSideEffects));
+        }
+        if (!externalEffects.isEmpty()) {
+            AnnotationExpression ee = externalEffectsAnnotation(externalEffects);
+            if (ee != null) {
+                importsNeeded.add(ExternalEffects.class);
+                list.add(new AnnotationProperty(ee, EXTERNAL_EFFECTS_METHOD));
+            }
         }
         if (propertyImmutable != null && immutable != null && !immutable.isMutable()) {
             TypeInfo ti;
