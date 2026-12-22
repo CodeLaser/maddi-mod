@@ -860,8 +860,8 @@ public class IdSharedVariables {
         return false;
     }
 
-    /** Gate CHAINELEMENT (opt-in), #255. */
-    private static final boolean CHAIN_ELEMENT = Gate.isSet("CHAINELEMENT");
+    /** #255, the default since 2026-12-22; opt-out NOCHAINELEMENT. */
+    private static final boolean CHAIN_ELEMENT = !Gate.isSet("NOCHAINELEMENT");
 
     // Util.lvPrimaryOrNull
     private int lvPrimaryOrNull(int v) {

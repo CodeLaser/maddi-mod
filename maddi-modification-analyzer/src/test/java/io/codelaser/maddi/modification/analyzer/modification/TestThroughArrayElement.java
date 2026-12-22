@@ -60,7 +60,7 @@ public class TestThroughArrayElement extends CommonTest {
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
                 .setModificationViaReachability(reachability).setTrackObjectCreations(track).build()).analyze(ao);
-        boolean on = Gate.isSet("CHAINELEMENT");
+        boolean on = !Gate.isSet("NOCHAINELEMENT");
         for (String name : List.of("callDirect", "callLocal", "callInit", "callIndex")) {
             assertEquals(!on, X.findUniqueMethod(name, 1).parameters().getFirst().isUnmodified(), name);
         }

@@ -188,8 +188,8 @@ public class TestRepElementIdentity extends CommonTest {
     @Test
     public void read() {
         Assumptions.assumeTrue(!Gate.isSet("NOELEMSIB"));
-        // #255, gate CHAINELEMENT: the result is x, through the local 'a'
-        String x = Gate.isSet("CHAINELEMENT") ? ",readOther←1:x" : "";
+        // #255, opt-out NOCHAINELEMENT: the result is x, through the local 'a'
+        String x = !Gate.isSet("NOCHAINELEMENT") ? ",readOther←1:x" : "";
         assertEquals("[0:in*∋1:x,0:in*[0]←1:x, 1:x∈0:in*,1:x→0:in*[0]] --> readOther∈0:in*,readOther←0:in*[0]" + x
                      + "  MOD[a.b.C.readOther(Object[],Object):0:in]", mlv("readOther"));
     }
@@ -198,7 +198,7 @@ public class TestRepElementIdentity extends CommonTest {
     public void store() {
         Assumptions.assumeTrue(!Gate.isSet("NOELEMSIB"));
         // the returned array holds y = in[0] = x: it shares content with in, and holds in[0] and x
-        String x = Gate.isSet("CHAINELEMENT") ? ",storeOther[0]←1:x" : ""; // #255
+        String x = !Gate.isSet("NOCHAINELEMENT") ? ",storeOther[0]←1:x" : ""; // #255
         assertEquals("[0:in*∋1:x,0:in*[0]←1:x, 1:x∈0:in*,1:x→0:in*[0]] --> storeOther~0:in*,"
                      + "storeOther∋0:in*[0],storeOther∋1:x,storeOther[0]∈0:in*,storeOther[0]←0:in*[0]" + x
                      + "  MOD[a.b.C.storeOther(Object[],Object):0:in]", mlv("storeOther"));
