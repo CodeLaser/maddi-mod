@@ -819,8 +819,16 @@ public class IdSharedVariables {
             int pr = t.primary(v);
             return isLocalVariable(pr) && !isLinkVariable(pr);
         }
+        // and an element of a dying local array: 'a[0] = x; return a[0]' returns x (CodeLaser/maddi-mod#255)
+        if (CHAIN_ELEMENT && t.kind(v) == Kind.ELEMENT) {
+            int pr = t.primary(v);
+            return isLocalVariable(pr) && !isLinkVariable(pr);
+        }
         return false;
     }
+
+    /** Gate CHAINELEMENT (opt-in), #255. */
+    private static final boolean CHAIN_ELEMENT = Gate.isSet("CHAINELEMENT");
 
     // Util.lvPrimaryOrNull
     private int lvPrimaryOrNull(int v) {
