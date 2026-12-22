@@ -57,6 +57,20 @@ public class TestConstantIndex extends CommonTest {
                 static void otherIndex(M x, M y, M[] p, int key) { int k = key; p[key] = y; k = 7; p[k] = x; }
                 static M keepsOldKey(M x, M[] p, int key) { M old = p[key]; p[key] = x; return old; }
                 static M keepsOldLit(M x, M[] p, int key) { M old = p[5]; p[5] = x; return old; }
+                static void next(M x, M y, M[] p, int key) { int k = key; p[key] = y; k = k + 1; p[k] = x; }
+                static void nextInc(M x, M y, M[] p, int key) { int k = key; p[key] = y; k++; p[k] = x; }
+                static void nextArr(M x, M y, M[] p, M[] q, boolean b, int key) { M[] arr = p; if (b) { arr = q; } int k = key; arr[key] = y; k = k + 1; arr[k] = x; }
+                static void nextArrInc(M x, M y, M[] p, M[] q, boolean b, int key) { M[] arr = p; if (b) { arr = q; } int k = key; arr[key] = y; k++; arr[k] = x; }
+                static M nextRead(M x, M y, M[] p, int key) { int k = key; p[key] = y; k = k + 1; p[k] = x; return p[key]; }
+                static M nextReadLocal(M x, M y, int key) { M[] l = new M[9]; int k = key; l[key] = y; k = k + 1; l[k] = x; return l[key]; }
+                static M nextReadLocalInc(M x, M y, int key) { M[] l = new M[9]; int k = key; l[key] = y; k++; l[k] = x; return l[key]; }
+                static M plusOther(M x, M y, int key, int j) { M[] l = new M[9]; int k = key; l[j] = y; k += j; l[k] = x; return l[j]; }
+                // computed on one path only
+                static String maybeS(String[] a, boolean c) { String y = a[0]; if (c) { y += "x"; } return y; }
+                static String maybeS2(String s, boolean c) { String y = s; if (c) { y += "x"; } return y; }
+                static String maybeS3(String s, boolean c) { String y = s; if (c) { y = y + "x"; } return y; }
+                static int maybeI(int s, boolean c) { int y = s; if (c) { y += 9; } return y; }
+                static M maybeM(M s, boolean c) { M y = s; if (c) { y = new M(); } return y; }
                 static void aliasSimple(M x, M[] p, int key) { int k = key; M old = p[k]; p[k] = x; }
                 static void mixed(M x, M[] p, int key, boolean b) { int k = key; if (b) { k = 5; } p[k] = x; }
                 static void three(M x, M[] p, int key) { int k = 0; if (key == 1) { k = 1; } else if (key == 2) { k = 2; } p[k] = x; }
@@ -89,6 +103,7 @@ public class TestConstantIndex extends CommonTest {
                 .collect(Collectors.joining("\n"));
         // write, writeLit, writeKey, alias: x goes into p or q, however the index is named
         // still imprecise: 'mixed' names element 5, though the index can also be the key
+        // next.., plusOther: 'k = k + 1', 'k++' and 'k += j' end the equality of k with key, and make none with j
         assertEquals("""
                 write [0:x∈1:p*,0:x∈2:q*, 1:p*∋0:x,1:p*~2:q*, 2:q*∋0:x,2:q*~1:p*, -] --> -
                 writeLit [0:x∈1:p*,0:x∈2:q*, 1:p*∋0:x,1:p*~2:q*, 2:q*∋0:x,2:q*~1:p*, -] --> -
@@ -99,6 +114,19 @@ public class TestConstantIndex extends CommonTest {
                 otherIndex [0:x∈2:p*,0:x→2:p*[7], 1:y∈2:p*,1:y→2:p*[3:key], 2:p*∋0:x,2:p*∋1:y,2:p*[7]←0:x,2:p*[3:key]←1:y, -] --> -
                 keepsOldKey [0:x∈1:p*,0:x→1:p*[2:key], 1:p*∋0:x,1:p*[2:key]←0:x, -] --> keepsOldKey∈1:p*,keepsOldKey←1:p*[2:key]
                 keepsOldLit [0:x∈1:p*,0:x→1:p*[5], 1:p*∋0:x,1:p*[5]←0:x, -] --> keepsOldLit∈1:p*,keepsOldLit←1:p*[5]
+                next [0:x∈2:p*, 1:y∈2:p*,1:y→2:p*[3:key], 2:p*∋0:x,2:p*∋1:y,2:p*[3:key]←1:y, -] --> -
+                nextInc [0:x∈2:p*, 1:y∈2:p*,1:y→2:p*[3:key], 2:p*∋0:x,2:p*∋1:y,2:p*[3:key]←1:y, -] --> -
+                nextArr [0:x∈2:p*,0:x∈3:q*, 1:y∈2:p*,1:y∈3:q*, 2:p*∋0:x,2:p*∋1:y,2:p*~3:q*, 3:q*∋0:x,3:q*∋1:y,3:q*~2:p*, -, -] --> -
+                nextArrInc [0:x∈2:p*,0:x∈3:q*, 1:y∈2:p*,1:y∈3:q*, 2:p*∋0:x,2:p*∋1:y,2:p*~3:q*, 3:q*∋0:x,3:q*∋1:y,3:q*~2:p*, -, -] --> -
+                nextRead [0:x∈2:p*, 1:y∈2:p*,1:y→2:p*[3:key], 2:p*∋0:x,2:p*∋1:y,2:p*[3:key]←1:y, -] --> nextRead∈2:p*,nextRead←2:p*[3:key]
+                nextReadLocal [-, -, -] --> nextReadLocal←1:y
+                nextReadLocalInc [-, -, -] --> nextReadLocalInc←1:y
+                plusOther [-, -, -, -] --> plusOther←1:y
+                maybeS [-, -] --> maybeS∈0:a,maybeS←0:a[0]
+                maybeS2 [-, -] --> maybeS2←0:s
+                maybeS3 [-, -] --> maybeS3←0:s
+                maybeI [-, -] --> maybeI←0:s
+                maybeM [-, -] --> maybeM←0:s
                 aliasSimple [0:x∈1:p*, 1:p*∋0:x, -] --> -
                 mixed [0:x∈1:p*,0:x→1:p*[5], 1:p*∋0:x,1:p*[5]←0:x, -, -] --> -
                 three [0:x∈1:p*, 1:p*∋0:x, -] --> -

@@ -70,12 +70,12 @@ public class TestStaticValuesMerge extends CommonTest {
         Statement s1 = method.methodBody().statements().get(1);
         VariableData vd100 = VariableDataImpl.of(s1.block().statements().getFirst());
         VariableInfo vi100y = vd100.variableInfo("y");
-        assertEquals("y←$_ce3,y∈0:array,y←0:array[0]", vi100y.linkedVariables().toString()); // multiple values
+        assertEquals("-", vi100y.linkedVariables().toString()); // #289: 'y += 9' is a new value
 
         Statement s2 = method.methodBody().statements().get(2);
         VariableData vd1 = VariableDataImpl.of(s2);
         VariableInfo vi1y = vd1.variableInfo("y");
-                assertEquals("y←$_ce3,y∈0:array,y←0:array[0]", vi1y.linkedVariables().toString()); // multiple values
+        assertEquals("y∈0:array,y←0:array[0]", vi1y.linkedVariables().toString()); // on the path without it
 
     }
 
@@ -111,7 +111,7 @@ public class TestStaticValuesMerge extends CommonTest {
 
         VariableData vd100 = VariableDataImpl.of(method.methodBody().statements().get(1).block().statements().getFirst());
         VariableInfo vi100y = vd100.variableInfo("y");
-        assertEquals("y∈0:array,y←0:array[0]", vi100y.linkedVariables().toString()); // binary operator
+        assertEquals("-", vi100y.linkedVariables().toString()); // binary operator: a new value (#289)
 
         VariableData vd2 = VariableDataImpl.of(method.methodBody().statements().get(2));
         VariableInfo vi1y = vd2.variableInfo("y");

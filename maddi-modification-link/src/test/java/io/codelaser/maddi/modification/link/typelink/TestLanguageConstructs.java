@@ -106,14 +106,15 @@ public class TestLanguageConstructs extends CommonTest {
         assertEquals("[-] --> m←0:o", link("a.b.C", src, "m"));
     }
 
-    @DisplayName("compound assignment on a primitive links the accumulator to the argument")
+    // #289: until 2026-12-22 'm←0:a', while 's = s + a' gave no link; the sum is neither of its operands
+    @DisplayName("compound assignment on a primitive gives a new value")
     @Test
     public void compoundAssignment() {
         @Language("java") String src = """
                 package a.b;
                 public class C { int m(int a) { int s = 0; s += a; return s; } }
                 """;
-        assertEquals("[-] --> m←0:a", link("a.b.C", src, "m"));
+        assertEquals("[-] --> -", link("a.b.C", src, "m"));
     }
 
     @DisplayName("bound method reference in forEach shares hidden content")

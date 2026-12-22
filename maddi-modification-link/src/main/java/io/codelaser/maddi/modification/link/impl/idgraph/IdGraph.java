@@ -316,6 +316,31 @@ public class IdGraph {
         }
     }
 
+    /*
+     A variable that gets a computed value ('k = k + 1') leaves its group: no link of the statement does it, as nothing is
+     assigned to it as is. It stayed equal to its old value, so after 'int k = key', 'l[k]' was still 'l[key]'
+     (CodeLaser/maddi-mod#289). Gate NODROPOLDVALUE.
+     */
+    private static final boolean NO_DROP_OLD_VALUE = Gate.isSet("NODROPOLDVALUE");
+
+    public void dropOldValue(Set<Integer> computed, String statementIndex) {
+        if (NO_DROP_OLD_VALUE) return;
+        for (int v : computed) {
+            if (!sharedVariables.isKnown(v)) continue;
+            clearRepExpansionCache();
+            touchVariable(v);
+            int rep = sharedVariables.translateForward(v);
+            if (rep != v) touchVariable(rep);
+            touchAll(sharedVariables.allShared(v));
+            if (sharedVariables.isSourceAtOtherStatement(v, statementIndex)
+                && !sharedVariables.groupHoldsReturnValue(v)) {
+                sharedVariables.evictSource(v);
+            } else {
+                sharedVariables.remove(v);
+            }
+        }
+    }
+
     // the variables a statement assigns: see IdSharedVariables.dropDetached
     public void dropDetached(Set<Integer> assigned) {
         assigned.forEach(sharedVariables::dropDetached);

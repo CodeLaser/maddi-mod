@@ -656,10 +656,10 @@ public final class GraphLog implements VertexTable.Tap {
 
         @Override
         public List<IdLinks> computeStart(String statementIndex, Map<Integer, IdLinks> newLinks,
-                                          Set<Integer> toRemove) {
-            return log.inside() ? super.computeStart(statementIndex, newLinks, toRemove)
-                    : log.core("computeStart", () -> super.computeStart(statementIndex, newLinks, toRemove),
-                    statementIndex, newLinks, toRemove);
+                                          Set<Integer> toRemove, Set<Integer> computed) {
+            return log.inside() ? super.computeStart(statementIndex, newLinks, toRemove, computed)
+                    : log.core("computeStart", () -> super.computeStart(statementIndex, newLinks, toRemove, computed),
+                    statementIndex, newLinks, toRemove, computed);
         }
 
         @Override

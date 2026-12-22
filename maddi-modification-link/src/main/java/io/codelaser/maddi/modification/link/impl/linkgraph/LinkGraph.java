@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.link.impl.linkgraph;
 
+import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import java.util.LinkedHashSet;
 import java.util.ArrayList;
@@ -81,7 +82,7 @@ public final class LinkGraph {
         if (BoundaryStats.ON) BoundaryStats.STATEMENTS.incrementAndGet();
         try {
             List<IdLinks> statementLinks = ids.computeStart(statementIndex, in,
-                    graph.ids(withConstantIndices(toRemove, replaceConstants)));
+                    graph.ids(withConstantIndices(toRemove, replaceConstants)), graph.ids(computed(toRemove, newLinks)));
             if (replaceConstants != null) {
                 statementLinks = statementLinks.stream().map(links -> translate(links, replaceConstants)).toList();
             }
@@ -109,6 +110,26 @@ public final class LinkGraph {
             }
         }
         return result == null ? toRemove : result;
+    }
+
+    /*
+     The assigned variables that get a computed value: of a type without identity, and nothing is assigned to them as is
+     ('k = k + 1', 'k -= 1000'). Such a variable is equal to nothing any more, not to its old value either.
+     */
+    private static Set<Variable> computed(Set<Variable> assigned, Map<Variable, Links> newLinks) {
+        Set<Variable> result = null;
+        for (Variable v : assigned) {
+            ParameterizedType pt = v.parameterizedType();
+            if (pt.arrays() > 0 || pt.typeInfo() == null
+                || !(pt.isPrimitiveExcludingVoid() || pt.isBoxedExcludingVoid() || pt.isJavaLangString())) continue;
+            Links links = newLinks.get(v);
+            if (links != null && links.stream().anyMatch(l -> l.from().equals(v) && l.linkNature().isAssignedFrom())) {
+                continue;
+            }
+            if (result == null) result = new LinkedHashSet<>();
+            result.add(v);
+        }
+        return result == null ? Set.of() : result;
     }
 
     private static final boolean NO_ERASE_CONSTANT_INDEX = Gate.isSet("NOERASECONSTANTINDEX");
