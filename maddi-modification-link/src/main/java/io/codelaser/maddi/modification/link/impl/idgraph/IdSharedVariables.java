@@ -34,7 +34,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
+import io.codelaser.maddi.modification.link.impl.core.CoreTable.Kind;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;

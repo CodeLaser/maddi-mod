@@ -30,7 +30,7 @@ import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
-import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
+import io.codelaser.maddi.modification.link.impl.core.CoreTable.Kind;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 
 /**

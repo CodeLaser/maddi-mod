@@ -17,6 +17,7 @@
 
 package io.codelaser.maddi.modification.link.impl.vertex;
 
+import io.codelaser.maddi.modification.link.impl.core.CoreTable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -46,7 +47,7 @@ import io.codelaser.maddi.modification.link.impl.localvar.IntermediateVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.MarkerVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.SharedVariable;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
-import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
+import io.codelaser.maddi.modification.link.impl.core.CoreTable.Kind;
 import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.prepwork.Util;
@@ -54,9 +55,9 @@ import io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable;
 import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
 
 /**
- * The translation from variables to the integer ids of a {@link VertexTable}: equal variables get one id, and the CST
+ * The translation from variables to the integer ids of a {@link CoreTable}: equal variables get one id, and the CST
  * is read once per variable, field and type. A field reference or element whose scope is a variable is added through
- * the table's own derivation ({@link VertexTable#field}, {@link VertexTable#element}), so that a vertex the graph
+ * the table's own derivation ({@link CoreTable#field}, {@link CoreTable#element}), so that a vertex the graph
  * derives and the variable the CST builds for it are one id.
  * <p>
  * Not thread-safe: one per method computation, {@code LinkGraph.vertexIds()}.
@@ -65,7 +66,7 @@ public final class VertexTableBuilder {
 
     private static final String OBJECT = "java.lang.Object";
 
-    private final VertexTable table;
+    private final CoreTable table;
     private final Map<Object, Integer> ids = new HashMap<>();
 
     /*
@@ -140,7 +141,7 @@ public final class VertexTableBuilder {
     private final Set<Integer> containersSent = new HashSet<>();
     private final AnalysisHelper analysisHelper = new AnalysisHelper();
 
-    public VertexTableBuilder(VertexTable table) {
+    public VertexTableBuilder(CoreTable table) {
         this.table = table;
     }
 
@@ -157,7 +158,7 @@ public final class VertexTableBuilder {
         Variable known = variablesById.get(id);
         if (known != null) return known;
         int parent = table.parent(id);
-        Variable scope = parent == VertexTable.NONE ? null : variable(parent, runtime);
+        Variable scope = parent == CoreTable.NONE ? null : variable(parent, runtime);
         if (scope == null) return null;
         return switch (table.kind(id)) {
             case FIELD -> runtime.newFieldReference(fieldInfos.get(table.fieldOf(id)), runtime.newVariableExpression(scope),
@@ -165,9 +166,9 @@ public final class VertexTableBuilder {
             case ELEMENT -> {
                 int index = table.indexVertex(id);
                 Long constant = table.indexConstantOrNull(id);
-                if (index == VertexTable.NONE && constant == null) yield null; // an expression: not kept
-                Variable indexVariable = index == VertexTable.NONE ? null : variable(index, runtime);
-                if (index != VertexTable.NONE && indexVariable == null) yield null;
+                if (index == CoreTable.NONE && constant == null) yield null; // an expression: not kept
+                Variable indexVariable = index == CoreTable.NONE ? null : variable(index, runtime);
+                if (index != CoreTable.NONE && indexVariable == null) yield null;
                 yield runtime.newDependentVariable(runtime.newVariableExpression(scope), indexVariable == null
                         ? runtime.newInt(constant.intValue()) : runtime.newVariableExpression(indexVariable));
             }
@@ -224,14 +225,14 @@ public final class VertexTableBuilder {
         ParameterizedType pt = typeOfId.get(type);
         if (table.kind(id) == Kind.SHARED) return new SharedVariable(table.name(id), pt, runtime);
         int parent = table.parent(id);
-        if (parent == VertexTable.NONE) return null;
+        if (parent == CoreTable.NONE) return null;
         Expression scope = runtime.newVariableExpression(materialize(parent, runtime));
         return switch (table.kind(id)) {
             case FIELD -> runtime.newFieldReference(fieldInfo(table.fieldOf(id), type), scope, pt);
             case ELEMENT -> {
                 int index = table.indexVertex(id);
                 Long constant = table.indexConstantOrNull(id);
-                Expression ix = index != VertexTable.NONE ? runtime.newVariableExpression(materialize(index, runtime))
+                Expression ix = index != CoreTable.NONE ? runtime.newVariableExpression(materialize(index, runtime))
                         : constant != null ? runtime.newInt(constant.intValue())
                         : indexExpressions.get(table.indexKey(id));
                 yield ix == null ? null : runtime.newDependentVariable(scope, ix, pt);
@@ -264,7 +265,7 @@ public final class VertexTableBuilder {
         return ids.containsKey(idKey(variable));
     }
 
-    public VertexTable table() {
+    public CoreTable table() {
         return table;
     }
 
@@ -319,7 +320,7 @@ public final class VertexTableBuilder {
         return id;
     }
 
-    // an equal variable, another instance: the 'this' at the root of its chain can be another one (VertexTable.otherThis)
+    // an equal variable, another instance: the 'this' at the root of its chain can be another one (CoreTable.otherThis)
     private void reachedThrough(Variable variable) {
         for (Variable v = variable; v != null; ) {
             if (v instanceof FieldReference fr) {
@@ -365,14 +366,14 @@ public final class VertexTableBuilder {
                 if (constant == null) indexExpressions.putIfAbsent(indexKey, dv.indexExpression());
                 String simple = v.simpleName();
                 String indexSimple = simple.substring(array.simpleName().length() + 1, simple.length() - 1);
-                return table.elementAt(a, VertexTable.NONE, indexKey, indexSimple, constant, t);
+                return table.elementAt(a, CoreTable.NONE, indexKey, indexSimple, constant, t);
             }
-            int ix = index == null ? VertexTable.NONE : id(index);
+            int ix = index == null ? CoreTable.NONE : id(index);
             return table.addOpaqueElement(v.fullyQualifiedName(), v.simpleName(), ix,
                     index == null ? null : index.fullyQualifiedName(), index == null ? null : index.simpleName(),
                     constant, t, vertexFlags(v));
         }
-        int parameterIndex = v instanceof ParameterInfo pi ? pi.index() : VertexTable.NONE;
+        int parameterIndex = v instanceof ParameterInfo pi ? pi.index() : CoreTable.NONE;
         if (LOCAL_BY_DECL && sourceLocal(v)) {
             return table.addRoot(localKey((LocalVariable) v), v.fullyQualifiedName(), v.simpleName(), kind(v), t,
                     vertexFlags(v), parameterIndex);
@@ -399,23 +400,23 @@ public final class VertexTableBuilder {
     private int vertexFlags(Variable v) {
         int f = 0;
         try {
-            if (Util.hasVirtualFields(v)) f |= VertexTable.HAS_VIRTUAL_FIELDS;
+            if (Util.hasVirtualFields(v)) f |= CoreTable.HAS_VIRTUAL_FIELDS;
         } catch (RuntimeException e) {
             // a wildcard or otherwise type-less variable
         }
         if (v instanceof MarkerVariable m) {
-            if (m.isSomeValue()) f |= VertexTable.SOME_VALUE;
-            if (m.isConstant()) f |= VertexTable.CONSTANT_MARKER;
-            if (m.isConstant() && m.assignmentExpression() instanceof NullConstant) f |= VertexTable.NULL_CONSTANT;
+            if (m.isSomeValue()) f |= CoreTable.SOME_VALUE;
+            if (m.isConstant()) f |= CoreTable.CONSTANT_MARKER;
+            if (m.isConstant() && m.assignmentExpression() instanceof NullConstant) f |= CoreTable.NULL_CONSTANT;
         }
-        if (v instanceof IntermediateVariable iv && iv.isNewObject()) f |= VertexTable.NEW_OBJECT;
-        if (v instanceof IntermediateVariable iv && iv.isInlineCondition()) f |= VertexTable.INLINE_CONDITION;
-        if (v instanceof ParameterInfo pi && pi.isUnnamed()) f |= VertexTable.UNNAMED;
+        if (v instanceof IntermediateVariable iv && iv.isNewObject()) f |= CoreTable.NEW_OBJECT;
+        if (v instanceof IntermediateVariable iv && iv.isInlineCondition()) f |= CoreTable.INLINE_CONDITION;
+        if (v instanceof ParameterInfo pi && pi.isUnnamed()) f |= CoreTable.UNNAMED;
         return f;
     }
 
     /**
-     * Give the vertex of {@code v} the type of this instance (see {@link VertexTable#retype}). The engine keeps
+     * Give the vertex of {@code v} the type of this instance (see {@link CoreTable#retype}). The engine keeps
      * the instance with which a vertex entered it, until the vertex is removed; the caller retypes exactly then: when
      * an instance enters the graph through a link while its vertex is absent.
      */
@@ -423,7 +424,7 @@ public final class VertexTableBuilder {
         int id = id(v);
         int type = type(v.parameterizedType());
         if (type != table.type(id)) {
-            boolean derived = table.parent(id) != VertexTable.NONE;
+            boolean derived = table.parent(id) != CoreTable.NONE;
             table.retype(id, type, derived ? table.flagsOfDerivedType(type) : vertexFlags(v));
         }
         // and the type each reference on its chain gives its scope: one name can carry another scope type per
@@ -467,10 +468,10 @@ public final class VertexTableBuilder {
             return known;
         }
         int flags = 0;
-        if (Util.virtual(fi)) flags |= VertexTable.F_VIRTUAL;
-        if (Util.isVirtualModificationField(fi)) flags |= VertexTable.F_MODIFICATION;
-        if (fi.isStatic()) flags |= VertexTable.F_STATIC;
-        int tp = fi.type().typeParameter() == null ? VertexTable.NONE : fi.type().typeParameter().getIndex();
+        if (Util.virtual(fi)) flags |= CoreTable.F_VIRTUAL;
+        if (Util.isVirtualModificationField(fi)) flags |= CoreTable.F_MODIFICATION;
+        if (fi.isStatic()) flags |= CoreTable.F_STATIC;
+        int tp = fi.type().typeParameter() == null ? CoreTable.NONE : fi.type().typeParameter().getIndex();
         int fieldType = type(fi.type());
         String fqn = variableFqn(fi);
         // FieldInfo.equals is by identity when there is one: one key per identity, whatever the name
@@ -478,7 +479,7 @@ public final class VertexTableBuilder {
         int id = table.addField(key, fqn, fi.name(), fi.variableName(), flags, typeInfo(fi.owner()), tp, fieldType);
         fields.put(fi, id);
         if (fieldInfos.putIfAbsent(id, fi) == null) table.setFieldToken(id, CanonicalVirtuals.token(fi.identity()));
-        if ((flags & VertexTable.F_MODIFICATION) != 0) table.setAtomicBooleanType(fieldType);
+        if ((flags & CoreTable.F_MODIFICATION) != 0) table.setAtomicBooleanType(fieldType);
         return id;
     }
 
@@ -491,7 +492,7 @@ public final class VertexTableBuilder {
     }
 
     private int typeInfo(TypeInfo ti) {
-        if (ti == null) return VertexTable.NONE;
+        if (ti == null) return CoreTable.NONE;
         Integer known = typeInfoIds.get(ti);
         if (known != null) return known;
         // TypeInfo.equals is by identity when there is one: one key per identity, whatever the name
@@ -511,13 +512,13 @@ public final class VertexTableBuilder {
      * The fields the table's derivations make: a re-owning by {@code CanonicalVirtuals.reowned}, a type's
      * '§m' by {@code VirtualFieldComputer.newMField}, so that each is the field, with the identity, the CST has.
      */
-    public VertexTable.FieldMaker fieldMaker(Runtime runtime, VirtualFieldComputer vfc) {
-        return new VertexTable.FieldMaker() {
+    public CoreTable.FieldMaker fieldMaker(Runtime runtime, VirtualFieldComputer vfc) {
+        return new CoreTable.FieldMaker() {
             @Override
             public int reowned(int field, int ownerTypeInfo) {
                 FieldInfo fi = fieldInfos.get(field);
                 TypeInfo owner = typeInfos.get(ownerTypeInfo);
-                if (fi == null || owner == null) return VertexTable.NONE;
+                if (fi == null || owner == null) return CoreTable.NONE;
                 return VertexTableBuilder.this.field(CanonicalVirtuals.reowned(runtime, fi, owner));
             }
 
@@ -539,24 +540,24 @@ public final class VertexTableBuilder {
             public int reownedForType(int field, int type) {
                 FieldInfo fi = fieldInfos.get(field);
                 ParameterizedType pt = typeOfId.get(type);
-                if (fi == null || pt == null) return VertexTable.NONE;
+                if (fi == null || pt == null) return CoreTable.NONE;
                 TypeInfo owner = VariableTranslationMap.owner(runtime, pt);
-                if (owner == null) return VertexTable.NONE;
+                if (owner == null) return CoreTable.NONE;
                 return VertexTableBuilder.this.field(CanonicalVirtuals.reowned(runtime, fi, owner));
             }
 
             @Override
             public int ownContent(int field, int type) {
                 ParameterizedType pt = typeOfId.get(type);
-                if (pt == null) return VertexTable.NONE;
+                if (pt == null) return CoreTable.NONE;
                 FieldInfo content = CanonicalVirtuals.ownContent(runtime, fieldInfos.get(field), pt);
-                return content == null ? VertexTable.NONE : VertexTableBuilder.this.field(content);
+                return content == null ? CoreTable.NONE : VertexTableBuilder.this.field(content);
             }
 
             @Override
             public int mFieldForType(int type) {
                 ParameterizedType pt = typeOfId.get(type);
-                if (pt == null) return VertexTable.NONE;
+                if (pt == null) return CoreTable.NONE;
                 return VertexTableBuilder.this.field(vfc.newMField(
                         VariableTranslationMap.owner(runtime, pt)));
             }
@@ -564,7 +565,7 @@ public final class VertexTableBuilder {
             @Override
             public int mField(int ownerTypeInfo) {
                 TypeInfo owner = typeInfos.get(ownerTypeInfo);
-                if (owner == null) return VertexTable.NONE;
+                if (owner == null) return CoreTable.NONE;
                 return VertexTableBuilder.this.field(vfc.newMField(owner));
             }
 
@@ -577,7 +578,7 @@ public final class VertexTableBuilder {
             public int fieldTypeIn(int field, int scopeType) {
                 FieldInfo fi = fieldInfos.get(field);
                 ParameterizedType st = typeOfId.get(scopeType);
-                if (fi == null || st == null) return VertexTable.NONE;
+                if (fi == null || st == null) return CoreTable.NONE;
                 ParameterizedType declared = fi.type();
                 TypeInfo owner = fi.owner();
                 if (owner == null || owner.typeParameters().isEmpty()) return VertexTableBuilder.this.type(declared);
@@ -586,9 +587,9 @@ public final class VertexTableBuilder {
                 try {
                     concreteOwner = st.typeInfo() == owner ? st : st.concreteSuperType(owner.asParameterizedType());
                 } catch (RuntimeException e) {
-                    return FIELD_TYPE_UNRELATED ? wildcardOwner(declared, owner) : VertexTable.NONE;
+                    return FIELD_TYPE_UNRELATED ? wildcardOwner(declared, owner) : CoreTable.NONE;
                 }
-                if (concreteOwner == null) return FIELD_TYPE_UNRELATED ? wildcardOwner(declared, owner) : VertexTable.NONE;
+                if (concreteOwner == null) return FIELD_TYPE_UNRELATED ? wildcardOwner(declared, owner) : CoreTable.NONE;
                 java.util.Map<io.codelaser.maddi.cst.api.type.NamedType, ParameterizedType> map = concreteOwner.initialTypeParameterMap();
                 if (map.isEmpty()) return VertexTableBuilder.this.type(declared);
                 return VertexTableBuilder.this.type(declared.applyTranslation(runtime, map));
@@ -616,7 +617,7 @@ public final class VertexTableBuilder {
             @Override
             public int elementType(int type) {
                 ParameterizedType pt = typeOfId.get(type);
-                return pt == null || pt.arrays() == 0 ? VertexTable.NONE
+                return pt == null || pt.arrays() == 0 ? CoreTable.NONE
                         : VertexTableBuilder.this.type(pt.copyWithOneFewerArrays());
             }
 
@@ -626,13 +627,13 @@ public final class VertexTableBuilder {
                 // ('§kvs' and '§vks' of one map), and the id stands for all of them
                 ParameterizedType pt = typeOfId.get(type);
                 TypeInfo container = pt == null ? null : pt.typeInfo();
-                if (container == null || container.fields().size() < -negativeIndex) return VertexTable.NONE;
+                if (container == null || container.fields().size() < -negativeIndex) return CoreTable.NONE;
                 return VertexTableBuilder.this.type(container.fields().get(-1 - negativeIndex).type().copyWithOneMoreArray());
             }
         };
     }
 
-    /** The answer to {@link VertexTable#typeOrder}: {@code IdSharedVariables.typeOrder} on the types of two ids. */
+    /** The answer to {@link CoreTable#typeOrder}: {@code IdSharedVariables.typeOrder} on the types of two ids. */
     public IntBinaryOperator typeOrder(Runtime runtime) {
         return (id1, id2) -> {
             ParameterizedType a = typeOfId.get(id1);
@@ -659,25 +660,25 @@ public final class VertexTableBuilder {
 
     public int type(ParameterizedType pt) {
         if (pt == null) {
-            return types.computeIfAbsent(null, _ -> table.addType(VertexTable.NONE, table.typeInfo(OBJECT), 0, 0,
+            return types.computeIfAbsent(null, _ -> table.addType(CoreTable.NONE, table.typeInfo(OBJECT), 0, 0,
                     new int[0]));
         }
         Object typeKey = typeKey(pt);
         Integer known = types.get(typeKey);
         if (known != null) return known;
         int flags = 0;
-        if (pt.isPrimitiveStringClass()) flags |= VertexTable.T_PRIMITIVE_STRING_CLASS;
-        if (pt.isPrimitiveExcludingVoid()) flags |= VertexTable.T_PRIMITIVE;
-        if (pt.isJavaLangString()) flags |= VertexTable.T_STRING;
+        if (pt.isPrimitiveStringClass()) flags |= CoreTable.T_PRIMITIVE_STRING_CLASS;
+        if (pt.isPrimitiveExcludingVoid()) flags |= CoreTable.T_PRIMITIVE;
+        if (pt.isJavaLangString()) flags |= CoreTable.T_STRING;
         try {
-            if (analysisHelper.typeImmutableClass(pt).isMutable()) flags |= VertexTable.T_MUTABLE;
+            if (analysisHelper.typeImmutableClass(pt).isMutable()) flags |= CoreTable.T_MUTABLE;
         } catch (RuntimeException | AssertionError e) {
             // no verdict for this type
         }
         TypeInfo best = pt.typeInfo() != null ? pt.typeInfo()
                 : pt.typeParameter() != null ? pt.typeParameter().typeInfo() : null;
         if (best != null && (best.isAbstract() || best.compilationUnit().externalLibrary())) {
-            flags |= VertexTable.T_HAS_VIRTUAL_FIELDS;
+            flags |= CoreTable.T_HAS_VIRTUAL_FIELDS;
         }
         int[] args = pt.parameters().stream().mapToInt(p -> typeInfo(p.typeInfo())).toArray();
         int owner = pt.typeParameter() != null ? typeInfo(pt.typeParameter().typeInfo())

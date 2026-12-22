@@ -1169,8 +1169,8 @@ X.Names immutableType=@Immutable(hc=true) independentType=@Independent
 X.Names.names unmodifiedField=true independentField=@Independent nullabilityField=N(N)
 X.Names.<init>(java.util.List):0:names unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 X.Names.upperCase() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-X.Report immutableType=@Immutable(hc=true) independentType=@Independent
-X.Report.lines unmodifiedField=true independentField=@Independent nullabilityField=N(N)
+X.Report immutableType=@FinalFields independentType=@Dependent
+X.Report.lines unmodifiedField=true independentField=@Dependent nullabilityField=N(N)
 X.Report.<init>(java.util.List):0:lines unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N(N)
 X.Report.Builder immutableType=@FinalFields independentType=@Dependent
 X.Report.Builder.lines unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
@@ -1385,8 +1385,8 @@ X.D.bad() nonModifyingMethod=true independentMethod=@Independent nullabilityMeth
 X.D.close() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(N)
 X.D.good() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
 X.D.use() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
-X.T5 immutableType=@Immutable(hc=true) independentType=@Independent
-X.T5.l unmodifiedField=true independentField=@Independent nullabilityField=N(N)
+X.T5 immutableType=@FinalFields independentType=@Dependent
+X.T5.l unmodifiedField=true independentField=@Dependent nullabilityField=N(N)
 X.T5.<init>(java.util.List):0:l unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N(N)
 X.T5.size() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 == functional analyzer TestInheritedModification f6bddc45

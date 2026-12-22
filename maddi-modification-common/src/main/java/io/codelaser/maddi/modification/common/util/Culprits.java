@@ -36,7 +36,7 @@ import io.codelaser.maddi.cst.api.statement.ExplicitConstructorInvocation;
  * Culprits: beside a verdict, the first statement responsible for it, followed into the callees ({@link
  * Value.Culprit}), for a developer asking "why?". Off by default: a run's {@code ModificationOptions.culprits}
  * switches it on (the IDE daemon asks for it), and the engine puts the previous value back afterwards. The writers
- * so far: the static-side-effect analyzer, and the reachability pass for {@code @Modified}.
+ * so far: the static-side-effect and external-effects analyzers, and the reachability pass for {@code @Modified}.
  */
 public final class Culprits {
     private Culprits() {

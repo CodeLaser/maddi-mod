@@ -22,7 +22,7 @@ import java.util.function.IntPredicate;
 
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
-import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
+import io.codelaser.maddi.modification.link.impl.core.CoreTable.Kind;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 
 /**
@@ -74,8 +74,7 @@ public record IdAssembly(VertexTable t, IdGraph graph) {
                 builder2.add(link.from(), link.linkNature(), link.to(), link.mediated(), link.derived());
             }
         }
-        for (IdSharedVariable rep : graph.detachedReps(variable)) {
-            int r = rep.rep();
+        for (int r : graph.detachedReps(variable)) {
             for (IdLink link : follow.followGraph(r, overlapWanted, mEquivalence).links()) {
                 int from = t.rehome(link.from(), r, variable);
                 int to = link.to();

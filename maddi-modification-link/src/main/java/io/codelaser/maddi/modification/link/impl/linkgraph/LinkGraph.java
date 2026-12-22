@@ -23,12 +23,14 @@ import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.translate.TranslationMap;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
+import io.codelaser.maddi.modification.link.impl.core.CoreGraph;
+import io.codelaser.maddi.modification.link.impl.core.CoreTable;
+import io.codelaser.maddi.modification.link.impl.core.LinkCore;
 import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdComposite;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLink;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinkGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinks;
-import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTableBuilder;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
 
@@ -39,8 +41,8 @@ public final class LinkGraph {
     private final Runtime runtime;
     private final boolean checkDuplicateNames;
     private final Graph graph;
-    private final IdLinkGraph ids;
-    private final VertexTable table;
+    private final CoreGraph ids;
+    private final CoreTable table;
 
     /**
      * @param methodName       the method whose links this graph computes, for traces
@@ -59,10 +61,11 @@ public final class LinkGraph {
         this.runtime = javaInspector.runtime();
         this.checkDuplicateNames = checkDuplicateNames;
         this.graph = graph;
-        VertexTableBuilder builder = new VertexTableBuilder(new VertexTable());
+        LinkCore core = LinkCore.get();
+        VertexTableBuilder builder = new VertexTableBuilder(core.newTable());
         builder.table().setMethodName(methodName);
         IntBinaryOperator typeOrder = builder.typeOrder(runtime);
-        VertexTable.FieldMaker fieldMaker = builder.fieldMaker(runtime, new VirtualFieldComputer(javaInspector));
+        CoreTable.FieldMaker fieldMaker = builder.fieldMaker(runtime, new VirtualFieldComputer(javaInspector));
         if (BoundaryStats.ON) {
             BoundaryStats.GRAPHS.incrementAndGet();
             typeOrder = BoundaryStats.typeOrder(typeOrder);
@@ -71,8 +74,8 @@ public final class LinkGraph {
         builder.table().setTypeOrder(typeOrder);
         builder.table().setFieldMaker(fieldMaker);
         this.table = builder.table();
-        this.ids = IdLinkGraph.create(table, objectGraphLinks, nullTerminal, altSourcesOff);
-        graph.install(ids.graph(), builder);
+        this.ids = core.newGraph(table, objectGraphLinks, nullTerminal, altSourcesOff);
+        graph.install(ids, builder);
     }
 
     public void compute(String statementIndex, Map<Variable, Links> newLinks, Set<Variable> toRemove,
@@ -145,7 +148,7 @@ public final class LinkGraph {
             return translated == v ? id : graph.id(translated);
         };
         int primary = constants.applyAsInt(links.primary());
-        if (primary == VertexTable.NONE) return IdLinks.EMPTY;
+        if (primary == CoreTable.NONE) return IdLinks.EMPTY;
         List<IdLink> translated = new ArrayList<>(links.links().size());
         for (IdLink l : links.links()) {
             int from = constants.applyAsInt(l.from());
