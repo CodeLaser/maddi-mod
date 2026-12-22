@@ -152,6 +152,15 @@ public class TestPrivateConstructorIndependence extends CommonTest {
             // AbstractService.isStoppable: created by the type itself, used by an inner class and a subclass
             assertEquals("@Independent @Mutable", verdict("static class A { private final int[] guard = new int[]{1}; private int k; private void check(int[] s) { k = s[0] + guard[0]; } "
                                  + "void start(int[] s) { check(s); } class In { void f(int[] q) { check(q); check(guard); } } }", r));
+            // RegularImmutableMap.EMPTY: a shared constant of immutable type
+            assertEquals("@Independent", verdict("static class E { private final int[] e = new int[]{1}; int f() { return e[0]; } } "
+                                                 + "static final E EMPTY = new E(); static class A { private final E h; private int n; private A(E h) { this.h = h; } "
+                                                 + "int g() { return n++ + h.f(); } static A of() { return new A(EMPTY); } }", r).split(" ")[0]);
+            // HashBiMap.Inverse: works on the nodes of a map that is there already
+            assertEquals("@Independent", verdict("static class N { N next; int i; } static class A { private N first = new N(); "
+                                                 + "private void insert(N n) { n.next = first; first = n; } int s() { return first.i; } } "
+                                                 + "static class Inv { private final A a = new A(); private N node = new N(); "
+                                                 + "void f() { node.i++; a.insert(node); node = a.first.next; } }", r).split(" ")[0]);
             // HashBiMap: an array the type creates, filled with what a private method gets
             assertEquals("@Independent @FinalFields", verdict("static class E { E next; } static class A { private E[] table = new E[3]; private void insert(E e) { table[0] = e; } "
                                  + "void put(E e) { insert(e); } class In { void f(E e) { insert(e); A.this.table[1] = null; } } }", r));

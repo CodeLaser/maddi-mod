@@ -535,11 +535,12 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                             Variable other = from != null ? l.to() : l.from();
                             LinkNature nature = from != null ? l.linkNature() : l.linkNature().reverse();
                             Variable otherPrimary = Util.primary(other);
-                            if (otherPrimary instanceof FieldReference fr
-                                && (fr.fieldInfo() == fieldInfo || Util.primary(field) instanceof ParameterInfo
-                                    || scopeRoot(field) instanceof ParameterInfo)) {
-                                // the same field of this object; or an object the caller was given, not one it filled
-                                continue;
+                            if (otherPrimary instanceof FieldReference || otherPrimary instanceof This) {
+                                // the same field of this object; or an object that was there already, given to the
+                                // caller or in the type's own structure ('this.obverse.table ∋ this.node')
+                                Variable root = scopeRoot(field);
+                                if (otherPrimary instanceof FieldReference fr && fr.fieldInfo() == fieldInfo
+                                    || root instanceof ParameterInfo || root instanceof This) continue;
                             }
                             Variable translated = new VariableTranslationMap(runtime).put(field, primary)
                                     .translateVariableRecursively(inField);
@@ -575,6 +576,14 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
             }
         }
 
+        private static boolean contains(Link link) {
+            LinkNature nature = link.linkNature();
+            return !Util.virtual(link.to())
+                   && (LinkNatureImpl.OBJECT_GRAPH_CONTAINS.equals(nature) || LinkNatureImpl.CONTAINS_AS_FIELD.equals(nature)
+                       || LinkNatureImpl.CONTAINS_AS_MEMBER.equals(nature)
+                       || LinkNatureImpl.COULD_CONTAIN_AS_MEMBER.equals(nature));
+        }
+
         // 'EMPTY → of.ref', and 'EMPTY ≺ of': part of the object whose field asks
         private static boolean throughOther(Link link, FieldInfo fieldInfo, Set<FieldInfo> fields) {
             if ((LinkNatureImpl.IS_FIELD_OF.equals(link.linkNature())
@@ -605,6 +614,10 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
             if (visited.contains(other)) return INDEPENDENT;
             // the engine's own: a variable captured by a function ('Λrunner.task'); what it holds has links of its own
             if (other.access() == null) return INDEPENDENT;
+            // (part of) an immutable object, 'RegularImmutableMap.EMPTY': nobody changes it
+            Value.Immutable immutable = analysisHelper.typeImmutableNullIfUndecided(other.type());
+            if (immutable == null) return null;
+            if (immutable.isAtLeastImmutableHC()) return INDEPENDENT;
             if (!other.access().isPrivate()) return ValueImpl.IndependentImpl.DEPENDENT;
             Value.Bool unmodified = other.analysis().getOrNull(PropertyImpl.UNMODIFIED_FIELD, ValueImpl.BoolImpl.class);
             if (unmodified == null) return null;
@@ -719,7 +732,9 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                         // link into a map's keys or values was mutable content, and a Map<String, Item> of
                         // immutable records made its field, and its type, @Dependent (2026-10-31)
                         ParameterizedType transported =
-                                link.from() instanceof DependentVariable dv
+                                // 'x.table ≥ 0:key': the key is in there, whatever holds it
+                                passed && contains(link) ? link.to().parameterizedType()
+                                        : link.from() instanceof DependentVariable dv
                                         ? Util.isSlice(dv) && dv.parameterizedType().arrays() > 0
                                           ? dv.parameterizedType().copyWithOneFewerArrays()
                                           : dv.parameterizedType()
