@@ -2775,7 +2775,7 @@ C.m(java.util.List):0:list unmodifiedParameter=true independentParameter=@Indepe
 == link TestLanguageConstructs 83819a86
 C immutableType=@Immutable(hc=true) independentType=@Independent
 C.m(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-C.m(int):0:a unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+C.m(int):0:a unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 == link TestLanguageConstructs a26c890c
 C immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
 C.f unmodifiedField=true independentField=@Independent(hc=true) nullabilityField=U
