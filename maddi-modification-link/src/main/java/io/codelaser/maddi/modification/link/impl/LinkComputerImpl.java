@@ -2263,7 +2263,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 if (result == null) result = new LinkedHashMap<>(map);
                 Links.Builder builder = new LinksImpl.Builder(links.primary());
                 for (Link l : links.linkSet()) {
-                    if (!gone.test(l.from()) && !gone.test(l.to())) builder.add(l.from(), l.linkNature(), l.to(), l.mediated());
+                    if (!gone.test(l.from()) && !gone.test(l.to())) {
+                        builder.add(l.from(), l.linkNature(), l.to(), l.mediated(), l.derived());
+                    }
                 }
                 result.put(e.getKey(), builder.build());
             }

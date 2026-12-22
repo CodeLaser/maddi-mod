@@ -1430,7 +1430,9 @@ class WriteLinksAndModification {
             for (int i = 0; i < links.size(); i++) {
                 if (!removed[i]) {
                     Link link = links.get(i);
-                    builder.add(link.from(), link.linkNature(), link.to());
+                    // with its flags: one duplicate made every link of the variable a direct one, and nullability
+                    // reads a direct 'queue[i] → m.f' as a flow (TestWholeObjectNull; CodeLaser/maddi-mod#289)
+                    builder.add(link.from(), link.linkNature(), link.to(), link.mediated(), link.derived());
                 }
             }
         }
