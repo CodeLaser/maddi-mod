@@ -202,8 +202,8 @@ public final class TolerantWrite {
 
     private static String propBefore(PropertyValueMap analysis, Property property, Object context) {
         if (!propTraced(context)) return null;
-        return analysis.haveAnalyzedValueFor(property) ? String.valueOf(analysis.getOrDefault(property, null))
-                : "<absent>";
+        Value current = analysis.getOrNull(property, Value.class); // getOrDefault asserts that there is a default
+        return current == null ? "<absent>" : String.valueOf(current);
     }
 
     // gate RETAINTRACE=1 (bistability forensics, docs/design/eventual-info-hierarchy.md §"The trace round"):
