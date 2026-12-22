@@ -2509,7 +2509,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                 if (exits != null) {
                                     LinksImpl.Builder b = before == null || before.primary() == null
                                             ? new LinksImpl.Builder(returnVariable) : new LinksImpl.Builder(before);
-                                    addAllStrongest(b, exits);
+                                    addAlternative(b, exits);
                                     before = b.build();
                                 }
                                 linkGraph.carryReturn(before);
@@ -2958,7 +2958,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     if (links != null && links.primary() != null) {
                         LinksImpl.Builder b = exitReturn == null ? new LinksImpl.Builder(returnVariable)
                                 : new LinksImpl.Builder(exitReturn);
-                        addAllStrongest(b, links);
+                        addAlternative(b, links);
                         exitReturn = b.build();
                     }
                 }
@@ -3165,39 +3165,34 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         /*
-         The union of the links of alternatives, one link per pair as before. When the natures differ, the one that implies
-         the other is kept; 'addAllDistinct' kept the first, whichever that was. A parameter's '∩' to a field's content,
-         written before its '~' in the same block, took that '~' away, and with it the dependence (CodeLaser/maddi-mod#294).
-         Two natures of which neither implies the other: the first, as before. Gate NOSTRONGESTMERGE.
+         The union of the links of alternatives, one link per pair: the first one, whatever its nature. One alternative
+         can have two on a pair, though, from two groups that hold the same slot. Both are true there, so the nature that
+         implies the other stands for them; the first took a parameter's '~' to a field's content away when its '∩' was
+         written before it, and with it the dependence (CodeLaser/maddi-mod#294). Not across alternatives: '⊆' in one and
+         '~' in another is not '⊆' (langchain4j's ContentRetriever.addListener lost its hidden content that way). Gate
+         NOSTRONGESTMERGE.
          */
         private static final boolean NO_STRONGEST_MERGE = Gate.isSet("NOSTRONGESTMERGE");
 
-        private static void addAllStrongest(Links.Builder collect, Links other) {
-            if (NO_STRONGEST_MERGE) {
-                collect.addAllDistinct(other);
-                return;
-            }
-            assert collect.primary().equals(other.primary());
-            List<Link> links = new ArrayList<>(collect.linkSet());
+        private static void addAlternative(Links.Builder collect, Links alternative) {
+            collect.addAllDistinct(NO_STRONGEST_MERGE ? alternative : strongestPerPair(alternative));
+        }
+
+        private static Links strongestPerPair(Links links) {
             // a link's equality is that of its two ends
-            Map<Link, Integer> positions = new HashMap<>();
-            for (int i = 0; i < links.size(); i++) {
-                Integer previous = positions.get(links.get(i));
-                if (previous == null || strictlyImplies(links.get(i), links.get(previous))) positions.put(links.get(i), i);
-            }
+            Map<Link, Link> strongest = new LinkedHashMap<>();
             boolean changed = false;
-            for (Link link : other) {
-                Integer position = positions.get(link);
-                if (position == null) {
-                    positions.put(link, links.size());
-                    links.add(link);
-                    changed = true;
-                } else if (strictlyImplies(link, links.get(position))) {
-                    links.set(position, link);
+            for (Link link : links) {
+                Link present = strongest.putIfAbsent(link, link);
+                if (present != null && strictlyImplies(link, present)) {
+                    strongest.put(present, link);
                     changed = true;
                 }
             }
-            if (changed) collect.replaceAll(links);
+            if (!changed) return links;
+            Links.Builder builder = new LinksImpl.Builder(links.primary());
+            builder.replaceAll(new ArrayList<>(strongest.values()));
+            return builder.build();
         }
 
         private static boolean strictlyImplies(Link a, Link b) {
@@ -3227,7 +3222,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                             VariableInfo subVi = subVic.best();
                             Links subTlv = subVi.linkedVariables();
                             if (subTlv != null && subTlv.primary() != null) {
-                                addAllStrongest(collect, subTlv);
+                                addAlternative(collect, subTlv);
                                 if (!NO_SCOPE_HOPS) throughLeavingLocals(subTlv, subVd, vd, collect);
                             }
                             if (subVi.isModified()) unmodified.set(false);
