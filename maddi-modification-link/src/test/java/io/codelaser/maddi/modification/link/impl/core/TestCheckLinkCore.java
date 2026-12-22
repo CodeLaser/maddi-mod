@@ -16,6 +16,7 @@ import io.codelaser.maddi.modification.link.impl.idgraph.JavaLinkCore;
  LINKCORE=check on a few calls. On real methods: the suite with
  LINKCORE=check LINKCORE_CHECKED=io.codelaser.maddi.modification.link.impl.idgraph.JavaLinkCore (no difference), and
  with LINKCORE_CHECKED=...core.WrongLinkCore WRONGCORE=groups|table|order (differences).
+ Two Java cores both count in Java's static counters, so with the first TestAlternativeSources fails (2 for 1).
  */
 public class TestCheckLinkCore {
     private final List<String> reports = new ArrayList<>();
