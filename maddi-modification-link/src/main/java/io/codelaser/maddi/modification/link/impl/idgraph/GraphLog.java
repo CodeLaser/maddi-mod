@@ -383,7 +383,7 @@ public final class GraphLog implements VertexTable.Tap {
         }
 
         @Override
-        public Set<IdSharedVariable> detachedReps(int v) {
+        public Set<Integer> detachedReps(int v) {
             return in() ? super.detachedReps(v) : c("detachedReps", () -> super.detachedReps(v), v);
         }
 

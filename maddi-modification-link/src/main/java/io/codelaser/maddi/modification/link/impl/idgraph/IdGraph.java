@@ -40,6 +40,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -167,6 +168,66 @@ public class IdGraph {
         return sharedVariables.groupVariables(rep);
     }
 
+    /** The groups' names with their reps' vertices, for the canonical digest. */
+    public Map<String, Integer> groupsByName() {
+        return sharedVariables.groupsByName();
+    }
+
+    // the engine's work and its diagnostics, for Java's side (which does not hold the engine)
+
+    /** The engine's work so far, as the work ceiling counts it. */
+    public long work() {
+        return engine.work();
+    }
+
+    public long extractionWork() {
+        return engine.extractionWork();
+    }
+
+    public void countExtracted(String key) {
+        engine.countExtracted(key);
+    }
+
+    public Map<String, Long> extracted() {
+        return engine.extracted();
+    }
+
+    public Map<String, Long> workPerOp() {
+        return engine.workPerOp();
+    }
+
+    public Map<String, Long> workDetail() {
+        return engine.workDetail();
+    }
+
+    public List<String> expensiveEdges() {
+        return engine.expensiveEdges();
+    }
+
+    public Map<Integer, LinkNature> loops() {
+        return engine.loops();
+    }
+
+    public String printEdges() {
+        return engine.printEdges();
+    }
+
+    public List<String> closureLines() {
+        return engine.closureLines();
+    }
+
+    public List<String> closureLines(Function<Integer, String> vertexPrinter, UnaryOperator<String> names) {
+        return engine.closureLines(vertexPrinter, names);
+    }
+
+    public String closureDigest() {
+        return engine.closureDigest();
+    }
+
+    public String closureDigest(Function<Integer, String> vertexPrinter, UnaryOperator<String> names) {
+        return engine.closureDigest(vertexPrinter, names);
+    }
+
     public State snapshot() {
         return new State(engine, virtualModificationIdenticals, null, verticesByScopePart, verticesWithRepInScope,
                 verticesWithReturnPrimary, freshObjectReturns, patternBindings, mediatedPairs, directEdges)
@@ -271,8 +332,13 @@ public class IdGraph {
         }
     }
 
-    public Set<IdSharedVariable> detachedReps(int variable) {
-        return sharedVariables.detachedReps(variable);
+    /** The reps (their vertices) of the groups {@code variable} was evicted from by a join, in that set's order. */
+    public Set<Integer> detachedReps(int variable) {
+        Set<IdSharedVariable> reps = sharedVariables.detachedReps(variable);
+        if (reps.isEmpty()) return Set.of();
+        Set<Integer> result = new LinkedHashSet<>();
+        for (IdSharedVariable rep : reps) result.add(rep.rep());
+        return result;
     }
 
     // see IdSharedVariables.detachedAliases

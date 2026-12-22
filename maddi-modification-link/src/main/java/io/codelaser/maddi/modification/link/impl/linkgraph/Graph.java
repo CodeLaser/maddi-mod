@@ -19,13 +19,11 @@ import java.util.stream.Stream;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.Gate;
-import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdAssembly;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdFollowGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLink;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinks;
-import io.codelaser.maddi.modification.link.impl.idgraph.IdSharedVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.SharedVariable;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTableBuilder;
@@ -265,10 +263,10 @@ public final class Graph {
     // ------------------------------------------------------------------------------------------ questions
 
     public Set<SharedVariable> detachedReps(Variable variable) {
-        Set<IdSharedVariable> reps = ids.detachedReps(id(variable));
+        Set<Integer> reps = ids.detachedReps(id(variable));
         if (reps.isEmpty()) return Set.of();
         Set<SharedVariable> result = new LinkedHashSet<>();
-        for (IdSharedVariable rep : reps) result.add((SharedVariable) variable(rep.rep()));
+        for (int rep : reps) result.add((SharedVariable) variable(rep));
         return result;
     }
 
@@ -462,17 +460,50 @@ public final class Graph {
         ids.chargeExtraction(links);
     }
 
-    public IncrementalFixpointEngine<?, LinkNature> workEngine() {
-        return ids.engine();
+    // the engine's work and diagnostics (IdGraph's, which holds the engine)
+
+    public long work() {
+        return ids.work();
+    }
+
+    public long extractionWork() {
+        return ids.extractionWork();
+    }
+
+    public void countExtracted(String key) {
+        ids.countExtracted(key);
+    }
+
+    public Map<String, Long> extracted() {
+        return ids.extracted();
+    }
+
+    public Map<String, Long> workPerOp() {
+        return ids.workPerOp();
+    }
+
+    public Map<String, Long> workDetail() {
+        return ids.workDetail();
+    }
+
+    public List<String> expensiveEdges() {
+        return ids.expensiveEdges();
+    }
+
+    public Map<Integer, LinkNature> loops() {
+        return ids.loops();
+    }
+
+    public String printEdges() {
+        return ids.printEdges();
     }
 
     public List<String> closureLines(boolean canonical) {
-        return canonical ? ids.engine().closureLines(this::canonicalVertex, canonicalNames()) : ids.engine().closureLines();
+        return canonical ? ids.closureLines(this::canonicalVertex, canonicalNames()) : ids.closureLines();
     }
 
     public String closureDigest(boolean canonical) {
-        return canonical ? ids.engine().closureDigest(this::canonicalVertex, canonicalNames())
-                : ids.engine().closureDigest();
+        return canonical ? ids.closureDigest(this::canonicalVertex, canonicalNames()) : ids.closureDigest();
     }
 
     private String canonicalVertex(int id) {
@@ -484,14 +515,14 @@ public final class Graph {
      of the first assignment to arrive. '$__sv_x' becomes '$__SV{<first member by name>}'.
      */
     private UnaryOperator<String> canonicalNames() {
-        Map<String, Integer> groups = ids.sharedVariables().groupsByName();
+        Map<String, Integer> groups = ids.groupsByName();
         List<String> names = new ArrayList<>(groups.keySet());
         names.sort(Comparator.comparingInt(String::length).reversed().thenComparing(Comparator.naturalOrder()));
         List<Map.Entry<Pattern, String>> patterns = new ArrayList<>();
         for (String name : names) {
             // a member spelled through no representative first: a name through another group's name follows the
             // order again, and in a group that holds its own face it never ends
-            List<String> printed = ids.sharedVariables().groupVariables(groups.get(name)).stream()
+            List<String> printed = ids.groupVariables(groups.get(name)).stream()
                     .map(this::canonicalVertex).sorted().toList();
             String first = printed.stream().filter(p -> !p.contains(SharedVariable.PREFIX)).findFirst()
                     .orElse(printed.isEmpty() ? "" : printed.getFirst());

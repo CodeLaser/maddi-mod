@@ -295,7 +295,7 @@ public record FollowGraph(Graph graph) {
                         ++emitted;
                         if (IncrementalFixpointEngine.WORK_OPS) {
                             // WORKOPS: what the extraction writes, per label and kind of ends (r real, v hidden content)
-                            graph.workEngine().countExtracted(linkNature + " " + (Util.virtual(from) ? 'v' : 'r')
+                            graph.countExtracted(linkNature + " " + (Util.virtual(from) ? 'v' : 'r')
                                                           + (Util.virtual(to) ? 'v' : 'r'));
                         }
                         // A whole return value gets no §m companion; a real field of it does, as the write-out
