@@ -62,7 +62,7 @@ import java.util.stream.Collectors;
  *     digest of the raw edges, the closure and the implicit facts, each in the engine's own order. An operation
  *     without its end threw (the work ceiling). Operations an operation makes itself are not written;</li>
  *     <li>the predicates of {@code recompute} and {@code replaceReturnAffected} as the answers they give on the
- *     closure at the time;</li>
+ *     closure at the time, and for {@code replaceReturnAffected} each answer its walk got ({@code rawAnswer});</li>
  *     <li>{@code drained} with the vertices, then the full state ({@code s}, {@code c}, {@code i} lines).</li>
  * </ul>
  * A label is its symbol, an identity with a pass set {@code ☷:id,id}. The digest is FNV-1a (64 bits) over the
@@ -332,6 +332,11 @@ public final class EngineLog implements EngineTap<Integer, LinkNature> {
             }
         }
         line("rawRefused", String.join(",", refused));
+    }
+
+    @Override
+    public void rawAnswer(Integer source, Integer target, boolean accepted) {
+        if (root.depth == 1) line("rawAnswer", source, target, accepted ? 1 : 0);
     }
 
     @Override

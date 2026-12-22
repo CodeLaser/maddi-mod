@@ -2431,8 +2431,14 @@ public final class IncrementalFixpointEngine<V, L> {
         clean();
         if (tap != null) tap.replaceReturnAffected(from, to, currentLabel, newLabel, skipStatementIndex, acceptRaw);
         if (WORK_OPS) op = "replaceReturnAffected";
+        EngineTap<V, L> t = tap;
+        Predicate<Fact<V, L>> ask = t == null ? acceptRaw : f -> {
+            boolean a = acceptRaw.test(f);
+            t.rawAnswer(f.source(), f.target(), a);
+            return a;
+        };
         Set<V> affected = replaceReturnAffected(new Fact<>(from, to, currentLabel), newLabel, reverse.apply(newLabel),
-                skipStatementIndex, acceptRaw, new HashSet<>());
+                skipStatementIndex, ask, new HashSet<>());
         if (tap != null) tap.done(affected);
         return affected;
     }

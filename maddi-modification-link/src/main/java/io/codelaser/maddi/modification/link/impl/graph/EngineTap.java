@@ -84,4 +84,11 @@ public interface EngineTap<V, L> {
      */
     default void done(Object result) {
     }
+
+    /**
+     * One answer of {@code replaceReturnAffected}'s {@code acceptRaw}, as the walk asks it: the walk can reach a
+     * pair of the witness index that is in neither the closure nor the raw edges any more.
+     */
+    default void rawAnswer(V source, V target, boolean accepted) {
+    }
 }
