@@ -43,7 +43,7 @@ import java.util.stream.Stream;
  * whichever that is), so what passes through it is Java's by construction: the core's calls of its own table and
  * graph never do. One file per thread, {@code graph-<pid>-<thread>.log}; a line is the graph's number, a tab, then:
  * <ul>
- *     <li>{@code create}, the options, the table's gates, the method's name, then the engine's work ceiling and the
+ *     <li>{@code create}, the options, the table's switches ({@link CoreTable#switches}), the method's name, then the engine's work ceiling and the
  *     two switches tests set ({@code DEGRADE_ON_ALT_SOURCES_FOR_TESTING}, {@code CONST_NO_FACES}), then
  *     {@code ordered}: its sets are in their order (a log without it, from before the seam, wrote them sorted);</li>
  *     <li>a call: its name and arguments, then what it makes Java answer (below), then {@code =} and its result,
@@ -139,9 +139,9 @@ public final class GraphLog {
                                                    + table.getClass().getName());
             }
             GraphLog log = new GraphLog();
-            log.line("create", objectGraphLinks, nullTerminal, altSourcesOff, !set("NOFIELDTYPEFROMSCOPE"),
-                    set("SCOPETYPEFROMPARENT"), set("MFIELDFROMSCOPE"), "owner".equals(Gate.get("MFIELDFROMSCOPE")),
-                    set("PRINTCANON"), esc(t.inner.methodName()), IncrementalFixpointEngine.workCeiling(),
+            // the table's switches as the core reports them, not the gates read a second time (they changed defaults)
+            log.line("create", objectGraphLinks, nullTerminal, altSourcesOff, t.inner.switches(),
+                    esc(t.inner.methodName()), IncrementalFixpointEngine.workCeiling(),
                     IdGraph.DEGRADE_ON_ALT_SOURCES_FOR_TESTING, IdGraph.CONST_NO_FACES, "ordered");
             if (t.typeOrder != null) {
                 IntBinaryOperator order = t.typeOrder;
@@ -150,10 +150,6 @@ public final class GraphLog {
             if (t.fieldMaker != null) t.inner.setFieldMaker(log.maker(t.fieldMaker));
             t.log = log;
             return new Graph(log, inner.newGraph(t.inner, objectGraphLinks, nullTerminal, altSourcesOff));
-        }
-
-        private static boolean set(String gate) {
-            return Gate.isSet(gate);
         }
     }
 
@@ -362,6 +358,11 @@ public final class GraphLog {
         @Override
         public String methodName() {
             return inner.methodName();
+        }
+
+        @Override
+        public String switches() {
+            return inner.switches();
         }
 
         @Override

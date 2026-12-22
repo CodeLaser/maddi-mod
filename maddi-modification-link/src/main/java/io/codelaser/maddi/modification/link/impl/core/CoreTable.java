@@ -97,6 +97,14 @@ public interface CoreTable {
         }
     }
 
+    /**
+     * The switches this table runs with, read by the core itself: whether a field's type follows its scope's type,
+     * whether a scope's type follows its parent, whether '§m' follows the scope's type, whether '§m' is one per
+     * owner, whether elements print canonically. Tab-separated {@code true}/{@code false}, in that order; for
+     * {@link GraphLog}'s create line, so a replay runs with what the core ran with.
+     */
+    String switches();
+
     // ---- set up by Java's side, before the first vertex
 
     void setMethodName(String methodName);
