@@ -17,6 +17,7 @@
 
 package io.codelaser.maddi.modification.link.impl.linkgraph;
 
+import io.codelaser.maddi.modification.link.impl.core.CoreTable;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -24,7 +25,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.IntBinaryOperator;
 
 import io.codelaser.maddi.modification.link.impl.Gate;
-import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 
 /**
  * Gate BOUNDARYSTATS (diagnostic): how often the link core calls back into Java, through the table's field maker and
@@ -91,9 +91,9 @@ final class BoundaryStats {
         }
     }
 
-    static VertexTable.FieldMaker fieldMaker(VertexTable.FieldMaker m) {
+    static CoreTable.FieldMaker fieldMaker(CoreTable.FieldMaker m) {
         Counter c = new Counter();
-        return new VertexTable.FieldMaker() {
+        return new CoreTable.FieldMaker() {
             @Override
             public String describe(int field, int type) {
                 return m.describe(field, type);

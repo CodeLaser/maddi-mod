@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.link.impl.linkgraph;
 
+import io.codelaser.maddi.modification.link.impl.core.CoreTable;
 import java.util.ArrayList;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdVirtualModificationIdenticals;
 import java.util.regex.Pattern;
@@ -19,15 +20,11 @@ import java.util.stream.Stream;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.Gate;
-import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdAssembly;
-import io.codelaser.maddi.modification.link.impl.idgraph.IdFollowGraph;
-import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
+import io.codelaser.maddi.modification.link.impl.core.CoreGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLink;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinks;
-import io.codelaser.maddi.modification.link.impl.idgraph.IdSharedVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.SharedVariable;
-import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTableBuilder;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
@@ -36,20 +33,20 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 
 /**
  * The link graph on integer ids, for callers that speak in {@link Variable}s: every question asked from outside is
- * translated, answered by an {@link IdGraph}, and the answer translated back ({@link VertexTableBuilder#materialize}).
- * The computation, and the reasons for its rules, are in {@link IdGraph} and its neighbours. See id-graph.md.
+ * translated, answered by the link core ({@link CoreGraph}), and the answer translated back ({@link VertexTableBuilder#materialize}).
+ * The computation, and the reasons for its rules, are in the Java core's {@code IdGraph} and its neighbours. See id-graph.md.
  */
 public final class Graph {
 
     private final Runtime runtime;
-    private IdGraph ids;
+    private CoreGraph ids;
     private VertexTableBuilder builder;
 
     Graph(Runtime runtime) {
         this.runtime = runtime;
     }
 
-    void install(IdGraph ids, VertexTableBuilder builder) {
+    void install(CoreGraph ids, VertexTableBuilder builder) {
         this.ids = ids;
         this.builder = builder;
     }
@@ -62,7 +59,7 @@ public final class Graph {
     }
 
     int id(Variable v) {
-        return v == null ? VertexTable.NONE : builder.id(v);
+        return v == null ? CoreTable.NONE : builder.id(v);
     }
 
     // a link end: when its vertex is not in the graph now, it enters with this instance's type (a reused name)
@@ -95,7 +92,7 @@ public final class Graph {
     public IdAssembly.Assembled assembleOnIds(Variable variable, boolean mEquivalence, int volumeCeiling) {
         Predicate<Variable> ow = overlapWanted();
         java.util.function.IntPredicate onIds = ow == null ? null : id -> ow.test(variable(id));
-        return new IdAssembly(builder.table(), ids).assemble(id(variable), onIds, mEquivalence, volumeCeiling);
+        return ids.assemble(id(variable), onIds, mEquivalence, volumeCeiling);
     }
 
     /** ASSEMBLYCHECK: per differing position, what the core answers for the Java link and the core's, now. */
@@ -103,7 +100,7 @@ public final class Graph {
         List<Link> j = new ArrayList<>();
         javaLinks.forEach(j::add);
         List<IdLink> c = core.links();
-        VertexTable t = builder.table();
+        CoreTable t = builder.table();
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < Math.max(j.size(), c.size()); i++) {
             IdLink jl = i < j.size() ? new IdLink(id(j.get(i).from()), j.get(i).linkNature(), id(j.get(i).to()),
@@ -144,7 +141,7 @@ public final class Graph {
     /** {@code IdFollowGraph.followGraph} on this graph; see FollowGraph */
     IdLinks followOnIds(Variable primary, Predicate<Variable> overlapWanted, boolean mEquivalence) {
         java.util.function.IntPredicate onIds = overlapWanted == null ? null : id -> overlapWanted.test(variable(id));
-        return new IdFollowGraph(builder.table(), ids).followGraph(id(primary), onIds, mEquivalence);
+        return ids.followGraph(id(primary), onIds, mEquivalence);
     }
 
     private Set<Variable> variables(Collection<Integer> some) {
@@ -175,7 +172,7 @@ public final class Graph {
         State copy();
     }
 
-    private record IdState(IdGraph graph, IdGraph.State state) implements State {
+    private record IdState(CoreGraph graph, CoreGraph.State state) implements State {
         @Override
         public State copy() {
             return new IdState(graph, graph.copyState(state));
@@ -224,12 +221,12 @@ public final class Graph {
         ids.recompute(ids(affected), statementIndex, removable);
     }
 
-    /** @param flipOwner see {@link IdGraph#replaceReturnAffected}; null: every raw fact */
+    /** @param flipOwner see {@link CoreGraph#replaceReturnAffected}; null: every raw fact */
     public Set<Variable> replaceReturnAffected(Variable from, Variable to, LinkNature currentLinkNature,
                                                LinkNature newLinkNature, String skipStatementIndex,
                                                Variable flipOwner) {
         return variables(ids.replaceReturnAffected(id(from), id(to), currentLinkNature, newLinkNature,
-                skipStatementIndex, flipOwner == null ? VertexTable.NONE : id(flipOwner)));
+                skipStatementIndex, flipOwner == null ? CoreTable.NONE : id(flipOwner)));
     }
 
     public void liftElementsLeavingScope(Set<Variable> toRemove, String statementIndex) {
@@ -265,10 +262,10 @@ public final class Graph {
     // ------------------------------------------------------------------------------------------ questions
 
     public Set<SharedVariable> detachedReps(Variable variable) {
-        Set<IdSharedVariable> reps = ids.detachedReps(id(variable));
+        Set<Integer> reps = ids.detachedReps(id(variable));
         if (reps.isEmpty()) return Set.of();
         Set<SharedVariable> result = new LinkedHashSet<>();
-        for (IdSharedVariable rep : reps) result.add((SharedVariable) variable(rep.rep()));
+        for (int rep : reps) result.add((SharedVariable) variable(rep));
         return result;
     }
 
@@ -468,17 +465,50 @@ public final class Graph {
         ids.chargeExtraction(links);
     }
 
-    public IncrementalFixpointEngine<?, LinkNature> workEngine() {
-        return ids.engine();
+    // the engine's work and diagnostics (IdGraph's, which holds the engine)
+
+    public long work() {
+        return ids.work();
+    }
+
+    public long extractionWork() {
+        return ids.extractionWork();
+    }
+
+    public void countExtracted(String key) {
+        ids.countExtracted(key);
+    }
+
+    public Map<String, Long> extracted() {
+        return ids.extracted();
+    }
+
+    public Map<String, Long> workPerOp() {
+        return ids.workPerOp();
+    }
+
+    public Map<String, Long> workDetail() {
+        return ids.workDetail();
+    }
+
+    public List<String> expensiveEdges() {
+        return ids.expensiveEdges();
+    }
+
+    public Map<Integer, LinkNature> loops() {
+        return ids.loops();
+    }
+
+    public String printEdges() {
+        return ids.printEdges();
     }
 
     public List<String> closureLines(boolean canonical) {
-        return canonical ? ids.engine().closureLines(this::canonicalVertex, canonicalNames()) : ids.engine().closureLines();
+        return canonical ? ids.closureLines(this::canonicalVertex, canonicalNames()) : ids.closureLines();
     }
 
     public String closureDigest(boolean canonical) {
-        return canonical ? ids.engine().closureDigest(this::canonicalVertex, canonicalNames())
-                : ids.engine().closureDigest();
+        return canonical ? ids.closureDigest(this::canonicalVertex, canonicalNames()) : ids.closureDigest();
     }
 
     private String canonicalVertex(int id) {
@@ -490,14 +520,14 @@ public final class Graph {
      of the first assignment to arrive. '$__sv_x' becomes '$__SV{<first member by name>}'.
      */
     private UnaryOperator<String> canonicalNames() {
-        Map<String, Integer> groups = ids.sharedVariables().groupsByName();
+        Map<String, Integer> groups = ids.groupsByName();
         List<String> names = new ArrayList<>(groups.keySet());
         names.sort(Comparator.comparingInt(String::length).reversed().thenComparing(Comparator.naturalOrder()));
         List<Map.Entry<Pattern, String>> patterns = new ArrayList<>();
         for (String name : names) {
             // a member spelled through no representative first: a name through another group's name follows the
             // order again, and in a group that holds its own face it never ends
-            List<String> printed = ids.sharedVariables().groupVariables(groups.get(name)).stream()
+            List<String> printed = ids.groupVariables(groups.get(name)).stream()
                     .map(this::canonicalVertex).sorted().toList();
             String first = printed.stream().filter(p -> !p.contains(SharedVariable.PREFIX)).findFirst()
                     .orElse(printed.isEmpty() ? "" : printed.getFirst());
