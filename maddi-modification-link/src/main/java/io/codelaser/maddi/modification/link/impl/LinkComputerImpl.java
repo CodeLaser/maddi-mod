@@ -2202,6 +2202,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     // only the statement path does: merging the sub-block alone read "modified" for every variable.
                     try {
                         if (EXIT_FORK && lastStatement) inLastStatement = true;
+                        if (lastStatement) withinLastStatement = true;
                         vd = doStatement(statement, vd, firstStatementOfBlock, lastStatement);
                     } catch (RuntimeException | AssertionError | StackOverflowError re) {
                         LOGGER.error("Caught exception in statement {} of {}: {}", statement.source(), methodInfo,
@@ -2545,7 +2546,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // keeps only the call's cause: look for the sources without one in the statement itself
                 if (!modifiedWithoutCause && modifiesWithoutCause(statement)) modifiedWithoutCause = true;
             }
-            WriteLinksAndModification.WriteResult wr = writeLinksAndModification.go(statement, lastStatement, vd,
+            WriteLinksAndModification.WriteResult wr = writeLinksAndModification.go(statement, lastStatement, withinLastStatement, vd,
                     previouslyModified, previouslyStructurallyModified,
                     r == null ? Map.of() : IdentityGuards.DISABLED ? r.modified() : withIdentityPartners(r.modified()),
                     r == null ? Set.of() : IdentityGuards.DISABLED ? r.deepOnlyModified()
@@ -2971,6 +2972,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         // the parameters and the return value is the method's, though not the following statements'
         private final List<Graph.State> exitStates = new ArrayList<>();
         private boolean inLastStatement;
+        // the method's last statement has started: true for it, and for every statement in its sub-blocks
+        private boolean withinLastStatement;
         private Links exitReturn;
 
         private void joinExitStates(String statementIndex) {

@@ -90,6 +90,9 @@ class WriteLinksAndModification {
     suppression, but the summary reads them complete there — see the NORL guard).
      */
     private static final boolean NO_REUSE = Gate.isSet("NOREUSE");
+    // CodeLaser/maddi-mod#292: opt-out, parameters complete in the last statement itself only
+    private static final boolean NO_INNER_LAST = Gate.isSet("NOINNERLAST");
+    private boolean parametersComplete;
     private static final boolean NO_STRUCTURAL_FLIP = Gate.isSet("NOSTRUCTURALFLIP");
     private static final boolean NO_VMIDIR_EXPAND = Gate.isSet("NOVMIDIREXPAND");
     private static final boolean NO_PARAM_FACE = Gate.isSet("NOPARAMFACE");
@@ -185,12 +188,14 @@ class WriteLinksAndModification {
      */
     @NotNull WriteResult go(Statement statement,
                             boolean lastStatement,
+                            boolean withinLastStatement,
                             VariableData vd,
                             Set<Variable> previouslyModified,
                             Set<Variable> previouslyStructurallyModified,
                             Map<Variable, Set<MethodInfo>> modifiedDuringEvaluation,
                             Set<Variable> deepOnlyDuringEvaluation,
                             Set<Variable> slotOnlyDuringEvaluation) {
+        parametersComplete = lastStatement || withinLastStatement && !NO_INNER_LAST;
         Set<Variable> unmarkedModifications = new HashSet<>(modifiedDuringEvaluation.keySet());
         slotOnlyNow = slotOnlyDuringEvaluation;
         receiverStructurallyModified = new HashSet<>();
@@ -858,6 +863,7 @@ class WriteLinksAndModification {
         if (reuse != null
             && detachedReps.isEmpty() // what they carry changes without touching the variable
             && !(variable instanceof ReturnVariable)
+            && !(NO_REUSE_TAIL && parametersComplete && variable instanceof ParameterInfo)
             && !(lastStatement && variable instanceof ParameterInfo)
             && !reuse.dirty.contains(variable)) {
             Links prev = lastExtracted.get(variable);
@@ -975,9 +981,10 @@ class WriteLinksAndModification {
             // hop, drop the origin ('stream1.§xs⊆stream.§xs' stays, the transitive 'stream1.§xs⊆0:in.§xs' goes,
             // because 'stream.§xs⊆0:in.§xs' was already emitted for an earlier variable of this statement).
             // Returns stay complete (handled above); in the last statement, parameters stay complete too — the
-            // method summary reads them there.
+            // method summary reads them there. So do they in the statements of its sub-blocks: what those write is
+            // merged into the last statement, and nothing recomputes it (CodeLaser/maddi-mod#292).
             if (!Gate.isSet("NORL")
-                && (!lastStatement || !(variable instanceof ParameterInfo))) {
+                && (!parametersComplete || !(variable instanceof ParameterInfo))) {
                 redundantLinks.redundantLinks(builder);
             }
             List<Link> respelled = respellTemporaries(variable, builder);
