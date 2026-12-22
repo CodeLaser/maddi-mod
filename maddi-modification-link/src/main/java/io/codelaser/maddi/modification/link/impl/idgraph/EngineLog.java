@@ -339,7 +339,7 @@ public final class EngineLog implements EngineTap<Integer, LinkNature> {
     public void replaceReturnAffected(Integer from, Integer to, LinkNature currentLabel, LinkNature newLabel,
                                       String skipStatementIndex, Predicate<Fact<Integer, LinkNature>> acceptRaw) {
         if (!start("replaceReturnAffected", from, to, label(currentLabel), label(newLabel),
-                skipStatementIndex == null ? "-" : esc(skipStatementIndex))) return;
+                skipStatementIndex == null ? "\\N" : esc(skipStatementIndex))) return;
         // the answers on every pair of the closure and of the raw edges; the pairs it refuses
         List<String> refused = new ArrayList<>();
         Set<List<Integer>> seen = new java.util.HashSet<>();
