@@ -17,6 +17,7 @@
 
 package io.codelaser.maddi.modification.link.impl;
 
+import io.codelaser.maddi.modification.link.impl.core.GraphLog;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -138,7 +139,7 @@ public class TestVertexIds extends CommonTest {
     private void forEach(Check check) {
         graphs.forEach((linkGraph, variables) -> {
             VertexTableBuilder ids = linkGraph.vertexIds();
-            for (Variable v : variables) check.accept(ids, ((VertexTable) ids.table()), v, ids.id(v));
+            for (Variable v : variables) check.accept(ids, ((VertexTable) GraphLog.inner(ids.table())), v, ids.id(v));
         });
     }
 
@@ -153,7 +154,7 @@ public class TestVertexIds extends CommonTest {
             VertexTableBuilder ids = linkGraph.vertexIds();
             assertSame(ids, linkGraph.vertexIds());
             for (Variable v : variables) {
-                assertEquals(v.fullyQualifiedName(), ((VertexTable) ids.table()).name(ids.id(v)));
+                assertEquals(v.fullyQualifiedName(), ((VertexTable) GraphLog.inner(ids.table())).name(ids.id(v)));
                 assertEquals(v, ids.variable(ids.id(v)));
                 for (Variable w : variables) {
                     assertEquals(v.equals(w), ids.id(v) == ids.id(w), v + " and " + w);
@@ -170,7 +171,7 @@ public class TestVertexIds extends CommonTest {
             for (Variable v : variables) {
                 for (Variable w : variables) {
                     assertEquals(Integer.signum(v.compareTo(w)),
-                            Integer.signum(((VertexTable) ids.table()).compare(ids.id(v), ids.id(w))), v + " and " + w);
+                            Integer.signum(((VertexTable) GraphLog.inner(ids.table())).compare(ids.id(v), ids.id(w))), v + " and " + w);
                 }
             }
         });
@@ -196,7 +197,7 @@ public class TestVertexIds extends CommonTest {
         int[] moved = {0};
         graphs.forEach((linkGraph, variables) -> {
             VertexTableBuilder ids = linkGraph.vertexIds();
-            VertexTable t = ((VertexTable) ids.table());
+            VertexTable t = ((VertexTable) GraphLog.inner(ids.table()));
             for (Variable v : variables) {
                 for (Variable scope : Util.scopeVariables(v)) {
                     for (Variable target : variables) {
@@ -220,7 +221,7 @@ public class TestVertexIds extends CommonTest {
     public void testRehomeElement() {
         Graph linkGraph = graphs.keySet().iterator().next();
         VertexTableBuilder ids = linkGraph.vertexIds();
-        VertexTable t = ((VertexTable) ids.table());
+        VertexTable t = ((VertexTable) GraphLog.inner(ids.table()));
         TypeInfo entry = javaInspector.compiledTypesManager().getOrLoad(Map.Entry.class);
         ParameterizedType object = runtime.objectParameterizedType();
         Variable objects = runtime.newLocalVariable("objects", object.copyWithArrays(1));
@@ -256,8 +257,8 @@ public class TestVertexIds extends CommonTest {
         }
         Variable element = v;
         int moved = assertTimeoutPreemptively(Duration.ofSeconds(20),
-                () -> ((VertexTable) ids.table()).rehome(ids.id(element), ids.id(objects), ids.id(entries)));
-        assertEquals(ids.type(entry.asSimpleParameterizedType()), ((VertexTable) ids.table()).type(moved));
+                () -> ((VertexTable) GraphLog.inner(ids.table())).rehome(ids.id(element), ids.id(objects), ids.id(entries)));
+        assertEquals(ids.type(entry.asSimpleParameterizedType()), ((VertexTable) GraphLog.inner(ids.table())).type(moved));
         Variable translated = new VariableTranslationMap(runtime).put(objects, entries)
                 .translateVariableRecursively(element);
         assertEquals(ids.id(translated), moved);

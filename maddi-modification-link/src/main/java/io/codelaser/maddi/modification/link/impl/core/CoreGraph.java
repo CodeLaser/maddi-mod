@@ -31,8 +31,9 @@ import java.util.stream.Stream;
  * so equal ranks keep this order), {@link #allShared} (the group's members in the order they joined),
  * {@link #verticesPartOf}, {@link #drainDirtyVariables}, {@link #expandRepToMembers}, {@link #computeStart} (per
  * recipient, in the order of {@code newLinks}), and the vertices a call creates in the table, whose ids follow the
- * order of creation. The replay of {@code GRAPHLOG} logs compares lists in order; a set is logged sorted, so its
- * order is not yet checked there.
+ * order of creation. The exception: a set the Java core makes with {@code Set.of} or {@code toUnmodifiableSet}
+ * ({@link #replaceReturnAffected}) iterates in an order salted per JVM, so it is no one's. The replay of
+ * {@code GRAPHLOG} logs ({@link GraphLog}) compares every result in order but those.
  */
 public interface CoreGraph {
 

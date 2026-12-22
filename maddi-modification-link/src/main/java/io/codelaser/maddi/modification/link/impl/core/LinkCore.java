@@ -38,7 +38,8 @@ public interface LinkCore {
         private Loaded() {
         }
 
-        static final LinkCore CORE = load(Gate.isSet("LINKCORE") ? Gate.get("LINKCORE") : JAVA_CORE);
+        // GRAPHLOG=<dir>: the core of the run, logged (GraphLog)
+        static final LinkCore CORE = GraphLog.around(load(Gate.isSet("LINKCORE") ? Gate.get("LINKCORE") : JAVA_CORE));
 
         private static LinkCore load(String className) {
             try {
