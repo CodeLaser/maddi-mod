@@ -19,14 +19,17 @@ package io.codelaser.maddi.modification.analyzer.modification;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.Info;
@@ -34,6 +37,9 @@ import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
+import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
+import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
+import io.codelaser.maddi.modification.common.util.Culprits;
 import io.codelaser.maddi.modification.common.util.EffectFree;
 
 /**
@@ -160,6 +166,111 @@ public class TestExternalEffects extends CommonTest {
         assertFalse(EffectFree.removableIfResultUnused(method(X, "removeFiles")));
         assertTrue(EffectFree.removableIfResultUnused(method(X, "exists")));
         assertTrue(EffectFree.removableIfResultUnused(method(X, "pure")));
+    }
+
+    @Language("java")
+    private static final String CULPRIT = """
+            package a.b;
+            import java.io.File;
+            import java.util.List;
+            class X {
+                static void deep(File f) {
+                    int n = 1;
+                    middle(f, n);
+                }
+                static void middle(File f, int n) {
+                    if (n > 0) middle(f, n - 1);
+                    f.delete();
+                }
+                static void two(File f, String s) throws ClassNotFoundException {
+                    Class.forName(s);
+                    deep(f);
+                }
+                interface Store { void save(File f); }
+                static class FileStore implements Store {
+                    @Override
+                    public void save(File f) { f.mkdir(); }
+                }
+                static void store(Store s, File f) { s.save(f); }
+                static void viaLambda(List<File> files) { files.forEach(f -> f.delete()); }
+                static void viaReference(List<File> files) { files.forEach(File::delete); }
+                static Runnable anonymous(File f) {
+                    return new Runnable() {
+                        @Override
+                        public void run() { f.mkdirs(); }
+                    };
+                }
+                static class Maker {
+                    private final boolean made = new File("x").mkdirs();
+                }
+                static Object make() { return new Maker(); }
+                static boolean pure(File f) { return f.exists(); }
+            }
+            """;
+
+    private static String culprit(MethodInfo mi) {
+        var c = mi.analysis().getOrNull(PropertyImpl.EXTERNAL_EFFECTS_CULPRIT_METHOD, ValueImpl.CulpritImpl.class);
+        return c == null ? null : c.steps().stream()
+                .map(st -> (st.kind() == null ? "" : "* ") + st.line() + " " + st.text())
+                .collect(Collectors.joining(" <- "));
+    }
+
+    private TypeInfo analyzeForCulprits(boolean enabled, boolean allReasons) {
+        boolean before = Culprits.ENABLED;
+        boolean allBefore = Culprits.ALL_REASONS;
+        Culprits.ENABLED = enabled;
+        Culprits.ALL_REASONS = allReasons;
+        try {
+            TypeInfo X = javaInspector.parse("a.b.X", CULPRIT);
+            List<Info> ao = prepWork(X);
+            new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                    .setMaxIterations(10).build()).analyze(ao);
+            return X;
+        } finally {
+            Culprits.ENABLED = before;
+            Culprits.ALL_REASONS = allBefore;
+        }
+    }
+
+    private static final String DELETE = "11 calls f.delete(..), contracted @ExternalEffects(\"fileSystem\")";
+    private static final String FOR_NAME = "* 14 calls Class.forName(..), contracted @ExternalEffects(\"classInit\")";
+
+    @DisplayName("#287, culprits: the first statement with an effect, followed to the contracted library method")
+    @Test
+    public void culprits() {
+        TypeInfo X = analyzeForCulprits(true, false);
+        assertEquals("* 7 calls middle(..) <- " + DELETE, culprit(method(X, "deep")));
+        assertEquals("* " + DELETE, culprit(method(X, "middle")), "the recursive call explains nothing");
+        assertEquals(FOR_NAME, culprit(method(X, "two")), "the first of two kinds");
+        String mkdir = "20 calls f.mkdir(..), contracted @ExternalEffects(\"fileSystem\")";
+        assertEquals("* 22 calls s.save(..) <- 19 implemented by FileStore.save(..) <- " + mkdir,
+                culprit(method(X, "store")));
+        assertEquals("* 19 implemented by FileStore.save(..) <- " + mkdir,
+                culprit(X.findSubType("Store").findUniqueMethod("save", 1)));
+        assertEquals("* 23 calls f.delete(..), contracted @ExternalEffects(\"fileSystem\")",
+                culprit(method(X, "viaLambda")));
+        assertEquals("* 24 references File::delete, contracted @ExternalEffects(\"fileSystem\")",
+                culprit(method(X, "viaReference")));
+        assertEquals("* 28 calls f.mkdirs(..), contracted @ExternalEffects(\"fileSystem\")",
+                culprit(method(X, "anonymous")));
+        assertEquals("* 34 new Maker(..) <- 32 calls File.mkdirs(..), contracted @ExternalEffects(\"fileSystem\")",
+                culprit(method(X, "make")));
+        assertNull(culprit(method(X, "pure")));
+    }
+
+    @DisplayName("#287, culprits: with every reason, one chain per kind")
+    @Test
+    public void culpritsAllReasons() {
+        TypeInfo X = analyzeForCulprits(true, true);
+        assertEquals(FOR_NAME + " <- * 15 calls deep(..) <- 7 calls middle(..) <- " + DELETE, culprit(method(X, "two")));
+    }
+
+    @DisplayName("#287, culprits are off by default")
+    @Test
+    public void noCulpritsByDefault() {
+        TypeInfo X = analyzeForCulprits(false, false);
+        assertEquals(List.of("fileSystem"), sorted(method(X, "deep")));
+        assertNull(culprit(method(X, "deep")));
     }
 
     private static MethodInfo method(TypeInfo typeInfo, String name) {

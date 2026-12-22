@@ -68,6 +68,14 @@ public enum CulpritKind {
     /** IMMUTABLE_HC: the type can be extended. Elements: the type. */
     EXTENSIBLE,
 
+    // ---- why a method has @ExternalEffects (EXTERNAL_EFFECTS_CULPRIT_METHOD) ----
+
+    /**
+     * A statement, or for an abstract method an implementation, brings in an effect outside the heap. Elements: the
+     * method, the method called, or the implementation.
+     */
+    EXTERNAL_EFFECT,
+
     // ---- why a type is not @Container (CONTAINER_CULPRIT) ----
 
     /**
