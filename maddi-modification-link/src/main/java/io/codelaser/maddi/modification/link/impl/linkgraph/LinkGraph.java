@@ -1,5 +1,7 @@
 package io.codelaser.maddi.modification.link.impl.linkgraph;
 
+import io.codelaser.maddi.modification.link.impl.Gate;
+import java.util.LinkedHashSet;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,12 +22,14 @@ import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.translate.TranslationMap;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
+import io.codelaser.maddi.modification.link.impl.core.CoreGraph;
+import io.codelaser.maddi.modification.link.impl.core.CoreTable;
+import io.codelaser.maddi.modification.link.impl.core.LinkCore;
 import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdComposite;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLink;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinkGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinks;
-import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTableBuilder;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
 
@@ -36,8 +40,8 @@ public final class LinkGraph {
     private final Runtime runtime;
     private final boolean checkDuplicateNames;
     private final Graph graph;
-    private final IdLinkGraph ids;
-    private final VertexTable table;
+    private final CoreGraph ids;
+    private final CoreTable table;
 
     /**
      * @param methodName       the method whose links this graph computes, for traces
@@ -56,10 +60,11 @@ public final class LinkGraph {
         this.runtime = javaInspector.runtime();
         this.checkDuplicateNames = checkDuplicateNames;
         this.graph = graph;
-        VertexTableBuilder builder = new VertexTableBuilder(new VertexTable());
+        LinkCore core = LinkCore.get();
+        VertexTableBuilder builder = new VertexTableBuilder(core.newTable());
         builder.table().setMethodName(methodName);
         IntBinaryOperator typeOrder = builder.typeOrder(runtime);
-        VertexTable.FieldMaker fieldMaker = builder.fieldMaker(runtime, new VirtualFieldComputer(javaInspector));
+        CoreTable.FieldMaker fieldMaker = builder.fieldMaker(runtime, new VirtualFieldComputer(javaInspector));
         if (BoundaryStats.ON) {
             BoundaryStats.GRAPHS.incrementAndGet();
             typeOrder = BoundaryStats.typeOrder(typeOrder);
@@ -68,8 +73,8 @@ public final class LinkGraph {
         builder.table().setTypeOrder(typeOrder);
         builder.table().setFieldMaker(fieldMaker);
         this.table = builder.table();
-        this.ids = IdLinkGraph.create(table, objectGraphLinks, nullTerminal, altSourcesOff);
-        graph.install(ids.graph(), builder);
+        this.ids = core.newGraph(table, objectGraphLinks, nullTerminal, altSourcesOff);
+        graph.install(ids, builder);
     }
 
     public void compute(String statementIndex, Map<Variable, Links> newLinks, Set<Variable> toRemove,
@@ -78,7 +83,8 @@ public final class LinkGraph {
         newLinks.forEach((v, links) -> in.put(graph.id(v), graph.idLinks(links)));
         if (BoundaryStats.ON) BoundaryStats.STATEMENTS.incrementAndGet();
         try {
-            List<IdLinks> statementLinks = ids.computeStart(statementIndex, in, graph.ids(toRemove));
+            List<IdLinks> statementLinks = ids.computeStart(statementIndex, in,
+                    graph.ids(withConstantIndices(toRemove, replaceConstants)));
             if (replaceConstants != null) {
                 statementLinks = statementLinks.stream().map(links -> translate(links, replaceConstants)).toList();
             }
@@ -88,6 +94,27 @@ public final class LinkGraph {
             throw degraded(e);
         }
     }
+
+    /*
+     An assignment to 'arr[k]', k known to be 5, links 'arr[5]' (translate, below), so that is the element whose old links
+     go. They stayed, and in 'old = arr[k]; arr[k] = x' x was not linked to the array (CodeLaser/maddi-mod#289).
+     Gate NOERASECONSTANTINDEX.
+     */
+    private static Set<Variable> withConstantIndices(Set<Variable> toRemove, TranslationMap replaceConstants) {
+        if (NO_ERASE_CONSTANT_INDEX || replaceConstants == null) return toRemove;
+        Set<Variable> result = null;
+        for (Variable v : toRemove) {
+            if (v instanceof DependentVariable
+                && replaceConstants.translateVariableRecursively(v) instanceof DependentVariable translated
+                && !translated.equals(v)) {
+                if (result == null) result = new LinkedHashSet<>(toRemove);
+                result.add(translated);
+            }
+        }
+        return result == null ? toRemove : result;
+    }
+
+    private static final boolean NO_ERASE_CONSTANT_INDEX = Gate.isSet("NOERASECONSTANTINDEX");
 
     /*
      The statement's constant map on one recipient's links, as IdLinks.translate does it: the primary, then both ends
@@ -100,7 +127,7 @@ public final class LinkGraph {
             return translated == v ? id : graph.id(translated);
         };
         int primary = constants.applyAsInt(links.primary());
-        if (primary == VertexTable.NONE) return IdLinks.EMPTY;
+        if (primary == CoreTable.NONE) return IdLinks.EMPTY;
         List<IdLink> translated = new ArrayList<>(links.links().size());
         for (IdLink l : links.links()) {
             int from = constants.applyAsInt(l.from());

@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.link.impl.linkgraph;
 
+import io.codelaser.maddi.modification.link.impl.core.CoreTable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -101,7 +102,7 @@ public record FollowGraph(Graph graph) {
 
     private String describeId(int id) {
         var t = graph.vertexIds().table();
-        int f = t.kind(id) == io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind.FIELD ? t.fieldOf(id) : -1;
+        int f = t.kind(id) == CoreTable.Kind.FIELD ? t.fieldOf(id) : -1;
         return "#" + id + " " + t.printed(id) + " type " + t.typeName(t.type(id))
                + (f < 0 ? "" : " field " + f + " " + t.fieldKey(f));
     }
@@ -295,7 +296,7 @@ public record FollowGraph(Graph graph) {
                         ++emitted;
                         if (IncrementalFixpointEngine.WORK_OPS) {
                             // WORKOPS: what the extraction writes, per label and kind of ends (r real, v hidden content)
-                            graph.workEngine().countExtracted(linkNature + " " + (Util.virtual(from) ? 'v' : 'r')
+                            graph.countExtracted(linkNature + " " + (Util.virtual(from) ? 'v' : 'r')
                                                           + (Util.virtual(to) ? 'v' : 'r'));
                         }
                         // A whole return value gets no §m companion; a real field of it does, as the write-out

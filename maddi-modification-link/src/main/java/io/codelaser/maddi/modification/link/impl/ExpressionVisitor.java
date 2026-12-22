@@ -949,6 +949,12 @@ public record ExpressionVisitor(Runtime runtime,
             newVE = ve;
         }
 
+        if (newVE.variable() instanceof FieldReference constant && ImmutableConstant.is(constant.fieldInfo())) {
+            // as a literal: a value of its own, each time it is read (#280)
+            LocalVariable lv = MarkerVariable.constant(variableCounter.getAndIncrement(), constant.parameterizedType(), newVE);
+            return new Result(new LinksImpl.Builder(lv).build(), extra).merge(scopeResult)
+                    .addVariableRepresentingConstant(lv).setEvaluated(newVE);
+        }
         Links.Builder builder = new LinksImpl.Builder(newVE.variable());
         if (Util.functionalAt("var", newVE.variable().parameterizedType())
             && variableData != null && variableData.isKnown(newVE.variable().fullyQualifiedName())) {
@@ -964,7 +970,11 @@ public record ExpressionVisitor(Runtime runtime,
         Result rValue = visit(a.value(), variableData, stage);
         Result rTarget = visit(a.target(), variableData, stage);
         Links.Builder builder = new LinksImpl.Builder(((VariableExpression) rTarget.getEvaluated()).variable());
-        if (rValue.links() != null && rValue.links().primary() != null) {
+        // 'k -= 1000', 'k++': the target holds a new value, not the operand (CodeLaser/maddi-mod#289). Values without
+        // identity only: C#'s 'handler += f' keeps f. Gate NOCOMPOUNDVALUE.
+        boolean newValue = !NO_COMPOUND_VALUE && a.assignmentOperator() != null
+                           && valueWithoutIdentity(a.variableTarget().parameterizedType());
+        if (!newValue && rValue.links() != null && rValue.links().primary() != null) {
             // cast-mediated assignment 'x = (II) o' (task #39): the cast is link-transparent, so the
             // mediation provenance is recovered from the casts side-record of the value's evaluation
             boolean mediated = rValue.casts().containsKey(rValue.links().primary());
@@ -1039,6 +1049,13 @@ public record ExpressionVisitor(Runtime runtime,
                 .markSlotOnly(slotOnly)
                 .setEvaluated(rValue.getEvaluated() != a.value() || rTarget.getEvaluated() != a.target()
                         ? runtime.newAssignment((VariableExpression) rTarget.getEvaluated(), rValue.getEvaluated()) : a);
+    }
+
+    private static final boolean NO_COMPOUND_VALUE = Gate.isSet("NOCOMPOUNDVALUE");
+
+    private static boolean valueWithoutIdentity(ParameterizedType type) {
+        return type.arrays() == 0 && type.typeInfo() != null
+               && (type.isPrimitiveExcludingVoid() || type.isBoxedExcludingVoid() || type.isJavaLangString());
     }
 
     private static final boolean NO_SLOT_ONLY_ASSIGN = Gate.isSet("NOSLOTONLYASSIGN");

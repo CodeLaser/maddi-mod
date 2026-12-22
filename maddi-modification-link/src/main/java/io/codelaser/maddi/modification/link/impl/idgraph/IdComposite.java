@@ -20,7 +20,7 @@ package io.codelaser.maddi.modification.link.impl.idgraph;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
-import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
+import io.codelaser.maddi.modification.link.impl.core.CoreTable.Kind;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.graph.Fact;

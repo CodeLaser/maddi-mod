@@ -40,10 +40,11 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
+import io.codelaser.maddi.modification.link.impl.core.CoreTable.Kind;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
@@ -134,7 +135,7 @@ public class IdGraph {
                         Set<Integer> freshObjectReturns,
                         Map<Integer, Set<Integer>> patternBindings,
                         Set<Pair> mediatedPairs,
-                        Map<DirectKey, LinkNature> directEdges) {
+                        Map<DirectKey, LinkNature> directEdges) implements io.codelaser.maddi.modification.link.impl.core.CoreGraph.State {
         public State copy() {
             return copyWith(sharedVariables.copy());
         }
@@ -165,6 +166,66 @@ public class IdGraph {
     /** The members of the group whose rep is {@code rep}. */
     public Set<Integer> groupVariables(int rep) {
         return sharedVariables.groupVariables(rep);
+    }
+
+    /** The groups' names with their reps' vertices, for the canonical digest. */
+    public Map<String, Integer> groupsByName() {
+        return sharedVariables.groupsByName();
+    }
+
+    // the engine's work and its diagnostics, for Java's side (which does not hold the engine)
+
+    /** The engine's work so far, as the work ceiling counts it. */
+    public long work() {
+        return engine.work();
+    }
+
+    public long extractionWork() {
+        return engine.extractionWork();
+    }
+
+    public void countExtracted(String key) {
+        engine.countExtracted(key);
+    }
+
+    public Map<String, Long> extracted() {
+        return engine.extracted();
+    }
+
+    public Map<String, Long> workPerOp() {
+        return engine.workPerOp();
+    }
+
+    public Map<String, Long> workDetail() {
+        return engine.workDetail();
+    }
+
+    public List<String> expensiveEdges() {
+        return engine.expensiveEdges();
+    }
+
+    public Map<Integer, LinkNature> loops() {
+        return engine.loops();
+    }
+
+    public String printEdges() {
+        return engine.printEdges();
+    }
+
+    public List<String> closureLines() {
+        return engine.closureLines();
+    }
+
+    public List<String> closureLines(Function<Integer, String> vertexPrinter, UnaryOperator<String> names) {
+        return engine.closureLines(vertexPrinter, names);
+    }
+
+    public String closureDigest() {
+        return engine.closureDigest();
+    }
+
+    public String closureDigest(Function<Integer, String> vertexPrinter, UnaryOperator<String> names) {
+        return engine.closureDigest(vertexPrinter, names);
     }
 
     public State snapshot() {
@@ -271,13 +332,54 @@ public class IdGraph {
         }
     }
 
-    public Set<IdSharedVariable> detachedReps(int variable) {
-        return sharedVariables.detachedReps(variable);
+    /** The reps (their vertices) of the groups {@code variable} was evicted from by a join, in that set's order. */
+    public Set<Integer> detachedReps(int variable) {
+        Set<IdSharedVariable> reps = sharedVariables.detachedReps(variable);
+        if (reps.isEmpty()) return Set.of();
+        Set<Integer> result = new LinkedHashSet<>();
+        for (IdSharedVariable rep : reps) result.add(rep.rep());
+        return result;
     }
 
     // see IdSharedVariables.detachedAliases
     public Set<Integer> detachedAliases(int variable) {
         return sharedVariables.detachedAliases(variable);
+    }
+
+    /*
+     An assigned element has a name for every variable that holds its index: after 'int k = key', 'arr[k]' is 'arr[key]',
+     and the graph has it at the index's rep. All of them are the element that is assigned. With the old links of the
+     other names still there, 'old = arr[k]; arr[k] = x' put x in old's group, and x never became an element of the
+     array (CodeLaser/maddi-mod#289; as #77 below). Gate NOINDEXSPELLINGS.
+     */
+    private static final boolean NO_INDEX_SPELLINGS = Gate.isSet("NOINDEXSPELLINGS");
+
+    public Set<Integer> withIndexSpellings(Set<Integer> assigned) {
+        if (NO_INDEX_SPELLINGS) return assigned;
+        Set<Integer> result = null;
+        for (int v : assigned) {
+            int index = t.kind(v) == Kind.ELEMENT ? t.indexVertex(v) : VertexTable.NONE;
+            if (index == VertexTable.NONE || t.parent(v) == VertexTable.NONE || !sharedVariables.isKnown(index)) continue;
+            if (result == null) result = new LinkedHashSet<>(assigned);
+            result.add(t.element(t.parent(v), sharedVariables.translateForward(index), t.type(v)));
+            int array = sharedVariables.isKnown(t.parent(v)) ? sharedVariables.translateForward(t.parent(v)) : t.parent(v);
+            result.add(t.element(array, sharedVariables.translateForward(index), t.type(v)));
+            for (int same : sharedVariables.allShared(index)) result.add(t.element(t.parent(v), same, t.type(v)));
+        }
+        return result == null ? assigned : result;
+    }
+
+    // the names that withIndexSpellings added leave their groups; the statement's own links do so for the name it uses
+    public void dropOtherSpellings(Set<Integer> spellings, Set<Integer> assigned) {
+        for (int v : spellings) {
+            if (assigned.contains(v) || !sharedVariables.isKnown(v)) continue;
+            clearRepExpansionCache();
+            touchVariable(v);
+            int rep = sharedVariables.translateForward(v);
+            if (rep != v) touchVariable(rep);
+            touchAll(sharedVariables.allShared(v));
+            sharedVariables.remove(v);
+        }
     }
 
     // the variables a statement assigns: see IdSharedVariables.dropDetached
@@ -980,13 +1082,24 @@ public class IdGraph {
         }
     }
 
+    // IdLink's equality is on the pair only, as Link's
+    private record GroupEdge(int from, LinkNature linkNature, int to, boolean mediated, boolean direct) {
+    }
+
     private List<IdLink> groupEdges(int primary, boolean mark) {
         List<IdLink> result = new ArrayList<>();
+        /*
+         CodeLaser/maddi-mod#286: a group of faces repeats its edges, once per member that is spelled on the primary:
+         80,201 links between 601 pairs, for a chain of 200 calls. A repeat adds the same links again, which every
+         reader drops, unless a mark made since the first time turned the edge into a direct one.
+         */
+        Set<GroupEdge> seen = new HashSet<>();
         sharedVariables.assignmentEdgeStream(primary, this::isMediatedPair).forEach(link -> {
+            int from = link.from(), to = link.to();
+            boolean direct = mark && isDirect(from, link.linkNature(), to);
+            if (!seen.add(new GroupEdge(from, link.linkNature(), to, link.mediated(), direct))) return;
             result.add(link);
             // field-level mirrors of a reconstructed whole-object assignment
-            int from = link.from(), to = link.to();
-            boolean direct = isDirect(from, link.linkNature(), to);
             int repFrom = sharedVariables.translateForward(from);
             if (!Gate.isSet("NOMIRROR")
                 && t.kind(repFrom) == Kind.SHARED && repFrom == sharedVariables.translateForward(to)) {
@@ -995,7 +1108,7 @@ public class IdGraph {
                         int fromSub = rehome(v, repFrom, from);
                         int toSub = rehome(v, repFrom, to);
                         if (t.doNotStackMOnTopOfVirtualField(fromSub) && t.doNotStackMOnTopOfVirtualField(toSub)) {
-                            if (direct && mark) markMirrorDirect(fromSub, link.linkNature(), toSub);
+                            if (direct) markMirrorDirect(fromSub, link.linkNature(), toSub);
                             result.add(new IdLink(fromSub, link.linkNature(), toSub, link.mediated()));
                         }
                     }
@@ -1005,7 +1118,7 @@ public class IdGraph {
                     sharedVariables.memberFieldsOf(to).forEach(m -> {
                         int rehomed = rehome(m, to, from);
                         if (t.doNotStackMOnTopOfVirtualField(rehomed) && t.doNotStackMOnTopOfVirtualField(m)) {
-                            if (direct && mark) markMirrorDirect(rehomed, link.linkNature(), m);
+                            if (direct) markMirrorDirect(rehomed, link.linkNature(), m);
                             result.add(new IdLink(rehomed, link.linkNature(), m, link.mediated()));
                             // ... and what that member-field was itself assigned from in its own group (#23)
                             if (!MIRROR_SOURCES_OFF && link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM) {

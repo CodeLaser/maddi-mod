@@ -118,6 +118,13 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
         }
 
         for (ParameterInfo pi : methodInfo.parameters()) {
+            // abandoned, but its body does not mention this parameter: no links. Modified only if an override does so
+            boolean leftAlone = AbandonedMethod.leavesAlone(pi);
+            if (leftAlone && !(Util.dispatchUnion(methodInfo)
+                               && Util.implementationModifiesParameter(methodInfo, pi.index(), false))) {
+                ofParameters.add(new LinksImpl.Builder(pi).build());
+                continue;
+            }
             if (pi.isModified() && !pi.isIgnoreModifications()) {
                 Value.Immutable immutable = new AnalysisHelper().typeImmutable(typeInfo, pi.parameterizedType());
                 if (immutable.isMutable()) {

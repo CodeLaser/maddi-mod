@@ -29,7 +29,7 @@ import java.util.function.IntUnaryOperator;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
-import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
+import io.codelaser.maddi.modification.link.impl.core.CoreTable.Kind;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
@@ -78,8 +78,6 @@ public class IdLinkGraph {
             engine.setImplicitLabel(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS, composite.implicitMiddleOk(),
                     composite.implicitPairOk());
         }
-        // diagnostic GRAPHLOG=<dir>: every call Java's side makes into the core, for a replay elsewhere
-        if (GraphLog.DIR != null) return GraphLog.create(table, engine, objectGraphLinks, nullTerminal, altSourcesOff);
         return new IdLinkGraph(table, new IdGraph(table, engine, altSourcesOff));
     }
 
@@ -110,11 +108,13 @@ public class IdLinkGraph {
      * reduced). The caller translates the result through the statement's constant map, which is Java's (CST
      * expressions: an index or a scope expression that holds a constant), and hands it to {@link #computeFinish}.
      */
-    public List<IdLinks> computeStart(String statementIndex, Map<Integer, IdLinks> newLinks, Set<Integer> toRemove) {
+    public List<IdLinks> computeStart(String statementIndex, Map<Integer, IdLinks> newLinks, Set<Integer> assigned) {
         graph.newStatement();
+        Set<Integer> toRemove = graph.withIndexSpellings(assigned);
         graph.dropDetached(toRemove);
         graph.evictReassignedSources(toRemove, statementIndex);
         graph.dropReassignedFaces(toRemove, statementIndex);
+        if (toRemove != assigned) graph.dropOtherSpellings(toRemove, assigned);
         Set<Integer> allToRemove = graph.variables().stream()
                 .filter(v -> toRemove.contains(t.firstRealVariable(v)))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
