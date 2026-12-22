@@ -759,7 +759,7 @@ class WriteLinksAndModification {
                 Set<MethodInfo> before = done.get(group);
                 if (before != null && before.containsAll(causes)) return;
                 done.put(group, causes);
-                GROUP_MEMBER_VISITS.addAndGet(group.members().size());
+                GROUP_VISITS.addAndGet(group.members().size());
                 for (Variable member : group.members()) {
                     Variable real = Util.firstRealVariable(member);
                     if (real == null || real.equals(v)) continue;
@@ -1771,6 +1771,7 @@ class WriteLinksAndModification {
         followGraph.graph().sharedAssignmentEdgeStream(variable)
                 // rank-desc, FollowGraph's convention: when the stream carries both directions of a pair
                 // ('s.r.j → s.k' and 's.k ← s.r.j'), the higher-ranked → is processed first and wins the dedup
+                .peek(_ -> GROUP_VISITS.incrementAndGet())
                 .sorted((l1, l2) -> l2.linkNature().rank() - l1.linkNature().rank())
                 .filter(link -> !builder.contains(link.from(), link.linkNature(), link.to())
                                 // reverse-dedup, mirroring FollowGraph's block: if 's.r.j → s.k' is already in the
@@ -2069,7 +2070,7 @@ class WriteLinksAndModification {
         GroupInLocals group = walk.groupsInLocals.get(rep);
         if (group == null || !group.members.contains(base)) {
             Collection<Variable> shared = followGraph.graph().allShared(base);
-            GROUP_MEMBER_VISITS.addAndGet(shared.size());
+            GROUP_VISITS.addAndGet(shared.size());
             group = new GroupInLocals(new HashSet<>(shared),
                     shared.stream().allMatch(WriteLinksAndModification::inLocal));
             walk.groupsInLocals.put(rep, group);
@@ -2081,12 +2082,13 @@ class WriteLinksAndModification {
         return !(variable instanceof DependentVariable) && rootedInLocal(variable);
     }
 
-    // group members looked at in the write-out by the two loops of #286; TestBuilderChainBench asserts on its growth
-    private static final java.util.concurrent.atomic.AtomicLong GROUP_MEMBER_VISITS =
+    // group members and group edges looked at in the write-out by the loops of #286; TestBuilderChainBench asserts on
+    // its growth
+    private static final java.util.concurrent.atomic.AtomicLong GROUP_VISITS =
             new java.util.concurrent.atomic.AtomicLong();
 
-    public static long groupMemberVisits() {
-        return GROUP_MEMBER_VISITS.get();
+    static long groupVisits() {
+        return GROUP_VISITS.get();
     }
 
     // 'variable' spelled through every member of the groups along its scope chain (itself included); null when
