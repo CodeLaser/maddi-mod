@@ -951,19 +951,22 @@ public class IdGraph {
         }
     }
 
+    // IdLink's equality is on the pair only, as Link's
+    private record GroupEdge(int from, LinkNature linkNature, int to, boolean mediated, boolean direct) {
+    }
+
     private List<IdLink> groupEdges(int primary, boolean mark) {
         List<IdLink> result = new ArrayList<>();
         /*
          CodeLaser/maddi-mod#286: a group of faces repeats its edges, once per member that is spelled on the primary:
-         80,201 links, 601 of them different, for a chain of 200 calls. A repeat adds the same links again, which every
+         80,201 links between 601 pairs, for a chain of 200 calls. A repeat adds the same links again, which every
          reader drops, unless a mark made since the first time turned the edge into a direct one.
          */
-        Set<IdLink> seen = new HashSet<>();
-        Set<IdLink> seenDirect = new HashSet<>();
+        Set<GroupEdge> seen = new HashSet<>();
         sharedVariables.assignmentEdgeStream(primary, this::isMediatedPair).forEach(link -> {
             int from = link.from(), to = link.to();
             boolean direct = mark && isDirect(from, link.linkNature(), to);
-            if (!(direct ? seenDirect : seen).add(link)) return;
+            if (!seen.add(new GroupEdge(from, link.linkNature(), to, link.mediated(), direct))) return;
             result.add(link);
             // field-level mirrors of a reconstructed whole-object assignment
             int repFrom = sharedVariables.translateForward(from);
