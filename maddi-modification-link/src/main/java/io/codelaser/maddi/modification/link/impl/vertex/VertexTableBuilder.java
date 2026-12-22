@@ -75,7 +75,7 @@ public final class VertexTableBuilder {
      one gets its ordinal ('result⁂1'); the printed name stays. Locals the engine makes ('$_ce7', '$__sv_x') are
      one variable per name: each of their copies has a declaration of its own.
      */
-    private static final boolean FIELD_TYPE_UNRELATED = io.codelaser.maddi.modification.link.impl.Gate.isSet("FIELDTYPEUNRELATED");
+    private static final boolean FIELD_TYPE_UNRELATED = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOFIELDTYPEUNRELATED"); // default since 12-21
     private static final boolean LOCAL_BY_DECL = io.codelaser.maddi.modification.link.impl.Gate.isSet("LOCALBYDECL");
     private final Map<String, List<Object>> declarationsByName = new HashMap<>();
 
@@ -603,7 +603,7 @@ public final class VertexTableBuilder {
                 return vfc.modificationEquivalence(from, to) ? 1 : 0;
             }
 
-            // #275 FIELDTYPEUNRELATED (opt-in): a scope whose type is not a subtype of the field's owner (a hiding or
+            // #275 FIELDTYPEUNRELATED (default, opt-out NOFIELDTYPEUNRELATED): a scope whose type is not a subtype of the field's owner (a hiding or
             // unmerged declaration reached through a cast) gave NONE, and each derivation's instance type won in turn
             // ('$__rv6.delegate' EnumSet<?> <-> Collection<?>, 96 retypes in TestUtil.sanityCheckSet): the declared
             // type with the owner's parameters unknown
