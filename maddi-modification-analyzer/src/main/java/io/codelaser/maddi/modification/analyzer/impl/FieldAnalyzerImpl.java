@@ -6,7 +6,9 @@ import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.IndependentImpl.IND
 import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.writesAreNoModification;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,6 +40,7 @@ import io.codelaser.maddi.modification.common.util.TolerantWrite;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.LinkVariable;
+import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.*;
 import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
@@ -154,7 +157,7 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
             if (!currentIndependent.isIndependent()) {
                 Value.Independent independent = computeIndependent(fieldInfo, linkedVariables,
                         methodsReferringToField.stream().anyMatch(InternalFieldAnalyzer::isDegraded),
-                        cycleBreakingActive);
+                        cycleBreakingActive, new HashSet<>());
                 if (independent != null) {
                     if (TolerantWrite.setAllowControlledOverwrite(fieldInfo.analysis(), PropertyImpl.INDEPENDENT_FIELD, independent, fieldInfo)) {
                         DECIDE.debug("FI: Decide independent of field {} = {}", fieldInfo, independent);
@@ -447,7 +450,8 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
          computes (fernflower's Statement.endpoints, VarVersionsProcessor.typeProcessor), and the early cutoff fell back.
          */
         private Value.Independent computeIndependent(FieldInfo fieldInfo, Links links, boolean degradedReferrer,
-                                                     boolean cycleBreakingActive) {
+                                                     boolean cycleBreakingActive, Set<FieldInfo> visited) {
+            visited.add(fieldInfo);
             TypeInfo owner = fieldInfo.owner();
             Value.Independent independentOfType = independentOfFieldContent(owner, fieldInfo);
             if (independentOfType == null) {
@@ -469,8 +473,174 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
             // unknown, so grade as if it linked the field directly to a parameter or return value: the content's
             // own independence, and no better
             if (degradedReferrer) return independentOfType;
+            Value.Independent independent = gradeLinks(fieldInfo, links, independentOfType, cycleBreakingActive, false,
+                    visited);
+            if (independent == null) return null; // wait
+            // what the callers of a private constructor or method pass (#288)
+            if (!PrivateCallers.OFF && independent.isIndependent() && !fieldInfo.isStatic()
+                && !handedOverByAll(fieldInfo, links)) {
+                List<MethodInfo> callers = privateCallers.computeIfAbsent(fieldInfo, PrivateCallers::ofField);
+                if (callers.stream().anyMatch(InternalFieldAnalyzer::isDegraded)) return independentOfType;
+                Links passed = callers.isEmpty() ? LinksImpl.EMPTY : linksOfCreatedObjects(fieldInfo, callers);
+                independent = passed == null ? null
+                        : gradeLinks(fieldInfo, passed, independentOfType, cycleBreakingActive, true, visited);
+                if (independent == null) {
+                    if (!cycleBreakingActive) return null; // wait
+                    independent = independentOfType;
+                }
+            }
+            return independentOfType.max(independent);
+        }
+
+        /*
+         #288: every private parameter that the field holds is handed over by all callers (the ownership round's feed): a
+         builder's 'build()' that is a finalizer passes its own list, and is gone (road §055, "Handing over what you
+         own"). What the object contains is graded with the field's own links.
+         */
+        private boolean handedOverByAll(FieldInfo fieldInfo, Links links) {
+            if (ownershipFeed == null || ownershipFeed.isEmpty()) return false;
+            List<ParameterInfo> parameters = links.stream().map(l -> Util.primary(l.to()))
+                    .filter(v -> v instanceof ParameterInfo pi && pi.methodInfo().access().isPrivate())
+                    .map(v -> (ParameterInfo) v).distinct().toList();
+            return !parameters.isEmpty() && parameters.stream().allMatch(pi -> ownershipFeed.handedOverInto(pi, fieldInfo));
+        }
+
+        /*
+         #288: the links of the field in the objects that its type's private constructors and methods filled, as their
+         callers see them: 'of.ref ← 0:r' in 'static A of(R r) { return new A(r); }', written as links of 'this.ref'.
+         The link engine has composed them already, whether the object is returned, stored, or held in a local; an
+         object without a variable shows on the other side only, '0:r → oc:10-59.ref', and only when object creations are
+         tracked (Configuration.trackObjectCreations, on with the reachability pass). Null while undecided.
+         */
+        private Links linksOfCreatedObjects(FieldInfo fieldInfo, List<MethodInfo> callers) {
+            FieldReference primary = runtime.newFieldReference(fieldInfo);
+            Links.Builder builder = new LinksImpl.Builder(primary);
+            for (MethodInfo caller : callers) {
+                for (Statement statement : endsOfBlocks(caller)) {
+                    VariableData vd = VariableDataImpl.of(statement);
+                    if (vd == null) continue; // a nested statement's data may have been flattened away
+                    // not linked yet: none of its variables has links. Some variables never get any
+                    if (vd.variableInfoStream().findAny().isPresent()
+                        && vd.variableInfoStream().allMatch(vi -> vi.linkedVariables() == null)) return null;
+                    for (VariableInfo vi : vd.variableInfoIterable()) {
+                        Links lv = vi.linkedVariables();
+                        if (lv == null) continue;
+                        for (Link l : lv) {
+                            FieldReference from = fieldOfOther(l.from(), fieldInfo);
+                            FieldReference to = fieldOfOther(l.to(), fieldInfo);
+                            // two objects of the type sharing the field's object: not shared with anything else
+                            if ((from == null) == (to == null) || containsRep(l.from()) || containsRep(l.to())) continue;
+                            FieldReference field = from != null ? from : to;
+                            Variable inField = from != null ? l.from() : l.to();
+                            Variable other = from != null ? l.to() : l.from();
+                            LinkNature nature = from != null ? l.linkNature() : l.linkNature().reverse();
+                            Variable otherPrimary = Util.primary(other);
+                            if (otherPrimary instanceof FieldReference || otherPrimary instanceof This) {
+                                // the same field of this object; or an object that was there already, given to the
+                                // caller or in the type's own structure ('this.obverse.table ∋ this.node')
+                                Variable root = scopeRoot(field);
+                                if (otherPrimary instanceof FieldReference fr && fr.fieldInfo() == fieldInfo
+                                    || root instanceof ParameterInfo || root instanceof This) continue;
+                            }
+                            Variable translated = new VariableTranslationMap(runtime).put(field, primary)
+                                    .translateVariableRecursively(inField);
+                            if (FieldLinkTrace.traced(fieldInfo)) FieldLinkTrace.passed(fieldInfo, caller, l);
+                            // a part that cannot be named from 'this.f' counts as the whole
+                            if (!Util.isPartOf(primary, translated)) {
+                                builder.add(primary, LinkNatureImpl.IS_ASSIGNED_FROM, otherPrimary == null ? other : otherPrimary);
+                            } else if (!builder.contains(translated, nature, other)) {
+                                builder.add(translated, nature, other);
+                            }
+                        }
+                    }
+                }
+            }
+            return builder.build();
+        }
+
+        // 'x.f' in 'x.f', 'x.f.§m', 'x.f[i]': the field in an object other than a 'this', the enclosing 'A.this' of an
+        // inner class included
+        private static FieldReference fieldOfOther(Variable variable, FieldInfo fieldInfo) {
+            Variable v = variable;
+            while (true) {
+                if (v instanceof FieldReference fr) {
+                    if (fr.fieldInfo() == fieldInfo) {
+                        return fr.scopeVariable() instanceof This ? null : fr;
+                    }
+                    v = fr.scopeVariable();
+                } else if (v instanceof DependentVariable dv) {
+                    v = dv.arrayVariable();
+                } else {
+                    return null;
+                }
+            }
+        }
+
+        private static boolean contains(Link link) {
+            LinkNature nature = link.linkNature();
+            return !Util.virtual(link.to())
+                   && (LinkNatureImpl.OBJECT_GRAPH_CONTAINS.equals(nature) || LinkNatureImpl.CONTAINS_AS_FIELD.equals(nature)
+                       || LinkNatureImpl.CONTAINS_AS_MEMBER.equals(nature)
+                       || LinkNatureImpl.COULD_CONTAIN_AS_MEMBER.equals(nature));
+        }
+
+        // 'EMPTY → of.ref', and 'EMPTY ≺ of': part of the object whose field asks
+        private static boolean throughOther(Link link, FieldInfo fieldInfo, Set<FieldInfo> fields) {
+            if ((LinkNatureImpl.IS_FIELD_OF.equals(link.linkNature())
+                 || LinkNatureImpl.IS_IN_OBJECT_GRAPH.equals(link.linkNature()))
+                && link.to().parameterizedType().arrays() == 0
+                && fields.stream().anyMatch(f -> f != fieldInfo && !f.isStatic()
+                                                 && f.owner() == link.to().parameterizedType().typeInfo())) {
+                return true;
+            }
+            return link.to().variableStreamDescend().anyMatch(v -> v instanceof FieldReference fr
+                                                                   && fr.fieldInfo() != fieldInfo
+                                                                   && fields.contains(fr.fieldInfo()));
+        }
+
+        private static Variable scopeRoot(FieldReference fieldReference) {
+            Variable v = fieldReference;
+            while (v instanceof FieldReference fr && fr.scopeVariable() != null) v = fr.scopeVariable();
+            return v;
+        }
+
+        /*
+         #288: how far the object of another field is shared, seen from a field holding it too: not at all when that
+         field is private, never modified, and itself holds nothing shared ('new A(EMPTY)'). Fields handing their
+         objects to each other ('inverse() { return new A(values, keys); }') are taken together: a field already being
+         graded adds nothing. Null while undecided.
+         */
+        private Value.Independent sharedWithField(FieldInfo other, boolean cycleBreakingActive, Set<FieldInfo> visited) {
+            if (visited.contains(other)) return INDEPENDENT;
+            // the engine's own: a variable captured by a function ('Λrunner.task'); what it holds has links of its own
+            if (other.access() == null) return INDEPENDENT;
+            // (part of) an immutable object, 'RegularImmutableMap.EMPTY': nobody changes it
+            Value.Immutable immutable = analysisHelper.typeImmutableNullIfUndecided(other.type());
+            if (immutable == null) return null;
+            if (immutable.isAtLeastImmutableHC()) return INDEPENDENT;
+            if (!other.access().isPrivate()) return ValueImpl.IndependentImpl.DEPENDENT;
+            Value.Bool unmodified = other.analysis().getOrNull(PropertyImpl.UNMODIFIED_FIELD, ValueImpl.BoolImpl.class);
+            if (unmodified == null) return null;
+            if (unmodified.isFalse()) return ValueImpl.IndependentImpl.DEPENDENT;
+            Links links = other.analysis().getOrNull(LinksImpl.LINKS, LinksImpl.class);
+            if (links == null) return null;
+            boolean degraded = other.owner().primaryType().recursiveSubTypeStream()
+                    .flatMap(TypeInfo::constructorAndMethodStream)
+                    .anyMatch(mi -> isDegraded(mi) && notEmptyOrSyntheticAccessorAndReferringTo(mi, other));
+            return computeIndependent(other, links, degraded, cycleBreakingActive, visited);
+        }
+
+        /*
+         The least independence over the links that expose the field. 'passed': the links are those of created objects
+         (linksOfCreatedObjects). Null: wait.
+         */
+        private Value.Independent gradeLinks(FieldInfo fieldInfo, Links links, Value.Independent independentOfType,
+                                             boolean cycleBreakingActive, boolean passed, Set<FieldInfo> visited) {
+            TypeInfo owner = fieldInfo.owner();
             Value.Independent independent = INDEPENDENT;
             for (Link link : links) {
+                // graded for another field (sharedWithField): 'EMPTY → of.ref' leads to the field that asks
+                if (visited.size() > 1 && throughOther(link, fieldInfo, visited)) continue;
                 // a real field of a parameter or return value counts as the variable itself: the field holding
                 // 'holder.list' (this.element ← 0:holder.list) shares the caller's object as much as one holding
                 // 'holder' (activemq's SchedulerBroker.systemUsage = brokerService.getSystemUsage())
@@ -488,7 +658,8 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                 boolean contentLink = false;
                 if (toPrimary == null && !link.linkNature().isDecoration()) {
                     Variable primaryTo = Util.primary(link.to());
-                    if (primaryTo instanceof ParameterInfo || primaryTo instanceof ReturnVariable) {
+                    if (primaryTo instanceof ParameterInfo || primaryTo instanceof ReturnVariable
+                        || passed && primaryTo instanceof FieldReference) {
                         toPrimary = primaryTo;
                         contentLink = true;
                     }
@@ -509,13 +680,30 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                     independent = independent.min(content);
                     continue;
                 }
-                if (toPrimary instanceof ParameterInfo pi
+                boolean exposed;
+                if (passed && toPrimary instanceof FieldReference fr) {
+                    Value.Independent shared = sharedWithField(fr.fieldInfo(), cycleBreakingActive, visited);
+                    if (shared == null) return null; // wait
+                    exposed = !shared.isIndependent();
+                } else if (passed) {
+                    // a private caller's parameter is what its own callers pass: they are in the links too
+                    exposed = toPrimary instanceof ParameterInfo pi
+                              && (!pi.methodInfo().access().isPrivate() || escapesAsFunctionalInterface(pi.methodInfo()))
+                              // 'new A(this)': whoever holds the creator can change it
+                              || toPrimary instanceof This;
+                } else {
+                    exposed = toPrimary instanceof ParameterInfo pi
                     && (!pi.methodInfo().access().isPrivate() || escapesAsFunctionalInterface(pi.methodInfo()))
                     && owner.inHierarchyOf(pi.typeInfo())
                     || toPrimary instanceof ReturnVariable rv && !rv.methodInfo().access().isPrivate()
-                       && owner.inHierarchyOf(rv.methodInfo().typeInfo())) {
+                       && owner.inHierarchyOf(rv.methodInfo().typeInfo());
+                }
+                if (exposed) {
                     Value.Independent toIndependent;
-                    if (link.from().equals(links.primary()) && link.linkNature().isIdenticalToOrAssignedFromTo()) {
+                    if (link.from().equals(links.primary())
+                        && (link.linkNature().isIdenticalToOrAssignedFromTo()
+                            // an element of a shared container, 'of.ref ∈ A.MAP.§$$s[-2]', is the shared object itself
+                            || passed && LinkNatureImpl.IS_ELEMENT_OF.equals(link.linkNature()))) {
                         // direct link
                         toIndependent = independentOfType;//already computed
                     } else if (sharesModification) {
@@ -544,7 +732,9 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                         // link into a map's keys or values was mutable content, and a Map<String, Item> of
                         // immutable records made its field, and its type, @Dependent (2026-10-31)
                         ParameterizedType transported =
-                                link.from() instanceof DependentVariable dv
+                                // 'x.table ≥ 0:key': the key is in there, whatever holds it
+                                passed && contains(link) ? link.to().parameterizedType()
+                                        : link.from() instanceof DependentVariable dv
                                         ? Util.isSlice(dv) && dv.parameterizedType().arrays() > 0
                                           ? dv.parameterizedType().copyWithOneFewerArrays()
                                           : dv.parameterizedType()
@@ -580,12 +770,16 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                     } else {
                         toIndependent = null;
                     }
+                    if (passed && toIndependent != null && !toIndependent.isIndependent()
+                        && FieldLinkTrace.traced(fieldInfo)) {
+                        FieldLinkTrace.exposedBy(fieldInfo, link, toIndependent);
+                    }
                     if (toIndependent != null) {
                         independent = independent.min(toIndependent);
                     }
                 }
             }
-            return independentOfType.max(independent);
+            return independent;
         }
 
         /*
@@ -678,6 +872,9 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                             }));
         }
     }
+
+    // as below
+    private final ConcurrentHashMap<FieldInfo, List<MethodInfo>> privateCallers = new ConcurrentHashMap<>();
 
     // CST is stable for the analyzer run; safe to cache across iterations and fields
     private final ConcurrentHashMap<MethodInfo, Boolean> fiEscapeCache =
