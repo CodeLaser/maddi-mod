@@ -44,7 +44,11 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
     private static final boolean NO_DFP = Gate.isSet("NODFP");
     private static final boolean NO_RV_REV = Gate.isSet("NORVREV");
 
-    private record FromPair(int queryFrom, int emitFrom) {
+    // ownName: found under a name that only the parameter's own expansion gives (FIELDFACEEXPAND=from)
+    private record FromPair(int queryFrom, int emitFrom, boolean ownName) {
+        FromPair(int queryFrom, int emitFrom) {
+            this(queryFrom, emitFrom, false);
+        }
     }
 
     private record Edge(int from, LinkNature linkNature, int to) {
@@ -72,7 +76,9 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
             boolean ownNames = t.kind(primary) == Kind.PARAMETER;
             for (int v : graph.verticesWithRepInScope()) {
                 if (t.isPartOf(primary, v)) continue;
-                (ownNames ? graph.expandRepToOwnNames(v) : graph.expandRepToMembers(v)).filter(e -> e != v).forEach(e -> {
+                List<Integer> names = graph.expandRepToMembers(v).toList();
+                (ownNames ? graph.expandRepToOwnNames(v) : names.stream()).filter(e -> e != v).forEach(e -> {
+                    boolean ownName = ownNames && !names.contains(e);
                     if (primaryIsShared && t.isPartOf(primary, e)) {
                         fromList.add(new FromPair(v, e));
                         return;
@@ -80,7 +86,7 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
                     for (int face : faces) {
                         if (t.isPartOf(face, e)) {
                             int emit = face == primary ? e : graph.rehome(e, face, primary);
-                            fromList.add(new FromPair(v, emit));
+                            fromList.add(new FromPair(v, emit, ownName));
                             return;
                         }
                     }
@@ -178,6 +184,9 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
                                                  + t.printed(fromPair.queryFrom()) + " : " + verdict);
                 }
                 if (linkNature.valid()
+                    // a part of the parameter with another part of it: read as the parameter stored in a field
+                    // ('selector.instance.left.§m ≡ selector.instance.§m', fernflower's EcjStringRecognizer.recognize)
+                    && !(fromPair.ownName() && primaryTo == primaryFrom)
                     && (primaryTo != primaryFrom ||
                         firstRealFrom != primaryFrom &&
                         firstRealTo != primaryTo &&
