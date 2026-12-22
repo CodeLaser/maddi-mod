@@ -195,6 +195,7 @@ public final class IncrementalFixpointEngine<V, L> {
         this.implicitPairOk = pairOk;
         implicitCache.clear();
         currentOverlap = null;
+        if (tap != null) tap.done(null);
     }
 
     private static final boolean REBORN_DEAD = System.getenv("NOREBORNDEAD") == null;
@@ -742,7 +743,16 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public void refreshImplicit() {
         clean();
-        if (tap != null) tap.refreshImplicit();
+        if (tap == null) {
+            refreshImplicit0();
+            return;
+        }
+        tap.refreshImplicit();
+        refreshImplicit0();
+        tap.done(null);
+    }
+
+    private void refreshImplicit0() {
         if (WORK_OPS) op = "refreshImplicit";
         if (implicit == null) return;
         // nothing changed since the last refresh
@@ -975,6 +985,7 @@ public final class IncrementalFixpointEngine<V, L> {
         clean();
         Set<V> copy = new HashSet<>(touched);
         touched.clear();
+        if (tap != null) tap.drained(copy);
         return copy;
     }
 
@@ -1128,6 +1139,11 @@ public final class IncrementalFixpointEngine<V, L> {
             other.clean();
         }
         if (tap != null) tap.unionWith(other);
+        unionWith0(other);
+        if (tap != null) tap.done(null);
+    }
+
+    private void unionWith0(IncrementalFixpointEngine<V, L> other) {
         if (WORK_OPS) op = "union";
         graph.unionWith(other.graph, best);
         // the pairs this side gets or sees raised: with both sides closed, only they can compose into anything new
@@ -1256,6 +1272,16 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public void chargeExtraction(int links) {
+        if (tap == null) {
+            chargeExtraction0(links);
+            return;
+        }
+        tap.chargeExtraction(links);
+        chargeExtraction0(links);
+        tap.done(null);
+    }
+
+    private void chargeExtraction0(int links) {
         if (implicit == null || NO_WORK_CEILING) return;
         work += (long) EXTRACTION_WORK * links;
         extractionWork += (long) EXTRACTION_WORK * links;
@@ -1382,8 +1408,21 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public boolean addVertex(V v) {
-        if (tap != null) tap.addVertex(v);
-        return graph.addVertex(v);
+        if (tap == null) return graph.addVertex(v);
+        tap.addVertex(v);
+        boolean added = graph.addVertex(v);
+        tap.done(added);
+        return added;
+    }
+
+    /** An observer of this engine's mutations from now on (the factory's taps are attached at construction). */
+    /** The witness index, key and witness, in no particular order: for a recorder ({@code EngineLog}). */
+    public void forEachWitness(java.util.function.BiConsumer<Fact<V, L>, Witness<V, L>> consumer) {
+        witnessIndex.forEach(consumer);
+    }
+
+    public void setTap(EngineTap<V, L> tap) {
+        this.tap = tap;
     }
 
     // dirty tracking: what overlapped a removed vertex implicitly loses that link, without a stored fact for the
@@ -1632,6 +1671,12 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public boolean removeVertices(Set<V> vertices) {
+        boolean removed = removeVertices0(vertices);
+        if (tap != null) tap.done(removed);
+        return removed;
+    }
+
+    private boolean removeVertices0(Set<V> vertices) {
         clean();
         loops.keySet().removeAll(vertices);
         if (tap != null) tap.removeVertices(vertices);
@@ -1942,6 +1987,15 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public int addSymmetricEdge(V from, V to, L label, String statementIndex) {
+        if (tap != null) {
+            int added = addSymmetricEdge1(from, to, label, statementIndex);
+            tap.done(added);
+            return added;
+        }
+        return addSymmetricEdge1(from, to, label, statementIndex);
+    }
+
+    private int addSymmetricEdge1(V from, V to, L label, String statementIndex) {
         if (!WORK_OPS || WORK_OPS_EDGES < 0) return addSymmetricEdge0(from, to, label, statementIndex);
         long before = work;
         try {
@@ -2380,8 +2434,16 @@ public final class IncrementalFixpointEngine<V, L> {
         clean();
         if (tap != null) tap.replaceReturnAffected(from, to, currentLabel, newLabel, skipStatementIndex, acceptRaw);
         if (WORK_OPS) op = "replaceReturnAffected";
-        return replaceReturnAffected(new Fact<>(from, to, currentLabel), newLabel, reverse.apply(newLabel),
-                skipStatementIndex, acceptRaw, new HashSet<>());
+        EngineTap<V, L> t = tap;
+        Predicate<Fact<V, L>> ask = t == null ? acceptRaw : f -> {
+            boolean a = acceptRaw.test(f);
+            t.rawAnswer(f.source(), f.target(), a);
+            return a;
+        };
+        Set<V> affected = replaceReturnAffected(new Fact<>(from, to, currentLabel), newLabel, reverse.apply(newLabel),
+                skipStatementIndex, ask, new HashSet<>());
+        if (tap != null) tap.done(affected);
+        return affected;
     }
 
     private Set<V> replaceReturnAffected(Fact<V, L> fact, L newLabel, L reverseNewLabel, String skipStatementIndex,
@@ -2447,9 +2509,13 @@ public final class IncrementalFixpointEngine<V, L> {
      */
     public void removeSymmetricEdge(V from, V to, String statementIndex) {
         clean();
-        if (!graph.removeEdge(from, to)) return;
-        if (TRACE) lt("removeEdge@" + statementIndex + " " + vertexPrinter.apply(from) + " " + vertexPrinter.apply(to));
-        recompute(Set.of(from, to), statementIndex, _ -> true);
+        if (tap != null) tap.removeSymmetricEdge(from, to, statementIndex);
+        boolean removed = graph.removeEdge(from, to);
+        if (removed) {
+            if (TRACE) lt("removeEdge@" + statementIndex + " " + vertexPrinter.apply(from) + " " + vertexPrinter.apply(to));
+            recompute(Set.of(from, to), statementIndex, _ -> true);
+        }
+        if (tap != null) tap.done(removed);
     }
 
     public void recompute(Set<V> affected, String statementIndex, Predicate<Fact<V, L>> acceptRemoval) {
@@ -2458,7 +2524,16 @@ public final class IncrementalFixpointEngine<V, L> {
             return;
         }
         clean();
-        if (tap != null) tap.recompute(affected, statementIndex, acceptRemoval);
+        if (tap == null) {
+            recompute0(affected, statementIndex, acceptRemoval);
+            return;
+        }
+        tap.recompute(affected, statementIndex, acceptRemoval);
+        recompute0(affected, statementIndex, acceptRemoval);
+        tap.done(null);
+    }
+
+    private void recompute0(Set<V> affected, String statementIndex, Predicate<Fact<V, L>> acceptRemoval) {
         if (WORK_OPS) op = "recompute@" + statementIndex;
         if (TRACE) lt("recompute@" + statementIndex + " affected="
                       + affected.stream().map(vertexPrinter).sorted().collect(Collectors.joining(",")));

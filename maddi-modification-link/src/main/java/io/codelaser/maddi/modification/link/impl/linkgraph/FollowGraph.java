@@ -343,7 +343,7 @@ public record FollowGraph(Graph graph) {
                 }
             }
         }
-        graph.workEngine().chargeExtraction(emitted);
+        graph.chargeExtraction(emitted);
         // append the reversed return-targeted facts in canonical order (they were collected iterating
         // unordered graph.variables()); the main loop registered both directions of every emitted link
         // in 'block', so a plain add-check dedups against it

@@ -62,6 +62,8 @@ public class IdLinkGraph {
         IncrementalFixpointEngine<Integer, LinkNature> engine = new IncrementalFixpointEngine<>(LinkNature::combine,
                 best, valid, LinkNature::score, LinkNature::reverse, table::printed, table::compare,
                 composite.acceptForComposite(), composite.acceptComposite());
+        // diagnostic ENGINELOG=<dir>: the engine's mutations, for a replay elsewhere
+        if (EngineLog.DIR != null) EngineLog.attach(engine, table, objectGraphLinks, nullTerminal);
         if (LinkNatureImpl.COMBO_LABELS) {
             engine.setCombination(LinkNatureImpl::split, LinkNatureImpl::implied, LinkNatureImpl::outward);
             if (!Gate.isSet("NOSELFEDGES")) {
@@ -76,6 +78,8 @@ public class IdLinkGraph {
             engine.setImplicitLabel(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS, composite.implicitMiddleOk(),
                     composite.implicitPairOk());
         }
+        // diagnostic GRAPHLOG=<dir>: every call Java's side makes into the core, for a replay elsewhere
+        if (GraphLog.DIR != null) return GraphLog.create(table, engine, objectGraphLinks, nullTerminal, altSourcesOff);
         return new IdLinkGraph(table, new IdGraph(table, engine, altSourcesOff));
     }
 
