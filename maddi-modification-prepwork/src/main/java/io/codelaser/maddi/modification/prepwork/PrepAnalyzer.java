@@ -167,6 +167,12 @@ public class PrepAnalyzer {
     Map<MethodInfo, Set<MethodInfo>> heldTestImplementations() {
         return options.testImplementationsCount() ? null : heldTestImplementations;
     }
+    private final ImplementationSets implementationSets = new ImplementationSets();
+
+    ImplementationSets implementationSets() {
+        return implementationSets;
+    }
+
     // of the last doPrimaryTypesReturnComputeCallGraph; see typesPrepped()
     private int typesPrepped;
     private int typesCarried;
@@ -337,7 +343,8 @@ public class PrepAnalyzer {
         typesPrepped = total - typesCarried;
         typesReprepped = 0;
         reprepWhereGetSetChanged(primaryTypes);
-        MethodAnalyzer.releaseHeldTestImplementations(heldTestImplementations);
+        MethodAnalyzer.releaseHeldTestImplementations(heldTestImplementations, implementationSets);
+        implementationSets.order();
         LOGGER.info("Prep: {} primary type(s) prepped, {} arrived prepped, {} of those prepped again", typesPrepped,
                 typesCarried, typesReprepped);
 
@@ -534,12 +541,13 @@ public class PrepAnalyzer {
         // the library methods this type overrides, when a contract says they do not modify (CodeLaser/maddi-mod#178)
         InheritedModification.markOverriddenContracts(typeInfo);
         // the source interfaces' methods that its method references implement, on every run (CodeLaser/maddi-mod#282)
-        MethodReferenceImplementation.register(typeInfo);
+        MethodReferenceImplementation.register(typeInfo, implementationSets);
         if (typeInfo.analysis().haveAnalyzedValueFor(PREPPED)) {
             if (typeInfo.isPrimaryType()) skipped.add(typeInfo);
             // kept, or rewired with its prep data carried: only the side effect on other types is repeated, for
             // every method doMethod would have registered, the anonymous, lambda and local types' included
-            forEachMethod(typeInfo, m -> MethodAnalyzer.registerImplementation(m, heldTestImplementations()));
+            forEachMethod(typeInfo, m -> MethodAnalyzer.registerImplementation(m, heldTestImplementations(),
+                    implementationSets));
             return;
         }
         boolean collecting = methodAnalyzer.startGetSetAssumptions();

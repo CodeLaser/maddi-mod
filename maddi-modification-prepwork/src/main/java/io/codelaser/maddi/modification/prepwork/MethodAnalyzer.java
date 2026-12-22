@@ -440,7 +440,7 @@ public class MethodAnalyzer {
             LOGGER.error("Caught exception in method {}", methodInfo);
             throw t;
         }
-        registerImplementation(methodInfo, prepAnalyzer.heldTestImplementations());
+        registerImplementation(methodInfo, prepAnalyzer.heldTestImplementations(), prepAnalyzer.implementationSets());
     }
 
     /**
@@ -450,7 +450,8 @@ public class MethodAnalyzer {
      * entry) and changes nothing for a kept type.
      */
     static void registerImplementation(MethodInfo methodInfo,
-                                       Map<MethodInfo, Set<MethodInfo>> heldTestImplementations) {
+                                       Map<MethodInfo, Set<MethodInfo>> heldTestImplementations,
+                                       ImplementationSets implementationSets) {
         if (!methodInfo.isAbstract()) {
             // PrepAnalyzer.Options.testImplementationsCount false (heldTestImplementations not null): a test
             // implementation of a main method is held back; PrepAnalyzer releases it into the main method's set
@@ -467,7 +468,7 @@ public class MethodAnalyzer {
                             heldTestImplementations.computeIfAbsent(override,
                                     k -> java.util.concurrent.ConcurrentHashMap.newKeySet()).add(methodInfo);
                         } else {
-                            addImplementation(override, methodInfo);
+                            addImplementation(override, methodInfo, implementationSets);
                         }
                     });
         }
@@ -506,13 +507,16 @@ public class MethodAnalyzer {
      * The other half of {@link #registerImplementation}: once every type is prepped, a main method whose set
      * stayed empty takes the test implementations that were held back, so that it is not left without any.
      */
-    static void releaseHeldTestImplementations(Map<MethodInfo, Set<MethodInfo>> heldTestImplementations) {
+    static void releaseHeldTestImplementations(Map<MethodInfo, Set<MethodInfo>> heldTestImplementations,
+                                               ImplementationSets implementationSets) {
         heldTestImplementations.forEach((override, implementations) -> {
             boolean external = override.typeInfo().compilationUnit().externalLibrary();
             Value.SetOfMethodInfo set = override.analysis().getOrDefault(
                     external ? PropertyImpl.EXTERNAL_IMPLEMENTATIONS : PropertyImpl.IMPLEMENTATIONS,
                     ValueImpl.SetOfMethodInfoImpl.EMPTY);
-            if (set.isEmpty()) implementations.forEach(implementation -> addImplementation(override, implementation));
+            if (set.isEmpty()) {
+                implementations.forEach(i -> addImplementation(override, i, implementationSets));
+            }
         });
         heldTestImplementations.clear();
     }
@@ -522,17 +526,16 @@ public class MethodAnalyzer {
         return sourceSet != null && sourceSet.test();
     }
 
-    private static void addImplementation(MethodInfo override, MethodInfo implementation) {
+    private static void addImplementation(MethodInfo override, MethodInfo implementation,
+                                          ImplementationSets implementationSets) {
         // source abstracts collect their implementations for the abstract batches; EXTERNAL abstracts
         // (Comparable.compareTo, Object.equals) collect them under a separate key -- the dispatch closure
         // the eventual analyzer consults when a jar contract claims non-modifying but the codebase's own
         // overrides honestly modify pre-mark. The batches never see the external key, so nothing is ever
         // written onto jar methods.
         boolean external = override.typeInfo().compilationUnit().externalLibrary();
-        Value.SetOfMethodInfo set = override.analysis().getOrCreate(
-                external ? PropertyImpl.EXTERNAL_IMPLEMENTATIONS : PropertyImpl.IMPLEMENTATIONS,
-                ValueImpl.SetOfMethodInfoImpl::new);
-        set.add(implementation);
+        implementationSets.add(override,
+                external ? PropertyImpl.EXTERNAL_IMPLEMENTATIONS : PropertyImpl.IMPLEMENTATIONS, implementation);
     }
 
     private Map<String, VariableData> doBlocks(MethodInfo methodInfo,

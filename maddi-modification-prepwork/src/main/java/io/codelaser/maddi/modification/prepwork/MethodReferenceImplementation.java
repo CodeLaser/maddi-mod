@@ -84,36 +84,36 @@ public final class MethodReferenceImplementation {
      * {@code IMPLEMENTATIONS}. A reference in test sources does not count for an interface of the main sources
      * (conservative: as before, it is no implementation there). Gate NOMETHODREFERENCEIMPLEMENTATION.
      */
-    static void register(TypeInfo typeInfo) {
+    static void register(TypeInfo typeInfo, ImplementationSets sets) {
         if (NO_METHOD_REFERENCE_IMPLEMENTATION) return;
         boolean inTest = inTestSources(typeInfo);
-        typeInfo.recursiveSubTypeStream().forEach(type -> registerOwn(type, inTest));
+        typeInfo.recursiveSubTypeStream().forEach(type -> registerOwn(type, inTest, sets));
     }
 
     // a type's own code; visit descends into lambdas, not into anonymous classes or local types, so those recurse
-    private static void registerOwn(TypeInfo type, boolean inTest) {
+    private static void registerOwn(TypeInfo type, boolean inTest, ImplementationSets sets) {
         type.constructorAndMethodStream().forEach(mi -> {
-            if (mi.methodBody() != null) register(mi.methodBody(), inTest);
+            if (mi.methodBody() != null) register(mi.methodBody(), inTest, sets);
         });
         for (FieldInfo fi : type.fields()) {
-            if (fi.initializer() != null) register(fi.initializer(), inTest);
+            if (fi.initializer() != null) register(fi.initializer(), inTest, sets);
         }
     }
 
-    private static void register(Element root, boolean inTest) {
+    private static void register(Element root, boolean inTest, ImplementationSets sets) {
         root.visit(e -> {
-            if (e instanceof MethodReference mr) register(mr, inTest);
+            if (e instanceof MethodReference mr) register(mr, inTest, sets);
             if (e instanceof ConstructorCall cc && cc.anonymousClass() != null) {
-                cc.anonymousClass().recursiveSubTypeStream().forEach(t -> registerOwn(t, inTest));
+                cc.anonymousClass().recursiveSubTypeStream().forEach(t -> registerOwn(t, inTest, sets));
             }
             if (e instanceof LocalTypeDeclaration ltd) {
-                ltd.typeInfo().recursiveSubTypeStream().forEach(t -> registerOwn(t, inTest));
+                ltd.typeInfo().recursiveSubTypeStream().forEach(t -> registerOwn(t, inTest, sets));
             }
             return true;
         });
     }
 
-    private static void register(MethodReference mr, boolean inTest) {
+    private static void register(MethodReference mr, boolean inTest, ImplementationSets sets) {
         MethodInfo target = mr.methodInfo();
         TypeInfo functional = mr.parameterizedType().typeInfo();
         if (target == null || functional == null) return;
@@ -121,9 +121,7 @@ public final class MethodReferenceImplementation {
         if (sam == null || sam.typeInfo().compilationUnit().externalLibrary()) return;
         if (inTest && !inTestSources(sam.typeInfo())) return;
         if (kind(sam, target) == null) return;
-        Value.SetOfMethodInfo set = sam.analysis().getOrCreate(PropertyImpl.METHOD_REFERENCE_IMPLEMENTATIONS,
-                ValueImpl.SetOfMethodInfoImpl::new);
-        set.add(target);
+        sets.add(sam, PropertyImpl.METHOD_REFERENCE_IMPLEMENTATIONS, target);
     }
 
     private static boolean inTestSources(TypeInfo typeInfo) {
