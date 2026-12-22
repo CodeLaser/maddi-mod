@@ -211,7 +211,36 @@ public class IdSharedVariables {
     private IdSharedVariable groupOfReadElement(int v) {
         if (!ELEMSIB || !isElementOfVariable(v)) return null;
         IdSharedVariable arrayGroup = memberToGroup.get(t.parent(v));
-        return arrayGroup == null ? null : memberToGroup.get(t.rehome(v, t.parent(v), arrayGroup.rep()));
+        IdSharedVariable group = arrayGroup == null ? null
+                : memberToGroup.get(t.rehome(v, t.parent(v), arrayGroup.rep()));
+        if (group != null || NO_INDEX_READ) return group;
+        IdSharedVariable indexGroup = groupOfIndex(v);
+        if (indexGroup == null) return null;
+        group = memberToGroup.get(t.element(t.parent(v), indexGroup.rep(), t.type(v)));
+        if (group != null || arrayGroup == null) return group;
+        return memberToGroup.get(t.element(arrayGroup.rep(), indexGroup.rep(), t.type(v)));
+    }
+
+    /*
+     CodeLaser/maddi-mod#291, gate NOINDEXREAD: the same for another name of the index: 'int k = key; l[k] = x' and then
+     'return l[key]'. The element at the index's rep, 'l[$__sv_k]', is a member of the slot's group (addIndexFace).
+     */
+    private static final boolean NO_INDEX_READ = Gate.isSet("NOINDEXREAD");
+
+    private IdSharedVariable groupOfIndex(int element) {
+        int index = t.indexVertex(element);
+        return index == NONE ? null : memberToGroup.get(index);
+    }
+
+    /** Two elements, each of an array variable, that are one slot: the array and the index are the same, or in one group. */
+    private boolean sameSlot(int element1, int element2) {
+        IdSharedVariable array1 = memberToGroup.get(t.parent(element1));
+        IdSharedVariable array2 = memberToGroup.get(t.parent(element2));
+        if (NO_INDEX_READ) return array1 == array2 && t.sameIndex(element1, element2);
+        if (t.parent(element1) != t.parent(element2) && (array1 == null || array1 != array2)) return false;
+        if (t.sameIndex(element1, element2)) return true;
+        IdSharedVariable index1 = groupOfIndex(element1);
+        return index1 != null && index1 == groupOfIndex(element2);
     }
 
     /*
@@ -221,12 +250,10 @@ public class IdSharedVariables {
      too, and they doubled with every name (TestSlotReadThroughManyNames).
      */
     private void takeSourcesOfSlot(IdSharedVariable group, int from, int read) {
-        IdSharedVariable arrayGroup = memberToGroup.get(t.parent(read));
         Set<IdSharedVariable.Assignment> present = new HashSet<>(group.assignments());
         List<IdSharedVariable.Assignment> taken = new ArrayList<>();
         for (IdSharedVariable.Assignment a : group.assignments()) {
-            if (isElementOfVariable(a.from()) && memberToGroup.get(t.parent(a.from())) == arrayGroup
-                && t.sameIndex(a.from(), read) && a.to() != read && a.to() != from) {
+            if (isElementOfVariable(a.from()) && sameSlot(a.from(), read) && a.to() != read && a.to() != from) {
                 for (int recipient : new int[]{read, from}) {
                     var record = new IdSharedVariable.Assignment(recipient, a.to(), a.statementIndex());
                     if (present.add(record)) taken.add(record);

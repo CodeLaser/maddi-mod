@@ -127,6 +127,11 @@ public final class GraphLog {
         }
 
         @Override
+        public boolean isJava() {
+            return inner.isJava();
+        }
+
+        @Override
         public CoreTable newTable() {
             return new Table(inner.newTable());
         }
@@ -578,6 +583,12 @@ public final class GraphLog {
     // ---- the graph: every call Java makes, but for the work and the diagnostics
 
     private record Graph(GraphLog log, CoreGraph inner) implements CoreGraph {
+
+        // not logged: a replay closes its own graph
+        @Override
+        public void close() {
+            inner.close();
+        }
 
         @Override
         public List<IdLinks> computeStart(String statementIndex, Map<Integer, IdLinks> newLinks, Set<Integer> toRemove, Set<Integer> computed) {

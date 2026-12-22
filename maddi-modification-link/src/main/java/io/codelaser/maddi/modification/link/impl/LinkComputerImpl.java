@@ -593,15 +593,17 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                               boolean altSourcesOff) {
         if (!selfCalls.get().remove(methodInfo) || first.isDefault()) return first;
         selfSummaries.get().put(methodInfo, withoutNullReturns(first));
-        try {
-            return new SourceMethodComputer(methodInfo, altSourcesOff).go();
+        try (SourceMethodComputer second = new SourceMethodComputer(methodInfo, altSourcesOff)) {
+            return second.go();
         } catch (DegradedAnalysisException dae) {
             abandoned(methodInfo);
             LOGGER.info("Work ceiling in the second round of {} [{}]; the first round stands", methodInfo,
                     dae.reason().label());
             selfSummaries.get().remove(methodInfo);
             // the second round has overwritten statement data: the first round again
-            return new SourceMethodComputer(methodInfo, altSourcesOff).go();
+            try (SourceMethodComputer again = new SourceMethodComputer(methodInfo, altSourcesOff)) {
+                return again.go();
+            }
         } finally {
             selfSummaries.get().remove(methodInfo);
             selfCalls.get().remove(methodInfo);
@@ -734,6 +736,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         LOGGER.info("Work ceiling with alternatives in {} [{}]; again without them", methodInfo,
                                 dae.reason().label());
                         altSourcesOff = true;
+                        computer.close();
                         computer = new SourceMethodComputer(methodInfo, altSourcesOff);
                         tlv = computer.go();
                     }
@@ -777,6 +780,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     tlv = doMethod(methodInfo, true, write, writeShallow);
                 }
             } finally {
+                computer.close();
                 selfCalls.get().remove(methodInfo);
                 recursionPrevention.doneSource(methodInfo);
                 if (trace) {
@@ -1235,7 +1239,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         return found[0];
     }
 
-    public class SourceMethodComputer {
+    public class SourceMethodComputer implements AutoCloseable {
         final MethodInfo methodInfo;
         final ExpressionVisitor expressionVisitor;
         final Set<Variable> erase = new HashSet<>();
@@ -1283,6 +1287,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             this.followGraph = new FollowGraph(linkGraph.graph());
             this.writeLinksAndModification = new WriteLinksAndModification(javaInspector, virtualFieldComputer,
                     followGraph, methodInfo, options.checkReuse() ? reuseMismatches::add : null);
+        }
+
+        /** Its graph is no longer read: every computer made is closed, whatever became of it (CoreGraph.close). */
+        @Override
+        public void close() {
+            linkGraph.graph().close();
         }
 
         // #253: the locals of the switch-expression arms evaluated in the current statement; they leave the graph
@@ -2202,6 +2212,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     // only the statement path does: merging the sub-block alone read "modified" for every variable.
                     try {
                         if (EXIT_FORK && lastStatement) inLastStatement = true;
+                        if (lastStatement) withinLastStatement = true;
                         vd = doStatement(statement, vd, firstStatementOfBlock, lastStatement);
                     } catch (RuntimeException | AssertionError | StackOverflowError re) {
                         LOGGER.error("Caught exception in statement {} of {}: {}", statement.source(), methodInfo,
@@ -2545,7 +2556,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // keeps only the call's cause: look for the sources without one in the statement itself
                 if (!modifiedWithoutCause && modifiesWithoutCause(statement)) modifiedWithoutCause = true;
             }
-            WriteLinksAndModification.WriteResult wr = writeLinksAndModification.go(statement, lastStatement, vd,
+            WriteLinksAndModification.WriteResult wr = writeLinksAndModification.go(statement, lastStatement, withinLastStatement, vd,
                     previouslyModified, previouslyStructurallyModified,
                     r == null ? Map.of() : IdentityGuards.DISABLED ? r.modified() : withIdentityPartners(r.modified()),
                     r == null ? Set.of() : IdentityGuards.DISABLED ? r.deepOnlyModified()
@@ -2971,6 +2982,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         // the parameters and the return value is the method's, though not the following statements'
         private final List<Graph.State> exitStates = new ArrayList<>();
         private boolean inLastStatement;
+        // the method's last statement has started: true for it, and for every statement in its sub-blocks
+        private boolean withinLastStatement;
         private Links exitReturn;
 
         private void joinExitStates(String statementIndex) {

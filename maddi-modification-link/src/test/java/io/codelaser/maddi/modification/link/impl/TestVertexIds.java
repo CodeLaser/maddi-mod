@@ -18,6 +18,7 @@
 package io.codelaser.maddi.modification.link.impl;
 
 import io.codelaser.maddi.modification.link.impl.core.GraphLog;
+import io.codelaser.maddi.modification.link.impl.core.LinkCore;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -37,6 +38,7 @@ import java.util.stream.Stream;
 
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -116,6 +118,8 @@ public class TestVertexIds extends CommonTest {
 
     @BeforeEach
     public void analyze() {
+        // white-box: reads the Java core's table (also after its graph is closed)
+        Assumptions.assumeTrue(LinkCore.get().isJava(), LinkCore.get().name());
         TypeInfo c = javaInspector.parse("a.b.C", INPUT);
         new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(c);
         LinkComputerImpl lc = new LinkComputerImpl(javaInspector, (_, graph) -> {

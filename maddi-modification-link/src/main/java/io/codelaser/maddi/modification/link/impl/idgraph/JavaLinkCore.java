@@ -14,6 +14,11 @@ public final class JavaLinkCore implements LinkCore {
     }
 
     @Override
+    public boolean isJava() {
+        return true;
+    }
+
+    @Override
     public CoreTable newTable() {
         return new VertexTable();
     }

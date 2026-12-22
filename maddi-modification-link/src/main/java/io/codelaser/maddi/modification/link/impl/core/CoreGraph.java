@@ -35,7 +35,15 @@ import java.util.stream.Stream;
  * ({@link #replaceReturnAffected}) iterates in an order salted per JVM, so it is no one's. The replay of
  * {@code GRAPHLOG} logs ({@link GraphLog}) compares every result in order but those.
  */
-public interface CoreGraph {
+public interface CoreGraph extends AutoCloseable {
+
+    /**
+     * Java is done with this graph, its table and its states: a core that holds memory outside the heap frees it here.
+     * Called once per graph, by the thread that used it, also after an exception; the Java core has nothing to do.
+     */
+    @Override
+    default void close() {
+    }
 
     /** Everything the graph knows at one point of the method: an opaque handle, valid on its own graph only. */
     interface State {
@@ -172,10 +180,10 @@ public interface CoreGraph {
 
     // ---- extraction
 
-    /** {@code IdFollowGraph.followGraph}: a variable's links, read from the graph (IDFOLLOW). */
+    /** {@code IdFollowGraph.followGraph}: a variable's links, read from the graph (opt-out NOIDFOLLOW). */
     IdLinks followGraph(int primary, IntPredicate overlapWanted, boolean mEquivalence);
 
-    /** {@code IdAssembly.assemble}: the graph-reading half of the write-out's assembly (IDASSEMBLE). */
+    /** {@code IdAssembly.assemble}: the graph-reading half of the write-out's assembly (opt-out NOIDASSEMBLE). */
     IdAssembly.Assembled assemble(int variable, IntPredicate overlapWanted, boolean mEquivalence, int volumeCeiling);
 
     // ---- the engine's work, as the work ceiling counts it

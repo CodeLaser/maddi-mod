@@ -295,6 +295,8 @@ public record LinkMethodCall(JavaInspector javaInspector,
                                         Map<Variable, Links> extra) {
         int i = 0;
         assert mlv.ofParameters().size() == methodInfo.parameters().size();
+        ParameterInfo expandedVarargs = NO_VARARGS_SLOT ? null : expandedVarargs(methodInfo, params);
+        boolean arrayPassed = !NO_VARARGS_SLOT && expandedVarargs == null && passesVarargsArray(methodInfo, params);
         for (Links links : mlv.ofParameters()) {
             if (links != null) {
                 for (Link link : links) {
@@ -306,7 +308,8 @@ public record LinkMethodCall(JavaInspector javaInspector,
                         continue;
                     }
                     ParameterInfo fromCheck = methodInfo.parameters().get(i);
-                    if (!fromCheck.isVarArgs() && to.isVarArgs() && !Gate.isSet("NOVARTO")) {
+                    if (expandedVarargs != null && besideSlot(links, link, expandedVarargs)) continue;
+                    if (!fromCheck.isVarArgs() && to.isVarArgs() && !arrayPassed && !Gate.isSet("NOVARTO")) {
                         // LEAF — the link's TARGET is the varargs parameter: fan the to-side out over every
                         // actual argument, with the same per-element weakening as the from-side fan-out.
                         // 'fillAll(Box<T> target, T... vs)' with 'target.t ∈ 1:vs' at 'fillAll(box,a,b)' ->
@@ -318,7 +321,10 @@ public record LinkMethodCall(JavaInspector javaInspector,
                                 Variable argPrimary = params.get(j).links().primary();
                                 if (argPrimary != null) {
                                     TranslationMap tm = new VariableTranslationMap(runtime).put(to, argPrimary);
-                                    Variable perArgTo = tm.translateVariableRecursively(link.to());
+                                    // a slot of the array made at the call is one of the arguments: 'box.t ← a',
+                                    // not 'box.t ← a[0]'
+                                    Variable perArgTo = to.equals(expandedVarargs) && isSlot(link.to(), to)
+                                            ? argPrimary : tm.translateVariableRecursively(link.to());
                                     addCrosslink(fromPrimary, extra, fromCheck, link.from(), linkNature, perArgTo);
                                 }
                             }
@@ -331,7 +337,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
                         Variable translatedTo = toTm.translateVariableRecursively(link.to());
 
                         ParameterInfo from = methodInfo.parameters().get(i);
-                        if (from.isVarArgs()) {
+                        if (from.isVarArgs() && !arrayPassed) {
                             // LEAF — the 'from' parameter is varargs: fan the link out over every actual argument,
                             // weakening the nature per element (varargsLinkNature) and downgrading each element name.
                             // E.g. 'fillAll(Box<T> target, T... vs)' at 'fillAll(box,a,b)' -> 'box.t∈a, box.t∈b'.
@@ -357,6 +363,43 @@ public record LinkMethodCall(JavaInspector javaInspector,
             }
             ++i;
         }
+    }
+
+    // CodeLaser/maddi-mod#292: opt-out of reading a slot of an expanded varargs array as the argument
+    private static final boolean NO_VARARGS_SLOT = Gate.isSet("NOVARARGSSLOT");
+
+    /** 'fillAll(box, as)': the varargs parameter is the argument, as any other parameter is */
+    private static boolean passesVarargsArray(MethodInfo methodInfo, List<Result> params) {
+        if (methodInfo.parameters().isEmpty() || params.size() != methodInfo.parameters().size()) return false;
+        ParameterInfo last = methodInfo.parameters().getLast();
+        Result r = params.get(last.index());
+        return last.isVarArgs() && r.getEvaluated() != null && r.getEvaluated().parameterizedType() != null
+               && r.getEvaluated().parameterizedType().arrays() >= last.parameterizedType().arrays();
+    }
+
+    private static boolean isSlot(Variable v, ParameterInfo varargs) {
+        return v instanceof DependentVariable dv && varargs.equals(dv.arrayVariable());
+    }
+
+    /*
+     'target.t ∈ 1:vs' beside 'target.t ← 1:vs[0]' (and the reverse, '1:vs ∋ target.t' beside '1:vs[0] → target.t'):
+     the slot becomes the argument, 'box.t ← a'; the membership would say 'box.t ∈ a' as well, and the two together
+     'a ∈ b'. The return value has the same rule (slotKnown).
+     */
+    private static boolean besideSlot(Links links, Link link, ParameterInfo varargs) {
+        if (varargs.equals(link.to()) && link.linkNature() == LinkNatureImpl.IS_ELEMENT_OF) {
+            for (Link l : links) {
+                if (l.from().equals(link.from()) && l.linkNature().isIdenticalToOrAssignedFromTo()
+                    && isSlot(l.to(), varargs)) return true;
+            }
+        }
+        if (varargs.equals(link.from()) && link.linkNature() == LinkNatureImpl.CONTAINS_AS_MEMBER) {
+            for (Link l : links) {
+                if (l.to().equals(link.to()) && l.linkNature().isIdenticalToOrAssignedFromTo()
+                    && isSlot(l.from(), varargs)) return true;
+            }
+        }
+        return false;
     }
 
     // Given the callee's varargs-element link 'from' and the actual argument's primary, produce the per-element

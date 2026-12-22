@@ -11,6 +11,7 @@ import java.util.stream.Stream;
 
 import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import io.codelaser.maddi.cst.api.variable.This;
+import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
@@ -38,11 +39,14 @@ public record FollowGraph(Graph graph) {
     }
 
     /*
-     IDFOLLOW: the extraction on ids, in the core (IdFollowGraph). FOLLOWCHECK: both, and every difference in the
-     links or their order is printed (the first 50) and counted (at exit).
+     The extraction runs on ids, in the core (IdFollowGraph): default since 12-22, opt-out NOIDFOLLOW for the original
+     below, on variables. FOLLOWCHECK: both, and every difference in the links or their order is printed (the first
+     50, or CHECKPRINT=<n>, for ASSEMBLYCHECK too) and counted (at exit). The known differences are in spelling: the
+     original names a field by the type of the instance it holds, the core by the type of the vertex.
      */
-    private static final boolean ID_FOLLOW = Gate.isSet("IDFOLLOW");
+    private static final boolean ID_FOLLOW = !Gate.isSet("NOIDFOLLOW");
     private static final boolean FOLLOW_CHECK = Gate.isSet("FOLLOWCHECK");
+    public static final int CHECK_PRINT = Gate.isSet("CHECKPRINT") ? Integer.parseInt(Gate.get("CHECKPRINT")) : 50;
     private static final java.util.concurrent.atomic.AtomicLong CHECKED = new java.util.concurrent.atomic.AtomicLong();
     private static final java.util.concurrent.atomic.AtomicLong DIFFER = new java.util.concurrent.atomic.AtomicLong();
 
@@ -70,7 +74,7 @@ public record FollowGraph(Graph graph) {
             }
             List<String> core = onIds.links().stream().map(l -> l.from() + " " + l.linkNature() + " " + l.to()).toList();
             CHECKED.incrementAndGet();
-            if (!java.equals(core) && DIFFER.incrementAndGet() <= 50) {
+            if (!java.equals(core) && DIFFER.incrementAndGet() <= CHECK_PRINT) {
                 StringBuilder sb = new StringBuilder("FOLLOWCHECK " + primary + "\n  java " + builder.linkSet()
                                                      + "\n  core " + materialize(primary, onIds).linkSet());
                 List<Link> javaLinks = new ArrayList<>();
@@ -97,7 +101,12 @@ public record FollowGraph(Graph graph) {
     }
 
     private String describe(Variable v) {
-        return v + " : " + v.parameterizedType() + " -> " + describeId(graph.id(v));
+        // the 'this' the instance was reached through: one name, several types (VertexTable.reachedThrough)
+        String through = "";
+        for (Variable s = v; s instanceof FieldReference fr; s = fr.scopeVariable()) {
+            if (fr.scopeVariable() instanceof This t) through = " through " + t.typeInfo().fullyQualifiedName() + ".this";
+        }
+        return v + " : " + v.parameterizedType() + through + " -> " + describeId(graph.id(v));
     }
 
     private String describeId(int id) {

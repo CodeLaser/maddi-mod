@@ -109,6 +109,7 @@ public record IdAssembly(VertexTable t, IdGraph graph) {
         List<IdLink> groupEdges = graph.sharedAssignmentEdgeStream(variable)
                 .sorted((l1, l2) -> l2.linkNature().rank() - l1.linkNature().rank())
                 .toList();
+        GROUP_VISITS.addAndGet(groupEdges.size());
         for (IdLink link : groupEdges) {
             int f = link.from();
             int to = link.to();
@@ -128,6 +129,15 @@ public record IdAssembly(VertexTable t, IdGraph graph) {
             }
         }
         return new Assembled(builder2.build(), builder.build(), afterExpansion);
+    }
+
+    // CodeLaser/maddi-mod#286: the group edges looked at, as WriteLinksAndModification.GROUP_VISITS counts them on the
+    // Java route; for TestBuilderChainBench
+    private static final java.util.concurrent.atomic.AtomicLong GROUP_VISITS =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    public static long groupVisits() {
+        return GROUP_VISITS.get();
     }
 
     private List<Integer> expandShared(int variable, boolean recipientSide) {

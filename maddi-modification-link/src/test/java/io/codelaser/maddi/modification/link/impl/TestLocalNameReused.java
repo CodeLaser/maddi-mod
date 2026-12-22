@@ -78,13 +78,16 @@ public class TestLocalNameReused extends CommonTest {
         assertEquals("[0:a∈2:out*.§es, 1:b∈2:out*.§es, 2:out*.§es∋0:a,2:out*.§es∋1:b] --> -", links.get("adjacent"));
         assertEquals("[-, -] --> patternReturn←$_ce1,patternReturn←1:b", links.get("patternReturn"));
         // 'loops': 'b' linked to 'a' is no naming problem: the distinct-name twin has it too (TestLocalNameTwins). It
-        // composes 'a.§es ~ out.§es' and 'out.§es ~ b.§es': '~' (shares elements) is taken as transitive
-        assertEquals("[0:a.§es~2:out*.§es,0:a.§es~1:b.§es, 1:b.§es~0:a.§es, 2:out*.§es~0:a.§es] --> -", links.get("loops"));
+        // composes 'a.§es ~ out.§es' and 'out.§es ~ b.§es': '~' (shares elements) is taken as transitive.
+        // 'b ~ out', written in the last loop, was missing until CodeLaser/maddi-mod#292
+        assertEquals("[0:a.§es~2:out*.§es,0:a.§es~1:b.§es, 1:b.§es~0:a.§es,1:b.§es~2:out*.§es, "
+                     + "2:out*.§es~0:a.§es,2:out*.§es~1:b.§es] --> -", links.get("loops"));
         // 'tries': the summary of distinct names, since the locals leave every structure at their block's end
         // (#253 BLOCKENDGROUPS; Bart, 12-20). It was '0:a.§es∩1:b.§es,..,0:a.§m☷1:b.§m,..': the two 'it' as one.
+        // 'a ~ b', as in 'loops', since CodeLaser/maddi-mod#292: no longer dropped inside the last loop
         if (io.codelaser.maddi.modification.link.impl.idgraph.IdGraph.BLOCK_END_GROUPS) {
-            assertEquals("[0:a.§es~2:out*.§es, 1:b.§es~2:out*.§es, 2:out*.§es~0:a.§es,2:out*.§es~1:b.§es] --> -",
-                    links.get("tries"));
+            assertEquals("[0:a.§es~2:out*.§es,0:a.§es~1:b.§es, 1:b.§es~0:a.§es,1:b.§es~2:out*.§es, "
+                         + "2:out*.§es~0:a.§es,2:out*.§es~1:b.§es] --> -", links.get("tries"));
         }
     }
 }
