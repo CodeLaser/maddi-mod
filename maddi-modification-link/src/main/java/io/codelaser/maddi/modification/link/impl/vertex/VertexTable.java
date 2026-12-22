@@ -335,7 +335,7 @@ public final class VertexTable {
      */
     private static final boolean SCOPE_TYPE_FROM_PARENT = io.codelaser.maddi.modification.link.impl.Gate.isSet("SCOPETYPEFROMPARENT");
 
-    private static final boolean M_FIELD_FROM_SCOPE = io.codelaser.maddi.modification.link.impl.Gate.isSet("MFIELDFROMSCOPE");
+    private static final boolean M_FIELD_FROM_SCOPE = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOMFIELDFROMSCOPE"); // default since 12-21
     private static final boolean M_FIELD_BY_OWNER = "owner".equals(io.codelaser.maddi.modification.link.impl.Gate.get("MFIELDFROMSCOPE"));
 
     private int scopeTypeFor(int scope, int scopeTypeOfReference) {
