@@ -24,6 +24,15 @@ import java.util.stream.Stream;
  * <p>
  * The Java core implements it on {@code IdLinkGraph} and {@code IdGraph}; their documentation holds the rules. See
  * id-graph.md, and {@code core-boundary.txt} for the calls Java's side makes.
+ * <p>
+ * <b>Order.</b> Every result is in the order the Java core gives it, sets, streams and iterables included, and another
+ * core reproduces that order: Java's side reads results in order, and what it builds from them (links, vertices,
+ * the verdicts) can depend on it. Known cases: {@link #sharedAssignmentEdgeStream} (a stable sort by rank follows,
+ * so equal ranks keep this order), {@link #allShared} (the group's members in the order they joined),
+ * {@link #verticesPartOf}, {@link #drainDirtyVariables}, {@link #expandRepToMembers}, {@link #computeStart} (per
+ * recipient, in the order of {@code newLinks}), and the vertices a call creates in the table, whose ids follow the
+ * order of creation. The replay of {@code GRAPHLOG} logs compares lists in order; a set is logged sorted, so its
+ * order is not yet checked there.
  */
 public interface CoreGraph {
 
