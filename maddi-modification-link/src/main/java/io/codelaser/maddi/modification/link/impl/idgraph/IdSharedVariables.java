@@ -402,34 +402,20 @@ public class IdSharedVariables {
         return !expanding.isEmpty();
     }
 
-    /*
-     CodeLaser/maddi-mod#294, opt-in gate SCOPESPELLINGS: a member that is a part of a variable which has other names
-     itself. 'm = ms[0]; v = m.e[1]; phi.put(k, v)': the group of v has the members 'v' and 'm.e[1]', and 'm' is in a
-     group with 'ms[0]', so the slot is 'ms[0].e[1]' too. Without it 'phi ∋ v' did not lead to the parameter ms.
-     */
-    private static final boolean SCOPE_SPELLINGS = Gate.isSet("SCOPESPELLINGS");
-
-    private Stream<Integer> scopeSpellings(int member, Function<Integer, Stream<Integer>> expand) {
-        for (int scope = member; t.kind(scope) == Kind.FIELD || t.kind(scope) == Kind.ELEMENT; ) {
-            scope = t.parent(scope);
-            if (scope == NONE) break;
-            IdSharedVariable group = memberToGroup.get(scope);
-            if (group != null && !expanding.contains(group.rep())) {
-                return Stream.concat(Stream.of(member), expand.apply(t.rehome(member, scope, group.rep())));
-            }
-        }
-        return Stream.of(member);
-    }
-
     /** The members of the group of {@code rep}, with the element faces of other reps as their members' spellings. */
     Stream<Integer> expandFaces(int rep, Function<Integer, Stream<Integer>> expand) {
         Set<Integer> members = groupVariables(rep);
         if (!ELEMSIB) return members.stream();
         if (!expanding.add(rep)) return members.stream().filter(m -> !isElementFaceOfRep(m));
         try {
-            return members.stream().flatMap(m -> isElementFaceOfRep(m) ? expand.apply(m)
-                            : SCOPE_SPELLINGS ? scopeSpellings(m, expand) : Stream.of(m))
-                    .distinct().toList().stream();
+            List<Integer> spelled = members.stream()
+                    .flatMap(m -> isElementFaceOfRep(m) ? expand.apply(m) : Stream.of(m)).distinct().toList();
+            if (!FIELD_FACE_EXPAND) return spelled.stream();
+            // an object is no part of itself: 'x.delegate' next to a member 'x.delegate.delegate' is the same slot named
+            // through two alternatives, and naming it so again every round has no end (TestAdapterChainGrowth)
+            return spelled.stream().filter(e -> members.contains(e)
+                    || spelled.stream().noneMatch(o -> !o.equals(e) && (t.isPartOf(o, e) || t.isPartOf(e, o))))
+                    .toList().stream();
         } finally {
             expanding.remove(rep);
         }
