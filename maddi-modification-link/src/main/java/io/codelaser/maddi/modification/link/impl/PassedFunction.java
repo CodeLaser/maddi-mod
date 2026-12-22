@@ -156,8 +156,13 @@ public final class PassedFunction {
      */
     public static List<String> forwardedEntries(ParameterInfo calleeParameter, List<Expression> arguments,
                                                 MethodInfo caller) {
+        return forwardedEntries(entries(calleeParameter), arguments, caller);
+    }
+
+    /** As above, for entries that are not (yet) stored on the callee's parameter. */
+    public static List<String> forwardedEntries(Set<String> entries, List<Expression> arguments, MethodInfo caller) {
         List<String> out = new ArrayList<>();
-        for (String s : entries(calleeParameter)) {
+        for (String s : entries) {
             Entry entry = Entry.parse(s);
             if (entry.functionalParameterIndex >= arguments.size()) return null;
             Expression function = arguments.get(entry.functionalParameterIndex);

@@ -18,6 +18,7 @@
 package io.codelaser.maddi.modification.analyzer.impl;
 
 import io.codelaser.maddi.modification.prepwork.MethodReferenceImplementation;
+import io.codelaser.maddi.modification.prepwork.Util;
 import static io.codelaser.maddi.cst.impl.analysis.PropertyImpl.*;
 import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.BoolImpl.FALSE;
 import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.BoolImpl.TRUE;
@@ -33,6 +34,7 @@ import java.util.stream.Stream;
 import io.codelaser.maddi.cst.api.analysis.Message;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
+import io.codelaser.maddi.modification.link.impl.PassedFunction;
 import io.codelaser.maddi.cst.api.expression.BinaryOperator;
 import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.expression.InlineConditional;
@@ -144,7 +146,8 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 Iterable<MethodInfo> concreteImplementations = implementations.methodInfoSet();
                 if (!queryByContract) {
                     for (ParameterInfo pi : methodInfo.parameters()) {
-                        unmodified(concreteImplementations, pi);
+                        boolean byFunction = passedFunctionEntries(concreteImplementations, pi);
+                        unmodified(concreteImplementations, pi, byFunction);
                         structurallyUnmodified(concreteImplementations, pi);
                     }
                     methodNonModifying(concreteImplementations, methodInfo);
@@ -155,7 +158,8 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 Iterable<MethodInfo> concreteImplementations = implementations.methodInfoSet();
                 for (ParameterInfo pi : methodInfo.parameters()) {
                     if (!queryByContract) {
-                        unmodified(concreteImplementations, pi);
+                        boolean byFunction = passedFunctionEntries(concreteImplementations, pi);
+                        unmodified(concreteImplementations, pi, byFunction);
                         structurallyUnmodified(concreteImplementations, pi);
                     }
                     independent(concreteImplementations, pi);
@@ -829,7 +833,111 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
         }
     }
 
+    /*
+     CodeLaser/maddi-mod#261: the implementations' 'unmodified' for a parameter they hand to one of their functional
+     parameters comes with an entry, which a call site resolves with the function it passes. The union takes the entries
+     with the verdict; without them, 'st.exec((x, y) -> x.inc(), c)' on an abstract exec left c unmodified. None when an
+     implementation modifies the parameter whatever the function does, or is undecided: the verdict is then 'modified',
+     and entries would let a call site excuse it. Written before the verdict, which only moves towards 'unmodified'.
+
+     An implementation that only hands the parameter on into the union is left out of the verdict
+     (handsOnWithinFamily). The functions it hands along decide what that call does: its own functional parameters
+     give entries again, a function that may modify makes the parameter modified.
+
+     Returns true when such an implementation modifies the parameter through a function of its own.
+     */
+    private boolean passedFunctionEntries(Iterable<MethodInfo> concreteImplementations, ParameterInfo pi) {
+        if (contractResolution.resolve(pi, UNMODIFIED_PARAMETER).decided()) return false;
+        UnionEntries union = unionEntries(concreteImplementations, pi);
+        // a verdict that is there already stays (it only moves towards 'unmodified'): the entries still tell the callers
+        boolean decidedUnmodified = pi.analysis().getOrDefault(UNMODIFIED_PARAMETER, FALSE).isTrue();
+        Set<String> entries = union.modifiedByHandingOn && !decidedUnmodified ? Set.of() : union.entries;
+        if (!entries.equals(Util.passedFunctionEntries(pi))) {
+            pi.analysis().overwrite(MODIFIED_THROUGH_PASSED_FUNCTION, new ValueImpl.SetOfStringsImpl(entries));
+            TolerantWrite.markChanged(MODIFIED_THROUGH_PASSED_FUNCTION, pi);
+            propertyChanges.incrementAndGet();
+            DECIDE.debug("AMA: entries of param {} = {}", pi, entries);
+        }
+        return union.modifiedByHandingOn;
+    }
+
+    private record UnionEntries(Set<String> entries, boolean modifiedByHandingOn) {
+    }
+
+    private static UnionEntries unionEntries(Iterable<MethodInfo> concreteImplementations, ParameterInfo pi) {
+        if (methodReferencesUnmodified(pi, false).isFalse()) return new UnionEntries(Set.of(), false);
+        Set<String> direct = new HashSet<>();
+        List<MethodInfo> handingOn = new ArrayList<>();
+        for (MethodInfo implementation : concreteImplementations) {
+            if (handsOnWithinFamily(implementation, pi)) {
+                handingOn.add(implementation);
+                continue;
+            }
+            ParameterInfo pii = implementation.parameters().get(pi.index());
+            if (pii.analysis().getOrDefault(UNMODIFIED_PARAMETER, FALSE).isFalse()) {
+                return new UnionEntries(Set.of(), false);
+            }
+            direct.addAll(Util.passedFunctionEntries(pii));
+        }
+        if (direct.isEmpty()) return new UnionEntries(Set.of(), false);
+        Set<String> entries = new HashSet<>(direct);
+        boolean modifiedByHandingOn = false;
+        for (MethodInfo implementation : handingOn) {
+            List<String> forwarded = entriesHandedOn(implementation, pi, direct);
+            if (forwarded == null) modifiedByHandingOn = true;
+            else entries.addAll(forwarded);
+        }
+        return new UnionEntries(Set.copyOf(entries), modifiedByHandingOn);
+    }
+
+    /**
+     * An implementation of the abstract method hands this parameter on into the union with a function of its own that
+     * may modify it. No edge of the reachability pass shows it (a cycle without a seed), so the pass seeds it.
+     */
+    public static boolean modifiedByHandingOn(ParameterInfo pi) {
+        MethodInfo methodInfo = pi.methodInfo();
+        return methodInfo.isAbstract() && !isObjectQueryRedeclaration(methodInfo)
+               && unionEntries(methodInfo.analysis().getOrDefault(IMPLEMENTATIONS,
+                ValueImpl.SetOfMethodInfoImpl.EMPTY).methodInfoSet(), pi).modifiedByHandingOn;
+    }
+
+    /*
+     What becomes of the union's entries in an implementation that hands the parameter on into the union: the entries
+     in terms of its own functional parameters; null when a function it passes may modify, or when it reaches the
+     union through another method only and is not decided unmodified.
+     */
+    private static List<String> entriesHandedOn(MethodInfo implementation, ParameterInfo abstractParameter,
+                                                Set<String> entries) {
+        int index = abstractParameter.index();
+        ParameterInfo own = implementation.parameters().get(index);
+        List<String> result = new ArrayList<>();
+        boolean[] direct = {false};
+        boolean[] modifies = {false};
+        implementation.methodBody().visit(e -> {
+            if (e instanceof MethodCall mc && withinUnion(mc.methodInfo(), abstractParameter.methodInfo())
+                && index < mc.parameterExpressions().size()
+                && mc.parameterExpressions().get(index) instanceof VariableExpression ve && ve.variable() == own) {
+                direct[0] = true;
+                List<String> forwarded = PassedFunction.forwardedEntries(entries, mc.parameterExpressions(),
+                        implementation);
+                if (forwarded == null) modifies[0] = true;
+                else result.addAll(forwarded);
+            }
+            return true;
+        });
+        if (modifies[0]) return null;
+        if (direct[0]) return result;
+        return own.analysis().getOrDefault(UNMODIFIED_PARAMETER, FALSE).isTrue()
+                ? List.copyOf(Util.passedFunctionEntries(own)) : null;
+    }
+
     private void unmodified(Iterable<MethodInfo> concreteImplementations, ParameterInfo pi) {
+        unmodified(concreteImplementations, pi, false);
+    }
+
+    // modifiedByFunction: an implementation hands the parameter on into the union with a function that may modify it
+    private void unmodified(Iterable<MethodInfo> concreteImplementations, ParameterInfo pi,
+                            boolean modifiedByFunction) {
         // decided by contract, exactly as in methodNonModifying: a bodiless method's parameter has nothing to
         // compute from, and folding over the implementations only reconstructs the declaration. The fold's FALSE
         // is already refused by the lattice (upgrade-only), but a refused downgrade is TolerantWrite's
@@ -841,7 +949,7 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
             return;
         }
         Set<MethodInfo> waitFor = new HashSet<>();
-        Value.Bool fromImplementations = TRUE;
+        Value.Bool fromImplementations = modifiedByFunction ? FALSE : TRUE;
         for (MethodInfo implementation : concreteImplementations) {
             if (handsOnWithinFamily(implementation, pi)) continue;
             ParameterInfo pii = implementation.parameters().get(pi.index());

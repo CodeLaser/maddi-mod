@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.analyzer.shadow;
 
+import io.codelaser.maddi.modification.analyzer.impl.AbstractMethodAnalyzerImpl;
 import io.codelaser.maddi.modification.prepwork.MethodReferenceImplementation;
 import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.neverCalled;
 import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.writesAreNoModification;
@@ -490,6 +491,8 @@ public class ShadowModificationPass {
                     || implLess && !authored(pi.annotations()) && !immutableForModification(pi.parameterizedType())) {
                     seedWithOrigin(pi, mi, "abstract unmodified " + (um == null ? "undecided" : "FALSE"),
                             !twinTrue(pi.analysis(), PropertyImpl.STRUCTURALLY_UNMODIFIED_PARAMETER));
+                } else if (!contracted && anyImpl && AbstractMethodAnalyzerImpl.modifiedByHandingOn(pi)) {
+                    seedWithOrigin(pi, mi, "handed on to a modifying function by an implementation"); // #261
                 }
             }
             return;

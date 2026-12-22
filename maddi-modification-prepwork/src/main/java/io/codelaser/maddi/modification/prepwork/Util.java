@@ -520,6 +520,31 @@ public class Util {
         return false;
     }
 
+    /** Gate NOPASSEDFUNCTIONUNION: a union takes its implementations' verdicts without their entries. */
+    private static final boolean NO_PASSED_FUNCTION_UNION = System.getenv("NOPASSEDFUNCTIONUNION") != null;
+
+    /**
+     * The entries ({@link PropertyImpl#MODIFIED_THROUGH_PASSED_FUNCTION}) of the parameter at {@code index} of the
+     * method's implementations, united: a call through the method may reach any of them, and each hands the parameter to
+     * the functions its entries name (CodeLaser/maddi-mod#261). For a parameter that no implementation modifies
+     * otherwise; the caller checks that.
+     */
+    public static Set<String> implementationPassedFunctionEntries(MethodInfo methodInfo, int index) {
+        Set<String> result = new HashSet<>();
+        for (MethodInfo implementation : implementations(methodInfo)) {
+            if (index >= implementation.parameters().size()) continue;
+            result.addAll(passedFunctionEntries(implementation.parameters().get(index)));
+        }
+        return Set.copyOf(result);
+    }
+
+    /** The parameter's own entries, for a union to take over: none under the gate. */
+    public static Set<String> passedFunctionEntries(ParameterInfo pi) {
+        if (NO_PASSED_FUNCTION_UNION) return Set.of();
+        return pi.analysis().getOrDefault(PropertyImpl.MODIFIED_THROUGH_PASSED_FUNCTION,
+                ValueImpl.SetOfStringsImpl.EMPTY_SET).set();
+    }
+
     private static Iterable<MethodInfo> implementations(MethodInfo methodInfo) {
         return methodInfo.analysis().getOrDefault(PropertyImpl.IMPLEMENTATIONS, ValueImpl.SetOfMethodInfoImpl.EMPTY)
                 .methodInfoSet();

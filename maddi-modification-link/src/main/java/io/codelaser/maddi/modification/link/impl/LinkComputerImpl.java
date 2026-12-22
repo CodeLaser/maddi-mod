@@ -1558,6 +1558,20 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         private void writeModifiedThroughPassedFunction(Set<Variable> allModified) {
             for (ParameterInfo pi : methodInfo.parameters()) {
                 Set<String> through = modifiedThroughPassedFunction.get(pi);
+                // #261: a call may reach an override, whose entries count as its verdict does (Util.dispatchUnion);
+                // an override that modifies the parameter anyway makes the verdict 'modified', without entries
+                if (Util.dispatchUnion(methodInfo)) {
+                    if (Util.implementationModifiesParameter(methodInfo, pi.index(), false)) {
+                        through = null;
+                    } else {
+                        Set<String> ofOverrides = Util.implementationPassedFunctionEntries(methodInfo, pi.index());
+                        if (!ofOverrides.isEmpty()) {
+                            Set<String> union = new HashSet<>(ofOverrides);
+                            if (through != null) union.addAll(through);
+                            through = union;
+                        }
+                    }
+                }
                 Value.SetOfStrings value = through == null || allModified.contains(pi)
                         ? ValueImpl.SetOfStringsImpl.EMPTY_SET
                         : new ValueImpl.SetOfStringsImpl(Set.copyOf(through));
