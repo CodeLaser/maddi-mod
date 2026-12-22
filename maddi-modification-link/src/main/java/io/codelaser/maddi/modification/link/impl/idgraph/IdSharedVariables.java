@@ -211,7 +211,36 @@ public class IdSharedVariables {
     private IdSharedVariable groupOfReadElement(int v) {
         if (!ELEMSIB || !isElementOfVariable(v)) return null;
         IdSharedVariable arrayGroup = memberToGroup.get(t.parent(v));
-        return arrayGroup == null ? null : memberToGroup.get(t.rehome(v, t.parent(v), arrayGroup.rep()));
+        IdSharedVariable group = arrayGroup == null ? null
+                : memberToGroup.get(t.rehome(v, t.parent(v), arrayGroup.rep()));
+        if (group != null || NO_INDEX_READ) return group;
+        IdSharedVariable indexGroup = groupOfIndex(v);
+        if (indexGroup == null) return null;
+        group = memberToGroup.get(t.element(t.parent(v), indexGroup.rep(), t.type(v)));
+        if (group != null || arrayGroup == null) return group;
+        return memberToGroup.get(t.element(arrayGroup.rep(), indexGroup.rep(), t.type(v)));
+    }
+
+    /*
+     CodeLaser/maddi-mod#291, gate NOINDEXREAD: the same for another name of the index: 'int k = key; l[k] = x' and then
+     'return l[key]'. The element at the index's rep, 'l[$__sv_k]', is a member of the slot's group (addIndexFace).
+     */
+    private static final boolean NO_INDEX_READ = Gate.isSet("NOINDEXREAD");
+
+    private IdSharedVariable groupOfIndex(int element) {
+        int index = t.indexVertex(element);
+        return index == NONE ? null : memberToGroup.get(index);
+    }
+
+    /** Two elements, each of an array variable, that are one slot: the array and the index are the same, or in one group. */
+    private boolean sameSlot(int element1, int element2) {
+        IdSharedVariable array1 = memberToGroup.get(t.parent(element1));
+        IdSharedVariable array2 = memberToGroup.get(t.parent(element2));
+        if (NO_INDEX_READ) return array1 == array2 && t.sameIndex(element1, element2);
+        if (t.parent(element1) != t.parent(element2) && (array1 == null || array1 != array2)) return false;
+        if (t.sameIndex(element1, element2)) return true;
+        IdSharedVariable index1 = groupOfIndex(element1);
+        return index1 != null && index1 == groupOfIndex(element2);
     }
 
     /*
@@ -221,12 +250,10 @@ public class IdSharedVariables {
      too, and they doubled with every name (TestSlotReadThroughManyNames).
      */
     private void takeSourcesOfSlot(IdSharedVariable group, int from, int read) {
-        IdSharedVariable arrayGroup = memberToGroup.get(t.parent(read));
         Set<IdSharedVariable.Assignment> present = new HashSet<>(group.assignments());
         List<IdSharedVariable.Assignment> taken = new ArrayList<>();
         for (IdSharedVariable.Assignment a : group.assignments()) {
-            if (isElementOfVariable(a.from()) && memberToGroup.get(t.parent(a.from())) == arrayGroup
-                && t.sameIndex(a.from(), read) && a.to() != read && a.to() != from) {
+            if (isElementOfVariable(a.from()) && sameSlot(a.from(), read) && a.to() != read && a.to() != from) {
                 for (int recipient : new int[]{read, from}) {
                     var record = new IdSharedVariable.Assignment(recipient, a.to(), a.statementIndex());
                     if (present.add(record)) taken.add(record);
@@ -381,11 +408,59 @@ public class IdSharedVariables {
         if (!ELEMSIB) return members.stream();
         if (!expanding.add(rep)) return members.stream().filter(m -> !isElementFaceOfRep(m));
         try {
-            return members.stream().flatMap(m -> isElementFaceOfRep(m) ? expand.apply(m) : Stream.of(m))
-                    .distinct().toList().stream();
+            Set<Integer> alternatives = FIELD_FACE_EXPAND ? alternativesOfReturn(members) : Set.of();
+            List<Integer> spelled = members.stream()
+                    .flatMap(m -> !isElementFaceOfRep(m) ? Stream.of(m) : alternatives.isEmpty() ? expand.apply(m)
+                            : expand.apply(m).filter(e -> alternatives.stream().noneMatch(a -> t.isPartOf(a, e))))
+                    .distinct().toList();
+            if (!FIELD_FACE_EXPAND) return spelled.stream();
+            // an object is no part of itself: 'x.delegate' next to a member 'x.delegate.delegate' is the same slot named
+            // through two alternatives, and naming it so again every round has no end (TestAdapterChainGrowth)
+            return spelled.stream().filter(e -> members.contains(e)
+                    || spelled.stream().noneMatch(o -> !o.equals(e) && (t.isPartOf(o, e) || t.isPartOf(e, o))))
+                    .toList().stream();
         } finally {
             expanding.remove(rep);
         }
+    }
+
+    /*
+     'if (c) return new V(in); return other;': 'list' of the return variable is that of the new object or that of
+     'other', one group for each return statement, and the two faces are one slot of the return variable: they are in one
+     group. A slot of one alternative does not get the name of another, or 'in' would be 'other.list'
+     (TestFieldOfCallResultModified). So when faces in this group come from several alternatives of a return variable,
+     what the variable was given is no scope for them; with only one ('basic' in TestReturnThisOrRecursiveField), it is.
+     */
+    private Set<Integer> alternativesOfReturn(Set<Integer> members) {
+        Map<Integer, Set<Integer>> repsPerReturn = null;
+        for (int face : members) {
+            if (t.kind(face) != Kind.FIELD && t.kind(face) != Kind.ELEMENT) continue;
+            int root = t.parent(face);
+            while (root != NONE && (t.kind(root) == Kind.ELEMENT || t.kind(root) == Kind.FIELD)) root = t.parent(root);
+            if (root == NONE || t.kind(root) != Kind.SHARED) continue;
+            for (int member : groupVariables(root)) {
+                if (t.kind(member) != Kind.RETURN) continue;
+                if (repsPerReturn == null) repsPerReturn = new LinkedHashMap<>();
+                repsPerReturn.computeIfAbsent(member, _ -> new LinkedHashSet<>()).add(root);
+            }
+            for (Map.Entry<Integer, Set<IdSharedVariable>> entry : detachedIn.entrySet()) {
+                if (t.kind(entry.getKey()) != Kind.RETURN) continue;
+                for (IdSharedVariable group : entry.getValue()) {
+                    if (group.rep() != root) continue;
+                    if (repsPerReturn == null) repsPerReturn = new LinkedHashMap<>();
+                    repsPerReturn.computeIfAbsent(entry.getKey(), _ -> new LinkedHashSet<>()).add(root);
+                }
+            }
+        }
+        if (repsPerReturn == null) return Set.of();
+        Set<Integer> alternatives = new LinkedHashSet<>();
+        for (Set<Integer> reps : repsPerReturn.values()) {
+            if (reps.size() < 2) continue;
+            for (int rep : reps) {
+                for (int member : groupVariables(rep)) if (t.kind(member) != Kind.RETURN) alternatives.add(member);
+            }
+        }
+        return alternatives;
     }
 
     // assignmentSources along the whole chain of assignments, for every member (not memoized: element aliasing only)

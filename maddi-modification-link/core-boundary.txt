@@ -11,6 +11,7 @@ link.impl.LinkNatureImpl -> io.codelaser.maddi.cst.api.info.MethodInfo.fullyQual
 prepwork.variable.LinkNature -> io.codelaser.maddi.cst.api.info.MethodInfo
 
 ## the seam: members of link.impl.core used by Java's side, and who uses them
+link.impl.core.CoreCounts.addToTotals()void  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.addBeforeBlock(String,IdLinks)void  <- link.impl.linkgraph.LinkGraph
 link.impl.core.CoreGraph.allShared(int)Collection  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.alternativesMarked()int  <- link.impl.linkgraph.Graph
@@ -31,6 +32,7 @@ link.impl.core.CoreGraph.computeStart(String,Map,Set,Set)List  <- link.impl.link
 link.impl.core.CoreGraph.containsVariable(int)boolean  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.copyState(CoreGraph$State)CoreGraph$State  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.countExtracted(String)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.counts()CoreCounts  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.derivedShared(int)Set  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.detach()CoreGraph$State  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.detachedAliases(int)Set  <- link.impl.linkgraph.Graph
