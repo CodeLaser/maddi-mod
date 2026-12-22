@@ -949,6 +949,12 @@ public record ExpressionVisitor(Runtime runtime,
             newVE = ve;
         }
 
+        if (newVE.variable() instanceof FieldReference constant && ImmutableConstant.is(constant.fieldInfo())) {
+            // as a literal: a value of its own, each time it is read (#280)
+            LocalVariable lv = MarkerVariable.constant(variableCounter.getAndIncrement(), constant.parameterizedType(), newVE);
+            return new Result(new LinksImpl.Builder(lv).build(), extra).merge(scopeResult)
+                    .addVariableRepresentingConstant(lv).setEvaluated(newVE);
+        }
         Links.Builder builder = new LinksImpl.Builder(newVE.variable());
         if (Util.functionalAt("var", newVE.variable().parameterizedType())
             && variableData != null && variableData.isKnown(newVE.variable().fullyQualifiedName())) {
