@@ -408,8 +408,11 @@ public class IdSharedVariables {
         if (!ELEMSIB) return members.stream();
         if (!expanding.add(rep)) return members.stream().filter(m -> !isElementFaceOfRep(m));
         try {
+            Set<Integer> alternatives = FIELD_FACE_EXPAND ? alternativesOfReturn(members) : Set.of();
             List<Integer> spelled = members.stream()
-                    .flatMap(m -> isElementFaceOfRep(m) ? expand.apply(m) : Stream.of(m)).distinct().toList();
+                    .flatMap(m -> !isElementFaceOfRep(m) ? Stream.of(m) : alternatives.isEmpty() ? expand.apply(m)
+                            : expand.apply(m).filter(e -> alternatives.stream().noneMatch(a -> t.isPartOf(a, e))))
+                    .distinct().toList();
             if (!FIELD_FACE_EXPAND) return spelled.stream();
             // an object is no part of itself: 'x.delegate' next to a member 'x.delegate.delegate' is the same slot named
             // through two alternatives, and naming it so again every round has no end (TestAdapterChainGrowth)
@@ -419,6 +422,45 @@ public class IdSharedVariables {
         } finally {
             expanding.remove(rep);
         }
+    }
+
+    /*
+     'if (c) return new V(in); return other;': 'list' of the return variable is that of the new object or that of
+     'other', one group for each return statement, and the two faces are one slot of the return variable: they are in one
+     group. A slot of one alternative does not get the name of another, or 'in' would be 'other.list'
+     (TestFieldOfCallResultModified). So when faces in this group come from several alternatives of a return variable,
+     what the variable was given is no scope for them; with only one ('basic' in TestReturnThisOrRecursiveField), it is.
+     */
+    private Set<Integer> alternativesOfReturn(Set<Integer> members) {
+        Map<Integer, Set<Integer>> repsPerReturn = null;
+        for (int face : members) {
+            if (t.kind(face) != Kind.FIELD && t.kind(face) != Kind.ELEMENT) continue;
+            int root = t.parent(face);
+            while (root != NONE && (t.kind(root) == Kind.ELEMENT || t.kind(root) == Kind.FIELD)) root = t.parent(root);
+            if (root == NONE || t.kind(root) != Kind.SHARED) continue;
+            for (int member : groupVariables(root)) {
+                if (t.kind(member) != Kind.RETURN) continue;
+                if (repsPerReturn == null) repsPerReturn = new LinkedHashMap<>();
+                repsPerReturn.computeIfAbsent(member, _ -> new LinkedHashSet<>()).add(root);
+            }
+            for (Map.Entry<Integer, Set<IdSharedVariable>> entry : detachedIn.entrySet()) {
+                if (t.kind(entry.getKey()) != Kind.RETURN) continue;
+                for (IdSharedVariable group : entry.getValue()) {
+                    if (group.rep() != root) continue;
+                    if (repsPerReturn == null) repsPerReturn = new LinkedHashMap<>();
+                    repsPerReturn.computeIfAbsent(entry.getKey(), _ -> new LinkedHashSet<>()).add(root);
+                }
+            }
+        }
+        if (repsPerReturn == null) return Set.of();
+        Set<Integer> alternatives = new LinkedHashSet<>();
+        for (Set<Integer> reps : repsPerReturn.values()) {
+            if (reps.size() < 2) continue;
+            for (int rep : reps) {
+                for (int member : groupVariables(rep)) if (t.kind(member) != Kind.RETURN) alternatives.add(member);
+            }
+        }
+        return alternatives;
     }
 
     // assignmentSources along the whole chain of assignments, for every member (not memoized: element aliasing only)
