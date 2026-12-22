@@ -19,6 +19,7 @@ link.impl.core.CoreGraph.assignmentSources(int)Set  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.carryReturn(IdLinks)void  <- link.impl.linkgraph.LinkGraph
 link.impl.core.CoreGraph.chargeExtraction(int)void  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.clear(int,String)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.close()void  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.closure(int)Iterable  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.closureDigest()String  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.closureDigest(Function,UnaryOperator)String  [callback]  <- link.impl.linkgraph.Graph

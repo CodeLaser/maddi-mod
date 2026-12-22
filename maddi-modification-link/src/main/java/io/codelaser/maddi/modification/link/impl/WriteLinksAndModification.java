@@ -90,6 +90,9 @@ class WriteLinksAndModification {
     suppression, but the summary reads them complete there — see the NORL guard).
      */
     private static final boolean NO_REUSE = Gate.isSet("NOREUSE");
+    // CodeLaser/maddi-mod#292: opt-out, parameters complete in the last statement itself only
+    private static final boolean NO_INNER_LAST = Gate.isSet("NOINNERLAST");
+    private boolean parametersComplete;
     private static final boolean NO_STRUCTURAL_FLIP = Gate.isSet("NOSTRUCTURALFLIP");
     private static final boolean NO_VMIDIR_EXPAND = Gate.isSet("NOVMIDIREXPAND");
     private static final boolean NO_PARAM_FACE = Gate.isSet("NOPARAMFACE");
@@ -185,12 +188,14 @@ class WriteLinksAndModification {
      */
     @NotNull WriteResult go(Statement statement,
                             boolean lastStatement,
+                            boolean withinLastStatement,
                             VariableData vd,
                             Set<Variable> previouslyModified,
                             Set<Variable> previouslyStructurallyModified,
                             Map<Variable, Set<MethodInfo>> modifiedDuringEvaluation,
                             Set<Variable> deepOnlyDuringEvaluation,
                             Set<Variable> slotOnlyDuringEvaluation) {
+        parametersComplete = lastStatement || withinLastStatement && !NO_INNER_LAST;
         Set<Variable> unmarkedModifications = new HashSet<>(modifiedDuringEvaluation.keySet());
         slotOnlyNow = slotOnlyDuringEvaluation;
         receiverStructurallyModified = new HashSet<>();
@@ -858,6 +863,7 @@ class WriteLinksAndModification {
         if (reuse != null
             && detachedReps.isEmpty() // what they carry changes without touching the variable
             && !(variable instanceof ReturnVariable)
+            && !(NO_REUSE_TAIL && parametersComplete && variable instanceof ParameterInfo)
             && !(lastStatement && variable instanceof ParameterInfo)
             && !reuse.dirty.contains(variable)) {
             Links prev = lastExtracted.get(variable);
@@ -978,7 +984,14 @@ class WriteLinksAndModification {
             // method summary reads them there.
             if (!Gate.isSet("NORL")
                 && (!lastStatement || !(variable instanceof ParameterInfo))) {
-                redundantLinks.redundantLinks(builder);
+                if (parametersComplete && variable instanceof ParameterInfo) {
+                    // CodeLaser/maddi-mod#292: in the sub-blocks of the last statement they stay complete as well: what
+                    // is written there is merged into the last statement, and nothing recomputes it. They do take
+                    // part, on a copy: the variables after this one are pruned against its links as elsewhere.
+                    redundantLinks.redundantLinks(new LinksImpl.Builder(builder.build()));
+                } else {
+                    redundantLinks.redundantLinks(builder);
+                }
             }
             List<Link> respelled = respellTemporaries(variable, builder);
             verdictAndFlips(statement, vi, variable, builder, previouslyModified, previouslyStructurallyModified,
@@ -1637,10 +1650,11 @@ class WriteLinksAndModification {
     }
 
     /*
-     IDASSEMBLE: the graph-reading half of the assembly on ids, in the core (IdAssembly). ASSEMBLYCHECK: both, and
-     every difference in the links, their flags or their order is printed (the first 50) and counted (at exit).
+     The graph-reading half of the assembly runs on ids, in the core (IdAssembly): default since 12-22, opt-out
+     NOIDASSEMBLE for the original below, on variables. ASSEMBLYCHECK: both (with the opt-out, the original's result
+     is used), and every difference in the links, their flags or their order is printed (the first 50) and counted (at exit).
      */
-    private static final boolean ID_ASSEMBLE = Gate.isSet("IDASSEMBLE");
+    private static final boolean ID_ASSEMBLE = !Gate.isSet("NOIDASSEMBLE");
     private static final boolean ASSEMBLY_CHECK = Gate.isSet("ASSEMBLYCHECK");
     private static final java.util.concurrent.atomic.AtomicLong ASSEMBLY_CHECKED = new java.util.concurrent.atomic.AtomicLong();
     private static final java.util.concurrent.atomic.AtomicLong ASSEMBLY_DIFFER = new java.util.concurrent.atomic.AtomicLong();
@@ -1681,7 +1695,7 @@ class WriteLinksAndModification {
         List<String> c = core.links().links().stream().map(l -> l.from() + " " + l.linkNature() + " " + l.to()
                 + (l.mediated() ? " M" : "") + (l.derived() ? " D" : "")).toList();
         if ((!j.equals(c) || java.afterExpansion() != core.afterExpansion())
-            && ASSEMBLY_DIFFER.incrementAndGet() <= 50) {
+            && ASSEMBLY_DIFFER.incrementAndGet() <= FollowGraph.CHECK_PRINT) {
             System.out.println("ASSEMBLYCHECK " + variable + " after expansion " + java.afterExpansion() + " / "
                                + core.afterExpansion() + "\n  java " + j + " " + java.builder().linkSet()
                                + "\n  core " + c + " " + onIds.builder().linkSet()

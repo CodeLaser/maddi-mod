@@ -204,14 +204,12 @@ public class TestMappedElements extends CommonTest {
     }
 
     /*
-     KNOWN GAP, the fixpoint engine only (production runs the reachability pass): p4 and p6, the list of lists after
-     the stream; p5, the same without the stream, is right. Not traced. Likely: WriteLinksAndModification's #138
-     rule needs a modified element of 'sts' ('sts.§$s ∩ items.§$s'), and the list modified here
-     ('for (List<String> l : lists) l.removeAll(..)') is an element of 'lists', holding 'st.exprents'.
+     KNOWN GAP, the fixpoint engine only (production runs the reachability pass): p7=M is false, the list of lists
+     holds copies; since CodeLaser/maddi-mod#292. Not traced.
      */
     @Test
     public void stepsFixpoint() {
-        assertEquals("p1=M p2=M p3=M p4=U p5=M p6=U p7=U", steps(false));
+        assertEquals("p1=M p2=M p3=M p4=M p5=M p6=M p7=M", steps(false));
     }
 
     private String steps(boolean reach) {
