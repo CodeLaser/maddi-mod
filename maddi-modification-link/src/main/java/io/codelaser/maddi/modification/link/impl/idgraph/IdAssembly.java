@@ -22,7 +22,7 @@ import java.util.function.IntPredicate;
 
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
-import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
+import io.codelaser.maddi.modification.link.impl.core.CoreTable.Kind;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 
 /**

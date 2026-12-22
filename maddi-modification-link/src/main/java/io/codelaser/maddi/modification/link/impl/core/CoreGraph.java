@@ -1,0 +1,217 @@
+package io.codelaser.maddi.modification.link.impl.core;
+
+import io.codelaser.maddi.modification.link.impl.idgraph.IdAssembly;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdLink;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdLinks;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdVirtualModificationIdenticals;
+import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.IntPredicate;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
+
+/**
+ * One method's link graph in the link core, as Java's side uses it: the statement's life cycle (computeStart and
+ * computeFinish around Java's translation of the links, snapshots and joins of alternatives, scopes), the questions
+ * Java's write-out asks, the assembly of a variable's links, and the engine's work. On the core's ids, those of the
+ * {@link CoreTable} it was made on ({@link LinkCore#newGraph}). The values ({@link IdLink}, {@link IdLinks}, the
+ * '§m' groups, {@link IdAssembly.Assembled}, {@link LinkNature}) are shared: both sides hold them.
+ * <p>
+ * The Java core implements it on {@code IdLinkGraph} and {@code IdGraph}; their documentation holds the rules. See
+ * id-graph.md, and {@code core-boundary.txt} for the calls Java's side makes.
+ */
+public interface CoreGraph {
+
+    /** Everything the graph knows at one point of the method: an opaque handle, valid on its own graph only. */
+    interface State {
+    }
+
+    // ---- a statement
+
+    /**
+     * {@code IdLinkGraph.computeStart}: the statement's new links in, the variables leaving it out; returns the links
+     * per recipient for Java to translate (constants) before {@link #computeFinish}. Throws
+     * {@code IdLinkGraph.ExpansionRounds} and {@code DegradedAnalysisException}.
+     */
+    List<IdLinks> computeStart(String statementIndex, Map<Integer, IdLinks> newLinks, Set<Integer> toRemove);
+
+    void computeFinish(String statementIndex, List<IdLinks> statementLinksPerRecipient,
+                       Set<Integer> modifiedInThisEvaluation);
+
+    void addBeforeBlock(String statementIndex, IdLinks links);
+
+    void carryReturn(IdLinks linksBeforeThisStatement);
+
+    void clear(int variable, String statementIndex);
+
+    void recompute(Set<Integer> affected, String statementIndex, List<LinkNature> removable);
+
+    void refreshImplicit();
+
+    int markGroupMirrors(Collection<Integer> primaries);
+
+    void markMirrors(int primary);
+
+    void markPatternBinding(int container, int binding);
+
+    void markPatternBindingAlias(int original, int alias);
+
+    Set<Integer> replaceReturnAffected(int from, int to, LinkNature currentLinkNature, LinkNature newLinkNature,
+                                       String skipStatementIndex, int flipOwner);
+
+    Set<Integer> drainDirtyVariables();
+
+    void drainRaw();
+
+    // ---- alternatives and scopes
+
+    State snapshot();
+
+    State detach();
+
+    State copyState(State state);
+
+    void restore(State state);
+
+    void join(List<State> alternatives, String statementIndex);
+
+    void enterAlternatives();
+
+    void leaveAlternatives();
+
+    int alternativesMarked();
+
+    void liftElementsLeavingScope(Set<Integer> toRemove, String statementIndex);
+
+    void leaveScope(Set<Integer> toRemoveIn, String statementIndex);
+
+    Set<Integer> temporaries();
+
+    void dropTemporaries(Set<Integer> before);
+
+    List<String> leftoversOf(int root);
+
+    int rehome(int variable, int from, int to);
+
+    // ---- questions
+
+    Set<Integer> variables();
+
+    boolean containsVariable(int primary);
+
+    Iterable<Map.Entry<Integer, LinkNature>> closure(int variable);
+
+    Stream<Map.Entry<Integer, LinkNature>> closureStream(int variable);
+
+    Iterable<Map.Entry<Integer, Map<Integer, LinkNature>>> edges();
+
+    Iterable<Map.Entry<Integer, Map<Integer, LinkNature>>> edgesWithEquivalence();
+
+    boolean isDirect(int from, LinkNature linkNature, int to);
+
+    boolean isMediatedPair(int a, int b);
+
+    boolean isFreshObjectReturn(int returnVariable);
+
+    boolean isPatternBindingOrAlias(int container, int part);
+
+    boolean isPureAssignmentSource(int variable);
+
+    Collection<Integer> allShared(int variable);
+
+    Set<Integer> derivedShared(int variable);
+
+    Set<Integer> assignmentSources(int variable);
+
+    Set<Integer> groupVariables(int rep);
+
+    Map<String, Integer> groupsByName();
+
+    Set<Integer> detachedReps(int variable);
+
+    Set<Integer> detachedAliases(int variable);
+
+    Stream<Integer> expandRepToMembers(int variable);
+
+    int translateForward(int variable);
+
+    Set<Integer> verticesPartOf(int base);
+
+    Set<Integer> verticesWithRepInScope();
+
+    Set<Integer> verticesWithReturnPrimary();
+
+    Stream<IdLink> sharedAssignmentEdgeStream(int primary);
+
+    Stream<IdLink> virtualModificationEdgeStream(int primary);
+
+    List<IdLink> vmiDirectionalFacts(int owner);
+
+    Stream<IdVirtualModificationIdenticals.Group> eqGroups(int variable);
+
+    Stream<Integer> eqVariables();
+
+    Stream<Integer> eqVariables(int variable);
+
+    // ---- extraction
+
+    /** {@code IdFollowGraph.followGraph}: a variable's links, read from the graph (IDFOLLOW). */
+    IdLinks followGraph(int primary, IntPredicate overlapWanted, boolean mEquivalence);
+
+    /** {@code IdAssembly.assemble}: the graph-reading half of the write-out's assembly (IDASSEMBLE). */
+    IdAssembly.Assembled assemble(int variable, IntPredicate overlapWanted, boolean mEquivalence, int volumeCeiling);
+
+    // ---- the engine's work, as the work ceiling counts it
+
+    long work();
+
+    void chargeExtraction(int links);
+
+    long extractionWork();
+
+    void countExtracted(String key);
+
+    int size();
+
+    int sizeOfClosure();
+
+    int sizeOfWitnesses();
+
+    // ---- what a check compares (LINKCORE=check, CLOSUREDIGEST)
+
+    List<String> closureLines();
+
+    List<String> closureLines(Function<Integer, String> vertexPrinter, UnaryOperator<String> names);
+
+    String closureDigest();
+
+    String closureDigest(Function<Integer, String> vertexPrinter, UnaryOperator<String> names);
+
+    // ---- diagnostics (WORKOPS, LINKWORK, GRAPHDUMP, RAWDIGEST, PRINTDUP, traces): a core that cannot serve one
+    // throws UnsupportedOperationException, naming the core and the diagnostic, rather than answering nothing
+
+    Map<String, Long> extracted();
+
+    Map<String, Long> workPerOp();
+
+    Map<String, Long> workDetail();
+
+    List<String> expensiveEdges();
+
+    Map<Integer, LinkNature> loops();
+
+    String print();
+
+    String printClosure();
+
+    String printEdges();
+
+    String printEquivalence();
+
+    String printShared();
+}

@@ -1,15 +1,156 @@
 # The boundary of the link core, generated from the bytecode by TestCoreBoundary; see id-graph.md.
 #
 # core:   link.impl.idgraph, link.impl.graph, link.impl.vertex.VertexTable and IdPairMap
+# seam:   link.impl.core (LinkCore, CoreTable, CoreGraph): Java's side reaches the core through it
 # shared: LinkNature, LinkNatureImpl, Gate (values both sides hold)
 # Everything else in the module is Java's side.
 
-## reaches: what the core and the shared values use outside themselves (each line is a leak)
+## reaches: what the core, the seam and the shared values use outside themselves (each line is a leak)
 link.impl.LinkNatureImpl -> io.codelaser.maddi.cst.api.info.Info.fullyQualifiedName()String
 link.impl.LinkNatureImpl -> io.codelaser.maddi.cst.api.info.MethodInfo.fullyQualifiedName()String
 prepwork.variable.LinkNature -> io.codelaser.maddi.cst.api.info.MethodInfo
 
-## calls in: members of the core used by Java's side, and who uses them
+## the seam: members of link.impl.core used by Java's side, and who uses them
+link.impl.core.CoreGraph.addBeforeBlock(String,IdLinks)void  <- link.impl.linkgraph.LinkGraph
+link.impl.core.CoreGraph.allShared(int)Collection  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.alternativesMarked()int  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.assemble(int,IntPredicate,boolean,int)IdAssembly$Assembled  [callback]  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.assignmentSources(int)Set  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.carryReturn(IdLinks)void  <- link.impl.linkgraph.LinkGraph
+link.impl.core.CoreGraph.chargeExtraction(int)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.clear(int,String)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.closure(int)Iterable  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.closureDigest()String  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.closureDigest(Function,UnaryOperator)String  [callback]  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.closureLines()List  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.closureLines(Function,UnaryOperator)List  [callback]  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.closureStream(int)Stream  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.computeFinish(String,List,Set)void  <- link.impl.linkgraph.LinkGraph
+link.impl.core.CoreGraph.computeStart(String,Map,Set)List  <- link.impl.linkgraph.LinkGraph
+link.impl.core.CoreGraph.containsVariable(int)boolean  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.copyState(CoreGraph$State)CoreGraph$State  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.countExtracted(String)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.derivedShared(int)Set  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.detach()CoreGraph$State  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.detachedAliases(int)Set  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.detachedReps(int)Set  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.drainDirtyVariables()Set  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.drainRaw()void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.dropTemporaries(Set)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.edges()Iterable  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.edgesWithEquivalence()Iterable  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.enterAlternatives()void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.eqGroups(int)Stream  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.eqVariables()Stream  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.eqVariables(int)Stream  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.expandRepToMembers(int)Stream  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.expensiveEdges()List  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.extracted()Map  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.extractionWork()long  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.followGraph(int,IntPredicate,boolean)IdLinks  [callback]  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.groupVariables(int)Set  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.groupsByName()Map  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.isDirect(int,LinkNature,int)boolean  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.isFreshObjectReturn(int)boolean  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.isMediatedPair(int,int)boolean  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.isPatternBindingOrAlias(int,int)boolean  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.isPureAssignmentSource(int)boolean  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.join(List,String)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.leaveAlternatives()void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.leaveScope(Set,String)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.leftoversOf(int)List  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.liftElementsLeavingScope(Set,String)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.loops()Map  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.markGroupMirrors(Collection)int  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.markMirrors(int)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.markPatternBinding(int,int)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.markPatternBindingAlias(int,int)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.print()String  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.printClosure()String  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.printEdges()String  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.printEquivalence()String  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.printShared()String  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.recompute(Set,String,List)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.refreshImplicit()void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.rehome(int,int,int)int  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.replaceReturnAffected(int,int,LinkNature,LinkNature,String,int)Set  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.restore(CoreGraph$State)void  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.sharedAssignmentEdgeStream(int)Stream  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.size()int  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.sizeOfClosure()int  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.sizeOfWitnesses()int  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.snapshot()CoreGraph$State  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.temporaries()Set  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.translateForward(int)int  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.variables()Set  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.verticesPartOf(int)Set  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.verticesWithRepInScope()Set  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.verticesWithReturnPrimary()Set  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.virtualModificationEdgeStream(int)Stream  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.vmiDirectionalFacts(int)List  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.work()long  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.workDetail()Map  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.workPerOp()Map  <- link.impl.linkgraph.Graph
+link.impl.core.CoreTable$Kind.APPLIED_FUNCTIONAL: CoreTable$Kind  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.ELEMENT: CoreTable$Kind  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.FIELD: CoreTable$Kind  <- link.impl.linkgraph.FollowGraph, link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.FUNCTIONAL: CoreTable$Kind  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.INTERMEDIATE: CoreTable$Kind  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.LOCAL: CoreTable$Kind  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.MARKER: CoreTable$Kind  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.OBJECT_CREATION: CoreTable$Kind  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.OTHER: CoreTable$Kind  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.PARAMETER: CoreTable$Kind  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.RETURN: CoreTable$Kind  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.SHARED: CoreTable$Kind  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.THIS: CoreTable$Kind  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.ordinal()int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable$Kind.values()CoreTable$Kind[]  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.addField(String,String,String,String,int,int,int,int)int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.addOpaqueElement(String,String,int,String,String,Long,int,int)int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.addOpaqueField(String,String,int,int,int)int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.addRoot(String,String,CoreTable$Kind,int,int,int)int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.addRoot(String,String,String,CoreTable$Kind,int,int,int)int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.addType(int,int,int,int,int[])int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.checksClashes()boolean  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.element(int,int,int)int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.elementAt(int,int,String,String,Long,int)int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.field(int,int,int,int)int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.fieldKey(int)String  <- link.impl.linkgraph.FollowGraph, link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.fieldOf(int)int  <- link.impl.linkgraph.FollowGraph, link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.fieldWithTwoTypes(int)void  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.flagsOfDerivedType(int)int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.indexConstantOrNull(int)Long  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.indexKey(int)String  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.indexVertex(int)int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.key(int)String  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.kind(int)CoreTable$Kind  <- link.impl.linkgraph.FollowGraph, link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.methodName()String  <- link.impl.linkgraph.LinkGraph
+link.impl.core.CoreTable.modificationFieldEquivalence(int,int)int[]  <- link.impl.linkgraph.Graph
+link.impl.core.CoreTable.name(int)String  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.parent(int)int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.printed(int)String  <- link.impl.linkgraph.FollowGraph, link.impl.linkgraph.Graph
+link.impl.core.CoreTable.reachedThrough(int,int)void  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.rescopeType(int,int)void  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.retype(int,int,int)void  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.setAtomicBooleanType(int)void  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.setContainerFields(int,List)void  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.setContainerIdentity(int,int)void  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.setExpressionScopedRoot(int)void  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.setFieldMaker(CoreTable$FieldMaker)void  [callback]  <- link.impl.linkgraph.LinkGraph
+link.impl.core.CoreTable.setFieldToken(int,String)void  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.setMethodName(String)void  <- link.impl.linkgraph.LinkGraph
+link.impl.core.CoreTable.setTypeContainerFields(int,List,List)void  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.setTypeOrder(IntBinaryOperator)void  [callback]  <- link.impl.linkgraph.LinkGraph
+link.impl.core.CoreTable.type(int)int  <- link.impl.linkgraph.FollowGraph, link.impl.linkgraph.Graph, link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.typeInfo(String)int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.typeInfo(String,String)int  <- link.impl.vertex.VertexTableBuilder
+link.impl.core.CoreTable.typeName(int)String  <- link.impl.linkgraph.FollowGraph, link.impl.linkgraph.Graph
+link.impl.core.LinkCore.get()LinkCore  <- link.impl.linkgraph.LinkGraph
+link.impl.core.LinkCore.newGraph(CoreTable,boolean,boolean,boolean)CoreGraph  <- link.impl.linkgraph.LinkGraph
+link.impl.core.LinkCore.newTable()CoreTable  <- link.impl.linkgraph.LinkGraph
+
+## calls in: members of the core Java's side uses past the seam (the values both sides hold, gates)
 link.impl.graph.DegradedAnalysisException$Reason.EXPANSION_ROUNDS: DegradedAnalysisException$Reason  <- link.impl.linkgraph.LinkGraph
 link.impl.graph.DegradedAnalysisException$Reason.LINK_VOLUME: DegradedAnalysisException$Reason  <- link.impl.WriteLinksAndModification
 link.impl.graph.DegradedAnalysisException$Reason.OSCILLATION: DegradedAnalysisException$Reason  <- link.impl.LinkComputerImpl
@@ -43,88 +184,10 @@ link.impl.idgraph.IdAssembly$Assembled.followed()IdLinks  <- link.impl.WriteLink
 link.impl.idgraph.IdAssembly$Assembled.links()IdLinks  <- link.impl.WriteLinksAndModification
 link.impl.idgraph.IdAssembly$LinkVolumeExceeded.followed: int  <- link.impl.WriteLinksAndModification
 link.impl.idgraph.IdAssembly$LinkVolumeExceeded.size: int  <- link.impl.WriteLinksAndModification
-link.impl.idgraph.IdAssembly.<init>(VertexTable,IdGraph)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdAssembly.assemble(int,IntPredicate,boolean,int)IdAssembly$Assembled  [callback]  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdFollowGraph.<init>(VertexTable,IdGraph)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdFollowGraph.followGraph(int,IntPredicate,boolean)IdLinks  [callback]  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.BLOCK_END_GROUPS: boolean  <- link.impl.ExpressionVisitor, link.impl.LinkComputerImpl
 link.impl.idgraph.IdGraph.DRAIN_STATS: AtomicLong[]  <- link.impl.WriteLinksAndModification
 link.impl.idgraph.IdGraph.MIRROR_MARK: String  <- link.impl.WriteLinksAndModification
 link.impl.idgraph.IdGraph.MIRROR_UPDATE: boolean  <- link.impl.WriteLinksAndModification
-link.impl.idgraph.IdGraph.allShared(int)Collection  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.alternativesMarked()int  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.assignmentSources(int)Set  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.chargeExtraction(int)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.clear(int,String)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.closure(int)Iterable  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.closureDigest()String  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.closureDigest(Function,UnaryOperator)String  [callback]  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.closureLines()List  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.closureLines(Function,UnaryOperator)List  [callback]  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.closureStream(int)Stream  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.containsVariable(int)boolean  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.copyState(IdGraph$State)IdGraph$State  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.countExtracted(String)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.derivedShared(int)Set  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.detach()IdGraph$State  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.detachedAliases(int)Set  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.detachedReps(int)Set  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.drainDirtyVariables()Set  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.drainRaw()void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.dropTemporaries(Set)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.edges()Iterable  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.edgesWithEquivalence()Iterable  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.enterAlternatives()void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.eqGroups(int)Stream  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.eqVariables()Stream  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.eqVariables(int)Stream  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.expandRepToMembers(int)Stream  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.expensiveEdges()List  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.extracted()Map  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.extractionWork()long  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.groupVariables(int)Set  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.groupsByName()Map  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.isDirect(int,LinkNature,int)boolean  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.isFreshObjectReturn(int)boolean  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.isMediatedPair(int,int)boolean  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.isPatternBindingOrAlias(int,int)boolean  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.isPureAssignmentSource(int)boolean  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.join(List,String)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.leaveAlternatives()void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.leaveScope(Set,String)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.leftoversOf(int)List  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.liftElementsLeavingScope(Set,String)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.loops()Map  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.markGroupMirrors(Collection)int  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.markMirrors(int)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.markPatternBinding(int,int)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.markPatternBindingAlias(int,int)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.print()String  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.printClosure()String  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.printEdges()String  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.printEquivalence()String  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.printShared()String  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.recompute(Set,String,List)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.refreshImplicit()void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.rehome(int,int,int)int  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.replaceReturnAffected(int,int,LinkNature,LinkNature,String,int)Set  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.restore(IdGraph$State)void  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.sharedAssignmentEdgeStream(int)Stream  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.size()int  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.sizeOfClosure()int  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.sizeOfWitnesses()int  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.snapshot()IdGraph$State  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.temporaries()Set  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.translateForward(int)int  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.variables()Set  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.verticesPartOf(int)Set  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.verticesWithRepInScope()Set  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.verticesWithReturnPrimary()Set  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.virtualModificationEdgeStream(int)Stream  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.vmiDirectionalFacts(int)List  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.work()long  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.workDetail()Map  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph.workPerOp()Map  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdLink.<init>(int,LinkNature,int,boolean,boolean)void  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLink.derived()boolean  <- link.impl.WriteLinksAndModification, link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLink.equals(Object)boolean  <- link.impl.linkgraph.Graph
@@ -133,78 +196,16 @@ link.impl.idgraph.IdLink.linkNature()LinkNature  <- link.impl.WriteLinksAndModif
 link.impl.idgraph.IdLink.mediated()boolean  <- link.impl.WriteLinksAndModification, link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLink.to()int  <- link.impl.WriteLinksAndModification, link.impl.linkgraph.FollowGraph, link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinkGraph$ExpansionRounds.getMessage()String  <- link.impl.linkgraph.LinkGraph
-link.impl.idgraph.IdLinkGraph.addBeforeBlock(String,IdLinks)void  <- link.impl.linkgraph.LinkGraph
-link.impl.idgraph.IdLinkGraph.carryReturn(IdLinks)void  <- link.impl.linkgraph.LinkGraph
-link.impl.idgraph.IdLinkGraph.computeFinish(String,List,Set)void  <- link.impl.linkgraph.LinkGraph
-link.impl.idgraph.IdLinkGraph.computeStart(String,Map,Set)List  <- link.impl.linkgraph.LinkGraph
-link.impl.idgraph.IdLinkGraph.create(VertexTable,boolean,boolean,boolean)IdLinkGraph  <- link.impl.linkgraph.LinkGraph
-link.impl.idgraph.IdLinkGraph.graph()IdGraph  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinks.<init>(int,List)void  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinks.EMPTY: IdLinks  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinks.links()List  <- link.impl.WriteLinksAndModification, link.impl.linkgraph.FollowGraph, link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinks.primary()int  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdVirtualModificationIdenticals$Group.linkNature()LinkNature  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdVirtualModificationIdenticals$Group.members()Set  <- link.impl.linkgraph.Graph
-link.impl.vertex.VertexTable$Kind.APPLIED_FUNCTIONAL: VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.ELEMENT: VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.FIELD: VertexTable$Kind  <- link.impl.linkgraph.FollowGraph, link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.FUNCTIONAL: VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.INTERMEDIATE: VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.LOCAL: VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.MARKER: VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.OBJECT_CREATION: VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.OTHER: VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.PARAMETER: VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.RETURN: VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.SHARED: VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.THIS: VertexTable$Kind  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.ordinal()int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable$Kind.values()VertexTable$Kind[]  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.<init>()void  <- link.impl.linkgraph.LinkGraph
-link.impl.vertex.VertexTable.addField(String,String,String,String,int,int,int,int)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.addOpaqueElement(String,String,int,String,String,Long,int,int)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.addOpaqueField(String,String,int,int,int)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.addRoot(String,String,String,VertexTable$Kind,int,int,int)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.addRoot(String,String,VertexTable$Kind,int,int,int)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.addType(int,int,int,int,int[])int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.checksClashes()boolean  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.element(int,int,int)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.elementAt(int,int,String,String,Long,int)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.field(int,int,int,int)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.fieldKey(int)String  <- link.impl.linkgraph.FollowGraph, link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.fieldOf(int)int  <- link.impl.linkgraph.FollowGraph, link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.fieldWithTwoTypes(int)void  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.flagsOfDerivedType(int)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.indexConstantOrNull(int)Long  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.indexKey(int)String  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.indexVertex(int)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.key(int)String  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.kind(int)VertexTable$Kind  <- link.impl.linkgraph.FollowGraph, link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.methodName()String  <- link.impl.linkgraph.LinkGraph
-link.impl.vertex.VertexTable.modificationFieldEquivalence(int,int)int[]  <- link.impl.linkgraph.Graph
-link.impl.vertex.VertexTable.name(int)String  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.parent(int)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.printed(int)String  <- link.impl.linkgraph.FollowGraph, link.impl.linkgraph.Graph
-link.impl.vertex.VertexTable.reachedThrough(int,int)void  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.rescopeType(int,int)void  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.retype(int,int,int)void  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.setAtomicBooleanType(int)void  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.setContainerFields(int,List)void  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.setContainerIdentity(int,int)void  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.setExpressionScopedRoot(int)void  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.setFieldMaker(VertexTable$FieldMaker)void  [callback]  <- link.impl.linkgraph.LinkGraph
-link.impl.vertex.VertexTable.setFieldToken(int,String)void  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.setMethodName(String)void  <- link.impl.linkgraph.LinkGraph
-link.impl.vertex.VertexTable.setTypeContainerFields(int,List,List)void  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.setTypeOrder(IntBinaryOperator)void  [callback]  <- link.impl.linkgraph.LinkGraph
-link.impl.vertex.VertexTable.type(int)int  <- link.impl.linkgraph.FollowGraph, link.impl.linkgraph.Graph, link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.typeInfo(String)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.typeInfo(String,String)int  <- link.impl.vertex.VertexTableBuilder
-link.impl.vertex.VertexTable.typeName(int)String  <- link.impl.linkgraph.FollowGraph, link.impl.linkgraph.Graph
 
-## implemented by Java: core types that Java code implements (the core calls Java)
-link.impl.vertex.VertexTable$FieldMaker by link.impl.linkgraph.BoundaryStats$1
-link.impl.vertex.VertexTable$FieldMaker by link.impl.vertex.VertexTableBuilder$1
+## implemented by Java: core and seam types that Java code implements (the core calls Java)
+link.impl.core.CoreTable$FieldMaker by link.impl.linkgraph.BoundaryStats$1
+link.impl.core.CoreTable$FieldMaker by link.impl.vertex.VertexTableBuilder$1
 
 ## labels: members of the shared values the core uses, and where
 link.impl.LinkNatureImpl.COMBO_LABELS: boolean  <- link.impl.idgraph.IdGraph, link.impl.idgraph.IdLinkGraph

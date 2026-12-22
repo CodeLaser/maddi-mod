@@ -17,6 +17,8 @@
 
 package io.codelaser.maddi.modification.link.impl.vertex;
 
+import io.codelaser.maddi.modification.link.impl.core.CoreTable;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -46,33 +48,9 @@ import io.codelaser.maddi.modification.link.impl.Gate;
  * <p>
  * Not thread-safe: one table per method computation.
  */
-public final class VertexTable {
+public final class VertexTable implements CoreTable {
 
-    public static final int NONE = -1;
-
-    public enum Kind { THIS, PARAMETER, LOCAL, FIELD, ELEMENT, RETURN, SHARED, MARKER, INTERMEDIATE, OBJECT_CREATION,
-        FUNCTIONAL, APPLIED_FUNCTIONAL, OTHER }
-
-    // vertex flags
-    public static final int HAS_VIRTUAL_FIELDS = 1;   // Util.hasVirtualFields
-    public static final int NULL_CONSTANT = 2;        // a constant marker of 'null'
-    public static final int SOME_VALUE = 4;           // the someValue marker '$_v'
-    public static final int CONSTANT_MARKER = 8;      // MarkerVariable.isConstant
-    public static final int NEW_OBJECT = 16;          // IntermediateVariable.isNewObject
-    public static final int UNNAMED = 32;             // an unnamed parameter '_'
-    public static final int INLINE_CONDITION = 64;    // IntermediateVariable.isInlineCondition: '$__ic'
-
-    // field flags
-    public static final int F_VIRTUAL = 1;            // a virtual field: '§...'
-    public static final int F_MODIFICATION = 2;       // the modification field '§m' (an AtomicBoolean)
-    public static final int F_STATIC = 4;
-
-    // type flags
-    public static final int T_PRIMITIVE_STRING_CLASS = 1;
-    public static final int T_MUTABLE = 2;            // AnalysisHelper.typeImmutable(..).isMutable(), at build time
-    public static final int T_HAS_VIRTUAL_FIELDS = 4; // its type info is abstract or from a library
-    public static final int T_PRIMITIVE = 8;          // isPrimitiveExcludingVoid
-    public static final int T_STRING = 16;            // isJavaLangString
+    // NONE, Kind, the flags and FieldMaker: CoreTable's, the protocol both sides share
 
     // the method whose graph this table serves, for traces: set by the Java side, not looked up
     private String methodName = "?";
@@ -638,61 +616,6 @@ public final class VertexTable {
         if (atomicBooleanType == NONE) atomicBooleanType = type;
     }
 
-    /*
-     The fields a derivation makes, made with {@code CanonicalVirtuals}: which field a re-owning or a type's '§m' is,
-     and so its identity, depends on equivalences the table does not hold. Without a maker they are built by name.
-     */
-    public interface FieldMaker {
-        /** FIELDTRAP: what the CST says about a field and about a type (diagnostic) */
-        default String describe(int field, int type) {
-            return "";
-        }
-
-        /** NONE when it cannot be made there */
-        int reowned(int field, int ownerTypeInfo);
-
-        /** {@code field} re-owned onto the owner of a value of {@code type}; NONE when it cannot be made there */
-        default int reownedForType(int field, int type) {
-            return NONE;
-        }
-
-        /** see {@link VertexTable#ownContent}; NONE when there is nothing to change */
-        default int ownContent(int field, int type) {
-            return NONE;
-        }
-
-        /** the '§m' of the owner of a value of {@code type}; NONE when it cannot be made there */
-        default int mFieldForType(int type) {
-            return NONE;
-        }
-
-        /** NONE when it cannot be made there */
-        int mField(int ownerTypeInfo);
-
-        /**
-         * {@code VirtualFieldComputer.addModificationFieldEquivalence} on values of these two types: 1 when the pair
-         * carries a '§m' equivalence (both need virtual fields, and one of them is mutable or undecided), else 0
-         */
-        default int modificationEquivalence(int fromType, int toType) {
-            return 0;
-        }
-
-        /** the type of {@code field} on a scope of {@code scopeType} (#275); NONE: unknown, keep the given one */
-        default int fieldTypeIn(int field, int scopeType) {
-            return NONE;
-        }
-
-        /** the type of an element of an array of {@code type}; NONE when {@code type} is not an array */
-        default int elementType(int type) {
-            return NONE;
-        }
-
-        /** the type of the slice {@code x[negativeIndex]} of a field with container type {@code type}; NONE: no slice */
-        default int sliceType(int type, int negativeIndex) {
-            return NONE;
-        }
-    }
-
     private FieldMaker fieldMaker;
 
     public void setFieldMaker(FieldMaker fieldMaker) {
@@ -1145,11 +1068,11 @@ public final class VertexTable {
         this.clash = clash;
     }
 
-    boolean checksClashes() {
+    public boolean checksClashes() {
         return clash != null;
     }
 
-    void fieldWithTwoTypes(int field) {
+    public void fieldWithTwoTypes(int field) {
         clash.accept(fieldFlag(field, F_VIRTUAL) ? "virtual" : "fields", fieldKeys.get(field));
     }
 

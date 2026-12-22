@@ -234,8 +234,8 @@ public class TestAlternativeSources extends CommonTest {
         Variable oc1 = new ObjectCreationVariableImpl(either, "10-1", a.parameterizedType());
         Variable oc2 = new ObjectCreationVariableImpl(either, "11-1", a.parameterizedType());
         VertexTableBuilder ids = new VertexTableBuilder(new VertexTable());
-        IdGraph graph = new IdGraph(ids.table(), new IncrementalFixpointEngine<>(LinkNature::combine, LinkNature::best,
-                LinkNature::valid, LinkNature::score, LinkNature::reverse, ids.table()::printed, ids.table()::compare,
+        IdGraph graph = new IdGraph(((VertexTable) ids.table()), new IncrementalFixpointEngine<>(LinkNature::combine, LinkNature::best,
+                LinkNature::valid, LinkNature::score, LinkNature::reverse, ((VertexTable) ids.table())::printed, ((VertexTable) ids.table())::compare,
                 _ -> true, (_, _) -> true), false);
         assertTrue(graph.aliasingIsMoot(ids.id(a), Set.of(ids.id(oc1), ids.id(oc2))));
         // a variable of the method among the sources: the group would alias it

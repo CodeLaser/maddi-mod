@@ -67,6 +67,11 @@ public class TestCoreBoundary {
                || n.equals(PREFIX + "link/impl/vertex/IdPairMap");
     }
 
+    /** the seam: the interfaces Java's side reaches the core through (LinkCore, CoreTable, CoreGraph) */
+    private static boolean isSeam(String internalName) {
+        return outer(internalName).startsWith(PREFIX + "link/impl/core/");
+    }
+
     /**
      * values both sides hold: the labels and their algebra, and the process environment. They may not reach the
      * CST either, but the rest of the engine may use them freely.
@@ -165,7 +170,7 @@ public class TestCoreBoundary {
         List<ClassModel> outside = new ArrayList<>();
         for (ClassModel cm : module) {
             String n = cm.thisClass().asInternalName();
-            if (isCore(n) || isShared(n)) inside.add(cm);
+            if (isCore(n) || isShared(n) || isSeam(n)) inside.add(cm);
             else outside.add(cm);
         }
         // LinkNature is prepwork's
@@ -179,25 +184,30 @@ public class TestCoreBoundary {
             Set<String> ownersWithMember = new TreeSet<>();
             for (MemberRefEntry ref : memberRefs(cm)) {
                 String owner = ref.owner().asInternalName();
-                if (owner.startsWith("[") || isCore(owner) || isShared(owner) || isPlatform(owner)) continue;
+                if (owner.startsWith("[") || isCore(owner) || isShared(owner) || isSeam(owner) || isPlatform(owner)) {
+                    continue;
+                }
                 reached.add(member(ref));
                 ownersWithMember.add(owner);
             }
             for (String type : referencedTypes(cm)) {
-                if (isCore(type) || isShared(type) || isPlatform(type) || ownersWithMember.contains(type)) continue;
+                if (isCore(type) || isShared(type) || isSeam(type) || isPlatform(type) || ownersWithMember.contains(type)) {
+                    continue;
+                }
                 reached.add(shortName(type));
             }
         }
 
         // 2. the members of the core the rest of the engine uses, and 3. where it is called back
         Map<String, Set<String>> surface = new TreeMap<>();
+        Map<String, Set<String>> seam = new TreeMap<>();
         Set<String> implemented = new TreeSet<>();
         for (ClassModel cm : outside) {
             String from = shortName(outer(cm.thisClass().asInternalName()));
             for (MemberRefEntry ref : memberRefs(cm)) {
                 String owner = ref.owner().asInternalName();
                 // a call on a core interface that Java implements is Java calling Java: see "implemented by Java"
-                if (!isCore(owner) || isJavaImplemented(owner, outside)) continue;
+                if (!isCore(owner) && !isSeam(owner) || isJavaImplemented(owner, outside)) continue;
                 String m = member(ref);
                 String type = ref.type().stringValue();
                 Matcher matcher = TYPE_IN_DESCRIPTOR.matcher(type.startsWith("(")
@@ -205,15 +215,15 @@ public class TestCoreBoundary {
                 boolean callback = false;
                 while (matcher.find()) {
                     String t = matcher.group(1);
-                    if (isCallbackType(t) || isCore(t) && isJavaImplemented(t, outside)) callback = true;
+                    if (isCallbackType(t) || (isCore(t) || isSeam(t)) && isJavaImplemented(t, outside)) callback = true;
                 }
-                surface.computeIfAbsent(m + (callback ? "  [callback]" : ""), _ -> new TreeSet<>()).add(from);
+                (isSeam(owner) ? seam : surface).computeIfAbsent(m + (callback ? "  [callback]" : ""), _ -> new TreeSet<>()).add(from);
             }
             List<String> supers = new ArrayList<>();
             cm.superclass().ifPresent(s -> supers.add(s.asInternalName()));
             cm.interfaces().forEach(i -> supers.add(i.asInternalName()));
             for (String s : supers) {
-                if (isCore(s)) {
+                if (isCore(s) || isSeam(s)) {
                     implemented.add(shortName(s) + " by " + shortName(cm.thisClass().asInternalName()));
                 }
             }
@@ -236,15 +246,18 @@ public class TestCoreBoundary {
                 # The boundary of the link core, generated from the bytecode by TestCoreBoundary; see id-graph.md.
                 #
                 # core:   link.impl.idgraph, link.impl.graph, link.impl.vertex.VertexTable and IdPairMap
+                # seam:   link.impl.core (LinkCore, CoreTable, CoreGraph): Java's side reaches the core through it
                 # shared: LinkNature, LinkNatureImpl, Gate (values both sides hold)
                 # Everything else in the module is Java's side.
 
-                ## reaches: what the core and the shared values use outside themselves (each line is a leak)
+                ## reaches: what the core, the seam and the shared values use outside themselves (each line is a leak)
                 """);
         reaches.forEach((from, reached) -> reached.forEach(r -> sb.append(from).append(" -> ").append(r).append('\n')));
-        sb.append("\n## calls in: members of the core used by Java's side, and who uses them\n");
+        sb.append("\n## the seam: members of link.impl.core used by Java's side, and who uses them\n");
+        seam.forEach((m, froms) -> sb.append(m).append("  <- ").append(String.join(", ", froms)).append('\n'));
+        sb.append("\n## calls in: members of the core Java's side uses past the seam (the values both sides hold, gates)\n");
         surface.forEach((m, froms) -> sb.append(m).append("  <- ").append(String.join(", ", froms)).append('\n'));
-        sb.append("\n## implemented by Java: core types that Java code implements (the core calls Java)\n");
+        sb.append("\n## implemented by Java: core and seam types that Java code implements (the core calls Java)\n");
         implemented.forEach(i -> sb.append(i).append('\n'));
         sb.append("\n## labels: members of the shared values the core uses, and where\n");
         labelApi.forEach((m, froms) -> sb.append(m).append("  <- ").append(String.join(", ", froms)).append('\n'));

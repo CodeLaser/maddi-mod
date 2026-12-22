@@ -39,8 +39,8 @@ public class TestExpandRepInIndex extends CommonTest {
         LocalVariable k = runtime.newLocalVariable("k", runtime.intParameterizedType());
         SharedVariable rep = new SharedVariable(SharedVariable.PREFIX + "i", runtime.intParameterizedType(), runtime);
         ids = new VertexTableBuilder(new VertexTable());
-        graph = new IdGraph(ids.table(), new IncrementalFixpointEngine<>(LinkNature::combine, LinkNature::best,
-                LinkNature::valid, LinkNature::score, LinkNature::reverse, ids.table()::printed, ids.table()::compare,
+        graph = new IdGraph(((VertexTable) ids.table()), new IncrementalFixpointEngine<>(LinkNature::combine, LinkNature::best,
+                LinkNature::valid, LinkNature::score, LinkNature::reverse, ((VertexTable) ids.table())::printed, ((VertexTable) ids.table())::compare,
                 _ -> true, (_, _) -> true), false);
         members = Map.of(ids.id(rep), List.of(ids.id(i), ids.id(k)));
         DependentVariable dv = runtime.newDependentVariable(runtime.newVariableExpression(namesRef),
@@ -69,6 +69,6 @@ public class TestExpandRepInIndex extends CommonTest {
     // as IdGraph.expandRepToMembers, without groups: a rep to its members, an element through expandDependent
     private Stream<Integer> expand(int v) {
         if (members.containsKey(v)) return members.get(v).stream();
-        return v < 0 || ids.table().kind(v) != VertexTable.Kind.ELEMENT ? Stream.of(v) : graph.expandDependent(v, this::expand);
+        return v < 0 || ((VertexTable) ids.table()).kind(v) != VertexTable.Kind.ELEMENT ? Stream.of(v) : graph.expandDependent(v, this::expand);
     }
 }

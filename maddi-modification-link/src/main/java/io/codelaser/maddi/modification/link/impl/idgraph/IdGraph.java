@@ -44,7 +44,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import io.codelaser.maddi.modification.link.impl.vertex.VertexTable.Kind;
+import io.codelaser.maddi.modification.link.impl.core.CoreTable.Kind;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
@@ -135,7 +135,7 @@ public class IdGraph {
                         Set<Integer> freshObjectReturns,
                         Map<Integer, Set<Integer>> patternBindings,
                         Set<Pair> mediatedPairs,
-                        Map<DirectKey, LinkNature> directEdges) {
+                        Map<DirectKey, LinkNature> directEdges) implements io.codelaser.maddi.modification.link.impl.core.CoreGraph.State {
         public State copy() {
             return copyWith(sharedVariables.copy());
         }
