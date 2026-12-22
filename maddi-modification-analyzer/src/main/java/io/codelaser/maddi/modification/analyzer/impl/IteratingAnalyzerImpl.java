@@ -870,6 +870,8 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                     }
                 }
             }
+            // a field's independence reads the callers of its type's private constructors and methods (#288)
+            addPrivateCallers(analysisOrder, dependersOf);
             if (externalWakeEdges != null) {
                 int added = 0;
                 for (var e : externalWakeEdges.entrySet()) {
@@ -909,6 +911,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                     }
                 }
             }
+            addPrivateCallers(analysisOrder, readersOf);
             if (externalWakeEdges != null) {
                 externalWakeEdges.forEach((k, v) -> readersOf.computeIfAbsent(k, _ -> new HashSet<>()).addAll(v));
             }
@@ -1875,6 +1878,20 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             c = t == null ? null : t.enclosingMethod();
         }
         return c != null && orderSet.contains(c) ? c : null;
+    }
+
+    // the callers of a private constructor or method wake the fields whose independence they decide (#288)
+    private static void addPrivateCallers(List<Info> analysisOrder, Map<Info, Set<Info>> wakes) {
+        if (PrivateCallers.OFF) return;
+        Set<Info> orderSet = Set.copyOf(analysisOrder);
+        Map<TypeInfo, Set<MethodInfo>> perType = new HashMap<>();
+        for (Info info : analysisOrder) {
+            if (!(info instanceof FieldInfo fieldInfo) || fieldInfo.isStatic() || !fieldInfo.access().isPrivate()) continue;
+            for (MethodInfo caller : perType.computeIfAbsent(fieldInfo.owner(), PrivateCallers::of)) {
+                Info element = mapToOrderElement(caller, orderSet);
+                if (element != null) wakes.computeIfAbsent(element, _ -> new HashSet<>()).add(fieldInfo);
+            }
+        }
     }
 
     /*
