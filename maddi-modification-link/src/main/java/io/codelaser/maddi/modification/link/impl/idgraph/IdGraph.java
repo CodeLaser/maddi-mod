@@ -346,6 +346,42 @@ public class IdGraph {
         return sharedVariables.detachedAliases(variable);
     }
 
+    /*
+     An assigned element has a name for every variable that holds its index: after 'int k = key', 'arr[k]' is 'arr[key]',
+     and the graph has it at the index's rep. All of them are the element that is assigned. With the old links of the
+     other names still there, 'old = arr[k]; arr[k] = x' put x in old's group, and x never became an element of the
+     array (CodeLaser/maddi-mod#289; as #77 below). Gate NOINDEXSPELLINGS.
+     */
+    private static final boolean NO_INDEX_SPELLINGS = Gate.isSet("NOINDEXSPELLINGS");
+
+    public Set<Integer> withIndexSpellings(Set<Integer> assigned) {
+        if (NO_INDEX_SPELLINGS) return assigned;
+        Set<Integer> result = null;
+        for (int v : assigned) {
+            int index = t.kind(v) == Kind.ELEMENT ? t.indexVertex(v) : VertexTable.NONE;
+            if (index == VertexTable.NONE || t.parent(v) == VertexTable.NONE || !sharedVariables.isKnown(index)) continue;
+            if (result == null) result = new LinkedHashSet<>(assigned);
+            result.add(t.element(t.parent(v), sharedVariables.translateForward(index), t.type(v)));
+            int array = sharedVariables.isKnown(t.parent(v)) ? sharedVariables.translateForward(t.parent(v)) : t.parent(v);
+            result.add(t.element(array, sharedVariables.translateForward(index), t.type(v)));
+            for (int same : sharedVariables.allShared(index)) result.add(t.element(t.parent(v), same, t.type(v)));
+        }
+        return result == null ? assigned : result;
+    }
+
+    // the names that withIndexSpellings added leave their groups; the statement's own links do so for the name it uses
+    public void dropOtherSpellings(Set<Integer> spellings, Set<Integer> assigned) {
+        for (int v : spellings) {
+            if (assigned.contains(v) || !sharedVariables.isKnown(v)) continue;
+            clearRepExpansionCache();
+            touchVariable(v);
+            int rep = sharedVariables.translateForward(v);
+            if (rep != v) touchVariable(rep);
+            touchAll(sharedVariables.allShared(v));
+            sharedVariables.remove(v);
+        }
+    }
+
     // the variables a statement assigns: see IdSharedVariables.dropDetached
     public void dropDetached(Set<Integer> assigned) {
         assigned.forEach(sharedVariables::dropDetached);

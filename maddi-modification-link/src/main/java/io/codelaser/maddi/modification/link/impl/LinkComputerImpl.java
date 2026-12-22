@@ -1306,6 +1306,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     tc.put(lv, lv.assignmentExpression());
                 }
             }
+            Set<Variable> severalValues = new HashSet<>();
             if (vd != null) {
                 for (VariableInfo vi : vd.variableInfoIterable(stage)) {
                     if (vi.linkedVariables() != null) {
@@ -1319,10 +1320,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                 if (constant != null && !(constant instanceof NullConstant)
                                     && vi.variable().parameterizedType().arrays() == 0
                                     && !variesInLoop(vi.variable())) {
+                                    if (severalValues.contains(vi.variable())) continue;
                                     Expression prev = tc.put(vi.variable(), constant);
                                     if (prev != null && !constant.equals(prev)) {
-                                        // multiple values...
+                                        // multiple values: and a third one does not make it a constant again (#289)
                                         tc.remove(vi.variable());
+                                        severalValues.add(vi.variable());
                                     }
                                 }
                             }

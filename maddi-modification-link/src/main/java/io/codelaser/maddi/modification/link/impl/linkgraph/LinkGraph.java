@@ -1,5 +1,7 @@
 package io.codelaser.maddi.modification.link.impl.linkgraph;
 
+import io.codelaser.maddi.modification.link.impl.Gate;
+import java.util.LinkedHashSet;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -81,7 +83,8 @@ public final class LinkGraph {
         newLinks.forEach((v, links) -> in.put(graph.id(v), graph.idLinks(links)));
         if (BoundaryStats.ON) BoundaryStats.STATEMENTS.incrementAndGet();
         try {
-            List<IdLinks> statementLinks = ids.computeStart(statementIndex, in, graph.ids(toRemove));
+            List<IdLinks> statementLinks = ids.computeStart(statementIndex, in,
+                    graph.ids(withConstantIndices(toRemove, replaceConstants)));
             if (replaceConstants != null) {
                 statementLinks = statementLinks.stream().map(links -> translate(links, replaceConstants)).toList();
             }
@@ -91,6 +94,27 @@ public final class LinkGraph {
             throw degraded(e);
         }
     }
+
+    /*
+     An assignment to 'arr[k]', k known to be 5, links 'arr[5]' (translate, below), so that is the element whose old links
+     go. They stayed, and in 'old = arr[k]; arr[k] = x' x was not linked to the array (CodeLaser/maddi-mod#289).
+     Gate NOERASECONSTANTINDEX.
+     */
+    private static Set<Variable> withConstantIndices(Set<Variable> toRemove, TranslationMap replaceConstants) {
+        if (NO_ERASE_CONSTANT_INDEX || replaceConstants == null) return toRemove;
+        Set<Variable> result = null;
+        for (Variable v : toRemove) {
+            if (v instanceof DependentVariable
+                && replaceConstants.translateVariableRecursively(v) instanceof DependentVariable translated
+                && !translated.equals(v)) {
+                if (result == null) result = new LinkedHashSet<>(toRemove);
+                result.add(translated);
+            }
+        }
+        return result == null ? toRemove : result;
+    }
+
+    private static final boolean NO_ERASE_CONSTANT_INDEX = Gate.isSet("NOERASECONSTANTINDEX");
 
     /*
      The statement's constant map on one recipient's links, as IdLinks.translate does it: the primary, then both ends

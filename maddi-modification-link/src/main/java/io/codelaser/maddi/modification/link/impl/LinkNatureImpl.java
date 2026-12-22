@@ -21,6 +21,8 @@ public class LinkNatureImpl implements LinkNature {
      Declared first, the table below is computed in a static initializer.
      */
     private static final Set<String> MONO_TABLE = monoTable(Gate.get("MONOTABLE"));
+    // #279, see withItself; up here, as the table is computed in a static block
+    private static final boolean SHARES_ONCE = Gate.isSet("SHARESONCE");
 
     private static Set<String> monoTable(String value) {
         if (value == null || value.isBlank()) return Set.of();
@@ -632,7 +634,7 @@ public class LinkNatureImpl implements LinkNature {
             if (keep) combined.put(other, result);
             return result;
         }
-        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≡? . ≡?': alternatives, nothing
+        if (this == other) return withItself();
         if (this == EMPTY) return other;
         if (other == EMPTY) return this;
         if (this == NONE || other == NONE) return NONE;
@@ -652,8 +654,20 @@ public class LinkNatureImpl implements LinkNature {
         return c;
     }
 
+    /*
+     CodeLaser/maddi-mod#279, gate SHARESONCE: 'a ~ b, b ~ c' does not say that a and c share elements: two lists copied
+     into a third are unrelated. The rest of the table leaves one answer, since a stronger operand may not give a weaker
+     result: '⊆ . ~' is '∩', so '~ . ~' is no stronger; '~ . ∩' is '∩', so it is no weaker.
+     '∩ . ∩' stays '∩': the implicit facts are classes of overlapping variables (ImplicitOverlap).
+     */
+    // a composition of a nature with itself
+    private LinkNature withItself() {
+        if (this == MAY_BE_SAME) return NONE; // '≡? . ≡?': alternatives, nothing
+        return SHARES_ONCE && this == SHARES_ELEMENTS ? OBJECT_GRAPH_OVERLAPS : this;
+    }
+
     private LinkNature computeCombine(LinkNature other) {
-        if (this == other) return this == MAY_BE_SAME ? NONE : this; // '≡? . ≡?': alternatives, nothing
+        if (this == other) return withItself();
         if (this == EMPTY) return other;
         if (other == EMPTY) return this;
         if (this == NONE || other == NONE) return NONE;

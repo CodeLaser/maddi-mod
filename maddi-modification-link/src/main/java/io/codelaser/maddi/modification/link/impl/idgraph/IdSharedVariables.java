@@ -253,11 +253,44 @@ public class IdSharedVariables {
                 if (elementGroup != null && elementGroup != joined) addFace(elementGroup, e, joined);
             }
         }
+        if (!NO_INDEX_FACES) addIndexFaces(joined, member);
+    }
+
+    /*
+     CodeLaser/maddi-mod#289, gate NOINDEXFACES: the same for an index with several names. After 'int k = key' the graph
+     has 'arr[k]' at the rep of k's group, 'arr[$__sv_k] ∈ arr', while the group that 'arr[k] = x' makes had 'arr[k]' and x
+     only: the slot was two vertices, and x never became an element of the array. The same two triggers: 'm[i]' joins a
+     group while 'i' is in one, or 'i' joins a group while 'm[i]' is in one.
+     */
+    private static final boolean NO_INDEX_FACES = Gate.isSet("NOINDEXFACES");
+
+    private void addIndexFaces(IdSharedVariable joined, int member) {
+        if (isElementOfVariable(member)) {
+            addIndexFace(joined, member);
+        }
+        for (int e : List.copyOf(membersByIndex.getOrDefault(member, Set.of()))) {
+            IdSharedVariable elementGroup = memberToGroup.get(e);
+            if (elementGroup != null && elementGroup != joined) addIndexFace(elementGroup, e);
+        }
+    }
+
+    private void addIndexFace(IdSharedVariable group, int element) {
+        int index = t.indexVertex(element);
+        IdSharedVariable indexGroup = index == NONE ? null : memberToGroup.get(index);
+        if (indexGroup == null || indexGroup == group) return;
+        addFace(group, element, t.element(t.parent(element), indexGroup.rep(), t.type(element)));
+        IdSharedVariable arrayGroup = memberToGroup.get(t.parent(element));
+        if (arrayGroup != null && arrayGroup != group) {
+            addFace(group, element, t.element(arrayGroup.rep(), indexGroup.rep(), t.type(element)));
+        }
     }
 
     // 'R[i]' into 'group', where R is the rep of the array's group: no further faces follow from it
     private void addFace(IdSharedVariable group, int element, IdSharedVariable arrayGroup) {
-        int face = t.rehome(element, t.parent(element), arrayGroup.rep());
+        addFace(group, element, t.rehome(element, t.parent(element), arrayGroup.rep()));
+    }
+
+    private void addFace(IdSharedVariable group, int element, int face) {
         if (face == element || memberToGroup.containsKey(face)) return;
         group.add(face);
         memberToGroup.put(face, group);
@@ -819,8 +852,16 @@ public class IdSharedVariables {
             int pr = t.primary(v);
             return isLocalVariable(pr) && !isLinkVariable(pr);
         }
+        // and an element of a dying local array: 'a[0] = x; return a[0]' returns x (CodeLaser/maddi-mod#255)
+        if (CHAIN_ELEMENT && t.kind(v) == Kind.ELEMENT) {
+            int pr = t.primary(v);
+            return isLocalVariable(pr) && !isLinkVariable(pr);
+        }
         return false;
     }
+
+    /** #255, the default since 2026-12-22; opt-out NOCHAINELEMENT. */
+    private static final boolean CHAIN_ELEMENT = !Gate.isSet("NOCHAINELEMENT");
 
     // Util.lvPrimaryOrNull
     private int lvPrimaryOrNull(int v) {
@@ -870,7 +911,13 @@ public class IdSharedVariables {
         return membersByPrefix.getOrDefault(prefix, Set.of());
     }
 
+    // the elements that were ever a member, by the variable that is their index: a cache over the whole method, not part
+    // of the state that is saved and restored; memberToGroup says which of them are members now
+    private final Map<Integer, Set<Integer>> membersByIndex = new HashMap<>();
+
     private void indexMember(int member) {
+        int elementIndex = t.kind(member) == Kind.ELEMENT ? t.indexVertex(member) : NONE;
+        if (elementIndex != NONE) membersByIndex.computeIfAbsent(elementIndex, _ -> new LinkedHashSet<>()).add(member);
         membersByPrefix.computeIfAbsent(member, _ -> new LinkedHashSet<>()).add(member);
         for (int p : t.scopeVariables(member)) {
             membersByPrefix.computeIfAbsent(p, _ -> new LinkedHashSet<>()).add(member);
