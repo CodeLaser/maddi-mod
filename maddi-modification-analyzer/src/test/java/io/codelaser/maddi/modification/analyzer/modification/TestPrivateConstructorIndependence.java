@@ -133,6 +133,15 @@ public class TestPrivateConstructorIndependence extends CommonTest {
         assertEquals("@Independent", ref("private static final " + AR + " EMPTY = new AtomicReference<>(); static A of() { return new A(EMPTY); }", r).split(" ")[0]);
     }
 
+    @DisplayName("the created object is captured by a lambda, whose captures are fields without access")
+    @Test
+    public void testCaptured() {
+        for (boolean r : new boolean[]{false, true}) {
+            assertEquals(SHARED, ref("static Supplier<String> of(" + AR + " r) { A a = new A(r); return () -> a.c(); }", r));
+            assertEquals(OWN, ref("static Supplier<String> of(String s) { A a = new A(new AtomicReference<>(s)); return () -> a.c(); }", r));
+        }
+    }
+
     @DisplayName("shapes from guava")
     @Test
     public void testGuava() {

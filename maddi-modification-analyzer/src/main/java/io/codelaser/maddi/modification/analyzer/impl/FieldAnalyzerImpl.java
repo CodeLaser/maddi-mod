@@ -519,9 +519,12 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                 for (Statement statement : endsOfBlocks(caller)) {
                     VariableData vd = VariableDataImpl.of(statement);
                     if (vd == null) continue; // a nested statement's data may have been flattened away
+                    // not linked yet: none of its variables has links. Some variables never get any
+                    if (vd.variableInfoStream().findAny().isPresent()
+                        && vd.variableInfoStream().allMatch(vi -> vi.linkedVariables() == null)) return null;
                     for (VariableInfo vi : vd.variableInfoIterable()) {
                         Links lv = vi.linkedVariables();
-                        if (lv == null) return null;
+                        if (lv == null) continue;
                         for (Link l : lv) {
                             FieldReference from = fieldOfOther(l.from(), fieldInfo);
                             FieldReference to = fieldOfOther(l.to(), fieldInfo);
@@ -600,6 +603,8 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
          */
         private Value.Independent sharedWithField(FieldInfo other, boolean cycleBreakingActive, Set<FieldInfo> visited) {
             if (visited.contains(other)) return INDEPENDENT;
+            // the engine's own: a variable captured by a function ('Λrunner.task'); what it holds has links of its own
+            if (other.access() == null) return INDEPENDENT;
             if (!other.access().isPrivate()) return ValueImpl.IndependentImpl.DEPENDENT;
             Value.Bool unmodified = other.analysis().getOrNull(PropertyImpl.UNMODIFIED_FIELD, ValueImpl.BoolImpl.class);
             if (unmodified == null) return null;
@@ -749,6 +754,10 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                         }
                     } else {
                         toIndependent = null;
+                    }
+                    if (passed && toIndependent != null && !toIndependent.isIndependent()
+                        && FieldLinkTrace.traced(fieldInfo)) {
+                        FieldLinkTrace.exposedBy(fieldInfo, link, toIndependent);
                     }
                     if (toIndependent != null) {
                         independent = independent.min(toIndependent);

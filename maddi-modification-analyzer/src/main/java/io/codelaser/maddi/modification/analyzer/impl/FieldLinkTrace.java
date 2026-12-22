@@ -90,6 +90,10 @@ final class FieldLinkTrace {
                 caller.fullyQualifiedName(), link);
     }
 
+    static void exposedBy(FieldInfo fieldInfo, Link link, Object independent) {
+        LOGGER.info("FIELDLINKTRACE field {} exposed by {} = {}", fieldInfo.fullyQualifiedName(), link, independent);
+    }
+
     static void fieldResult(FieldInfo fieldInfo, Links links) {
         LOGGER.info("FIELDLINKTRACE field {} result: {}", fieldInfo.name(), describe(links));
     }
