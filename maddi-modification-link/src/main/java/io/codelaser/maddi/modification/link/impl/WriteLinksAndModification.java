@@ -1694,7 +1694,7 @@ class WriteLinksAndModification {
         List<String> c = core.links().links().stream().map(l -> l.from() + " " + l.linkNature() + " " + l.to()
                 + (l.mediated() ? " M" : "") + (l.derived() ? " D" : "")).toList();
         if ((!j.equals(c) || java.afterExpansion() != core.afterExpansion())
-            && ASSEMBLY_DIFFER.incrementAndGet() <= 50) {
+            && ASSEMBLY_DIFFER.incrementAndGet() <= FollowGraph.CHECK_PRINT) {
             System.out.println("ASSEMBLYCHECK " + variable + " after expansion " + java.afterExpansion() + " / "
                                + core.afterExpansion() + "\n  java " + j + " " + java.builder().linkSet()
                                + "\n  core " + c + " " + onIds.builder().linkSet()
