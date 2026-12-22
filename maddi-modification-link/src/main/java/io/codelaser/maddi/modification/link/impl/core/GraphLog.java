@@ -294,8 +294,12 @@ public final class GraphLog {
         return l + ":" + Arrays.stream(ids).mapToObj(Integer::toString).collect(Collectors.joining(","));
     }
 
-    // a value as a line holds it, in the order the core gives or sees it
     private String value(Object o) {
+        return value(o, s -> "S" + states.computeIfAbsent(s, _ -> states.size()));
+    }
+
+    // a value as a line holds it, in the order the core gives or sees it; also what LINKCORE=check compares
+    static String value(Object o, Function<CoreGraph.State, String> state) {
         return switch (o) {
             case null -> "-";
             case String s -> esc(s);
@@ -303,25 +307,27 @@ public final class GraphLog {
             case CoreTable.Kind k -> String.valueOf(k.ordinal());
             case IdLink l -> l.from() + " " + label(l.linkNature()) + " " + l.to() + " "
                              + (l.mediated() ? 1 : 0) + " " + (l.derived() ? 1 : 0);
-            case IdLinks ls -> ls.primary() + ":" + ls.links().stream().map(this::value)
+            case IdLinks ls -> ls.primary() + ":" + ls.links().stream().map(l -> value(l, state))
                     .collect(Collectors.joining("|"));
-            case IdVirtualModificationIdenticals.Group g -> label(g.linkNature()) + " " + value(g.members());
-            case IdAssembly.Assembled a -> value(a.links()) + " " + value(a.followed()) + " " + a.afterExpansion();
-            case CoreGraph.State s -> "S" + states.computeIfAbsent(s, _ -> states.size());
+            case IdVirtualModificationIdenticals.Group g -> label(g.linkNature()) + " " + value(g.members(), state);
+            case IdAssembly.Assembled a -> value(a.links(), state) + " " + value(a.followed(), state) + " "
+                                           + a.afterExpansion();
+            case CoreGraph.State s -> state.apply(s);
             case int[] a -> Arrays.stream(a).mapToObj(Integer::toString).collect(Collectors.joining(","));
-            case Map.Entry<?, ?> e -> value(e.getKey()) + " " + value(e.getValue());
-            case Map<?, ?> m -> collection(m.entrySet(), "<", ">");
-            case Collection<?> c when c instanceof SequencedCollection<?> -> collection(c, "[", "]");
+            case Map.Entry<?, ?> e -> value(e.getKey(), state) + " " + value(e.getValue(), state);
+            case Map<?, ?> m -> collection(m.entrySet(), "<", ">", state);
+            case Collection<?> c when c instanceof SequencedCollection<?> -> collection(c, "[", "]", state);
             // Set.of, toUnmodifiableSet: their order is salted per JVM, Java's own runs differ; sorted, as no one's
             case Collection<?> c when c.getClass().getName().startsWith("java.util.ImmutableCollections$Set") ->
-                    c.stream().map(this::value).sorted().collect(Collectors.joining(";", "~{", "}"));
-            case Collection<?> c -> collection(c, "{", "}");
+                    c.stream().map(e -> value(e, state)).sorted().collect(Collectors.joining(";", "~{", "}"));
+            case Collection<?> c -> collection(c, "{", "}", state);
             default -> o.toString();
         };
     }
 
-    private String collection(Collection<?> c, String open, String close) {
-        return c.stream().map(this::value).collect(Collectors.joining(";", open, close));
+    private static String collection(Collection<?> c, String open, String close,
+                                     Function<CoreGraph.State, String> state) {
+        return c.stream().map(e -> value(e, state)).collect(Collectors.joining(";", open, close));
     }
 
     private static <K, V> List<Map.Entry<K, V>> entries(Iterable<Map.Entry<K, V>> it) {
