@@ -348,11 +348,18 @@ public class IdSharedVariables {
     private boolean isElementFaceOfRep(int v) {
         Kind kind = t.kind(v);
         if (kind != Kind.ELEMENT && !(FIELD_FACE_EXPAND && kind == Kind.FIELD)) return false;
+        // or at a rep as its index (addIndexFaces), which a variable's links showed as 'b[$__sv_off]' (#289)
+        if (hasRepIndex(v)) return true;
         for (int a = t.parent(v); a != NONE; ) {
-            if (t.kind(a) == Kind.SHARED) return true;
+            if (t.kind(a) == Kind.SHARED || hasRepIndex(a)) return true;
             a = t.kind(a) == Kind.ELEMENT || t.kind(a) == Kind.FIELD ? t.parent(a) : NONE;
         }
         return false;
+    }
+
+    private boolean hasRepIndex(int v) {
+        int index = t.kind(v) == Kind.ELEMENT ? t.indexVertex(v) : NONE;
+        return index != NONE && t.kind(index) == Kind.SHARED;
     }
 
     // the reps whose faces are being expanded: two groups can hold each other's element faces
