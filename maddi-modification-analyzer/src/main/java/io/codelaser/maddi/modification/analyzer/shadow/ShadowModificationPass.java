@@ -49,6 +49,7 @@ import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
 import io.codelaser.maddi.modification.common.util.Culprits;
 import io.codelaser.maddi.modification.common.util.OwnStaticState;
+import io.codelaser.maddi.modification.link.impl.AbandonedMethod;
 import io.codelaser.maddi.modification.link.LinkComputer;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.IdentityGuards;
@@ -103,7 +104,8 @@ import io.codelaser.maddi.modification.prepwork.callgraph.LazyCacheField;
  * written from it beside the deep property.
  * Abstract in-order methods seed from their frozen FALSE only when the E6 edges cannot re-derive
  * it (not all implementations analyzed, or an explicit source @Modified contract). Methods
- * carrying DEGRADED_ANALYSIS_METHOD seed their receiver and all parameters (soundness, plan §9.1).
+ * carrying DEGRADED_ANALYSIS_METHOD seed their receiver and all parameters that their body mentions (soundness,
+ * plan §9.1).
  * <p>
  * Edges (modification flows from observation site to implicated site):
  * E1 callee parameter -> caller-side nodes of the argument (LINKED_VARIABLES_ARGUMENTS, which
@@ -432,7 +434,9 @@ public class ShadowModificationPass {
             // with their origin: a seed without one took the label of the next method whose summary seeded anything,
             // and MODREACH_EXPLAIN blamed that method (timefold's PillarSwapMoveSelectorFactory, CodeLaser/maddi-mod#97)
             seedWithOrigin(mi, mi, "its analysis was abandoned: taken as modifying");
-            mi.parameters().forEach(pi -> seedWithOrigin(pi, mi, "its analysis was abandoned: taken as modifying"));
+            // but not a parameter that its body never mentions (CodeLaser/maddi-mod#285)
+            mi.parameters().stream().filter(pi -> !AbandonedMethod.leavesAlone(pi))
+                    .forEach(pi -> seedWithOrigin(pi, mi, "its analysis was abandoned: taken as modifying"));
         }
         MethodLinkedVariables mlv = mi.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                 MethodLinkedVariablesImpl.class);
