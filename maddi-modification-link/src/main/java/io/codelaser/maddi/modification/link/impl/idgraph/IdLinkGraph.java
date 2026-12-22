@@ -110,11 +110,13 @@ public class IdLinkGraph {
      * reduced). The caller translates the result through the statement's constant map, which is Java's (CST
      * expressions: an index or a scope expression that holds a constant), and hands it to {@link #computeFinish}.
      */
-    public List<IdLinks> computeStart(String statementIndex, Map<Integer, IdLinks> newLinks, Set<Integer> toRemove) {
+    public List<IdLinks> computeStart(String statementIndex, Map<Integer, IdLinks> newLinks, Set<Integer> assigned) {
         graph.newStatement();
+        Set<Integer> toRemove = graph.withIndexSpellings(assigned);
         graph.dropDetached(toRemove);
         graph.evictReassignedSources(toRemove, statementIndex);
         graph.dropReassignedFaces(toRemove, statementIndex);
+        if (toRemove != assigned) graph.dropOtherSpellings(toRemove, assigned);
         Set<Integer> allToRemove = graph.variables().stream()
                 .filter(v -> toRemove.contains(t.firstRealVariable(v)))
                 .collect(Collectors.toCollection(LinkedHashSet::new));

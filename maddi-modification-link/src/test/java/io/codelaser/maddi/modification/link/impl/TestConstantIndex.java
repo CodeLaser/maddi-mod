@@ -1,0 +1,111 @@
+package io.codelaser.maddi.modification.link.impl;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.stream.Collectors;
+
+import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.modification.link.CommonTest;
+import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
+
+/** CodeLaser/maddi-mod#289: an element at an index that is a constant in a local. */
+public class TestConstantIndex extends CommonTest {
+
+    @Language("java")
+    private static final String INPUT = """
+            package a.b;
+            class X {
+                static class M { int i; }
+                static void write(M x, M[] p, M[] q, boolean b) {
+                    int k = 5;
+                    M[] arr = p;
+                    if (b) { arr = q; }
+                    M old = arr[k];
+                    arr[k] = x;
+                }
+                static void writeLit(M x, M[] p, M[] q, boolean b) {
+                    M[] arr = p;
+                    if (b) { arr = q; }
+                    M old = arr[5];
+                    arr[5] = x;
+                }
+                static void writeKey(M x, M[] p, M[] q, boolean b, int k) {
+                    M[] arr = p;
+                    if (b) { arr = q; }
+                    M old = arr[k];
+                    arr[k] = x;
+                }
+                static void alias(M x, M[] p, M[] q, boolean b, int key) {
+                    int k = key;
+                    M[] arr = p;
+                    if (b) { arr = q; }
+                    M old = arr[k];
+                    arr[k] = x;
+                }
+                static void arrayAlias(M x, M[] p, M[] q, boolean b) {
+                    M[] arr = p;
+                    if (b) { arr = q; }
+                    M[] z = arr;
+                    M old = z[0];
+                    arr[0] = x;
+                }
+                static M keepsOld(M x, M[] p, int key) { int k = key; M old = p[k]; p[k] = x; return old; }
+                static void otherIndex(M x, M y, M[] p, int key) { int k = key; p[key] = y; k = 7; p[k] = x; }
+                static M keepsOldKey(M x, M[] p, int key) { M old = p[key]; p[key] = x; return old; }
+                static M keepsOldLit(M x, M[] p, int key) { M old = p[5]; p[5] = x; return old; }
+                static void aliasSimple(M x, M[] p, int key) { int k = key; M old = p[k]; p[k] = x; }
+                static void mixed(M x, M[] p, int key, boolean b) { int k = key; if (b) { k = 5; } p[k] = x; }
+                static void three(M x, M[] p, int key) { int k = 0; if (key == 1) { k = 1; } else if (key == 2) { k = 2; } p[k] = x; }
+                static void subtract(M x, M[] p, int key) { int k = key; k -= 1000; p[k] = x; }
+                static void increment(M x, M[] p, int key) { int k = key; k++; p[k] = x; }
+                private final M[][] elements = new M[3][];
+                private M[] grow(int index) { M[] n = new M[10]; elements[index] = n; return n; }
+                // fernflower's SFormsFastMapDirect
+                void putInternal(int key, M value) {
+                    int index = 0;
+                    int k = key;
+                    if (k < 0) { index = 2; k = -k; } else if (k >= 1000) { index = 1; k -= 1000; }
+                    M[] arr = elements[index];
+                    if (k >= arr.length) { arr = grow(index); }
+                    M old = arr[k];
+                    arr[k] = value;
+                }
+                static void plus(M x, M[] p, int key) { int k = key; k = k + 1; p[k] = x; }
+            }
+            """;
+
+    @DisplayName("a constant index in a local, a compound assignment")
+    @Test
+    public void test() {
+        TypeInfo X = javaInspector.parse("a.b.X", INPUT);
+        new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(X);
+        new LinkComputerImpl(javaInspector).doPrimaryType(X);
+        String summaries = X.methods().stream().filter(m -> !"grow".equals(m.name())).map(m -> m.name() + " " + m.analysis()
+                .getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class))
+                .collect(Collectors.joining("\n"));
+        // write, writeLit, writeKey, alias: x goes into p or q, however the index is named
+        // still imprecise: 'mixed' names element 5, though the index can also be the key
+        assertEquals("""
+                write [0:x∈1:p*,0:x∈2:q*, 1:p*∋0:x,1:p*~2:q*, 2:q*∋0:x,2:q*~1:p*, -] --> -
+                writeLit [0:x∈1:p*,0:x∈2:q*, 1:p*∋0:x,1:p*~2:q*, 2:q*∋0:x,2:q*~1:p*, -] --> -
+                writeKey [0:x∈1:p*,0:x∈2:q*, 1:p*∋0:x,1:p*~2:q*, 2:q*∋0:x,2:q*~1:p*, -, -] --> -
+                alias [0:x∈1:p*,0:x∈2:q*, 1:p*∋0:x,1:p*~2:q*, 2:q*∋0:x,2:q*~1:p*, -, -] --> -
+                arrayAlias [0:x∈1:p*,0:x∈2:q*, 1:p*~2:q*, 2:q*~1:p*, -] --> -
+                keepsOld [0:x∈1:p*, 1:p*∋0:x, -] --> keepsOld∈1:p*
+                otherIndex [0:x∈2:p*,0:x→2:p*[7], 1:y∈2:p*,1:y→2:p*[3:key], 2:p*∋0:x,2:p*∋1:y,2:p*[7]←0:x,2:p*[3:key]←1:y, -] --> -
+                keepsOldKey [0:x∈1:p*,0:x→1:p*[2:key], 1:p*∋0:x,1:p*[2:key]←0:x, -] --> keepsOldKey∈1:p*,keepsOldKey←1:p*[2:key]
+                keepsOldLit [0:x∈1:p*,0:x→1:p*[5], 1:p*∋0:x,1:p*[5]←0:x, -] --> keepsOldLit∈1:p*,keepsOldLit←1:p*[5]
+                aliasSimple [0:x∈1:p*, 1:p*∋0:x, -] --> -
+                mixed [0:x∈1:p*,0:x→1:p*[5], 1:p*∋0:x,1:p*[5]←0:x, -, -] --> -
+                three [0:x∈1:p*, 1:p*∋0:x, -] --> -
+                subtract [0:x∈1:p*, 1:p*∋0:x, -] --> -
+                increment [0:x∈1:p*, 1:p*∋0:x, -] --> -
+                putInternal [-, 1:value∈∈this.elements*] --> -
+                plus [0:x∈1:p*, 1:p*∋0:x, -] --> -\
+                """, summaries);
+    }
+}
