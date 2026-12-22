@@ -486,7 +486,12 @@ public class IdGraph {
             budget[0]--;
             if (dirty.add(v)) work.push(v);
         };
-        seeds.forEach(push);
+        /*
+         In id order: the walk expands reps on its way, which makes vertices in the table, and stops at the first return
+         it meets, so its order decides which vertices exist afterwards. A HashSet's order depends on its history (its
+         capacity, what went in first), which a port of the graph cannot follow (link-core's graph replay).
+         */
+        seeds.stream().sorted().forEach(push);
         while (!work.isEmpty()) {
             if (budget[0] < 0) {
                 DRAIN_STATS[1].incrementAndGet();

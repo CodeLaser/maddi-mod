@@ -51,7 +51,8 @@ import java.util.stream.Stream;
  * (the Rust port's graph oracle). One file per thread, {@code graph-<pid>-<thread>.log}; a line is the graph's
  * number, a tab, then:
  * <ul>
- *     <li>{@code create}, the options, the table's gates and the method's name;</li>
+ *     <li>{@code create}, the options, the table's gates, the method's name, then the engine's work ceiling and the
+ *     two switches tests set ({@code DEGRADE_ON_ALT_SOURCES_FOR_TESTING}, {@code CONST_NO_FACES});</li>
  *     <li>a call: its name and arguments, then what it makes Java answer (below), then {@code =} and its result,
  *     or {@code !} and the exception it throws;</li>
  *     <li>inside a call, {@code maker} and the question of the table's field maker or type order, the table calls
@@ -61,7 +62,7 @@ import java.util.stream.Stream;
  * own calls of the table and of the graph are the port's to make. Arguments are written in the order the core sees
  * them; a result that is an unordered set is written sorted. Values: a label as {@link EngineLog#label}, a link
  * {@code from label to mediated derived}, links {@code primary:link|link}, a kind its ordinal, a list {@code [a;b]}, a set {@code {a;b}},
- * a state {@code S<n>}, {@code -} null.
+ * a state {@code S<n>}, {@code -} null and {@code \-} the string "-".
  */
 public final class GraphLog implements VertexTable.Tap {
     public static final String DIR = Gate.get("GRAPHLOG");
@@ -119,7 +120,9 @@ public final class GraphLog implements VertexTable.Tap {
         Predicate set = g -> System.getenv(g) != null;
         log.line("create", objectGraphLinks, nullTerminal, altSourcesOff, !set.test("NOFIELDTYPEFROMSCOPE"),
                 set.test("SCOPETYPEFROMPARENT"), set.test("MFIELDFROMSCOPE"),
-                "owner".equals(System.getenv("MFIELDFROMSCOPE")), set.test("PRINTCANON"), esc(t.methodName()));
+                "owner".equals(System.getenv("MFIELDFROMSCOPE")), set.test("PRINTCANON"), esc(t.methodName()),
+                IncrementalFixpointEngine.workCeiling(), IdGraph.DEGRADE_ON_ALT_SOURCES_FOR_TESTING,
+                IdGraph.CONST_NO_FACES);
         IntBinaryOperator order = t.typeOrder();
         t.setTypeOrder((a, b) -> log.answer("typeOrder", a, b, () -> order.applyAsInt(a, b)));
         VertexTable.FieldMaker maker = t.fieldMaker();
@@ -255,7 +258,9 @@ public final class GraphLog implements VertexTable.Tap {
         }
     }
 
+    // a string as a line holds it; the string "-" is '\-', as '-' is null (a statement index can be "-")
     static String esc(String s) {
+        if ("-".equals(s)) return "\\-";
         return s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n");
     }
 
