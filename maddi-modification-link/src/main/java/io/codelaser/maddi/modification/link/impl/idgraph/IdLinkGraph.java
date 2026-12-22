@@ -78,6 +78,8 @@ public class IdLinkGraph {
             engine.setImplicitLabel(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS, composite.implicitMiddleOk(),
                     composite.implicitPairOk());
         }
+        // diagnostic GRAPHLOG=<dir>: every call Java's side makes into the core, for a replay elsewhere
+        if (GraphLog.DIR != null) return GraphLog.create(table, engine, objectGraphLinks, nullTerminal, altSourcesOff);
         return new IdLinkGraph(table, new IdGraph(table, engine, altSourcesOff));
     }
 

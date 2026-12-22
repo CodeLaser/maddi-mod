@@ -175,19 +175,19 @@ public final class Graph {
         State copy();
     }
 
-    private record IdState(IdGraph.State state) implements State {
+    private record IdState(IdGraph graph, IdGraph.State state) implements State {
         @Override
         public State copy() {
-            return new IdState(state.copy());
+            return new IdState(graph, graph.copyState(state));
         }
     }
 
     public State snapshot() {
-        return new IdState(ids.snapshot());
+        return new IdState(ids, ids.snapshot());
     }
 
     public State detach() {
-        return new IdState(ids.detach());
+        return new IdState(ids, ids.detach());
     }
 
     public void restore(State state) {
@@ -273,7 +273,7 @@ public final class Graph {
     }
 
     public Set<Variable> groupMembers(SharedVariable rep) {
-        return variables(ids.sharedVariables().groupVariables(id(rep)));
+        return variables(ids.groupVariables(id(rep)));
     }
 
     public Set<Variable> detachedAliases(Variable variable) {
@@ -457,6 +457,10 @@ public final class Graph {
     }
 
     // ------------------------------------------------------------------------------------------ sizes and prints
+
+    public void chargeExtraction(int links) {
+        ids.chargeExtraction(links);
+    }
 
     public IncrementalFixpointEngine<?, LinkNature> workEngine() {
         return ids.engine();

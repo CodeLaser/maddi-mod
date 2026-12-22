@@ -78,6 +78,11 @@ public final class VertexTable {
     private String methodName = "?";
 
     public void setMethodName(String methodName) {
+        if (tap == null) setMethodName0(methodName);
+        else tap.run("setMethodName", () -> setMethodName0(methodName), methodName);
+    }
+
+    private void setMethodName0(String methodName) {
         this.methodName = methodName;
     }
 
@@ -147,6 +152,10 @@ public final class VertexTable {
      *            virtual containers of one name can be two types, and one type can have two names), else its fqn
      */
     public int typeInfo(String key, String fqn) {
+        return tap == null ? typeInfo0(key, fqn) : tap.call("typeInfo", () -> typeInfo0(key, fqn), key, fqn);
+    }
+
+    private int typeInfo0(String key, String fqn) {
         Integer known = typeInfoByFqn.get(key);
         if (known != null) return known;
         typeInfoByFqn.put(key, typeInfoFqns.size());
@@ -160,6 +169,39 @@ public final class VertexTable {
      answer every pair is equal.
      */
     private IntBinaryOperator typeOrder = (a, b) -> 0;
+
+    /**
+     * Sees every table call Java's side makes (diagnostic {@code GRAPHLOG}, see {@code GraphLog}); null: none. The
+     * tap decides which calls are Java's: one the core makes while it works is the core's own.
+     */
+    public interface Tap {
+        <T> T call(String op, java.util.function.Supplier<T> body, Object... args);
+
+        default void run(String op, Runnable body, Object... args) {
+            call(op, () -> {
+                body.run();
+                return null;
+            }, args);
+        }
+    }
+
+    private Tap tap;
+
+    public void setTap(Tap tap) {
+        this.tap = tap;
+    }
+
+    public Tap tap() {
+        return tap;
+    }
+
+    public IntBinaryOperator typeOrder() {
+        return typeOrder;
+    }
+
+    public FieldMaker fieldMaker() {
+        return fieldMaker;
+    }
 
     public void setTypeOrder(IntBinaryOperator typeOrder) {
         Memo memo = new Memo("typeOrder");
@@ -175,6 +217,10 @@ public final class VertexTable {
      *              a type parameter's declaring type, else the type's own, else {@code java.lang.Object})
      */
     public int addType(int typeInfo, int owner, int arrays, int flags, int[] parameterInfos) {
+        return tap == null ? addType0(typeInfo, owner, arrays, flags, parameterInfos) : tap.call("addType", () -> addType0(typeInfo, owner, arrays, flags, parameterInfos), typeInfo, owner, arrays, flags, parameterInfos);
+    }
+
+    private int addType0(int typeInfo, int owner, int arrays, int flags, int[] parameterInfos) {
         typeOwner.add(owner);
         typeInfoOf.add(typeInfo);
         typeArrays.add(arrays);
@@ -203,6 +249,11 @@ public final class VertexTable {
      */
     public int addField(String key, String fqn, String name, String variableName, int flags, int ownerTypeInfo,
                         int typeParameter, int fieldType) {
+        return tap == null ? addField0(key, fqn, name, variableName, flags, ownerTypeInfo, typeParameter, fieldType) : tap.call("addField", () -> addField0(key, fqn, name, variableName, flags, ownerTypeInfo, typeParameter, fieldType), key, fqn, name, variableName, flags, ownerTypeInfo, typeParameter, fieldType);
+    }
+
+    private int addField0(String key, String fqn, String name, String variableName, int flags, int ownerTypeInfo,
+                        int typeParameter, int fieldType) {
         Integer known = fieldByKey.get(key);
         if (known != null) {
             if (clash != null && fieldTypes.get(known) != fieldType) fieldWithTwoTypes(known);
@@ -229,6 +280,10 @@ public final class VertexTable {
 
     /** As {@link #addRoot(String, String, Kind, int, int, int)}, with a key other than the name (#123). */
     public int addRoot(String key, String name, String simpleName, Kind kind, int type, int flags, int parameterIndex) {
+        return tap == null ? addRoot0(key, name, simpleName, kind, type, flags, parameterIndex) : tap.call("addRoot", () -> addRoot0(key, name, simpleName, kind, type, flags, parameterIndex), key, name, simpleName, kind, type, flags, parameterIndex);
+    }
+
+    private int addRoot0(String key, String name, String simpleName, Kind kind, int type, int flags, int parameterIndex) {
         Integer known = byKey.get(key);
         if (known != null) return known;
         int id = newVertex(key, name, kind, NONE, type, flags);
@@ -249,6 +304,10 @@ public final class VertexTable {
 
     /** As {@link #addOpaqueField(String, int, int, int)}, with a key other than the name (a field with an identity). */
     public int addOpaqueField(String key, String name, int field, int type, int flags) {
+        return tap == null ? addOpaqueField0(key, name, field, type, flags) : tap.call("addOpaqueField", () -> addOpaqueField0(key, name, field, type, flags), key, name, field, type, flags);
+    }
+
+    private int addOpaqueField0(String key, String name, int field, int type, int flags) {
         Integer known = byKey.get(key);
         if (known != null) return known;
         int id = newVertex(key, name, Kind.FIELD, NONE, type, flags);
@@ -260,6 +319,11 @@ public final class VertexTable {
 
     /** An element whose array is no variable: opaque key, as {@link #addOpaqueField}. */
     public int addOpaqueElement(String key, String simpleName, int indexVertex, String indexKey, String indexSimple,
+                                Long indexConstant, int type, int flags) {
+        return tap == null ? addOpaqueElement0(key, simpleName, indexVertex, indexKey, indexSimple, indexConstant, type, flags) : tap.call("addOpaqueElement", () -> addOpaqueElement0(key, simpleName, indexVertex, indexKey, indexSimple, indexConstant, type, flags), key, simpleName, indexVertex, indexKey, indexSimple, indexConstant, type, flags);
+    }
+
+    private int addOpaqueElement0(String key, String simpleName, int indexVertex, String indexKey, String indexSimple,
                                 Long indexConstant, int type, int flags) {
         Integer known = byKey.get(key);
         if (known != null) return known;
@@ -290,6 +354,11 @@ public final class VertexTable {
 
     /** {@code field}, a field on 'this', was met with {@code thisVertex} as its scope */
     public void reachedThrough(int field, int thisVertex) {
+        if (tap == null) reachedThrough0(field, thisVertex);
+        else tap.run("reachedThrough", () -> reachedThrough0(field, thisVertex), field, thisVertex);
+    }
+
+    private void reachedThrough0(int field, int thisVertex) {
         if (parent[field] == thisVertex) return;
         int[] known = otherThis.get(field);
         if (known == null) {
@@ -344,6 +413,10 @@ public final class VertexTable {
     }
 
     public int field(int scope, int field, int type, int scopeTypeOfReference) {
+        return tap == null ? field0(scope, field, type, scopeTypeOfReference) : tap.call("field", () -> field0(scope, field, type, scopeTypeOfReference), scope, field, type, scopeTypeOfReference);
+    }
+
+    private int field0(int scope, int field, int type, int scopeTypeOfReference) {
         type = canonicalFieldType(scope, field, type);
         scopeTypeOfReference = scopeTypeFor(scope, scopeTypeOfReference);
         int known = fieldOfScope.get(scope, field);
@@ -422,6 +495,10 @@ public final class VertexTable {
 
     /** The element of {@code array} at the variable {@code index}. */
     public int element(int array, int index, int type) {
+        return tap == null ? element0(array, index, type) : tap.call("element", () -> element0(array, index, type), array, index, type);
+    }
+
+    private int element0(int array, int index, int type) {
         int known = elementAtIndex.get(array, index);
         if (known != NONE && clash == null) {
             if (absent != null && this.type[known] != type && absent.test(known)) {
@@ -439,6 +516,10 @@ public final class VertexTable {
      * ({@code index} NONE), possibly an int constant ({@code constant}, a slice when negative).
      */
     public int elementAt(int array, int index, String indexKeyPart, String indexSimplePart, Long constant, int type) {
+        return tap == null ? elementAt0(array, index, indexKeyPart, indexSimplePart, constant, type) : tap.call("elementAt", () -> elementAt0(array, index, indexKeyPart, indexSimplePart, constant, type), array, index, indexKeyPart, indexSimplePart, constant, type);
+    }
+
+    private int elementAt0(int array, int index, String indexKeyPart, String indexSimplePart, Long constant, int type) {
         return element(array, index, index == NONE ? indexKeyPart : keys.get(index),
                 index == NONE ? indexKeyPart : names.get(index), indexSimplePart, constant, type);
     }
@@ -526,6 +607,10 @@ public final class VertexTable {
      * '§m' of the owner of its vertex's type; null when the pair carries none.
      */
     public int[] modificationFieldEquivalence(int from, int to) {
+        return tap == null ? modificationFieldEquivalence0(from, to) : tap.call("mfe", () -> modificationFieldEquivalence0(from, to), from, to);
+    }
+
+    private int[] modificationFieldEquivalence0(int from, int to) {
         if (fieldMaker == null || type[from] == NONE || type[to] == NONE
             || fieldMaker.modificationEquivalence(type[from], type[to]) == 0) {
             return null;
@@ -545,6 +630,11 @@ public final class VertexTable {
     }
 
     public void setAtomicBooleanType(int type) {
+        if (tap == null) setAtomicBooleanType0(type);
+        else tap.run("setAtomicBooleanType", () -> setAtomicBooleanType0(type), type);
+    }
+
+    private void setAtomicBooleanType0(int type) {
         if (atomicBooleanType == NONE) atomicBooleanType = type;
     }
 
@@ -734,11 +824,21 @@ public final class VertexTable {
      * {@code TypeInfo.equals}), whatever type encloses them ('Map.Entry.§KV' and 'SimpleEntry.§KV').
      */
     public void setContainerIdentity(int typeInfo, int identity) {
+        if (tap == null) setContainerIdentity0(typeInfo, identity);
+        else tap.run("setContainerIdentity", () -> setContainerIdentity0(typeInfo, identity), typeInfo, identity);
+    }
+
+    private void setContainerIdentity0(int typeInfo, int identity) {
         containerIdentity.putIfAbsent(typeInfo, identity);
     }
 
     /** The fields of a container type info (a '§' type of the virtual-field machinery), in declaration order. */
     public void setContainerFields(int typeInfo, List<Integer> fields) {
+        if (tap == null) setContainerFields0(typeInfo, fields);
+        else tap.run("setContainerFields", () -> setContainerFields0(typeInfo, fields), typeInfo, fields);
+    }
+
+    private void setContainerFields0(int typeInfo, List<Integer> fields) {
         containerFields.putIfAbsent(typeInfo, List.copyOf(fields));
     }
 
@@ -1011,6 +1111,11 @@ public final class VertexTable {
      * new instance. The builder reports the change; derived vertices made before keep theirs.
      */
     public void retype(int v, int type, int flagBits) {
+        if (tap == null) retype0(v, type, flagBits);
+        else tap.run("retype", () -> retype0(v, type, flagBits), v, type, flagBits);
+    }
+
+    private void retype0(int v, int type, int flagBits) {
         if (FIELD_TYPE_FROM_SCOPE && kinds.get(v) == Kind.FIELD && parent[v] != NONE) {
             int canonical = canonicalFieldType(parent[v], field[v], type);
             if (canonical != type) {
@@ -1061,6 +1166,11 @@ public final class VertexTable {
 
     /** The type a field reference gives its scope, as the instance that brings the vertex into a graph has it. */
     public void rescopeType(int v, int scopeTypeOfReference) {
+        if (tap == null) rescopeType0(v, scopeTypeOfReference);
+        else tap.run("rescopeType", () -> rescopeType0(v, scopeTypeOfReference), v, scopeTypeOfReference);
+    }
+
+    private void rescopeType0(int v, int scopeTypeOfReference) {
         if (parent[v] != NONE) scopeTypeOfReference = scopeTypeFor(parent[v], scopeTypeOfReference);
         if (kinds.get(v) == Kind.FIELD && this.scopeType[v] != scopeTypeOfReference) {
             rescopes++;
@@ -1102,6 +1212,11 @@ public final class VertexTable {
     }
 
     public void setFieldToken(int field, String token) {
+        if (tap == null) setFieldToken0(field, token);
+        else tap.run("setFieldToken", () -> setFieldToken0(field, token), field, token);
+    }
+
+    private void setFieldToken0(int field, String token) {
         fieldTokens.set(field, token);
     }
 
@@ -1174,6 +1289,11 @@ public final class VertexTable {
     private final java.util.BitSet expressionScopedRoot = new java.util.BitSet();
 
     public void setExpressionScopedRoot(int v) {
+        if (tap == null) setExpressionScopedRoot0(v);
+        else tap.run("setExpressionScopedRoot", () -> setExpressionScopedRoot0(v), v);
+    }
+
+    private void setExpressionScopedRoot0(int v) {
         expressionScopedRoot.set(v);
     }
 
@@ -1250,6 +1370,11 @@ public final class VertexTable {
      * type's.
      */
     public void setTypeContainerFields(int type, List<Integer> fields, List<Integer> fieldTypes) {
+        if (tap == null) setTypeContainerFields0(type, fields, fieldTypes);
+        else tap.run("setTypeContainerFields", () -> setTypeContainerFields0(type, fields, fieldTypes), type, fields, fieldTypes);
+    }
+
+    private void setTypeContainerFields0(int type, List<Integer> fields, List<Integer> fieldTypes) {
         typeContainerFields.putIfAbsent(type, List.copyOf(fields));
         typeContainerFieldTypes.putIfAbsent(type, List.copyOf(fieldTypes));
     }

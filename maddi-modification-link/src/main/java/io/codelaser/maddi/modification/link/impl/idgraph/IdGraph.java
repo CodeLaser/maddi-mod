@@ -152,6 +152,21 @@ public class IdGraph {
     }
 
     /** An independent copy of the current state. */
+    /** {@code state.copy()}, as a call on this graph: so that a recorder ({@code GRAPHLOG}) sees it. */
+    public State copyState(State state) {
+        return state.copy();
+    }
+
+    /** The extraction's work, charged to the engine ({@code FollowGraph}). */
+    public void chargeExtraction(int links) {
+        engine.chargeExtraction(links);
+    }
+
+    /** The members of the group whose rep is {@code rep}. */
+    public Set<Integer> groupVariables(int rep) {
+        return sharedVariables.groupVariables(rep);
+    }
+
     public State snapshot() {
         return new State(engine, virtualModificationIdenticals, null, verticesByScopePart, verticesWithRepInScope,
                 verticesWithReturnPrimary, freshObjectReturns, patternBindings, mediatedPairs, directEdges)

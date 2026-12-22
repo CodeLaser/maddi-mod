@@ -35,7 +35,6 @@ link.impl.graph.IncrementalFixpointEngine.REACH_STEPS: AtomicLong  <- link.impl.
 link.impl.graph.IncrementalFixpointEngine.REACH_STORED: AtomicLong  <- link.impl.LinkComputerImpl
 link.impl.graph.IncrementalFixpointEngine.TRACE: boolean  <- link.impl.LinkComputerImpl, link.impl.linkgraph.FollowGraph
 link.impl.graph.IncrementalFixpointEngine.WORK_OPS: boolean  <- link.impl.LinkComputerImpl, link.impl.linkgraph.FollowGraph
-link.impl.graph.IncrementalFixpointEngine.chargeExtraction(int)void  <- link.impl.linkgraph.FollowGraph
 link.impl.graph.IncrementalFixpointEngine.closureDigest()String  <- link.impl.linkgraph.Graph
 link.impl.graph.IncrementalFixpointEngine.closureDigest(Function,UnaryOperator)String  [callback]  <- link.impl.linkgraph.Graph
 link.impl.graph.IncrementalFixpointEngine.closureLines()List  <- link.impl.linkgraph.Graph
@@ -62,7 +61,6 @@ link.impl.idgraph.IdAssembly.<init>(VertexTable,IdGraph)void  <- link.impl.linkg
 link.impl.idgraph.IdAssembly.assemble(int,IntPredicate,boolean,int)IdAssembly$Assembled  [callback]  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdFollowGraph.<init>(VertexTable,IdGraph)void  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdFollowGraph.followGraph(int,IntPredicate,boolean)IdLinks  [callback]  <- link.impl.linkgraph.Graph
-link.impl.idgraph.IdGraph$State.copy()IdGraph$State  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.BLOCK_END_GROUPS: boolean  <- link.impl.ExpressionVisitor, link.impl.LinkComputerImpl
 link.impl.idgraph.IdGraph.DRAIN_STATS: AtomicLong[]  <- link.impl.WriteLinksAndModification
 link.impl.idgraph.IdGraph.MIRROR_MARK: String  <- link.impl.WriteLinksAndModification
@@ -70,10 +68,12 @@ link.impl.idgraph.IdGraph.MIRROR_UPDATE: boolean  <- link.impl.WriteLinksAndModi
 link.impl.idgraph.IdGraph.allShared(int)Collection  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.alternativesMarked()int  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.assignmentSources(int)Set  <- link.impl.linkgraph.Graph
+link.impl.idgraph.IdGraph.chargeExtraction(int)void  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.clear(int,String)void  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.closure(int)Iterable  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.closureStream(int)Stream  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.containsVariable(int)boolean  <- link.impl.linkgraph.Graph
+link.impl.idgraph.IdGraph.copyState(IdGraph$State)IdGraph$State  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.derivedShared(int)Set  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.detach()IdGraph$State  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.detachedAliases(int)Set  <- link.impl.linkgraph.Graph
@@ -89,6 +89,7 @@ link.impl.idgraph.IdGraph.eqGroups(int)Stream  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.eqVariables()Stream  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.eqVariables(int)Stream  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.expandRepToMembers(int)Stream  <- link.impl.linkgraph.Graph
+link.impl.idgraph.IdGraph.groupVariables(int)Set  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.isDirect(int,LinkNature,int)boolean  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.isFreshObjectReturn(int)boolean  <- link.impl.linkgraph.Graph
 link.impl.idgraph.IdGraph.isMediatedPair(int,int)boolean  <- link.impl.linkgraph.Graph
