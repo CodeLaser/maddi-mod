@@ -69,7 +69,7 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
             }
             for (int v : graph.verticesWithRepInScope()) {
                 if (t.isPartOf(primary, v)) continue;
-                graph.expandRepToMembers(v).filter(e -> e != v).forEach(e -> {
+                graph.expandRepToOwnNames(v).filter(e -> e != v).forEach(e -> {
                     if (primaryIsShared && t.isPartOf(primary, e)) {
                         fromList.add(new FromPair(v, e));
                         return;

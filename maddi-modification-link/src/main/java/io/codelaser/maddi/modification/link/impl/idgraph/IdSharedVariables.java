@@ -370,11 +370,31 @@ public class IdSharedVariables {
      @Dependent, the right answer, but TestWholeObjectNull's '<init>(1:r)' becomes E? until the nullability pass
      tells an array's slots apart.
      */
-    private static final boolean FIELD_FACE_EXPAND = Gate.isSet("FIELDFACEEXPAND");
+    private static final boolean FIELD_FACES_EVERYWHERE = Gate.isSet("FIELDFACEEXPAND")
+                                                         && !"from".equals(Gate.get("FIELDFACEEXPAND"));
+    /*
+     FIELDFACEEXPAND=from (CodeLaser/maddi-mod#297): only where a variable looks for the vertices that are its own
+     (IdFollowGraph's from-side). On the far side of a link every name of the slot is another link, and vavr's
+     LinkedHashMap.of(k1, v1, k2, v2) went from 0.3 M to over the work ceiling of 10 M.
+     */
+    static final boolean FIELD_FACES_FROM = "from".equals(Gate.get("FIELDFACEEXPAND"));
+
+    private boolean fieldFaces = FIELD_FACES_EVERYWHERE;
+
+    boolean fieldFacesForOwnNames() {
+        return FIELD_FACES_FROM && fieldFaces;
+    }
+
+    // the expansion with or without the field faces of other reps; returns what it was
+    boolean setFieldFaces(boolean on) {
+        boolean before = fieldFaces;
+        fieldFaces = on;
+        return before;
+    }
 
     private boolean isElementFaceOfRep(int v) {
         Kind kind = t.kind(v);
-        if (kind != Kind.ELEMENT && !(FIELD_FACE_EXPAND && kind == Kind.FIELD)) return false;
+        if (kind != Kind.ELEMENT && !(fieldFaces && kind == Kind.FIELD)) return false;
         // or at a rep as its index (addIndexFaces), which a variable's links showed as 'b[$__sv_off]' (#289)
         if (hasRepIndex(v)) return true;
         for (int a = t.parent(v); a != NONE; ) {
@@ -408,12 +428,12 @@ public class IdSharedVariables {
         if (!ELEMSIB) return members.stream();
         if (!expanding.add(rep)) return members.stream().filter(m -> !isElementFaceOfRep(m));
         try {
-            Set<Integer> alternatives = FIELD_FACE_EXPAND ? alternativesOfReturn(members) : Set.of();
+            Set<Integer> alternatives = fieldFaces ? alternativesOfReturn(members) : Set.of();
             List<Integer> spelled = members.stream()
                     .flatMap(m -> !isElementFaceOfRep(m) ? Stream.of(m) : alternatives.isEmpty() ? expand.apply(m)
                             : expand.apply(m).filter(e -> alternatives.stream().noneMatch(a -> t.isPartOf(a, e))))
                     .distinct().toList();
-            if (!FIELD_FACE_EXPAND) return spelled.stream();
+            if (!fieldFaces) return spelled.stream();
             // an object is no part of itself: 'x.delegate' next to a member 'x.delegate.delegate' is the same slot named
             // through two alternatives, and naming it so again every round has no end (TestAdapterChainGrowth)
             return spelled.stream().filter(e -> members.contains(e)
