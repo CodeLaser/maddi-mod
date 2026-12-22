@@ -112,18 +112,19 @@ public class TestBuilderChainBench extends CommonTest {
     }
 
     /** One size: the memo misses that linking the method costs, plus the wall clock for the human reader. */
-    private record Measurement(long computes, long rebuilds, long millis) {
+    private record Measurement(long computes, long rebuilds, long groupVisits, long millis) {
     }
 
     private Measurement link(int n) {
         TypeInfo x = javaInspector.parse("a.b.X" + n, input(n));
         new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(x);
         IdSharedVariable.resetCoreLoopCounters();
+        long visits0 = LinkComputerImpl.groupVisits();
         long t0 = System.nanoTime();
         new LinkComputerImpl(javaInspector).doPrimaryType(x);
         long millis = (System.nanoTime() - t0) / 1_000_000;
         return new Measurement(IdSharedVariable.assignmentSourceComputations(),
-                IdSharedVariable.forwardAssignmentRebuilds(), millis);
+                IdSharedVariable.forwardAssignmentRebuilds(), LinkComputerImpl.groupVisits() - visits0, millis);
     }
 
     @Test
@@ -132,11 +133,11 @@ public class TestBuilderChainBench extends CommonTest {
         Measurement[] m = new Measurement[sizes.length];
         for (int i = 0; i < sizes.length; i++) {
             m[i] = link(sizes[i]);
-            System.out.printf("PROBE n=%4d computes=%8d rebuilds=%6d  (%6d ms)%n",
-                    sizes[i], m[i].computes(), m[i].rebuilds(), m[i].millis());
+            System.out.printf("PROBE n=%4d computes=%8d rebuilds=%6d groupVisits=%9d  (%6d ms)%n",
+                    sizes[i], m[i].computes(), m[i].rebuilds(), m[i].groupVisits(), m[i].millis());
         }
         // counters that nothing increments would let every ratio below pass
-        assertTrue(m[0].computes() > 0 && m[0].rebuilds() > 0, "the counters count nothing: " + m[0]);
+        assertTrue(m[0].computes() > 0 && m[0].rebuilds() > 0 && m[0].groupVisits() > 0, "the counters count nothing: " + m[0]);
         // n=100 -> n=400 is 4x the statements: quadratic is ~16x, cubic ~64x. Endpoints rather than a single
         // doubling, because 4x separates the two regimes twice as far as 2x does.
         int lo = sizes.length - 3, hi = sizes.length - 1;
@@ -155,5 +156,13 @@ public class TestBuilderChainBench extends CommonTest {
                 "the forward-assignment map must stay memoized per group version: " + m[lo].rebuilds()
                 + " rebuilds at n=" + sizes[lo] + ", " + m[hi].rebuilds() + " at n=" + sizes[hi] + " ("
                 + rebuildRatio + "x for 4x the statements, linear is ~4x)");
+
+        // The write-out (CodeLaser/maddi-mod#286): since #228 a chain has two groups of n members, and the write-out went
+        // through all of them once per member, per statement: cubic, 24 s at n=400, with both counters above in bounds.
+        double visitRatio = m[hi].groupVisits() / (double) Math.max(1, m[lo].groupVisits());
+        assertTrue(visitRatio < 25.0,
+                "the write-out must look at a group once per statement, not once per member: " + m[lo].groupVisits()
+                + " visits at n=" + sizes[lo] + ", " + m[hi].groupVisits() + " at n=" + sizes[hi] + " (" + visitRatio
+                + "x for 4x the statements; ~16x is quadratic, ~64x cubic)");
     }
 }

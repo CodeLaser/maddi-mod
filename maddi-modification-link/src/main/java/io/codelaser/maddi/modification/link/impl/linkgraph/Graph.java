@@ -388,6 +388,12 @@ public final class Graph {
                 .map(g -> new Group(g.linkNature(), variables(g.members())));
     }
 
+    /** As {@link #eqGroups(Variable)}, one instance per group for one {@code known} (while the graph does not change). */
+    public Stream<Group> eqGroups(Variable variable, Map<Object, Group> known) {
+        return ids.eqGroups(id(variable))
+                .map(g -> known.computeIfAbsent(g, _ -> new Group(g.linkNature(), variables(g.members()))));
+    }
+
     public List<Link> vmiDirectionalFacts(Variable owner) {
         return ids.vmiDirectionalFacts(id(owner)).stream().map(this::link).toList();
     }

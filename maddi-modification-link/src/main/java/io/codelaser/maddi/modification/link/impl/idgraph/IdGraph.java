@@ -980,13 +980,24 @@ public class IdGraph {
         }
     }
 
+    // IdLink's equality is on the pair only, as Link's
+    private record GroupEdge(int from, LinkNature linkNature, int to, boolean mediated, boolean direct) {
+    }
+
     private List<IdLink> groupEdges(int primary, boolean mark) {
         List<IdLink> result = new ArrayList<>();
+        /*
+         CodeLaser/maddi-mod#286: a group of faces repeats its edges, once per member that is spelled on the primary:
+         80,201 links between 601 pairs, for a chain of 200 calls. A repeat adds the same links again, which every
+         reader drops, unless a mark made since the first time turned the edge into a direct one.
+         */
+        Set<GroupEdge> seen = new HashSet<>();
         sharedVariables.assignmentEdgeStream(primary, this::isMediatedPair).forEach(link -> {
+            int from = link.from(), to = link.to();
+            boolean direct = mark && isDirect(from, link.linkNature(), to);
+            if (!seen.add(new GroupEdge(from, link.linkNature(), to, link.mediated(), direct))) return;
             result.add(link);
             // field-level mirrors of a reconstructed whole-object assignment
-            int from = link.from(), to = link.to();
-            boolean direct = isDirect(from, link.linkNature(), to);
             int repFrom = sharedVariables.translateForward(from);
             if (!Gate.isSet("NOMIRROR")
                 && t.kind(repFrom) == Kind.SHARED && repFrom == sharedVariables.translateForward(to)) {
@@ -995,7 +1006,7 @@ public class IdGraph {
                         int fromSub = rehome(v, repFrom, from);
                         int toSub = rehome(v, repFrom, to);
                         if (t.doNotStackMOnTopOfVirtualField(fromSub) && t.doNotStackMOnTopOfVirtualField(toSub)) {
-                            if (direct && mark) markMirrorDirect(fromSub, link.linkNature(), toSub);
+                            if (direct) markMirrorDirect(fromSub, link.linkNature(), toSub);
                             result.add(new IdLink(fromSub, link.linkNature(), toSub, link.mediated()));
                         }
                     }
@@ -1005,7 +1016,7 @@ public class IdGraph {
                     sharedVariables.memberFieldsOf(to).forEach(m -> {
                         int rehomed = rehome(m, to, from);
                         if (t.doNotStackMOnTopOfVirtualField(rehomed) && t.doNotStackMOnTopOfVirtualField(m)) {
-                            if (direct && mark) markMirrorDirect(rehomed, link.linkNature(), m);
+                            if (direct) markMirrorDirect(rehomed, link.linkNature(), m);
                             result.add(new IdLink(rehomed, link.linkNature(), m, link.mediated()));
                             // ... and what that member-field was itself assigned from in its own group (#23)
                             if (!MIRROR_SOURCES_OFF && link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM) {

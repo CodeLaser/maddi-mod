@@ -746,12 +746,20 @@ class WriteLinksAndModification {
     private void closeOverModificationGroups(Map<Variable, Set<MethodInfo>> modified) {
         if (modified.isEmpty() || Gate.isSet("NOVIEWCHAIN")) return;
         ArrayDeque<Variable> work = new ArrayDeque<>(modified.keySet());
+        // a group that handed these causes to its members already has nothing to add: without this, each member of a
+        // group walks all of them again, and a builder chain has one per statement (CodeLaser/maddi-mod#286)
+        Map<Object, Graph.Group> known = new IdentityHashMap<>();
+        Map<Graph.Group, Set<MethodInfo>> done = new IdentityHashMap<>();
         while (!work.isEmpty()) {
             Variable v = work.removeFirst();
             Set<MethodInfo> causes = modified.get(v);
-            followGraph.graph().eqGroups(v).forEach(group -> {
+            followGraph.graph().eqGroups(v, known).forEach(group -> {
                 Set<MethodInfo> pass = group.linkNature().pass();
                 if (!pass.isEmpty() && Collections.disjoint(pass, causes)) return;
+                Set<MethodInfo> before = done.get(group);
+                if (before != null && before.containsAll(causes)) return;
+                done.put(group, causes);
+                GROUP_VISITS.addAndGet(group.members().size());
                 for (Variable member : group.members()) {
                     Variable real = Util.firstRealVariable(member);
                     if (real == null || real.equals(v)) continue;
@@ -1763,6 +1771,7 @@ class WriteLinksAndModification {
         followGraph.graph().sharedAssignmentEdgeStream(variable)
                 // rank-desc, FollowGraph's convention: when the stream carries both directions of a pair
                 // ('s.r.j → s.k' and 's.k ← s.r.j'), the higher-ranked → is processed first and wins the dedup
+                .peek(_ -> GROUP_VISITS.incrementAndGet())
                 .sorted((l1, l2) -> l2.linkNature().rank() - l1.linkNature().rank())
                 .filter(link -> !builder.contains(link.from(), link.linkNature(), link.to())
                                 // reverse-dedup, mirroring FollowGraph's block: if 's.r.j → s.k' is already in the
@@ -1942,7 +1951,7 @@ class WriteLinksAndModification {
             }
             // one longer-lived member only: a group joining alternatives ('x = c ? a : b') does not make 'x.f' both
             // 'a.f' and 'b.f'. More spellings than MAX_SCOPE_ALIASES: more than one, so none is chosen
-            Collection<Variable> all = scopeAliases(link.to(), walk);
+            Collection<Variable> all = spelledInLocalsOnly(fr, walk) ? List.of() : scopeAliases(link.to(), walk);
             if (all == null && overflows++ == 0) firstOverflow = link.to();
             List<Variable> aliases = all == null ? List.of() : all.stream()
                     .filter(alias -> !alias.equals(link.to()) && !rootedInLocal(alias)).toList();
@@ -2034,12 +2043,52 @@ class WriteLinksAndModification {
     private static final boolean NO_SCOPE_ALIAS_MEMO = Gate.isSet("NOSCOPEALIASMEMO");
     static final int MAX_SCOPE_ALIASES = 512;
 
+    private record GroupInLocals(Set<Variable> members, boolean localsOnly) {
+    }
+
     private static final class ScopeAliasWalk {
         final Set<Variable> visiting = new HashSet<>();
         final Map<Variable, Set<Variable>> memo = new HashMap<>();
         final Set<Variable> overflowed = new HashSet<>();
+        final Map<Variable, GroupInLocals> groupsInLocals = new HashMap<>(); // per representative
         int cuts;
         boolean overflow;
+    }
+
+    /*
+     CodeLaser/maddi-mod#286: no spelling of this field leaves the method, when every member of the group of its
+     innermost scope is rooted in a local. addScopeAliases keeps the others only, so it need not make them: in a builder
+     chain the group has a member per statement, and so many fields are linked. An element has spellings through its
+     array's group as well: not decided here. A variable that a join evicted from its group is still translated to the
+     representative, but it is alone: the answer for a group is for its members only.
+     */
+    private boolean spelledInLocalsOnly(FieldReference field, ScopeAliasWalk walk) {
+        Variable base = field;
+        while (base instanceof FieldReference fr && fr.scopeVariable() != null) base = fr.scopeVariable();
+        if (!inLocal(base)) return false;
+        Variable rep = followGraph.graph().translateForward(base);
+        GroupInLocals group = walk.groupsInLocals.get(rep);
+        if (group == null || !group.members.contains(base)) {
+            Collection<Variable> shared = followGraph.graph().allShared(base);
+            GROUP_VISITS.addAndGet(shared.size());
+            group = new GroupInLocals(new HashSet<>(shared),
+                    shared.stream().allMatch(WriteLinksAndModification::inLocal));
+            walk.groupsInLocals.put(rep, group);
+        }
+        return group.localsOnly;
+    }
+
+    private static boolean inLocal(Variable variable) {
+        return !(variable instanceof DependentVariable) && rootedInLocal(variable);
+    }
+
+    // group members and group edges looked at in the write-out by the loops of #286; TestBuilderChainBench asserts on
+    // its growth
+    private static final java.util.concurrent.atomic.AtomicLong GROUP_VISITS =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    static long groupVisits() {
+        return GROUP_VISITS.get();
     }
 
     // 'variable' spelled through every member of the groups along its scope chain (itself included); null when

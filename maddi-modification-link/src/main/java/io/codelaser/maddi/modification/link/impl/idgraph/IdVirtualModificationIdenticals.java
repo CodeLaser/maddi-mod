@@ -242,13 +242,19 @@ public class IdVirtualModificationIdenticals {
         return memberToGroup.keySet().stream();
     }
 
+    // the groups of the members whose first real variable this is: they are spelled through it, so the prefix index has
+    // them, in the order of memberToGroup (both add a member on its first join). A scan of all members, per member of a
+    // group, was quadratic per statement in a builder chain (CodeLaser/maddi-mod#286)
+    private Stream<Integer> groupIdsOf(int variable) {
+        return membersRootedAt(variable).stream()
+                .filter(m -> variable == t.firstRealVariable(m))
+                .flatMap(m -> memberToGroup.get(m).stream())
+                .distinct();
+    }
+
     // given v, and v.§m ≡ w.§m ≡ x.§m, return v, w, x
     public Stream<Integer> equivalentStream(int variable) {
-        Set<Integer> groupIds = memberToGroup.entrySet().stream()
-                .filter(e -> variable == t.firstRealVariable(e.getKey()))
-                .flatMap(e -> e.getValue().stream())
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        return groupIds.stream().flatMap(g -> this.groups.getOrDefault(g, EMPTY).members.stream())
+        return groupIdsOf(variable).flatMap(g -> this.groups.getOrDefault(g, EMPTY).members.stream())
                 .map(t::firstRealVariable);
     }
 
@@ -256,10 +262,7 @@ public class IdVirtualModificationIdenticals {
     // Unlike equivalentStream, this keeps the group boundary so modification propagation can respect the pass
     // semantics ('identical except via remove()', see Iterable.iterator()).
     public Stream<Group> groupsOf(int variable) {
-        return memberToGroup.entrySet().stream()
-                .filter(e -> variable == t.firstRealVariable(e.getKey()))
-                .flatMap(e -> e.getValue().stream())
-                .distinct()
+        return groupIdsOf(variable)
                 .map(g -> groups.getOrDefault(g, EMPTY));
     }
 }

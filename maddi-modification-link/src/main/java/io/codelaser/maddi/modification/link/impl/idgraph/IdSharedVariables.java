@@ -216,17 +216,24 @@ public class IdSharedVariables {
 
     /*
      'from ← r[0]', where the slot has its value under another name, 'b[0] ← s': the reconstruction walks records, and
-     'r[0]' has none. What the slot holds is what 'r[0]' and 'from' hold, so both take its sources.
+     'r[0]' has none. What the slot holds is what 'r[0]' and 'from' hold, so both take its sources. Each record once:
+     'r[0]' is a spelling of the slot itself from here on, so the next name the slot is read through takes its records
+     too, and they doubled with every name (TestSlotReadThroughManyNames).
      */
     private void takeSourcesOfSlot(IdSharedVariable group, int from, int read) {
         IdSharedVariable arrayGroup = memberToGroup.get(t.parent(read));
-        for (IdSharedVariable.Assignment a : List.copyOf(group.assignments())) {
+        Set<IdSharedVariable.Assignment> present = new HashSet<>(group.assignments());
+        List<IdSharedVariable.Assignment> taken = new ArrayList<>();
+        for (IdSharedVariable.Assignment a : group.assignments()) {
             if (isElementOfVariable(a.from()) && memberToGroup.get(t.parent(a.from())) == arrayGroup
                 && t.sameIndex(a.from(), read) && a.to() != read && a.to() != from) {
-                group.addAssignment(read, a.to(), a.statementIndex());
-                group.addAssignment(from, a.to(), a.statementIndex());
+                for (int recipient : new int[]{read, from}) {
+                    var record = new IdSharedVariable.Assignment(recipient, a.to(), a.statementIndex());
+                    if (present.add(record)) taken.add(record);
+                }
             }
         }
+        group.addAssignments(taken);
     }
 
     /*

@@ -833,6 +833,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      * Reported above {@code -Dmaddi.workReport} (default 100k, i.e. 1% of the ceiling) so the line count stays
      * bounded on a big corpus; everything is at DEBUG regardless.
      */
+    /** For TestBuilderChainBench: see {@code WriteLinksAndModification.GROUP_VISITS} (CodeLaser/maddi-mod#286). */
+    public static long groupVisits() {
+        return WriteLinksAndModification.groupVisits();
+    }
+
     private static final long WORK_REPORT = Long.getLong("maddi.workReport", 100_000L);
 
     /**
