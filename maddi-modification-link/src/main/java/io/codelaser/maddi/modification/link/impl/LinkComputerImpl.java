@@ -3174,7 +3174,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          */
         private static final boolean NO_STRONGEST_MERGE = Gate.isSet("NOSTRONGESTMERGE");
 
-        private static void addAlternative(Links.Builder collect, Links alternative) {
+        // tested directly: of our small inputs none has the two groups that fernflower's processExprent has
+        static void addAlternative(Links.Builder collect, Links alternative) {
             collect.addAllDistinct(NO_STRONGEST_MERGE ? alternative : strongestPerPair(alternative));
         }
 
