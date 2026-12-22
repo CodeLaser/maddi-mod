@@ -138,7 +138,7 @@ link.impl.idgraph.IdLinkGraph$ExpansionRounds.getMessage()String  <- link.impl.l
 link.impl.idgraph.IdLinkGraph.addBeforeBlock(String,IdLinks)void  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinkGraph.carryReturn(IdLinks)void  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinkGraph.computeFinish(String,List,Set)void  <- link.impl.linkgraph.LinkGraph
-link.impl.idgraph.IdLinkGraph.computeStart(String,Map,Set)List  <- link.impl.linkgraph.LinkGraph
+link.impl.idgraph.IdLinkGraph.computeStart(String,Map,Set,Set)List  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinkGraph.create(VertexTable,boolean,boolean,boolean)IdLinkGraph  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinkGraph.graph()IdGraph  <- link.impl.linkgraph.LinkGraph
 link.impl.idgraph.IdLinks.<init>(int,List)void  <- link.impl.linkgraph.Graph, link.impl.linkgraph.LinkGraph

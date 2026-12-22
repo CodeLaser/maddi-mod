@@ -275,6 +275,7 @@ public class IdSharedVariables {
     }
 
     private void addIndexFace(IdSharedVariable group, int element) {
+        if (!isElementOfVariable(element)) return; // 'entries()[k]': no array variable to name another element of
         int index = t.indexVertex(element);
         IdSharedVariable indexGroup = index == NONE ? null : memberToGroup.get(index);
         if (indexGroup == null || indexGroup == group) return;

@@ -71,6 +71,9 @@ public class TestConstantIndex extends CommonTest {
                 static String maybeS3(String s, boolean c) { String y = s; if (c) { y = y + "x"; } return y; }
                 static int maybeI(int s, boolean c) { int y = s; if (c) { y += 9; } return y; }
                 static M maybeM(M s, boolean c) { M y = s; if (c) { y = new M(); } return y; }
+                // the array is an expression: the element has no array variable
+                M[] entries() { return new M[3]; }
+                M exprBase(M x, int key) { M old = entries()[key]; entries()[key] = x; int k = key; M again = entries()[k]; entries()[k] = old; return again; }
                 static void aliasSimple(M x, M[] p, int key) { int k = key; M old = p[k]; p[k] = x; }
                 static void mixed(M x, M[] p, int key, boolean b) { int k = key; if (b) { k = 5; } p[k] = x; }
                 static void three(M x, M[] p, int key) { int k = 0; if (key == 1) { k = 1; } else if (key == 2) { k = 2; } p[k] = x; }
@@ -98,7 +101,7 @@ public class TestConstantIndex extends CommonTest {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(X);
         new LinkComputerImpl(javaInspector).doPrimaryType(X);
-        String summaries = X.methods().stream().filter(m -> !"grow".equals(m.name())).map(m -> m.name() + " " + m.analysis()
+        String summaries = X.methods().stream().filter(m -> !"grow".equals(m.name()) && !"entries".equals(m.name())).map(m -> m.name() + " " + m.analysis()
                 .getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class))
                 .collect(Collectors.joining("\n"));
         // write, writeLit, writeKey, alias: x goes into p or q, however the index is named
@@ -127,6 +130,7 @@ public class TestConstantIndex extends CommonTest {
                 maybeS3 [-, -] --> maybeS3←0:s
                 maybeI [-, -] --> maybeI←0:s
                 maybeM [-, -] --> maybeM←0:s
+                exprBase [0:x→entries()[1:key], -] --> -
                 aliasSimple [0:x∈1:p*, 1:p*∋0:x, -] --> -
                 mixed [0:x∈1:p*,0:x→1:p*[5], 1:p*∋0:x,1:p*[5]←0:x, -, -] --> -
                 three [0:x∈1:p*, 1:p*∋0:x, -] --> -
