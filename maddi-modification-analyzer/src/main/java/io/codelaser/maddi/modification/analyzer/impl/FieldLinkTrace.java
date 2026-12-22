@@ -84,6 +84,12 @@ final class FieldLinkTrace {
                 Integer.toHexString(System.identityHashCode(vd)), fieldToLocal, describe(localLinks));
     }
 
+    /* #288: a link of the field in an object that a caller of a private constructor or method filled */
+    static void passed(FieldInfo fieldInfo, MethodInfo caller, Link link) {
+        LOGGER.info("FIELDLINKTRACE field {} passed in {}: {}", fieldInfo.fullyQualifiedName(),
+                caller.fullyQualifiedName(), link);
+    }
+
     static void fieldResult(FieldInfo fieldInfo, Links links) {
         LOGGER.info("FIELDLINKTRACE field {} result: {}", fieldInfo.name(), describe(links));
     }

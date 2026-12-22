@@ -540,7 +540,13 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                             }
                             Variable translated = new VariableTranslationMap(runtime).put(field, primary)
                                     .translateVariableRecursively(inField);
-                            if (!builder.contains(translated, nature, other)) builder.add(translated, nature, other);
+                            if (FieldLinkTrace.traced(fieldInfo)) FieldLinkTrace.passed(fieldInfo, caller, l);
+                            // a part that cannot be named from 'this.f' counts as the whole
+                            if (!Util.isPartOf(primary, translated)) {
+                                builder.add(primary, LinkNatureImpl.IS_ASSIGNED_FROM, otherPrimary == null ? other : otherPrimary);
+                            } else if (!builder.contains(translated, nature, other)) {
+                                builder.add(translated, nature, other);
+                            }
                         }
                     }
                 }
@@ -548,13 +554,14 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
             return builder.build();
         }
 
-        // 'x.f' in 'x.f', 'x.f.§m', 'x.f[i]': the field in an object other than the type's own 'this'
+        // 'x.f' in 'x.f', 'x.f.§m', 'x.f[i]': the field in an object other than a 'this', the enclosing 'A.this' of an
+        // inner class included
         private static FieldReference fieldOfOther(Variable variable, FieldInfo fieldInfo) {
             Variable v = variable;
             while (true) {
                 if (v instanceof FieldReference fr) {
                     if (fr.fieldInfo() == fieldInfo) {
-                        return fr.scopeVariable() instanceof This t && t.typeInfo() == fieldInfo.owner() ? null : fr;
+                        return fr.scopeVariable() instanceof This ? null : fr;
                     }
                     v = fr.scopeVariable();
                 } else if (v instanceof DependentVariable dv) {
@@ -663,7 +670,9 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                 } else if (passed) {
                     // a private caller's parameter is what its own callers pass: they are in the links too
                     exposed = toPrimary instanceof ParameterInfo pi
-                              && (!pi.methodInfo().access().isPrivate() || escapesAsFunctionalInterface(pi.methodInfo()));
+                              && (!pi.methodInfo().access().isPrivate() || escapesAsFunctionalInterface(pi.methodInfo()))
+                              // 'new A(this)': whoever holds the creator can change it
+                              || toPrimary instanceof This;
                 } else {
                     exposed = toPrimary instanceof ParameterInfo pi
                     && (!pi.methodInfo().access().isPrivate() || escapesAsFunctionalInterface(pi.methodInfo()))

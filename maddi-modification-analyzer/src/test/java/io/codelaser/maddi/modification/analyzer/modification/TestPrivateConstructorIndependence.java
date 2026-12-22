@@ -132,4 +132,20 @@ public class TestPrivateConstructorIndependence extends CommonTest {
         // the type is @FinalFields for EMPTY itself, as before
         assertEquals("@Independent", ref("private static final " + AR + " EMPTY = new AtomicReference<>(); static A of() { return new A(EMPTY); }", r).split(" ")[0]);
     }
+
+    @DisplayName("shapes from guava")
+    @Test
+    public void testGuava() {
+        for (boolean r : new boolean[]{false, true}) {
+            // InterruptibleTask.Blocker: holds the object that creates it
+            assertEquals(SHARED, verdict("static class A { private final X task; private A(X task) { this.task = task; } "
+                                 + "int go() { return task.n; } } int n; void run() { A a = new A(this); a.go(); n++; }", r));
+            // AbstractService.isStoppable: created by the type itself, used by an inner class and a subclass
+            assertEquals("@Independent @Mutable", verdict("static class A { private final int[] guard = new int[]{1}; private int k; private void check(int[] s) { k = s[0] + guard[0]; } "
+                                 + "void start(int[] s) { check(s); } class In { void f(int[] q) { check(q); check(guard); } } }", r));
+            // HashBiMap: an array the type creates, filled with what a private method gets
+            assertEquals("@Independent @FinalFields", verdict("static class E { E next; } static class A { private E[] table = new E[3]; private void insert(E e) { table[0] = e; } "
+                                 + "void put(E e) { insert(e); } class In { void f(E e) { insert(e); A.this.table[1] = null; } } }", r));
+        }
+    }
 }
