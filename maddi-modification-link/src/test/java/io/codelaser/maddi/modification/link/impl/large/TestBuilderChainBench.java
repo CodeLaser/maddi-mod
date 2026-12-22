@@ -116,7 +116,7 @@ public class TestBuilderChainBench extends CommonTest {
     private record Measurement(long computes, long rebuilds, long groupVisits, long millis) {
     }
 
-    /** on either route of the assembly: in Java, and in the core (IDASSEMBLE) */
+    /** on either route of the assembly: in the core (IdAssembly), and in Java (NOIDASSEMBLE) */
     private static long groupVisits() {
         return LinkComputerImpl.groupVisits() + IdAssembly.groupVisits();
     }

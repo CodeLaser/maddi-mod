@@ -180,10 +180,10 @@ public interface CoreGraph extends AutoCloseable {
 
     // ---- extraction
 
-    /** {@code IdFollowGraph.followGraph}: a variable's links, read from the graph (IDFOLLOW). */
+    /** {@code IdFollowGraph.followGraph}: a variable's links, read from the graph (opt-out NOIDFOLLOW). */
     IdLinks followGraph(int primary, IntPredicate overlapWanted, boolean mEquivalence);
 
-    /** {@code IdAssembly.assemble}: the graph-reading half of the write-out's assembly (IDASSEMBLE). */
+    /** {@code IdAssembly.assemble}: the graph-reading half of the write-out's assembly (opt-out NOIDASSEMBLE). */
     IdAssembly.Assembled assemble(int variable, IntPredicate overlapWanted, boolean mEquivalence, int volumeCeiling);
 
     // ---- the engine's work, as the work ceiling counts it

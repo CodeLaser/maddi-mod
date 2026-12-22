@@ -39,10 +39,12 @@ public record FollowGraph(Graph graph) {
     }
 
     /*
-     IDFOLLOW: the extraction on ids, in the core (IdFollowGraph). FOLLOWCHECK: both, and every difference in the
-     links or their order is printed (the first 50, or CHECKPRINT=<n>, for ASSEMBLYCHECK too) and counted (at exit).
+     The extraction runs on ids, in the core (IdFollowGraph): default since 12-22, opt-out NOIDFOLLOW for the original
+     below, on variables. FOLLOWCHECK: both, and every difference in the links or their order is printed (the first
+     50, or CHECKPRINT=<n>, for ASSEMBLYCHECK too) and counted (at exit). The known differences are in spelling: the
+     original names a field by the type of the instance it holds, the core by the type of the vertex.
      */
-    private static final boolean ID_FOLLOW = Gate.isSet("IDFOLLOW");
+    private static final boolean ID_FOLLOW = !Gate.isSet("NOIDFOLLOW");
     private static final boolean FOLLOW_CHECK = Gate.isSet("FOLLOWCHECK");
     public static final int CHECK_PRINT = Gate.isSet("CHECKPRINT") ? Integer.parseInt(Gate.get("CHECKPRINT")) : 50;
     private static final java.util.concurrent.atomic.AtomicLong CHECKED = new java.util.concurrent.atomic.AtomicLong();

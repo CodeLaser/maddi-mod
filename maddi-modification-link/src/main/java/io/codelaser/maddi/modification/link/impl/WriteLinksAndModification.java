@@ -1650,10 +1650,11 @@ class WriteLinksAndModification {
     }
 
     /*
-     IDASSEMBLE: the graph-reading half of the assembly on ids, in the core (IdAssembly). ASSEMBLYCHECK: both, and
-     every difference in the links, their flags or their order is printed (the first 50) and counted (at exit).
+     The graph-reading half of the assembly runs on ids, in the core (IdAssembly): default since 12-22, opt-out
+     NOIDASSEMBLE for the original below, on variables. ASSEMBLYCHECK: both (with the opt-out, the original's result
+     is used), and every difference in the links, their flags or their order is printed (the first 50) and counted (at exit).
      */
-    private static final boolean ID_ASSEMBLE = Gate.isSet("IDASSEMBLE");
+    private static final boolean ID_ASSEMBLE = !Gate.isSet("NOIDASSEMBLE");
     private static final boolean ASSEMBLY_CHECK = Gate.isSet("ASSEMBLYCHECK");
     private static final java.util.concurrent.atomic.AtomicLong ASSEMBLY_CHECKED = new java.util.concurrent.atomic.AtomicLong();
     private static final java.util.concurrent.atomic.AtomicLong ASSEMBLY_DIFFER = new java.util.concurrent.atomic.AtomicLong();
