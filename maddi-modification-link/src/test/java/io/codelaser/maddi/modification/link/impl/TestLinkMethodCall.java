@@ -105,6 +105,11 @@ public class TestLinkMethodCall extends CommonTest {
                 Z tripleThird(Triple<X, Y, Z> tr) { return tr.third(); }
                 static <T> void fillAll(Box<T> target, T... vs) { for (T v : vs) target.set(v); }
                 void useFill(Box<X> box, X a, X b) { fillAll(box, a, b); }
+                static <T> void fillLoopNotLast(Box<T> target, T... vs) { for (T v : vs) target.set(v); System.out.println("x"); }
+                static <T> void fillFirst(Box<T> target, T... vs) { target.set(vs[0]); }
+                void useFillNotLast(Box<X> box, X a, X b) { fillLoopNotLast(box, a, b); }
+                void useFillFirst(Box<X> box, X a, X b) { fillFirst(box, a, b); }
+                void useFillArray(Box<X> box, X[] as) { fillAll(box, as); }
                 X grid2d(Box<X>[][] grid) { return grid[0][0].get(); }
                 X grid2dElement(X[][] grid) { return grid[0][0]; }
             }
@@ -372,8 +377,14 @@ public class TestLinkMethodCall extends CommonTest {
     @DisplayName("varargs fan-out: each varargs argument flows into the target's field (downgrade of vs[i]/vs)")
     @Test
     public void useFill() {
-        assertEquals("[0:box*.t∈1:a*,0:box*.t∈2:b*, 1:a*∋0:box*.t,1:a*~2:b*, 2:b*∋0:box*.t,2:b*~1:a*] --> -",
-                link("useFill"));
+        // each argument is a slot of the array made at the call. It was 'box.t ∈ a, box.t ∈ b, a ~ b', then (once the
+        // callee's summary kept 'target.t ← vs[0]', CodeLaser/maddi-mod#292) 'box.t ← a[0]' and 'a ∈ b' as well
+        String expected = "[0:box*.t←1:a*,0:box*.t←2:b*, 1:a*→0:box*.t, 2:b*→0:box*.t] --> -";
+        assertEquals(expected, link("useFill"));
+        assertEquals(expected, link("useFillNotLast"));
+        assertEquals(expected, link("useFillFirst"));
+        // the caller's own array is the varargs parameter
+        assertEquals("[0:box*.t∈1:as*,0:box*.t←1:as*[0], 1:as*∋0:box*.t,1:as*[0]→0:box*.t] --> -", link("useFillArray"));
         assertEquals("a.b.C.useFill(a.b.C.Box,Object,Object):0:box, "
                      + "a.b.C.useFill(a.b.C.Box,Object,Object):1:a, "
                      + "a.b.C.useFill(a.b.C.Box,Object,Object):2:b", modified("useFill"));

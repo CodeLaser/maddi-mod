@@ -51,6 +51,11 @@ public final class Graph {
         this.builder = builder;
     }
 
+    /** See {@link CoreGraph#close}. */
+    public void close() {
+        ids.close();
+    }
+
     // ------------------------------------------------------------------------------------------ translation
 
     /** The variables of this graph as integer ids: one table for the method's whole computation. */
