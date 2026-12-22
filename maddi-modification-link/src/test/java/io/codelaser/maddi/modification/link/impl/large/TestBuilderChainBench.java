@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.link.CommonTest;
 import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdAssembly;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdSharedVariable;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 
@@ -115,16 +116,21 @@ public class TestBuilderChainBench extends CommonTest {
     private record Measurement(long computes, long rebuilds, long groupVisits, long millis) {
     }
 
+    /** on either route of the assembly: in Java, and in the core (IDASSEMBLE) */
+    private static long groupVisits() {
+        return LinkComputerImpl.groupVisits() + IdAssembly.groupVisits();
+    }
+
     private Measurement link(int n) {
         TypeInfo x = javaInspector.parse("a.b.X" + n, input(n));
         new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(x);
         IdSharedVariable.resetCoreLoopCounters();
-        long visits0 = LinkComputerImpl.groupVisits();
+        long visits0 = groupVisits();
         long t0 = System.nanoTime();
         new LinkComputerImpl(javaInspector).doPrimaryType(x);
         long millis = (System.nanoTime() - t0) / 1_000_000;
         return new Measurement(IdSharedVariable.assignmentSourceComputations(),
-                IdSharedVariable.forwardAssignmentRebuilds(), LinkComputerImpl.groupVisits() - visits0, millis);
+                IdSharedVariable.forwardAssignmentRebuilds(), groupVisits() - visits0, millis);
     }
 
     @Test
