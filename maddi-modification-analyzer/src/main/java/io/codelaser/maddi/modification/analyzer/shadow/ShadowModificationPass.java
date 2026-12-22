@@ -59,6 +59,7 @@ import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 import io.codelaser.maddi.modification.link.impl.MethodModification;
 import io.codelaser.maddi.modification.link.impl.PassedFunction;
 import io.codelaser.maddi.modification.link.impl.ReceiverLevel;
+import io.codelaser.maddi.modification.prepwork.ByReference;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.*;
 import io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable;
@@ -1216,6 +1217,17 @@ public class ShadowModificationPass {
                 }
                 if (e instanceof Assignment a && a.variableTarget() != null) {
                     seedAssignmentTarget(mi, vd, a.variableTarget());
+                    // engine mirror (ExpressionVisitor.assignment): 'x = v' to a ref local writes what it aliases
+                    if (a.variableTarget() instanceof LocalVariable lv
+                        && lv.passing() == ParameterInfo.Passing.REF) {
+                        for (Variable location : ByReference.RefLocals.of(mi.methodBody()).locations(a)) {
+                            seedAssignmentTarget(mi, vd, location);
+                        }
+                    }
+                }
+                if (e instanceof MethodCall || e instanceof ConstructorCall) {
+                    // engine mirror (ExpressionVisitor.assignedByReference): the callee may assign the argument
+                    for (Variable v : ByReference.assignedArguments((Expression) e)) seedAssignmentTarget(mi, vd, v);
                 }
                 if (e instanceof MethodCall mc) {
                     // mirror of MethodModification.go's receiverDisclaimed guard: when the receiver carries
@@ -2108,6 +2120,8 @@ public class ShadowModificationPass {
         List<Variable> containers = new ArrayList<>();
         Written written = start == null ? null : new Written(start.parameterizedType(), exact);
         project(mi, vd, start, false, done, out, containers, written);
+        LocalVariable reassigned = reassignedParameter(mi, vd, start);
+        if (reassigned != null) project(mi, vd, reassigned, false, done, out, containers, written);
         // #232: inside 'if (x == l)', what modifies x modifies l
         if (start != null) {
             for (IdentityGuards.Guard guard : activeIdentityGuards) {
@@ -2120,6 +2134,24 @@ public class ShadowModificationPass {
             project(mi, vd, containers.get(i), true, done, out, containers, written);
         }
         return out;
+    }
+
+    private static final boolean NO_REASSIGNED_PARAMETER = Gate.isSet("NOREASSIGNEDPARAMETERREACH");
+
+    /*
+     The body reads a reassigned parameter as a local of the same name (ParameterLocals), and the statements' links are
+     that local's. The walk starts from the source's expressions, which name the parameter: a parameter is a node, whose
+     links are not followed, so 'loc = value; loc.add(x)' left value unmodified (found with #192; the engine had it
+     right). The parameter stays a node: the write may come before the reassignment. Gate NOREASSIGNEDPARAMETERREACH.
+     */
+    private static LocalVariable reassignedParameter(MethodInfo mi, VariableData vd, Variable start) {
+        if (NO_REASSIGNED_PARAMETER || start == null || vd == null) return null;
+        return Util.variableAndScopes(start)
+                .filter(v -> v instanceof ParameterInfo pi && pi.methodInfo() == mi)
+                .map(v -> vd.variableInfoContainerOrNull(v.simpleName()))
+                .filter(vic -> vic != null && vic.variable() instanceof LocalVariable)
+                .map(vic -> (LocalVariable) vic.variable())
+                .findFirst().orElse(null);
     }
 
     private static final boolean NO_ELEMENT_FUNCTION_REACH = Gate.isSet("NOELEMENTFUNCTIONREACH");

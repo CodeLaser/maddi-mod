@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.link.impl;
 
+import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
 import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import static io.codelaser.maddi.modification.link.impl.ExpressionVisitor.EMPTY;
 import static io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl.METHOD_LINKS;
@@ -1819,13 +1820,55 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return v instanceof MarkerVariable mv && mv.isConstant() && mv.assignmentExpression() instanceof NullConstant;
         }
 
+        /*
+         CodeLaser/maddi-mod#192: what the body assigns to a ref or out parameter, the caller's variable holds after the
+         call. The body assigns the parameter's local (ParameterLocals), so the local's links at the end are exported as
+         the parameter's: 'Swap(ref p, ref q)' gives 'p ← q' and 'q ← p', the right sides being the values on entry.
+         A link of the local to its own parameter (not reassigned on some path) says nothing to the caller.
+         Gate NOBYREFERENCEEXIT.
+         */
+        private Links withExitValue(ParameterInfo pi, VariableData vd, Links ofParameter) {
+            if (NO_BY_REFERENCE_EXIT || !pi.passing().assignsArgument()) return ofParameter;
+            LocalVariable local = parameterLocals.get(pi);
+            if (local == null || !vd.isKnown(local.fullyQualifiedName())) return ofParameter;
+            // every exit: the last statement knows nothing of what an earlier 'return' left in the local
+            List<Links> atExits = new ArrayList<>();
+            atExits.add(vd.variableInfo(local).linkedVariables());
+            methodInfo.methodBody().visit(e -> {
+                if (e instanceof Lambda || e instanceof ConstructorCall cc && cc.anonymousClass() != null) return false;
+                if (e instanceof ReturnStatement rs) {
+                    VariableData atReturn = VariableDataImpl.of(rs);
+                    if (atReturn != null && atReturn != vd && atReturn.isKnown(local.fullyQualifiedName())) {
+                        atExits.add(atReturn.variableInfo(local).linkedVariables());
+                    }
+                }
+                return true;
+            });
+            TranslationMap tm = new VariableTranslationMap(javaInspector.runtime()).put(local, pi);
+            Links.Builder builder = ofParameter == null || ofParameter.primary() == null
+                    ? new LinksImpl.Builder(pi) : new LinksImpl.Builder(ofParameter);
+            for (Links ofLocal : atExits) {
+                if (ofLocal == null || ofLocal.primary() == null) continue;
+                for (Link link : ofLocal) {
+                    if (pi.equals(Util.primary(link.to()))) continue;
+                    Variable from = tm.translateVariableRecursively(link.from());
+                    if (!builder.contains(from, link.linkNature(), link.to())) {
+                        builder.add(from, link.linkNature(), link.to());
+                    }
+                }
+            }
+            return builder.build();
+        }
+
+        private static final boolean NO_BY_REFERENCE_EXIT = Gate.isSet("NOBYREFERENCEEXIT");
+
         private Links filteredPi(ParameterInfo pi, Set<ParameterInfo> ignoreReturnValue, VariableData vd,
                                  Set<Variable> inClosure, boolean keepOcFaces) {
             if (vd == null) return LinksImpl.EMPTY;
             VariableInfoContainer vic = vd.variableInfoContainerOrNull(pi.fullyQualifiedName());
             if (vic == null) return LinksImpl.EMPTY;
             VariableInfo vi = vic.best();
-            Links viLinks = vi.linkedVariables();
+            Links viLinks = withExitValue(pi, vd, vi.linkedVariables());
             if (viLinks == null || viLinks.primary() == null) return LinksImpl.EMPTY;
             viLinks = liftLocallyIndexed(viLinks, inClosure);
             // a local of the ENCLOSING method (a lambda's, a local or anonymous class's closure) is not this method's

@@ -221,6 +221,11 @@ public record LinkMethodCall(JavaInspector javaInspector,
                 // 'boxes[0].set(x)' (arraySet) roots at the indexed element 'boxes[0]'.
                 extra.merge(objectPrimary, newObjectLinks, Links::merge);
             }
+            // a ref or out argument holds what the callee assigned to it, another argument too (#192)
+            if (methodInfo.parameters().stream().anyMatch(pi -> pi.passing().assignsArgument())) {
+                linksBetweenParameters(methodInfo, params, mlv, extra);
+                byReferenceFromObject(methodInfo, params, mlv, objectPrimary, extra);
+            }
         } else {
             // LEAF 5 — a static call has no object: relate the arguments to one another, and apply any functional
             // interface passed as an argument. E.g. 'static <T> void transfer(Box<T> from, Box<T> to){to.set(from.get());}'
@@ -257,6 +262,28 @@ public record LinkMethodCall(JavaInspector javaInspector,
                                 link.linkNature(), null);
                         extra.merge(links.primary(), builder.build(), Links::merge);
                     }
+                }
+            }
+        }
+    }
+
+    /*
+     #192: 'Get(out loc) { loc = cache; }' at 'Get(out x)': x ← this.cache, in the direction of the assignment, as
+     'x = get()' has it. The reversed form of parametersToObject ('this.cache → x') does not carry a modification of x
+     to a field that the caller does not mention.
+     */
+    private void byReferenceFromObject(MethodInfo methodInfo, List<Result> params, MethodLinkedVariables mlv,
+                                       Variable objectPrimary, Map<Variable, Links> extra) {
+        VariableTranslationMap toObject = new VariableTranslationMap(runtime);
+        addThisHierarchyToObjectPrimaryToTmBuilder(methodInfo, toObject, objectPrimary);
+        for (ParameterInfo pi : methodInfo.parameters()) {
+            if (!pi.passing().assignsArgument() || pi.isVarArgs() || pi.index() >= params.size()) continue;
+            Variable argument = params.get(pi.index()).links().primary();
+            if (argument == null) continue;
+            for (Link link : mlv.ofParameters().get(pi.index())) {
+                Variable to = toObject.translateVariableRecursively(link.to());
+                if (Util.isPartOf(objectPrimary, to) && link.linkNature().isAssignedFrom()) {
+                    addCrosslink(argument, extra, pi, link.from(), link.linkNature(), to);
                 }
             }
         }

@@ -198,7 +198,7 @@ public record ExpressionVisitor(Runtime runtime,
             }
         };
         if (expression instanceof MethodCall || expression instanceof ConstructorCall) {
-            r = assignedByReference(r, expression);
+            r = assignedByReference(r, expression, variableData, stage);
         }
         // ⛔ the return value matters: for the shared EMPTY, setEvaluated returns a copy (CodeLaser/maddi#83). Ignoring it wrote the
         // first TypeExpression ever visited into EMPTY, and every later EMPTY in the JVM carried that expression
@@ -212,15 +212,70 @@ public record ExpressionVisitor(Runtime runtime,
      of it, its scopes are modified (this, for a field of this; the array, for an element). A local passed so is
      reassigned, which modifies nothing. Its links stay: a 'ref' argument may keep its value.
      */
-    private Result assignedByReference(Result r, Expression call) {
+    private Result assignedByReference(Result r, Expression call, VariableData variableData, Stage stage) {
         List<Variable> assigned = io.codelaser.maddi.modification.prepwork.ByReference.assignedArguments(call);
         if (assigned.isEmpty()) return r;
+        r = keepRefArguments(eraseOutArguments(r, call), call, variableData, stage);
         Set<Variable> scopes = new HashSet<>();
         for (Variable v : assigned) scopes.addAll(writtenScopes(v));
         if (scopes.isEmpty()) return r;
         MethodInfo callee = call instanceof MethodCall mc ? mc.methodInfo() : ((ConstructorCall) call).constructor();
         Result base = r == EMPTY ? new Result(LinksImpl.EMPTY, LinkedVariablesImpl.EMPTY) : r;
         return base.addModified(scopes, callee);
+    }
+
+    /*
+     #192: an 'out' argument is assigned by the call, whatever the callee: a local or parameter no longer holds what it
+     did. Not one that the call reads as well ('Out(out x, x)'): the new value may be the old one.
+     */
+    private static Result eraseOutArguments(Result r, Expression call) {
+        List<Expression> arguments = call instanceof MethodCall mc ? mc.parameterExpressions()
+                : ((ConstructorCall) call).parameterExpressions();
+        Expression object = call instanceof MethodCall mc ? mc.object() : ((ConstructorCall) call).object();
+        Result result = r;
+        for (int i = 0; i < arguments.size(); i++) {
+            ParameterInfo pi = io.codelaser.maddi.modification.prepwork.ByReference.parameterOfArgument(call, i);
+            if (pi == null || pi.passing() != ParameterInfo.Passing.OUT
+                || !(arguments.get(i) instanceof VariableExpression ve)
+                || !(ve.variable() instanceof LocalVariable || ve.variable() instanceof ParameterInfo)) {
+                continue;
+            }
+            Variable v = ve.variable();
+            boolean read = object != null && mentions(object, v);
+            for (int j = 0; j < arguments.size() && !read; j++) read = j != i && mentions(arguments.get(j), v);
+            if (read) continue;
+            if (result == EMPTY) result = new Result(LinksImpl.EMPTY, LinkedVariablesImpl.EMPTY);
+            result.addErase(v);
+        }
+        return result;
+    }
+
+    /*
+     #192: a 'ref' argument may keep its value ('if (c) loc = value;'). The link to what the callee assigns replaces the
+     argument's earlier links, as an assignment does; hand those in again, so that it may hold either.
+     */
+    private static Result keepRefArguments(Result r, Expression call, VariableData variableData, Stage stage) {
+        if (variableData == null) return r;
+        List<Expression> arguments = call instanceof MethodCall mc ? mc.parameterExpressions()
+                : ((ConstructorCall) call).parameterExpressions();
+        Map<Variable, Links> kept = new HashMap<>();
+        for (int i = 0; i < arguments.size(); i++) {
+            ParameterInfo pi = io.codelaser.maddi.modification.prepwork.ByReference.parameterOfArgument(call, i);
+            if (pi == null || pi.passing() != ParameterInfo.Passing.REF
+                || !(arguments.get(i) instanceof VariableExpression ve)
+                || !variableData.isKnown(ve.variable().fullyQualifiedName())) {
+                continue;
+            }
+            Links now = r.extra().map().get(ve.variable());
+            if (now == null || now.isEmpty()) continue;
+            Links before = variableData.variableInfo(ve.variable(), stage).linkedVariables();
+            if (before != null && before.primary() != null && !before.isEmpty()) kept.put(ve.variable(), before);
+        }
+        return kept.isEmpty() ? r : r.addExtra(kept);
+    }
+
+    private static boolean mentions(Expression expression, Variable variable) {
+        return expression.variableStreamDescend().anyMatch(variable::equals);
     }
 
     // the variables a write of this variable modifies: its scopes, as for an Assignment; none for a memo slot

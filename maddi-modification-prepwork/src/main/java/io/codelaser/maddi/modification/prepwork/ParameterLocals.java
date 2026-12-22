@@ -3,6 +3,8 @@ package io.codelaser.maddi.modification.prepwork;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import io.codelaser.maddi.cst.api.variable.Variable;
+import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.element.Element;
 import io.codelaser.maddi.cst.api.expression.Assignment;
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
@@ -20,6 +22,10 @@ import io.codelaser.maddi.cst.api.variable.LocalVariable;
  * the method began with {@code P p = p$0;}: the preparation and the link engine translate every expression of the
  * body with {@link #translation}, and start the local from the parameter before the first statement. Facts about the
  * local reach the parameter only through that first link, as for any local assigned from it.
+ * <p>
+ * A {@code ref} or {@code out} parameter is the caller's variable: the parameter stands for its value on entry, the local
+ * for its value on exit, and the summary has the local's links at the end as the parameter's (LinkComputerImpl.filteredPi;
+ * CodeLaser/maddi-mod#192).
  * <p>
  * Default since 2026-12-21 (Bart); opt-out NOPARAMLOCAL. One local per parameter, made once per runtime.
  */
@@ -95,6 +101,12 @@ public final class ParameterLocals {
             if (e instanceof Assignment a && a.variableTarget() instanceof ParameterInfo pi
                 && pi.methodInfo() == methodInfo) {
                 assigned.add(pi);
+            }
+            // handed on by reference to a method that may assign it: reassigned as well (#192)
+            if (e instanceof MethodCall || e instanceof ConstructorCall) {
+                for (Variable v : ByReference.assignedArguments((Expression) e)) {
+                    if (v instanceof ParameterInfo pi && pi.methodInfo() == methodInfo) assigned.add(pi);
+                }
             }
             return true;
         });
