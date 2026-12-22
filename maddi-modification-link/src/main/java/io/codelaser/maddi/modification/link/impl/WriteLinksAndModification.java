@@ -2042,11 +2042,14 @@ class WriteLinksAndModification {
     private static final boolean NO_SCOPE_ALIAS_MEMO = Gate.isSet("NOSCOPEALIASMEMO");
     static final int MAX_SCOPE_ALIASES = 512;
 
+    private record GroupInLocals(Set<Variable> members, boolean localsOnly) {
+    }
+
     private static final class ScopeAliasWalk {
         final Set<Variable> visiting = new HashSet<>();
         final Map<Variable, Set<Variable>> memo = new HashMap<>();
         final Set<Variable> overflowed = new HashSet<>();
-        final Map<Variable, Boolean> localsOnly = new HashMap<>(); // per representative
+        final Map<Variable, GroupInLocals> groupsInLocals = new HashMap<>(); // per representative
         int cuts;
         boolean overflow;
     }
@@ -2055,18 +2058,23 @@ class WriteLinksAndModification {
      CodeLaser/maddi-mod#286: no spelling of this field leaves the method, when every member of the group of its
      innermost scope is rooted in a local. addScopeAliases keeps the others only, so it need not make them: in a builder
      chain the group has a member per statement, and so many fields are linked. An element has spellings through its
-     array's group as well: not decided here.
+     array's group as well: not decided here. A variable that a join evicted from its group is still translated to the
+     representative, but it is alone: the answer for a group is for its members only.
      */
     private boolean spelledInLocalsOnly(FieldReference field, ScopeAliasWalk walk) {
         Variable base = field;
         while (base instanceof FieldReference fr && fr.scopeVariable() != null) base = fr.scopeVariable();
         if (!inLocal(base)) return false;
-        Variable member = base;
-        return walk.localsOnly.computeIfAbsent(followGraph.graph().translateForward(base), _ -> {
-            Collection<Variable> shared = followGraph.graph().allShared(member);
+        Variable rep = followGraph.graph().translateForward(base);
+        GroupInLocals group = walk.groupsInLocals.get(rep);
+        if (group == null || !group.members.contains(base)) {
+            Collection<Variable> shared = followGraph.graph().allShared(base);
             GROUP_MEMBER_VISITS.addAndGet(shared.size());
-            return shared.stream().allMatch(WriteLinksAndModification::inLocal);
-        });
+            group = new GroupInLocals(new HashSet<>(shared),
+                    shared.stream().allMatch(WriteLinksAndModification::inLocal));
+            walk.groupsInLocals.put(rep, group);
+        }
+        return group.localsOnly;
     }
 
     private static boolean inLocal(Variable variable) {
