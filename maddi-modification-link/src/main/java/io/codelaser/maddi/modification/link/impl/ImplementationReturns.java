@@ -37,9 +37,9 @@ class ImplementationReturns {
     // settable for tests
     static boolean enabled = !Gate.isSet("NOIMPLEMENTATIONRETURNS");
 
-    // opt-in gate GENERICRETURNED: also 'E intern(E sample)', a parameter whose type is a type parameter (guava's
+    // on by default, opt-out NOGENERICRETURNED: also 'E intern(E sample)', a parameter whose type is a type parameter (guava's
     // Interner: the link from InternerFunction.apply's result to its input was lost). Settable for tests
-    static boolean typeParameters = Gate.isSet("GENERICRETURNED");
+    static boolean typeParameters = !Gate.isSet("NOGENERICRETURNED");
 
     // more than this says little and multiplies in every caller
     private static final int CAP = 8;
