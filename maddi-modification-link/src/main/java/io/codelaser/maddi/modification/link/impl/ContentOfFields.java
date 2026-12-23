@@ -46,7 +46,7 @@ class ContentOfFields {
             return type.arrays() == 1 ? new Held(target, LinkNatureImpl.CONTAINS_AS_MEMBER) : null;
         }
         TypeInfo container = target.parameterizedType().typeInfo();
-        if (type.arrays() > 0 || container == null || type.typeInfo() == null
+        if (type.arrays() > 0 || !isPair(container) || !isPair(type.typeInfo())
             || container.fields().size() != type.typeInfo().fields().size()
             || index >= container.fields().size()
             || container.fields().size() != as.typeInfo().typeParameters().size()) return null;
@@ -66,6 +66,11 @@ class ContentOfFields {
             if (ofField.equals(superType.parameters().get(i).typeParameter())) return as.typeParameters().get(i);
         }
         return null;
+    }
+
+    // the container of the contents of two or more type parameters; not a class that is the content, the ZipEntry of a Ref<ZipEntry>
+    static boolean isPair(TypeInfo typeInfo) {
+        return typeInfo != null && typeInfo.fields().size() > 1 && typeInfo.fields().stream().allMatch(Util::virtual);
     }
 
     static List<FieldInfo> fields(TypeInfo typeInfo) {

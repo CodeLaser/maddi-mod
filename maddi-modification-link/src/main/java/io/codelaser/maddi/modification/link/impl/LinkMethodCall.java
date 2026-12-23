@@ -1066,8 +1066,8 @@ public record LinkMethodCall(JavaInspector javaInspector,
         // 'Ref<K, V> r = strength.make(e, v); entry.setRef(r)': the content is a pair, and what is known of its V goes along
         TypeInfo fromPair = translatedFrom.parameterizedType().typeInfo();
         TypeInfo toPair = translatedTo.parameterizedType().typeInfo();
-        if (content.fieldInfo().type().typeParameter() == null && content.fieldInfo().type().arrays() == 0
-            && fromPair != null && toPair != null && fromPair.fields().size() == toPair.fields().size()) {
+        if (content.fieldInfo().type().arrays() == 0 && ContentOfFields.isPair(fromPair) && ContentOfFields.isPair(toPair)
+            && fromPair.fields().size() == toPair.fields().size()) {
             for (int i = 0; i < fromPair.fields().size(); i++) {
                 builder.add(part(translatedTo, toPair.fields().get(i)), LinkNatureImpl.IS_ASSIGNED_FROM,
                         part(translatedFrom, fromPair.fields().get(i)));

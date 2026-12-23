@@ -44,6 +44,8 @@ public class TestContentOfFields extends CommonTest {
                 interface Entry<V> { Ref<V> getRef(); void setRef(Ref<V> r); }
                 interface Strength { <V> Ref<V> make(Entry<V> e, V value); }
                 static class StrongS implements Strength { public <V> Ref<V> make(Entry<V> e, V value) { return new Strong<>(value); } }
+                static class M { static final int MAX = 3; int i; M next; }
+                static class Of { Entry<M> entry; void keep(Ref<M> r) { entry.setRef(r); } }
                 static class S<V> {
                     Entry<V> root; Entry<V>[] table; Strength strength;
                     void setter(V a) { root.setRef(new Strong<>(a)); }
@@ -138,6 +140,19 @@ public class TestContentOfFields extends CommonTest {
                 factory [-] --> -
                 element [-, -] --> -
                 """, links("a.d", ONE, false) + links("a.e", TWO, false));
+    }
+
+    @DisplayName("the content is a class with fields of its own: no pair, a static field has no place in the links of r")
+    @Test
+    public void classAsContent() {
+        ContentOfFields.enabled = true;
+        TypeInfo X = javaInspector.parse("a.h.X", ONE.replace("PACKAGE", "a.h"));
+        new PrepAnalyzer(runtime).doPrimaryType(X);
+        LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector);
+        X.findSubType("Entry").findUniqueMethod("setRef", 1).parameters().getFirst().analysis().overwrite(
+                PropertyImpl.INDEPENDENT_PARAMETER, new ValueImpl.IndependentImpl(1, Map.of(-1, 0), List.of()));
+        store(linkComputer, X, "Entry");
+        assertEquals("[0:r*.§v→this.entry*.§v] --> -", linkComputer.doMethod(X.findSubType("Of").findUniqueMethod("keep", 1)).toString());
     }
 
     private String unknownImplementations(String pkg, String source) {
