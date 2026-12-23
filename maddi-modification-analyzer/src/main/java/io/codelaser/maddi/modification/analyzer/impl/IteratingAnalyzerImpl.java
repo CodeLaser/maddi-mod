@@ -82,6 +82,17 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
      * and with it the Element family's eventual verdict. {@code MODREACH_ROUNDS=n} to measure.
      */
     static final int MODREACH_MAX_ROUNDS = Integer.parseInt(System.getenv().getOrDefault("MODREACH_ROUNDS", "10"));
+
+    /*
+     The call cycles restart again after the first MODREACH round (#300). A summary's restart starts from the method's
+     verdicts. At the first certification a method that the fixpoint judged modifying starts out modifying its object,
+     and the members of a cycle can confirm that to each other for good; MODREACH, which then finds no modification,
+     corrects the verdict, but reads the summaries again in its next round. A run whose first round was cut by the
+     iteration cap restarts after MODREACH in any case, and was the more precise one. Opt-out NOLATECYCLERESTART;
+     settable for tests.
+     */
+    static boolean lateCycleRestart = !Gate.isSet("NOLATECYCLERESTART");
+
     // gate KEEPITERATIONCUT (#300): a run once cut by the iteration cap finishes pessimistically whatever follows (A/B)
     private static final boolean KEEP_ITERATION_CUT = System.getenv("KEEPITERATIONCUT") != null;
 
@@ -1066,7 +1077,8 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                 }
             }
             // #195, gate CYCLERESTART: once, at the first certification point, every call cycle's summaries restart
-            // from a common state (SingleIterationAnalyzerImpl.restartCallCycles); full passes follow
+            // from a common state (SingleIterationAnalyzerImpl.restartCallCycles); full passes follow. And once more
+            // after the first MODREACH round, see lateCycleRestart
             if (done && !cycleRestarted && !incremental && SingleIterationAnalyzerImpl.CYCLE_RESTART
                 && singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl siaRestart) {
                 cycleRestarted = true;
@@ -1298,6 +1310,9 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                             LOGGER.warn("MODREACH: round {} still wrote {} change(s); bound reached, the modification "
                                         + "properties may not be at their joint fixpoint", modReachRounds,
                                     counts.changed().size());
+                        }
+                        if (lateCycleRestart && modReachRounds == 1 && !counts.changed().isEmpty()) {
+                            cycleRestarted = false; // once more, at the next certification point
                         }
                         LOGGER.debug("MODREACH round {}: {}", modReachRounds, counts.summary());
                         LOGGER.debug("MODREACH round {}: {}", modReachRounds, report.summary());
