@@ -80,10 +80,10 @@ public class TestKotlinElementFunctions extends CommonKotlinAnalyzerTest {
         put("methodReference", false);
     }};
     /*
-     Wrong, all modified. 'onEach' is 'C extends Iterable<T>', and the Kotlin front end does not load the bound of C. The
-     two loops: the elements of 'boxes.map { it.part }' are not linked to those of boxes (#304, cause 2).
+     Wrong, it is modified: 'onEach' is 'C extends Iterable<T>', and the Kotlin front end does not load the bound of C
+     (maddi#276).
      */
-    private static final List<String> MISSED = List.of("viaOnEach", "loopMapped", "loopMappedSet");
+    private static final List<String> MISSED = List.of("viaOnEach");
 
     @DisplayName("with the reachability pass")
     @Test
