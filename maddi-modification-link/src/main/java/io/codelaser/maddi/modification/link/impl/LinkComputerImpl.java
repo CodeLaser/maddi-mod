@@ -2995,12 +2995,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         /*
-         CodeLaser/maddi-mod#298, opt-in gate MAYBEASSIGNED: an assignment that may not take effect leaves the old value
+         CodeLaser/maddi-mod#298, on by default since 2026-12-23, opt-out NOMAYBEASSIGNED: an assignment that may not take effect leaves the old value
          as a possibility: 'c ? (y = make()) : null', 'c && (y = make()) != null', and one in a try block or a catch
          clause. The statement, or the block, is linked with and without it, and the two states are joined, as for an
          'if'. Settable for tests.
          */
-        public static boolean MAYBE_ASSIGNED = Gate.isSet("MAYBEASSIGNED");
+        public static boolean MAYBE_ASSIGNED = !Gate.isSet("NOMAYBEASSIGNED");
 
         private void computeLinks(Statement statement, Result linked, Map<Variable, Links> newLinks,
                                   TranslationMap replaceConstants) {

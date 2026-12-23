@@ -101,8 +101,8 @@ public class TestOldValue extends CommonTest {
         String summaries = X.methods().stream().map(m -> m.name() + " " + m.analysis()
                 .getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class))
                 .collect(Collectors.joining("\n"));
-        // twoReturns apart, a link to 's' where the old value is gone is wrong. Known gaps, all without the gate as well:
-        // tryCatchNew, tryCatchOther and ternaryNew, ternaryValue miss the old value; andValue misses the new one
+        // twoReturns apart, a link to 's' where the old value is gone is wrong. An assignment that may not take effect
+        // (tryCatch.., ternary.., and..) keeps the old value beside the new one, since #298
         assertEquals("""
                 id [-] --> id←0:t
                 recPlus [-] --> -
@@ -135,8 +135,8 @@ public class TestOldValue extends CommonTest {
                 or [-, -] --> or←0:s
                 ternaryAssign [-, -] --> ternaryAssign←$_ce1,ternaryAssign←0:s
                 swtchAssign [-, -] --> swtchAssign←$_ce3,swtchAssign←0:s
-                andValue [-, -, -] --> andValue←0:s
-                ternaryValue [-, -, -] --> ternaryValue←$_ce0,ternaryValue←1:t
+                andValue [-, -, -] --> andValue←0:s,andValue←1:t
+                ternaryValue [-, -, -] --> ternaryValue←$_ce0,ternaryValue←0:s,ternaryValue←1:t
                 tryCatch [-] --> tryCatch←0:s
                 readFirst [-] --> readFirst←0:s
                 aliasNew [-] --> aliasNew←0:s
@@ -144,9 +144,9 @@ public class TestOldValue extends CommonTest {
                 aliasOther [-, -] --> aliasOther←0:s
                 chainKeeps [-] --> chainKeeps←0:s
                 andNew [-, -] --> andNew←0:s
-                ternaryNew [-, -] --> -
-                tryCatchNew [-] --> -
-                tryCatchOther [-, -] --> tryCatchOther←1:t
+                ternaryNew [-, -] --> ternaryNew←$_ce1,ternaryNew←$_v,ternaryNew←0:s
+                tryCatchNew [-] --> tryCatchNew←0:s
+                tryCatchOther [-, -] --> tryCatchOther←0:s,tryCatchOther←1:t
                 tryCatchAfter [0:s*.i←$_ce1,0:s*.i←$_ce2] --> tryCatchAfter.i←$_ce1,tryCatchAfter.i←$_ce2,tryCatchAfter.i←0:s*.i,tryCatchAfter←0:s*
                 chained [-, -] --> -
                 chainedZ [-, -] --> -
