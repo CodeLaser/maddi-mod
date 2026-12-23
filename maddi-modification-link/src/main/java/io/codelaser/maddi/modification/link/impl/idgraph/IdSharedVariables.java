@@ -1343,7 +1343,6 @@ public class IdSharedVariables {
                 }
             }
         });
-        if (JOIN_STATS) joinStats(n, repsOf, kept, evicted);
         // the joined groups: every rep of any alternative (an emptied rep stays known), the kept members, and the
         // records that mention no evicted member
         Map<String, IdSharedVariable> byName = new LinkedHashMap<>();
@@ -1396,31 +1395,6 @@ public class IdSharedVariables {
         });
         return new JoinPlan(edges, new State(byName, new LinkedHashMap<>(kept), vtm, prefixes, data, detached,
                 evictedFrom));
-    }
-
-    // JOINSTATS=1 (CodeLaser/maddi-mod#285): how many evicted members sit together with another evicted member in EVERY alternative,
-    // in groups that only differ in their names
-    private static final boolean JOIN_STATS = Gate.isSet("JOINSTATS");
-
-    private static void joinStats(int n, Map<Integer, IdSharedVariable[]> repsOf,
-                                  Map<Integer, IdSharedVariable> kept, Set<Integer> evicted) {
-        Map<List<IdSharedVariable>, Integer> together = new HashMap<>();
-        int partial = 0;
-        for (int member : evicted) {
-            List<IdSharedVariable> key = new ArrayList<>(java.util.Arrays.asList(repsOf.get(member)));
-            if (key.contains(null)) ++partial;
-            else together.merge(key, 1, Integer::sum);
-        }
-        int classes = 0;
-        int members = 0;
-        for (int size : together.values()) {
-            if (size > 1) {
-                ++classes;
-                members += size;
-            }
-        }
-        System.out.println("JOINSTATS n=" + n + " kept=" + kept.size() + " evicted=" + evicted.size() + " partial=" + partial
-                           + " together=" + members + " classes=" + classes + " " + io.codelaser.maddi.modification.link.impl.LinkComputerImpl.currentMethod());
     }
 
     private static boolean isRecipient(State state, IdSharedVariable rep, int member) {
