@@ -1989,8 +1989,15 @@ class WriteLinksAndModification {
      has many for one node (gson's LinkedTreeMap, 'root.left.parent').
      */
     private List<Variable> ownersOf(Variable scope) {
-        return shortestNames(closure(scope, true).stream()
-                .filter(e -> e.getValue() == IS_ASSIGNED_FROM || e.getValue() == IS_ASSIGNED_TO)
+        List<Map.Entry<Variable, LinkNature>> closure = closure(scope, true);
+        // 'r = pick(e)', EMPTY or 'new Regular(e)' (#246): the field may be the new object's, and that EMPTY holds e no execution
+        // makes true. What the object is assigned to holds it in either case
+        boolean created = scope instanceof SharedVariable
+                          && followGraph.graph().allShared(scope).stream().anyMatch(ObjectCreationVariable.class::isInstance)
+                          || closure.stream().anyMatch(e -> e.getValue() == IS_ASSIGNED_FROM
+                                                            && e.getKey() instanceof ObjectCreationVariable);
+        return shortestNames(closure.stream()
+                .filter(e -> !created && e.getValue() == IS_ASSIGNED_FROM || e.getValue() == IS_ASSIGNED_TO)
                 .map(Map.Entry::getKey)
                 .filter(v -> !Util.virtual(v) && !rootedInLocal(v) && LinkVariable.acceptForLinkedVariables(v)
                              && !(v instanceof ReturnVariable) && !LinkComputerImpl.isFaceOfObjectCreation(v)
@@ -2024,7 +2031,9 @@ class WriteLinksAndModification {
     private static List<Variable> chosenAliases(Variable variable, List<Variable> aliases) {
         if (aliases.size() <= 1) return aliases;
         if (ownerNames == null) return List.of();
-        List<Variable> named = aliases.stream().filter(a -> !LinkComputerImpl.isFaceOfObjectCreation(a)).toList();
+        // nor is the returned object an owner: its own links say what its fields hold
+        List<Variable> named = aliases.stream().filter(a -> !LinkComputerImpl.isFaceOfObjectCreation(a)
+                                                            && !(Util.primary(a) instanceof ReturnVariable)).toList();
         return named.size() == 1 ? named : allOwners(variable) ? shortestNames(named) : List.of();
     }
 
