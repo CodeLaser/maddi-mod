@@ -103,7 +103,8 @@ public class TestParseAnalyzeWrite extends CommonTest {
         // and on the JDK 26 gate (4) before KotlinJvm; KotlinJvm and KotlinIoPath (2026-10-10) measured on 27 only, and
         // counted on 26 as KotlinReflect is.
         // + KotlinCoroutines, KotlinTime and KotlinUuid (2026-11-15), which import nothing from kotlin.*: on every JDK
-        int kotlinUnits = Runtime.version().feature() >= 27 ? 14 : 9;
+        // + KotlinIoEncoding, KotlinReflectFull and KotlinTimeJdk8 (2026-12-23, #268): the same
+        int kotlinUnits = Runtime.version().feature() >= 27 ? 17 : 12;
         // The hints of the libraries whose jar is not on the shared factory (the side-loaded libs/eclipsecollections,
         // 43 units naming org.eclipse.collections types; libs/guava, in libs.jar since 2026-10-12 but compiled through
         // its own factory, naming com.google.common.collect ones) are in the same position as the Kotlin ones: no library jar on the
