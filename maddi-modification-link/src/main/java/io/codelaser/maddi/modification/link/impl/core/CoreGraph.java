@@ -185,7 +185,10 @@ public interface CoreGraph extends AutoCloseable {
 
     List<IdLink> vmiDirectionalFacts(int owner);
 
-    /** As long as a group does not change it is the same object each time: Java tells visited groups by identity. */
+    /**
+     * As long as a group does not change it is the same object each time: Java tells visited groups by identity. The
+     * objects belong to the state: a snapshot that is restored, or an alternative that is joined, has its own again.
+     */
     Stream<IdVirtualModificationIdenticals.Group> eqGroups(int variable);
 
     Stream<Integer> eqVariables();

@@ -2539,7 +2539,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 this.erase.addAll(linked.erase());
                 linkGraph.compute(statementIndex,
                         GONE_LOCALS ? withoutGoneLocals(linked.extra().map(), vd) : linked.extra().map(),
-                        linked.erase(), replaceConstants, linked.modified());
+                        linked.erase(), certainlyAssigned(statement), replaceConstants, linked.modified());
             }
             // after this statement's own links: a return clears the return variable, and what the alternatives set
             // aside hold of its fields must be in what is written out below (the merge of the sub-blocks keeps it)
@@ -2571,11 +2571,16 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             writeCasts(r == null ? new HashMap<>() : r.casts(), previousVd, stageOfPrevious, vd);
             if (beforeUpdaters != null) {
                 linkGraph.graph().restore(beforeUpdaters);
-                linkGraph.compute(statementIndex, r.extra().map(), r.erase(), replaceConstants, r.modified());
+                linkGraph.compute(statementIndex, r.extra().map(), r.erase(), certainlyAssigned(statement),
+                        replaceConstants, r.modified());
             }
 
             if (statement.hasSubBlocks() || pendingUpdaters.containsKey(statement)) {
+                boolean mayLeaveEarly = statement instanceof TryStatement ts
+                                        && (!ts.catchClauses().isEmpty() || !ts.finallyBlock().isEmpty());
+                if (mayLeaveEarly) openTryStatements++;
                 handleSubBlocks(statement, vd);
+                if (mayLeaveEarly) openTryStatements--;
             }
             if (r != null) {
                 // the probe below reads the '∩' of the closure as the extraction's rewrites left it
@@ -3134,12 +3139,34 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return assignedByOpenUpdaters.contains(variable) || variedInOpenLoops.contains(variable);
         }
 
+        // try statements with a catch clause or a finally block around the current statement
+        private int openTryStatements;
+
+        /*
+         CodeLaser/maddi-mod#290: the variables that hold the statement's value whenever something after it runs: 'y = ..'
+         and 'x = y = ..' as a statement. Not an assignment inside an expression, which may be skipped
+         ('c && (y = make()) != null') or follow a use of the old value ('{ y, y = make() }'), nor one in a try block: the
+         catch clause sees the old value when the call throws.
+         */
+        private Set<Variable> certainlyAssigned(Statement statement) {
+            if (openTryStatements > 0 || !(statement instanceof ExpressionAsStatement eas)) return Set.of();
+            Set<Variable> result = new HashSet<>();
+            Expression e = eas.expression();
+            while (e instanceof Assignment a) {
+                Variable target = a.variableTarget();
+                LocalVariable local = target instanceof ParameterInfo pi ? parameterLocals.get(pi) : null;
+                result.add(local == null ? target : local);
+                e = a.value();
+            }
+            return result;
+        }
+
         private void commitUpdaters(Statement statement, PendingUpdaters updaters) {
             if (updaters == null) return;
             this.erase.addAll(updaters.result().erase());
             // its own index: the updaters' assignments are not part of the initializers' (multi-valued) assignment
             linkGraph.compute(statement.source().index() + ".u", updaters.result().extra().map(),
-                    updaters.result().erase(), updaters.replaceConstants(), updaters.result().modified());
+                    updaters.result().erase(), Set.of(), updaters.replaceConstants(), updaters.result().modified());
         }
 
         // The CST's subBlockStream() does not include try-with-resources declarations. Those 'res = expr'
