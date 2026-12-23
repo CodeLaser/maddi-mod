@@ -27,7 +27,8 @@ verdicts stay byte-identical.
 
 ## The finishing step
 
-When a run was cut at least once, before the eventual contraction, the fingerprint and the guard:
+When a run was cut, and no later certification covers the cut (next section), after the eventual contraction and
+before the fingerprint and the guard:
 
 1. **Unsettled elements.** At an iteration cut, every element. (A first version took the readers' closure of what
    the last pass changed; on guava that closure already held 75-100% of the elements and still missed a reader of
@@ -44,6 +45,38 @@ When a run was cut at least once, before the eventual contraction, the fingerpri
    modification, independence or immutability is still undecided gets the same weak value.
 
 Gate `NOPESSIMISTICFINISH` switches the step off, for A/Bs.
+
+## A cut that a later certification covers (maddi-mod#300)
+
+A run goes on after an iteration cut when a later step (a MODREACH round, an ownership round, the eventual deferral)
+grants a new pass budget, and it can certify then. Until 2026-12-23 it was weakened all the same: Exposed, which needs
+about 30 passes, ended with 0 immutable types or 224, depending on the pass count.
+
+The passes after the cut are the ones an uncut run makes, and a clean full pass covers everything they compute. That
+includes the downgrades a pass refuses (`TolerantWrite`): an uncut run ends with the same ones. Measured on Exposed, cut
+at 30 passes against never cut: 64 refused at the end of both, and all 24,287 verdict lines equal. A clean full pass
+does not cover the three steps that run over the settled state and may have run over the cut one:
+
+- **MODREACH** is the authority for the modification properties, which are frozen between its rounds. Its last round
+  must have run over a certified state and written nothing. When the round cap leaves no round for that, the run stays
+  weakened.
+- **The ownership rounds** stop for good at the first one that finds nothing new.
+- **The eventual deferral** runs once, and what it derives is write-once.
+
+So at the first certified stop after a cut, the last two are re-armed, once per run. The iteration cut is dropped at the
+end when the run is certified, no iteration cut came after the re-arming, and MODREACH has settled as above. Otherwise
+every element is weakened, as before. A cut by the reachability round cap keeps its own mark and its own unsettled
+elements either way. An incremental run keeps its mark: MODREACH does not run in it.
+
+**Such a run can end stronger than the uncut one.** The call-cycle restart (#195) runs once, at the first certification:
+before the first MODREACH round in an uncut run, after it in a run whose first round was cut. The later restart clears
+modifications that kept themselves alive in a call cycle. Fernflower cut at 6, 9 or 12 passes: 7 verdicts stronger;
+guava cut at 17, 18 or 19: 27, the same in all three. An uncut run that repeats the restart after its first MODREACH
+round gives the same result as the cut run, on both. Read against the sources these verdicts are right (guava's `Joiner`
+is immutable). Guava first had 7 more that were wrong, on `AbstractFutureState.listenersField`: a modification the link
+engine did not see, right in the uncut run only because of test code (#306, fixed).
+
+Gate `KEEPITERATIONCUT`: a run once cut stays weakened, for A/Bs.
 
 ## What it costs
 
