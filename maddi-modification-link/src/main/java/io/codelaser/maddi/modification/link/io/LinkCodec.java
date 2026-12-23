@@ -348,7 +348,7 @@ public class LinkCodec {
                             ? List.of(encodeVariable(context, e.getKey()))
                             : List.of(encodeVariable(context, e.getKey()),
                             encodeList(context, e.getValue().stream()
-                                    .sorted(Comparator.comparing(MethodInfo::fullyQualifiedName))
+                                    .sorted(InfoOrder.INSTANCE)
                                     .map(mi -> encodeInfoOutOfContext(context, mi)).toList())))).toList());
             if (result.deepOnlyModified().isEmpty()) return encodeList(context, List.of(links, extra, modified));
             EncodedValue deepOnly = encodeList(context, result.deepOnlyModified().stream().sorted()

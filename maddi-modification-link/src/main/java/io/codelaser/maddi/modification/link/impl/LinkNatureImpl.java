@@ -138,15 +138,9 @@ public class LinkNatureImpl implements LinkNature {
         this.members = members;
     }
 
-    // a method is identified by its fully qualified name, as the pass set's order (and its equality) does
-    private static final java.util.concurrent.ConcurrentHashMap<String, Integer> METHOD_IDS =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    private static final java.util.concurrent.atomic.AtomicInteger NEXT_METHOD_ID =
-            new java.util.concurrent.atomic.AtomicInteger();
-
-    /** The id of a method in pass sets: one per fully qualified name, for the life of the process. */
+    /** The id of a method in pass sets: one per method, by its equality, for the life of the process. */
     public static int methodId(MethodInfo methodInfo) {
-        return METHOD_IDS.computeIfAbsent(methodInfo.fullyQualifiedName(), _ -> NEXT_METHOD_ID.getAndIncrement());
+        return MethodIds.id(methodInfo);
     }
 
     /** The pass set as method ids, ascending; empty for a label without one. */
@@ -176,8 +170,7 @@ public class LinkNatureImpl implements LinkNature {
             this.passIds = NO_IDS;
             this.passHash = 0;
         } else {
-            TreeSet<MethodInfo> sorted =
-                    new TreeSet<>(Comparator.comparing(MethodInfo::fullyQualifiedName));
+            TreeSet<MethodInfo> sorted = new TreeSet<>(MethodIds.ORDER);
             sorted.addAll(pass);
             this.pass = Collections.unmodifiableSortedSet(sorted);
             this.passIds = sorted.stream().mapToInt(LinkNatureImpl::methodId).sorted().toArray();

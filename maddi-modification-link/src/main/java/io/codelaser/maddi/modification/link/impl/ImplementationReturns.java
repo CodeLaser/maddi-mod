@@ -1,12 +1,12 @@
 package io.codelaser.maddi.modification.link.impl;
 
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.expression.*;
+import io.codelaser.maddi.cst.api.info.InfoOrder;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
@@ -52,7 +52,7 @@ class ImplementationReturns {
                 ValueImpl.SetOfMethodInfoImpl.EMPTY);
         if (implementations.isEmpty()) return shallow;
         List<MethodInfo> ordered = java.util.stream.StreamSupport.stream(implementations.methodInfoSet().spliterator(), false)
-                .sorted(Comparator.comparing(MethodInfo::fullyQualifiedName)).toList();
+                .sorted(InfoOrder.INSTANCE).toList();
         Links ofReturn = shallow.ofReturnValue();
         Variable rv = ofReturn.primary() != null ? ofReturn.primary() : new ReturnVariableImpl(methodInfo);
         LinksImpl.Builder builder = ofReturn.primary() != null ? new LinksImpl.Builder(ofReturn)

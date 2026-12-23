@@ -7,7 +7,9 @@
 
 ## reaches: what the core, the seam and the shared values use outside themselves (each line is a leak)
 link.impl.LinkNatureImpl -> io.codelaser.maddi.cst.api.info.Info.fullyQualifiedName()String
-link.impl.LinkNatureImpl -> io.codelaser.maddi.cst.api.info.MethodInfo.fullyQualifiedName()String
+link.impl.LinkNatureImpl -> io.codelaser.maddi.cst.api.info.MethodInfo
+link.impl.LinkNatureImpl -> link.impl.MethodIds.ORDER: Comparator
+link.impl.LinkNatureImpl -> link.impl.MethodIds.id(MethodInfo)int
 prepwork.variable.LinkNature -> io.codelaser.maddi.cst.api.info.MethodInfo
 
 ## the seam: members of link.impl.core used by Java's side, and who uses them

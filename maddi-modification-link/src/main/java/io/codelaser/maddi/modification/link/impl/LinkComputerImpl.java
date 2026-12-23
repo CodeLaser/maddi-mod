@@ -36,6 +36,7 @@ import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.expression.NullConstant;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.InfoMapView;
+import io.codelaser.maddi.cst.api.info.InfoOrder;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
@@ -1198,7 +1199,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         StringBuilder sb = new StringBuilder();
         sb.append("TRIPDIAG#").append(n).append(" pass=").append(diagPass.get()).append(" graph=").append(graph.size()).append(" closure=")
                 .append(graph.sizeOfClosure()).append(" method=").append(methodInfo.fullyQualifiedName()).append('\n');
-        Set<MethodInfo> inputs = new TreeSet<>(Comparator.comparing(MethodInfo::fullyQualifiedName));
+        Set<MethodInfo> inputs = new TreeSet<>(InfoOrder.INSTANCE);
         inputs.addAll(consumedSummaries.getOrDefault(methodInfo, Set.of()));
         inputs.add(methodInfo);
         for (MethodInfo callee : inputs) {

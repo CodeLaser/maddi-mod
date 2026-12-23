@@ -13,6 +13,7 @@ import org.jetbrains.annotations.NotNull;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
+import io.codelaser.maddi.cst.api.info.InfoOrder;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -530,18 +531,11 @@ class WriteLinksAndModification {
                     .methodInfoSet().forEach(deeper::add);
             cause.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY).map().values()
                     .forEach(deeper::addAll);
-            deeper.stream().sorted(BY_NAME).forEach(todo::add);
+            deeper.stream().sorted(InfoOrder.INSTANCE).forEach(todo::add);
         }
         walked.forEach(m -> arrayContentModifiers.put(m, false));
         return false;
     }
-
-    // two methods of one name are of different source sets, as in prepwork's ImplementationSets
-    private static final Comparator<MethodInfo> BY_NAME = Comparator.comparing(MethodInfo::fullyQualifiedName)
-            .thenComparing(m -> {
-                var sourceSet = m.typeInfo().compilationUnit().sourceSet();
-                return sourceSet == null ? "" : sourceSet.name();
-            });
 
     // by its own statements; or, without a body or without statement data yet, by assumption
     private boolean modifiesArrayContentItself(MethodInfo cause) {
@@ -594,7 +588,7 @@ class WriteLinksAndModification {
             // an array's elements are its accessible content: their modification is the array's, structurally. Only
             // through a call of a method with a body: a slot written here ('a[0] = c', its cause this method) modifies
             // no element, and the library's array methods write slots (Arrays.sort, fill, System.arraycopy)
-            boolean array = key.parameterizedType().arrays() > 0 && cause.stream().sorted(BY_NAME)
+            boolean array = key.parameterizedType().arrays() > 0 && cause.stream().sorted(InfoOrder.INSTANCE)
                     .anyMatch(ARRAY_CONTENT_ONLY ? this::modifiesArrayContent : this::analysedCallee);
             if (!array && !deepOnly.contains(key)) continue;
             Set<Variable> vertices = new LinkedHashSet<>();
