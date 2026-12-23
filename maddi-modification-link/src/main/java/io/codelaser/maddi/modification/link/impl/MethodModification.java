@@ -965,8 +965,17 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             return false;
         }
         if (index >= target.parameters().size() || target.parameters().get(index).isVarArgs()) return false;
-        Value.Bool unmodified = target.parameters().get(index).analysis()
+        ParameterInfo parameter = target.parameters().get(index);
+        Value.Bool unmodified = parameter.analysis()
                 .getOrNull(PropertyImpl.STRUCTURALLY_UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
-        return unmodified != null && unmodified.isFalse();
+        if (unmodified == null || unmodified.isTrue()) return false;
+        if (target.isConstructor()) {
+            // 'parts.map(::Holder)' (#304): as at a 'new' (#218), what the constructor's body does, not its parameter's
+            // verdict, which counts what the new object may do later with the argument it keeps
+            MethodLinkedVariables summary = target.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                    MethodLinkedVariablesImpl.class);
+            return summary == null || bodyModifies(summary).test(parameter);
+        }
+        return true;
     }
 }
