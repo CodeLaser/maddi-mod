@@ -63,9 +63,8 @@ public class TestRebuildFromFields extends CommonTest {
         assertEquals("withMode=unmodified flip=unmodified finishPending=modified finishDirect=modified finishLoop=modified finishLocal=modified finishMax=modified", run(false));
     }
 
-    // finishMax: not the pass, as without it (an element a library method returns, then modified)
     @Test
     public void withPass() {
-        assertEquals("withMode=unmodified flip=unmodified finishPending=modified finishDirect=modified finishLoop=modified finishLocal=modified finishMax=unmodified", run(true));
+        assertEquals("withMode=unmodified flip=unmodified finishPending=modified finishDirect=modified finishLoop=modified finishLocal=modified finishMax=modified", run(true));
     }
 }
