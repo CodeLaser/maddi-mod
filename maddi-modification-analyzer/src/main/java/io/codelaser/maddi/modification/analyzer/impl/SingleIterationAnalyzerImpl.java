@@ -156,6 +156,8 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
 
     /** @return the number of methods whose summary was recomputed */
     int restartCallCycles() {
+        // #285: which methods go straight to their shallow summary may not depend on the passes before the restart
+        linkComputer.forgetTrips();
         if (CYCLE_ORDER && CYCLE_RESTART_JACOBI && callOrder != null) return restartInCallOrder();
         Map<Integer, List<MethodInfo>> byCycle = new java.util.TreeMap<>();
         callCycles.forEach((m, c) -> byCycle.computeIfAbsent(c, _ -> new java.util.ArrayList<>()).add(m));
