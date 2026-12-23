@@ -420,7 +420,9 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
 
     private static Map<String, Object> derivedValues(Info info, Set<String> keys) {
         Map<String, Object> map = new TreeMap<>();
-        info.analysis().propertyValueStream().filter(pv -> keys.contains(pv.property().key()))
+        // a link computation reads an absent independence as @Dependent
+        info.analysis().propertyValueStream().filter(pv -> keys.contains(pv.property().key())
+                                                           && !ValueImpl.IndependentImpl.DEPENDENT.equals(pv.value()))
                 .forEach(pv -> map.put(pv.property().key(), pv.value()));
         return map;
     }
@@ -433,16 +435,19 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
 
     /*
      The values to compare: those a link computation can read. The values are derived from the links last, so they fit;
-     whether the links fit the values depends on these alone. The eventual family is read by no link computation, and
-     the immutability of what a field or parameter holds only by ReceiverLevel's rule. Both came and went between
-     rounds on guava, on a handful of elements.
+     whether the links fit the values depends on these alone. The eventual family and the unmodifiable views are read by
+     no link computation; the immutability of what a field or parameter holds only by ReceiverLevel's rule; that of what
+     a method returns only on library methods (ImmutableConstant), which are not derived here. These came and went
+     between rounds, on a handful of elements in guava and some 40 in vavr.
      */
     private static Set<String> derivedKeysOfLinks() {
         Set<String> keys = derivedFamilyKeys();
         keys.removeAll(Set.of(PropertyImpl.EVENTUAL_METHOD.key(),
                 PropertyImpl.EVENTUALLY_NON_MODIFYING_METHOD.key(),
                 PropertyImpl.EVENTUALLY_UNMODIFIED_PARAMETER.key(),
-                PropertyImpl.EVENTUALLY_IMMUTABLE_TYPE.key()));
+                PropertyImpl.EVENTUALLY_IMMUTABLE_TYPE.key(),
+                PropertyImpl.UNMODIFIABLE_VIEW_METHOD.key(),
+                PropertyImpl.IMMUTABLE_METHOD.key()));
         if (!io.codelaser.maddi.modification.link.impl.ReceiverLevel.enabled()) {
             keys.remove(PropertyImpl.IMMUTABLE_FIELD.key());
             keys.remove(PropertyImpl.IMMUTABLE_PARAMETER.key());
