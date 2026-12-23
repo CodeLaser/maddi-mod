@@ -130,7 +130,8 @@ public class TestExposedCorpus {
         // in Gradle build logic, which needs the kotlin-dsl compiler plugins (sam-with-receiver, assignment). 3 at maddi
         // 74b3f8f11, with the configuration recording buildSrc's kotlinc plugin options, the plugins applied to that
         // module only: `driverConfiguration(it)` through kotlin-dsl's `invoke`, `classpath += …` through a Java setter,
-        // and `layout.projectDirectory.dir(…)` in the Gradle plugin module (maddi#221).
+        // and `layout.projectDirectory.dir(…)` in the Gradle plugin module (maddi#221). 0 since that issue's last fix:
+        // Gradle's `Directory`, only mentioned in buildSrc, was left without members for the sets after it.
         //
         // Immutable types 250 -> 225 at maddi 008e000d1 (maddi#98: a scope function given a function value is a direct
         // call). `QueryBuilder.append(expr) = apply(expr::toQueryBuilder)` is now `expr.toQueryBuilder(this)`, so what the
@@ -146,7 +147,7 @@ public class TestExposedCorpus {
         // counts, graded by the type argument the holder wrote, `Map<IsolationLevel, Int>`, a mutable type: @Dependent.
         // Coarse but safe: what is handed out is an r2dbc IsolationLevel (no annotated API), not the map. Nothing else
         // moved in an FPDUMP A/B but 15 fields and 6 more types to @Dependent, all still immutable or @FinalFields as before.
-        CensusRatchet.noWorseThan("exposed placeholders", summary.placeholders(), 3);
+        CensusRatchet.noWorseThan("exposed placeholders", summary.placeholders(), 0);
         CensusRatchet.noWorseThan("exposed elements isolated by prep", summary.prepErrors(), 0);
         CensusRatchet.noWorseThanAtLeast("exposed immutable types", summary.immutableTypes(), 224);
     }
