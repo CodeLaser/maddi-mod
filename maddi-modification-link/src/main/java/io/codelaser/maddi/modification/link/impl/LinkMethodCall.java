@@ -221,9 +221,13 @@ public record LinkMethodCall(JavaInspector javaInspector,
                 // 'boxes[0].set(x)' (arraySet) roots at the indexed element 'boxes[0]'.
                 extra.merge(objectPrimary, newObjectLinks, Links::merge);
             }
+            // 'h.rec(x, list)', where rec does 'list.add(x)': the arguments relate to each other as in a static call (#305);
             // a ref or out argument holds what the callee assigned to it, another argument too (#192)
-            if (methodInfo.parameters().stream().anyMatch(pi -> pi.passing().assignsArgument())) {
+            boolean byReference = methodInfo.parameters().stream().anyMatch(pi -> pi.passing().assignsArgument());
+            if (ARGUMENT_LINKS || byReference) {
                 linksBetweenParameters(methodInfo, params, mlv, extra);
+            }
+            if (byReference) {
                 byReferenceFromObject(methodInfo, params, mlv, objectPrimary, extra);
             }
         } else {
@@ -288,6 +292,9 @@ public record LinkMethodCall(JavaInspector javaInspector,
             }
         }
     }
+
+    // CodeLaser/maddi-mod#305, opt-in gate ARGUMENTLINKS: a call on an object links its arguments to each other too
+    public static boolean ARGUMENT_LINKS = Gate.isSet("ARGUMENTLINKS");
 
     private void linksBetweenParameters(MethodInfo methodInfo,
                                         List<Result> params,
