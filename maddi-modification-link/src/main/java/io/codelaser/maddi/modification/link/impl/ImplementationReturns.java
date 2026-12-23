@@ -1,0 +1,80 @@
+package io.codelaser.maddi.modification.link.impl;
+
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+import io.codelaser.maddi.cst.api.analysis.Value;
+import io.codelaser.maddi.cst.api.info.MethodInfo;
+import io.codelaser.maddi.cst.api.info.ParameterInfo;
+import io.codelaser.maddi.cst.api.runtime.Runtime;
+import io.codelaser.maddi.cst.api.variable.FieldReference;
+import io.codelaser.maddi.cst.api.variable.Variable;
+import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
+import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
+import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
+import io.codelaser.maddi.modification.prepwork.Util;
+import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
+import io.codelaser.maddi.modification.prepwork.variable.Link;
+import io.codelaser.maddi.modification.prepwork.variable.Links;
+import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
+import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
+import io.codelaser.maddi.modification.prepwork.variable.impl.ReturnVariableImpl;
+
+/*
+ CodeLaser/maddi-mod#306, opt-in gate IMPLEMENTATIONRETURNS: an abstract source method returns what its implementations
+ return. The shallow summary is computed from verdicts, and those cannot say WHICH part of an argument is returned:
+ with 'Node get(X f) { return f.field; }' as an implementation, a caller of the abstract 'get' that modified the result
+ did not modify 'field'. Only a parameter or a real field of one, returned as is ('get ← 0:f.field'); the rest is as before.
+ */
+class ImplementationReturns {
+    private ImplementationReturns() {
+    }
+
+    // settable for tests
+    static boolean enabled = Gate.isSet("IMPLEMENTATIONRETURNS");
+
+    // more than this says little and multiplies in every caller
+    private static final int CAP = 8;
+
+    static MethodLinkedVariables add(Runtime runtime, MethodInfo methodInfo, MethodLinkedVariables shallow) {
+        if (!enabled || !Util.unionOverImplementations(methodInfo) || !methodInfo.hasReturnValue()
+            || methodInfo.returnType().isPrimitiveExcludingVoid()
+            || methodInfo.typeInfo().compilationUnit().externalLibrary()) return shallow;
+        Value.SetOfMethodInfo implementations = methodInfo.analysis().getOrDefault(PropertyImpl.IMPLEMENTATIONS,
+                ValueImpl.SetOfMethodInfoImpl.EMPTY);
+        if (implementations.isEmpty()) return shallow;
+        List<MethodInfo> ordered = java.util.stream.StreamSupport.stream(implementations.methodInfoSet().spliterator(), false)
+                .sorted(Comparator.comparing(MethodInfo::fullyQualifiedName)).toList();
+        Links ofReturn = shallow.ofReturnValue();
+        Variable rv = ofReturn.primary() != null ? ofReturn.primary() : new ReturnVariableImpl(methodInfo);
+        LinksImpl.Builder builder = ofReturn.primary() != null ? new LinksImpl.Builder(ofReturn)
+                : new LinksImpl.Builder(rv);
+        Set<Variable> added = new HashSet<>();
+        for (MethodInfo implementation : ordered) {
+            if (implementation == methodInfo || implementation.isAbstract()) continue;
+            MethodLinkedVariables mlv = implementation.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                    MethodLinkedVariablesImpl.class);
+            if (mlv == null || !(mlv.ofReturnValue().primary() instanceof ReturnVariable own)) continue;
+            for (Link link : mlv.ofReturnValue()) {
+                if (!link.from().equals(own) || !link.linkNature().isAssignedFrom()
+                    || !(link.to() instanceof ParameterInfo)
+                       && !(link.to() instanceof FieldReference fr && !Util.virtual(fr))) continue;
+                ParameterInfo pi = Util.parameterPrimaryOrNull(link.to());
+                if (pi == null || pi.methodInfo() != implementation || pi.index() >= methodInfo.parameters().size()) continue;
+                ParameterInfo mine = methodInfo.parameters().get(pi.index());
+                // a type parameter made concrete in the implementation has no such field here
+                if (mine.parameterizedType().typeInfo() == null
+                    || mine.parameterizedType().typeInfo() != pi.parameterizedType().typeInfo()) continue;
+                Variable to = new VariableTranslationMap(runtime).put(pi, mine).translateVariableRecursively(link.to());
+                if (added.add(to)) {
+                    if (added.size() > CAP) return shallow;
+                    builder.add(rv, link.linkNature(), to);
+                }
+            }
+        }
+        return added.isEmpty() ? shallow : new MethodLinkedVariablesImpl(builder.build(), shallow.ofParameters(),
+                shallow.modified(), shallow.assigned(), shallow.deepOnlyModified());
+    }
+}

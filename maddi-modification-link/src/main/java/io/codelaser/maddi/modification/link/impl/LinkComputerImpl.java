@@ -685,7 +685,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             if (writeShallow && !methodInfo.analysis().haveAnalyzedValueFor(PropertyImpl.DEFAULTS_ANALYZER)) {
                 shallowMethodAnalyzer.analyze(methodInfo);
             }
-            MethodLinkedVariables mlv = shallowMethodLinkComputer.go(methodInfo);
+            MethodLinkedVariables mlv = ImplementationReturns.add(javaInspector.runtime(), methodInfo,
+                    shallowMethodLinkComputer.go(methodInfo));
             if (write) {
                 if (writeSummary(methodInfo, mlv)) {
                     propertiesChanged.incrementAndGet();
