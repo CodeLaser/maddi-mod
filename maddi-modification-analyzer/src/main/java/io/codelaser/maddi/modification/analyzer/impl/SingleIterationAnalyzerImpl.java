@@ -1190,7 +1190,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             return false;
         }
         AnalysisAccessRecorder.Recording previous = linkRecordings.get(methodInfo);
-        String change = previous == null ? "new" : previous.firstChange(linkCacheContext());
+        String change = previous == null ? "new" : linkCacheChange(previous);
         if (change != null) {
             if (MISS_TRACE != null && MISS_TRACE.contains(change)) {
                 LOGGER.info("MISSTRACE {} {}", methodInfo, previous.firstChangeDetail(linkCacheContext()));
@@ -1214,8 +1214,26 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     an empty stack, and nested on-demand computations recorded inside it see the same stack each time.
      */
     private static Object linkCacheContext() {
-        return List.of(TolerantWrite.modificationPropertiesFrozen(),
-                ReceiverLevel.enabled(), io.codelaser.maddi.modification.link.impl.DispatchCone.enabled());
+        return linkCacheContext(TolerantWrite.modificationPropertiesFrozen());
+    }
+
+    private static Object linkCacheContext(boolean frozen) {
+        return List.of(frozen, ReceiverLevel.enabled(),
+                io.codelaser.maddi.modification.link.impl.DispatchCone.enabled());
+    }
+
+    /*
+     CodeLaser/maddi-mod#285, opt-in gate FREEZEHITS. At the freeze of the modification properties every method was
+     linked again, nearly always to the same summary. The freeze only refuses writes: when the verdicts a recording
+     from before it left behind are still there, a frozen computation leaves them there too. The other way round does
+     not hold: a frozen computation did not record the writes it was refused.
+     */
+    private static final boolean FREEZE_HITS = Gate.isSet("FREEZEHITS");
+
+    private static String linkCacheChange(AnalysisAccessRecorder.Recording recording) {
+        String change = recording.firstChange(linkCacheContext());
+        return FREEZE_HITS && "context".equals(change) && TolerantWrite.modificationPropertiesFrozen()
+                ? recording.firstChange(linkCacheContext(false)) : change;
     }
 
     private void linkCacheStore(MethodInfo methodInfo, AnalysisAccessRecorder.Recording recording, boolean completed) {
@@ -1476,7 +1494,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 }
                 AnalysisAccessRecorder.Recording recording = linkRecordings.get(methodInfo);
                 String cache = recording == null ? "no recording"
-                        : String.valueOf(recording.firstChange(linkCacheContext()));
+                        : String.valueOf(linkCacheChange(recording));
                 LOGGER.warn("LINKRECHECK {}: 6 recomputations give {} distinct result(s), the stored one {} among them;"
                             + " link cache: first changed input = {}", methodInfo, distinct.size(),
                         distinct.contains(stored + " " + before) ? "is" : "is not", cache);
