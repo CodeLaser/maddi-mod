@@ -114,6 +114,23 @@ public class TestGuavaViews {
             new Case("Collection<String> p", "HashMultiset.create(p)"),
             new Case("Map<String, String> p", "Maps.newHashMap(p)"));
 
+    /** An object's own iterators: what modifies through them; a loop does not, though next() modifies the iterator. */
+    private static final List<Case> ITERATORS = List.of(
+            iterator("Multiset<String> p", "p.iterator()"), iterator("SortedMultiset<String> p", "p.iterator()"),
+            iterator("TreeMultiset<String> p", "p.iterator()"), iterator("ConcurrentHashMultiset<String> p", "p.iterator()"),
+            iterator("EnumMultiset<Thread.State> p", "p.iterator()"),
+            iterator("MinMaxPriorityQueue<String> p", "p.iterator()"),
+            iterator("ForwardingCollection<String> p", "p.iterator()"),
+            iterator("ForwardingDeque<String> p", "p.descendingIterator()"),
+            iterator("ForwardingNavigableSet<String> p", "p.descendingIterator()"),
+            iterator("ForwardingList<String> p", "p.listIterator()"),
+            new Case("ForwardingList<String> p", "p.listIterator(1)", "set(\"x\")", "next()"),
+            new Case("ForwardingList<String> p", "p.listIterator()", "add(\"x\")", "previous()"));
+
+    private static Case iterator(String parameter, String view) {
+        return new Case(parameter, view, "remove()", "next()");
+    }
+
     private static JavaInspector javaInspector;
     private static TypeInfo client;
 
@@ -122,6 +139,8 @@ public class TestGuavaViews {
         StringBuilder sb = new StringBuilder("package a;\nimport java.util.*;\nimport com.google.common.collect.*;\nclass X {\n");
         for (int i = 0; i < VIEWS.size(); i++) methods(sb, "view" + i, VIEWS.get(i));
         for (int i = 0; i < COPIES.size(); i++) methods(sb, "copy" + i, COPIES.get(i));
+        for (int i = 0; i < ITERATORS.size(); i++) methods(sb, "iterator" + i, ITERATORS.get(i));
+        sb.append("static void loop(Multiset<String> p) { for (String s : p) System.out.println(s); }\n");
         Path sources = Files.createDirectories(tmp.resolve("src"));
         Files.writeString(Files.createDirectories(sources.resolve("a")).resolve("X.java"), sb.append("}\n"));
 
@@ -161,10 +180,21 @@ public class TestGuavaViews {
     @DisplayName("a modification through a view modifies its source, a read does not")
     @Test
     public void views() {
+        modifyAndRead("view", VIEWS);
+    }
+
+    @DisplayName("remove() through an object's own iterator modifies it, next() and a loop do not")
+    @Test
+    public void iterators() {
+        modifyAndRead("iterator", ITERATORS);
+        assertTrue(client.findUniqueMethod("loop", 1).parameters().getFirst().isUnmodified());
+    }
+
+    private static void modifyAndRead(String name, List<Case> cases) {
         List<String> wrong = new ArrayList<>();
-        for (int i = 0; i < VIEWS.size(); i++) {
-            String verdicts = verdicts("view" + i);
-            if (!"Local=M Chained=M Read=U".equals(verdicts)) wrong.add(VIEWS.get(i).view + ": " + verdicts);
+        for (int i = 0; i < cases.size(); i++) {
+            String verdicts = verdicts(name + i);
+            if (!"Local=M Chained=M Read=U".equals(verdicts)) wrong.add(cases.get(i).parameter + " " + cases.get(i).view + ": " + verdicts);
         }
         assertEquals(List.of(), wrong);
     }
@@ -181,7 +211,8 @@ public class TestGuavaViews {
     @Test
     public void hintsStateTheRows() throws IOException {
         var rows = ComposeAnalysisHints.readExpectedRows(REPORT).stream()
-                .filter(r -> r.statesDependent() || r.statesDependentReturnValue()).toList();
+                .filter(r -> r.statesDependent() || r.statesDependentReturnValue()
+                             || !r.dependentMethodsOfResult().isEmpty()).toList();
         assertTrue(rows.size() > 150, "found " + rows.size() + " view rows");
         for (var row : rows) {
             String pattern = row.pattern();
@@ -194,6 +225,7 @@ public class TestGuavaViews {
             assertEquals(values(type, row), before, pattern);
             String expected = row.isParameterRow() ? "true " + new ValueImpl.IndependentImpl(0, Map.of(-1, 0), List.of())
                     : "true " + ValueImpl.IndependentImpl.DEPENDENT;
+            if (!row.dependentMethodsOfResult().isEmpty()) continue; // compared with the applied row above
             before.forEach(v -> assertEquals(expected, v, pattern));
         }
     }
