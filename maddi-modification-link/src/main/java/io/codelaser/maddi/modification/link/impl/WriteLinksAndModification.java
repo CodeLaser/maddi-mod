@@ -1961,6 +1961,22 @@ class WriteLinksAndModification {
         return respelled.equals(variable) ? List.of() : List.of(respelled);
     }
 
+    /*
+     #118, opt-in OWNERNAMES: 'Node n = new Node(k); n.value = v; root = n;'. Object creations are tracked in a full analysis,
+     so n is in one group with the created object and with this.root: two names that outlive n, so none was chosen, and k and
+     v left no trace in the summary. The created object is no name to a caller and does not count.
+     OWNERNAMES=all: nor do two fields that hold the object ('root = n; other = n') cancel each other out.
+     */
+    static volatile String ownerNames = Gate.get("OWNERNAMES");
+    private static final int MAX_OWNER_NAMES = 8;
+
+    private static List<Variable> chosenAliases(List<Variable> aliases) {
+        if (aliases.size() <= 1) return aliases;
+        if (ownerNames == null) return List.of();
+        List<Variable> named = aliases.stream().filter(a -> !LinkComputerImpl.isFaceOfObjectCreation(a)).toList();
+        return named.size() == 1 || "all".equals(ownerNames) && named.size() <= MAX_OWNER_NAMES ? named : List.of();
+    }
+
     private void addScopeAliases(Variable variable, Links.Builder builder) {
         List<Link> added = new ArrayList<>();
         ScopeAliasWalk walk = new ScopeAliasWalk(); // the graph does not change here: one memo for all links
@@ -1987,8 +2003,7 @@ class WriteLinksAndModification {
             if (all == null && overflows++ == 0) firstOverflow = link.to();
             List<Variable> aliases = all == null ? List.of() : all.stream()
                     .filter(alias -> !alias.equals(link.to()) && !rootedInLocal(alias)).toList();
-            if (aliases.size() == 1) {
-                Variable alias = aliases.getFirst();
+            for (Variable alias : chosenAliases(aliases)) {
                 // an element of a call's result ('c.getSubtypes()[k]') is its own primary since #197, as 'f().x' is;
                 // when primary returned null for it, hibernate-orm's Cascade.cascadeLogicalOneToOneOrphanRemoval
                 // crashed here. The null check is defensive only
