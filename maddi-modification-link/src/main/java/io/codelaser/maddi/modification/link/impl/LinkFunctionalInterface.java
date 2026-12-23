@@ -293,6 +293,47 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
         return result;
     }
 
+    /*
+     CodeLaser/maddi-mod#304: 'boxes.map { it.part }' makes a new collection from the elements of its argument. Unlike a
+     stream and the next stage, the two are never the same object: only links between their elements remain, and what
+     the function returns of its surroundings ('boxes.map { p }') is an element of the result.
+     */
+    List<Triplet> goElements(ParameterizedType functionalInterfaceType, Variable fromTranslated, LinkNature linkNature,
+                             Variable returnPrimary, List<Links> linksList, Variable source) {
+        List<Triplet> result = new ArrayList<>();
+        List<Links> ofElements = new ArrayList<>(linksList.size());
+        for (Links links : linksList) {
+            if (!(links.primary() instanceof ReturnVariable rv)) {
+                ofElements.add(links);
+                continue;
+            }
+            Links.Builder kept = new LinksImpl.Builder(rv);
+            for (Link link : links) {
+                Variable toPrimary = Util.primary(link.to());
+                if (toPrimary instanceof ParameterInfo pi && pi.methodInfo() == rv.methodInfo()
+                    || toPrimary instanceof ReturnVariable) {
+                    kept.add(link.from(), link.linkNature(), link.to(), link.mediated());
+                } else if (link.from().equals(rv) && link.linkNature().isAssignedFrom()
+                           && Util.acceptModificationLink(fromTranslated, link.to())) {
+                    result.add(new Triplet(fromTranslated, CONTAINS_AS_MEMBER, link.to()));
+                }
+            }
+            ofElements.add(kept.build());
+        }
+        for (Triplet t : go(functionalInterfaceType, fromTranslated, linkNature, returnPrimary, ofElements, source)) {
+            if (!Util.isPartOf(returnPrimary, t.from())) {
+                result.add(t); // a non-local return
+            } else if (t.from().equals(returnPrimary) && t.to().equals(source)) {
+                Variable elements = hiddenContentOf(source);
+                if (elements != null) result.add(new Triplet(fromTranslated, LinkNatureImpl.IS_SUBSET_OF, elements));
+            } else if (t.from() instanceof FieldReference from && t.to() instanceof FieldReference to
+                       && virtual(from) && virtual(to) && !Util.isVirtualModificationField(from.fieldInfo())) {
+                result.add(t);
+            }
+        }
+        return result;
+    }
+
     /** The source's hidden content (`xs.§$s`): the elements a FUNCTION-shaped application (`map`) feeds the lambda. */
     private Variable hiddenContentOf(Variable objectPrimary) {
         VirtualFields vf = virtualFieldComputer.compute(objectPrimary.parameterizedType(), false).virtualFields();

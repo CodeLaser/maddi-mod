@@ -823,6 +823,47 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         return result;
     }
 
+    /*
+     CodeLaser/maddi-mod#304, cause 2: the parameter of a static library method whose elements the function is applied
+     to, 'boxes' of 'boxes.map { it.part }'; null unless there is exactly one, and it provides all that the function is
+     handed, numbers apart ('mapIndexed'). 'zip' hands over the elements of two arguments, 'fold' its own accumulator.
+     */
+    static ParameterInfo elementSource(ParameterInfo function) {
+        MethodInfo methodInfo = function.methodInfo();
+        if (!methodInfo.isStatic() || methodInfo.typeParameters().isEmpty()
+            || !methodInfo.typeInfo().compilationUnit().externalLibrary()) return null;
+        ParameterizedType functionalType = function.parameterizedType();
+        MethodInfo sam = functionalType.typeInfo() == null ? null : functionalType.typeInfo().singleAbstractMethod();
+        if (sam == null) return null;
+        ParameterInfo source = null;
+        for (int j = 0; j < sam.parameters().size(); j++) {
+            TypeParameter element = handedTypeParameter(functionalType, sam, j);
+            if (element == null) {
+                if (handsNumber(functionalType, sam, j)) continue;
+                return null;
+            }
+            int found = 0;
+            for (ParameterInfo container : methodInfo.parameters()) {
+                if (container == function || !holdsElementsOf(container.parameterizedType(), element)) continue;
+                if (container.isVarArgs() || source != null && source != container) return null;
+                source = container;
+                found++;
+            }
+            if (found == 0) return null;
+        }
+        return source;
+    }
+
+    // the index of 'mapIndexed', an Integer in the function's type
+    private static boolean handsNumber(ParameterizedType functionalType, MethodInfo sam, int j) {
+        ParameterizedType formal = sam.parameters().get(j).parameterizedType();
+        TypeParameter tp = formal.typeParameter();
+        if (tp != null && !tp.isMethodTypeParameter() && tp.getIndex() < functionalType.parameters().size()) {
+            formal = functionalType.parameters().get(tp.getIndex());
+        }
+        return formal.arrays() == 0 && (formal.isPrimitiveExcludingVoid() || formal.isBoxedExcludingVoid());
+    }
+
     // the method type parameter that is the type of the SAM's parameter j ('T' for 'Function1<? super T, Boolean>')
     private static TypeParameter handedTypeParameter(ParameterizedType functionalType, MethodInfo sam, int j) {
         TypeParameter formal = sam.parameters().get(j).parameterizedType().typeParameter();
