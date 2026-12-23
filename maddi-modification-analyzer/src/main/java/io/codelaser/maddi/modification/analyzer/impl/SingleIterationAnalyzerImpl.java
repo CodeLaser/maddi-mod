@@ -50,6 +50,7 @@ import io.codelaser.maddi.cst.api.analysis.PropertyValueMap;
 import io.codelaser.maddi.cst.api.element.Element;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.Info;
+import io.codelaser.maddi.cst.api.info.InfoOrder;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -163,9 +164,9 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         callCycles.forEach((m, c) -> byCycle.computeIfAbsent(c, _ -> new java.util.ArrayList<>()).add(m));
         List<List<MethodInfo>> cycles = byCycle.values().stream()
                 .map(ms -> ms.stream().filter(m -> !linkComputer.settledShallow(m))
-                        .sorted(java.util.Comparator.comparing(MethodInfo::fullyQualifiedName)).toList())
+                        .sorted(InfoOrder.INSTANCE).toList())
                 .filter(ms -> !ms.isEmpty())
-                .sorted(java.util.Comparator.comparing((List<MethodInfo> ms) -> ms.getFirst().fullyQualifiedName()))
+                .sorted(java.util.Comparator.comparing(List::getFirst, InfoOrder.INSTANCE))
                 .toList();
         int recomputed = 0;
         int unsettled = 0;
@@ -227,7 +228,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             boolean cycle = component.size() > 1;
             List<MethodInfo> members = component.stream().filter(m -> !linkComputer.settledShallow(m))
                     .filter(m -> m.analysis().haveAnalyzedValueFor(METHOD_LINKS) || cycle)
-                    .sorted(java.util.Comparator.comparing(MethodInfo::fullyQualifiedName)).toList();
+                    .sorted(InfoOrder.INSTANCE).toList();
             if (members.isEmpty()) continue;
             int wave = -1;
             for (MethodInfo m : members) {
@@ -609,7 +610,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         toSettle.removeIf(linkComputer::settledShallow);
         if (toSettle.isEmpty()) return;
         List<MethodInfo> methods = toSettle.stream()
-                .sorted(java.util.Comparator.comparing(MethodInfo::fullyQualifiedName)).toList();
+                .sorted(InfoOrder.INSTANCE).toList();
         for (MethodInfo methodInfo : methods) {
             linkComputer.settleShallow(methodInfo);
             linkRecordings.remove(methodInfo);

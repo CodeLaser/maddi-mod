@@ -24,7 +24,6 @@ import static io.codelaser.maddi.cst.impl.analysis.ValueImpl.IndependentImpl.*;
 import static io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl.METHOD_LINKS;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.HashMap;
@@ -48,6 +47,7 @@ import io.codelaser.maddi.cst.api.expression.Lambda;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
+import io.codelaser.maddi.cst.api.info.InfoOrder;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -1055,7 +1055,7 @@ normal methods: does a modification to the return value imply any modification i
             if (!onReturnType.isEmpty()) exceptions = onReturnType;
         }
         List<MethodInfo> sorted = exceptions.stream()
-                .sorted(Comparator.comparing(MethodInfo::fullyQualifiedName)).toList();
+                .sorted(InfoOrder.INSTANCE).toList();
         return new ValueImpl.IndependentImpl(worst.isIndependent() ? 2 : 1, Map.of(), sorted);
     }
 

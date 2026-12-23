@@ -21,6 +21,7 @@ import java.util.*;
 import io.codelaser.maddi.cst.api.analysis.Codec;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.info.InfoMapView;
+import io.codelaser.maddi.cst.api.info.InfoOrder;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.variable.Variable;
 
@@ -66,7 +67,7 @@ public final class VariableCauses implements Value {
         causes.keySet().stream().sorted().forEach(v -> {
             List<Codec.EncodedValue> entry = new ArrayList<>();
             entry.add(codec.encodeVariable(context, v));
-            causes.get(v).stream().sorted(Comparator.comparing(MethodInfo::fullyQualifiedName))
+            causes.get(v).stream().sorted(InfoOrder.INSTANCE)
                     .forEach(mi -> entry.add(codec.encodeMethodInfo(context, mi)));
             list.add(codec.encodeList(context, entry));
         });
