@@ -26,6 +26,7 @@ import io.codelaser.maddi.cst.api.info.TypeParameter;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.translate.TranslationMap;
+import io.codelaser.maddi.modification.common.FunctionTypes;
 import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
@@ -885,6 +886,8 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         }
         MethodInfo sam = type.typeInfo() == null ? null : type.typeInfo().singleAbstractMethod();
         if (sam != null && !sam.parameters().isEmpty()) return false;
+        // 'Collector.of(Supplier<R>, BiConsumer<R, T>, ..)': a supplier makes the R, it does not hold it
+        if (FunctionTypes.isLibraryFunctionType(type)) return false;
         return type.parameters().stream().anyMatch(p -> element.equals(p.typeParameter()));
     }
 
