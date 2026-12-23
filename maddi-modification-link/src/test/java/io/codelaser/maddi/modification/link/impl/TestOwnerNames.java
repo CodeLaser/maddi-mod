@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * CodeLaser/maddi-mod#118: an argument stored in a new object that a field then holds, with object creations tracked, as in a full
@@ -191,5 +192,39 @@ public class TestOwnerNames extends CommonTest {
         assertEquals("[-]", orElse.substring(0, orElse.indexOf(" --> ")));
         String store = linkComputer.doMethod(X.findUniqueMethod("store", 3)).toString();
         assertEquals("[-, 1:a*≈this*,1:a*.§m≡this*.§m, 2:v→this*.tree,2:v→1:a*.tree]", store.substring(0, store.indexOf(" --> ")));
+    }
+
+    @Language("java")
+    private static final String OWN_PARTS = """
+            package PACKAGE;
+            import java.util.Comparator;
+            import java.util.Iterator;
+            class X<T> implements Iterable<T> {
+                static final class Node<T> {
+                    final Comparator<T> comparator; final Node<T> left; final T value;
+                    Node(Comparator<T> c, Node<T> l, T v) { comparator = c; left = l; value = v; }
+                }
+                static <T> Node<T> emptyTree(Comparator<? super T> c) { return new Node<>((Comparator<T>) c, null, null); }
+                private final Node<T> tree;
+                X(Node<T> tree) { this.tree = tree; }
+                public Iterator<T> iterator() { return null; }
+                static <T> X<T> empty(Comparator<? super T> c) { return new X<>(emptyTree(c)); }
+                static <T> X<T> of(Comparator<? super T> c, Iterable<? extends T> values) { if (values instanceof X && ((X<?>) values).tree.comparator == c) { return (X<T>) values; } return empty(c); }
+                X<T> orElse(Iterable<? extends T> other) { return tree.left == null ? of(tree.comparator, other) : this; }
+            }
+            """;
+
+    @DisplayName("nor is a part of what the object holds in the other alternative (vavr's LinkedHashSet.orElse)")
+    @Test
+    public void ownParts() {
+        WriteLinksAndModification.ownerNames = "all";
+        TypeInfo X = javaInspector.parse("a.f.X", OWN_PARTS.replace("PACKAGE", "a.f"));
+        new PrepAnalyzer(runtime).doPrimaryType(X);
+        LinkComputer linkComputer = new LinkComputerImpl(javaInspector, new LinkComputer.Options.Builder()
+                .setRecurse(true).setTrackObjectCreations(true).build());
+        String orElse = linkComputer.doMethod(X.findUniqueMethod("orElse", 1)).toString();
+        String parameter = orElse.substring(0, orElse.indexOf(" --> "));
+        // the comparator that orElse passes on is there without OWNERNAMES too (#246)
+        assertFalse(parameter.matches(".*[≤≥≺≻]this.*"), parameter);
     }
 }

@@ -2015,6 +2015,14 @@ class WriteLinksAndModification {
         return a.equals(b);
     }
 
+    private static boolean partOf(Variable part, Variable whole) {
+        for (Variable v = part; v instanceof FieldReference fr && fr.scopeVariable() != null; ) {
+            v = fr.scopeVariable();
+            if (sameButForCasts(v, whole)) return true;
+        }
+        return false;
+    }
+
     // per primary, the names with the fewest steps; none when that leaves too many
     private static List<Variable> shortestNames(List<Variable> names) {
         Map<Variable, Integer> steps = new HashMap<>();
@@ -2037,7 +2045,7 @@ class WriteLinksAndModification {
         return result;
     }
 
-    private static List<Variable> chosenAliases(Variable variable, Variable from, List<Variable> aliases) {
+    private static List<Variable> chosenAliases(Variable variable, Link link, List<Variable> aliases) {
         if (aliases.size() <= 1) return aliases;
         if (ownerNames == null) return List.of();
         // nor is the returned object an owner: its own links say what its fields hold
@@ -2046,7 +2054,11 @@ class WriteLinksAndModification {
         if (named.size() == 1) return named;
         // 'isEmpty() ? ofAll(other) : this' (vavr's List.orElse): '((Cons)other).tail → r.tail' because r may be other, and is
         // then not this
-        if (!allOwners(variable) || named.stream().anyMatch(a -> sameButForCasts(a, from))) return List.of();
+        if (!allOwners(variable) || named.stream().anyMatch(a -> sameButForCasts(a, link.from()))) return List.of();
+        // the same for what other holds of itself: 'other.map ≥ r.map.list' (LinkedHashSet.orElse). Not for an assignment, the
+        // store 'n = c ? a : this; n.parent = a'
+        if (!link.linkNature().isIdenticalToOrAssignedFromTo()
+            && named.stream().anyMatch(a -> partOf(a, link.from()) || partOf(link.from(), a))) return List.of();
         return shortestNames(named);
     }
 
@@ -2076,7 +2088,7 @@ class WriteLinksAndModification {
             if (all == null && overflows++ == 0) firstOverflow = link.to();
             List<Variable> aliases = all == null ? List.of() : all.stream()
                     .filter(alias -> !alias.equals(link.to()) && !rootedInLocal(alias)).toList();
-            for (Variable alias : chosenAliases(variable, link.from(), aliases)) {
+            for (Variable alias : chosenAliases(variable, link, aliases)) {
                 // an element of a call's result ('c.getSubtypes()[k]') is its own primary since #197, as 'f().x' is;
                 // when primary returned null for it, hibernate-orm's Cascade.cascadeLogicalOneToOneOrphanRemoval
                 // crashed here. The null check is defensive only
