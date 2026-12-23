@@ -282,6 +282,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         return settledShallow.contains(methodInfo);
     }
 
+    // CodeLaser/maddi-mod#307, see SourceMethodComputer.oldFieldValues. Settable for tests
+    static volatile boolean oldFieldValue = !Gate.isSet("NOOLDFIELDVALUE");
+
     /*
      CodeLaser/maddi-mod#285, on by default since 2026-12-23, opt-out NOTRIPMEMORY: a method that ran into the work
      ceiling twice in a row goes straight
@@ -1406,6 +1409,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 parameterLocals.forEach((pi, lv) -> linkGraph.addBeforeBlock(first,
                         new LinksImpl.Builder(lv).add(LinkNatureImpl.IS_ASSIGNED_FROM, pi).build()));
             }
+            oldInBlocks.clear();
             VariableData vd = doBlock(methodInfo.methodBody(), null, true);
             Links ofReturnValue = vd == null || returnVariable == null
                                   || !vd.isKnown(returnVariable.fullyQualifiedName())
@@ -1413,6 +1417,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     : emptyIfOnlySomeValue(vd.variableInfo(returnVariable).linkedVariables());
             if (ofReturnValue.primary() != null) ofReturnValue = liftLocallyIndexed(ofReturnValue, Set.of());
             ofReturnValue = withLiftedIntoReturnValue(ofReturnValue, vd);
+            oldFieldValues = oldFieldValue ? oldFieldValues(vd) : Map.of();
+            ofReturnValue = withOldFieldValuesReturned(ofReturnValue, vd);
             if (Gate.isSet("BTRACE") && methodInfo.name().contains(Gate.get("BTRACE"))) {
                 System.out.println("BTRACE go() raw=" + (vd == null || returnVariable == null
                                                          || !vd.isKnown(returnVariable.fullyQualifiedName())
@@ -1923,6 +1929,163 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
 
         private static final boolean NO_BY_REFERENCE_EXIT = Gate.isSet("NOBYREFERENCEEXIT");
 
+        /*
+         CodeLaser/maddi-mod#307, on by default, opt-out NOOLDFIELDVALUE: 'Q s = seq.latest; seq = null; s.nt = t'. At the end, t is linked to
+         's.nt', and s still to the value the field had ('s ← this.seq.latest'), but the field's own vertex is gone or
+         stands for the new value, and the local does not reach the summary. The object may well be known to others, so
+         the summary says it with the name the caller has for it: 0:t → this.seq.latest.nt. The same for what is returned.
+         A field's name in a summary then stands for the value on entry as well as for the one on exit, as it did
+         already for 'Q s = q; q = null; return s'. Settable for tests.
+         */
+        private Map<Variable, List<Variable>> oldFieldValues = Map.of();
+
+        private Map<Variable, List<Variable>> oldFieldValues(VariableData vd) {
+            if (vd == null) return Map.of();
+            Map<Variable, List<Variable>> map = new HashMap<>();
+            Map<Variable, Set<Variable>> copies = new HashMap<>();
+            vd.variableInfoStream().forEach(vi -> {
+                Links links = vi.linkedVariables();
+                Variable local = vi.variable();
+                if (links == null || !(local instanceof LocalVariable) || local instanceof IntermediateVariable
+                    || local instanceof MarkerVariable || vi.isVariableInClosure()) {
+                    return;
+                }
+                for (Link link : links) {
+                    if (link.linkNature().isAssignedFrom() && local.equals(link.from())
+                        && link.to() instanceof FieldReference field && !Util.virtual(field)
+                        && LinkVariable.acceptForLinkedVariables(field)
+                        && reassigned(vd, field) && !holds(vd, field, local)) {
+                        map.computeIfAbsent(local, _ -> new ArrayList<>()).add(field);
+                    } else if (link.linkNature().isAssignedFrom() && local.equals(link.from())
+                               && link.to() instanceof LocalVariable) {
+                        copies.computeIfAbsent(link.to(), _ -> new HashSet<>()).add(local);
+                    }
+                }
+            });
+            // 'Q s = q; Q r = s': r holds the old value as well
+            Deque<Variable> todo = new ArrayDeque<>(map.keySet());
+            while (!todo.isEmpty()) {
+                Variable local = todo.removeFirst();
+                for (Variable copy : copies.getOrDefault(local, Set.of())) {
+                    List<Variable> fields = map.computeIfAbsent(copy, _ -> new ArrayList<>());
+                    boolean added = false;
+                    for (Variable field : List.copyOf(map.get(local))) {
+                        if (!fields.contains(field)) added |= fields.add(field);
+                    }
+                    if (added) todo.addLast(copy);
+                }
+            }
+            return map;
+        }
+
+        // the field, or a variable on the way to it, gets a value in this method. A field can stop mentioning the local for
+        // other reasons (two locals that swap what they hold in a branch, fernflower's FastSparseSet.equals)
+        private static boolean reassigned(VariableData vd, FieldReference field) {
+            for (Variable v = field; v instanceof FieldReference fr; v = fr.scopeVariable()) {
+                VariableInfoContainer vic = vd.variableInfoContainerOrNull(v.fullyQualifiedName());
+                if (vic != null && !vic.best().assignments().isEmpty()) return true;
+            }
+            return false;
+        }
+
+        // the field still has the value that was assigned to the local: its links say so themselves
+        private static boolean holds(VariableData vd, Variable field, Variable local) {
+            VariableInfoContainer vic = vd.variableInfoContainerOrNull(field.fullyQualifiedName());
+            Links links = vic == null ? null : vic.best().linkedVariables();
+            return links != null && links.stream().anyMatch(l -> local.equals(l.to()));
+        }
+
+        // the links found at the end of a block, whose locals are not known after it ('try { Q s = seq.latest; .. }', guava's
+        // ExecutionSequencer): by parameter, or the return variable
+        private final Map<Variable, Set<Link>> oldInBlocks = new HashMap<>();
+
+        private void collectOldFieldValues(VariableData vd) {
+            Map<Variable, List<Variable>> map = oldFieldValues(vd);
+            if (map.isEmpty()) return;
+            for (ParameterInfo pi : methodInfo.parameters()) {
+                VariableInfoContainer vic = vd.variableInfoContainerOrNull(pi.fullyQualifiedName());
+                Links links = vic == null ? null : vic.best().linkedVariables();
+                if (links == null) continue;
+                List<Link> old = inOldValues(links, map);
+                if (!old.isEmpty()) oldInBlocks.computeIfAbsent(pi, _ -> new LinkedHashSet<>()).addAll(old);
+            }
+            List<Link> returned = returnedOldValues(vd, map);
+            if (!returned.isEmpty()) {
+                oldInBlocks.computeIfAbsent(returnVariable, _ -> new LinkedHashSet<>()).addAll(returned);
+            }
+        }
+
+        // 'seq.latest.nt = t; seq = null': the parameter's link to something below a field ends where the field gets its first
+        // value in this method. Not a link to the field itself ('f = t; f = null' keeps nothing), and not when the field had
+        // a value of this method already
+        private void collectBelowReassigned(VariableData before, VariableData after) {
+            for (ParameterInfo pi : methodInfo.parameters()) {
+                VariableInfoContainer vic = before.variableInfoContainerOrNull(pi.fullyQualifiedName());
+                Links links = vic == null ? null : vic.best().linkedVariables();
+                if (links == null) continue;
+                for (Link link : links) {
+                    if (link.to() instanceof FieldReference fr && fr.scopeVariable() instanceof FieldReference above
+                        && !Util.isVirtualModification(fr) && LinkVariable.acceptForLinkedVariables(link.to())
+                        && !reassigned(before, above) && reassigned(after, above)) {
+                        oldInBlocks.computeIfAbsent(pi, _ -> new LinkedHashSet<>())
+                                .add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), link.to()));
+                    }
+                }
+            }
+        }
+
+        private List<Link> inOldValues(Links links, Map<Variable, List<Variable>> map) {
+            List<Link> result = new ArrayList<>();
+            for (Link link : links) {
+                for (Variable field : map.getOrDefault(Util.primary(link.to()), List.of())) {
+                    result.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), inOldValue(link.to(), field)));
+                }
+            }
+            return result;
+        }
+
+        // the return value has no links to locals of its own: read off the local
+        private List<Link> returnedOldValues(VariableData vd, Map<Variable, List<Variable>> map) {
+            if (map.isEmpty() || returnVariable == null) return List.of();
+            List<Link> result = new ArrayList<>();
+            map.forEach((local, fields) -> {
+                for (Link link : vd.variableInfo(local.fullyQualifiedName()).linkedVariables()) {
+                    if (!rootedAtReturn(link.to())) continue;
+                    for (Variable field : fields) {
+                        result.add(new LinksImpl.LinkImpl(link.to(), link.linkNature().reverse(),
+                                inOldValue(link.from(), field)));
+                    }
+                }
+            });
+            return result;
+        }
+
+        private Links withOldFieldValues(ParameterInfo pi, Links links) {
+            return withOld(pi, links, inOldValues(links, oldFieldValues));
+        }
+
+        private Links withOldFieldValuesReturned(Links ofReturnValue, VariableData vd) {
+            return withOld(returnVariable, ofReturnValue, returnedOldValues(vd, oldFieldValues));
+        }
+
+        private Links withOld(Variable primary, Links links, List<Link> atEnd) {
+            Set<Link> old = new LinkedHashSet<>(atEnd);
+            old.addAll(oldInBlocks.getOrDefault(primary, Set.of()));
+            if (old.isEmpty()) return links;
+            Links.Builder builder = links.primary() == null ? new LinksImpl.Builder(primary) : new LinksImpl.Builder(links);
+            for (Link link : old) {
+                if (!builder.contains(link.from(), link.linkNature(), link.to())) {
+                    builder.add(link.from(), link.linkNature(), link.to());
+                }
+            }
+            return builder.build();
+        }
+
+        private Variable inOldValue(Variable partOfLocal, Variable field) {
+            return new VariableTranslationMap(javaInspector.runtime()).put(Util.primary(partOfLocal), field)
+                    .translateVariableRecursively(partOfLocal);
+        }
+
         private Links filteredPi(ParameterInfo pi, Set<ParameterInfo> ignoreReturnValue, VariableData vd,
                                  Set<Variable> inClosure, boolean keepOcFaces) {
             if (vd == null) return LinksImpl.EMPTY;
@@ -1930,7 +2093,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             if (vic == null) return LinksImpl.EMPTY;
             VariableInfo vi = vic.best();
             Links viLinks = withExitValue(pi, vd, vi.linkedVariables());
+            if ((viLinks == null || viLinks.primary() == null) && oldInBlocks.containsKey(pi)) {
+                viLinks = new LinksImpl.Builder(pi).build();
+            }
             if (viLinks == null || viLinks.primary() == null) return LinksImpl.EMPTY;
+            viLinks = withOldFieldValues(pi, viLinks);
             viLinks = liftLocallyIndexed(viLinks, inClosure);
             // a local of the ENCLOSING method (a lambda's, a local or anonymous class's closure) is not this method's
             // local: a parameter's link to it -- `x -> r.element = x`, the Ref holder of a Kotlin var the lambda
@@ -2246,6 +2413,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             for (Statement statement : block.statements()) {
                 if (statement instanceof ExplicitConstructorInvocation eci &&
                     eci.isSuper() && eci.isSynthetic()) continue; // ignore, artifact of openjdk
+                VariableData before = vd;
                 boolean lastStatement = topBlock && statement == block.statements().getLast();
                 if (GONE_LOCALS && previous != null) removeGoneLocals(previous, statement);
                 previous = statement;
@@ -2271,7 +2439,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     }
                 }
                 firstStatementOfBlock = false;
+                if (oldFieldValue && before != null && vd != null) collectBelowReassigned(before, vd);
             }
+            if (oldFieldValue && vd != null && !block.isEmpty()) collectOldFieldValues(vd);
             return vd;
         }
 

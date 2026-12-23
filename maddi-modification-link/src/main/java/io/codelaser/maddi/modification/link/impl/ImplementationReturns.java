@@ -6,9 +6,11 @@ import java.util.List;
 import java.util.Set;
 
 import io.codelaser.maddi.cst.api.analysis.Value;
+import io.codelaser.maddi.cst.api.expression.*;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
+import io.codelaser.maddi.cst.api.statement.ReturnStatement;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
@@ -35,6 +37,10 @@ class ImplementationReturns {
     // settable for tests
     static boolean enabled = !Gate.isSet("NOIMPLEMENTATIONRETURNS");
 
+    // on by default, opt-out NOGENERICRETURNED: also 'E intern(E sample)', a parameter whose type is a type parameter (guava's
+    // Interner: the link from InternerFunction.apply's result to its input was lost). Settable for tests
+    static boolean typeParameters = !Gate.isSet("NOGENERICRETURNED");
+
     // more than this says little and multiplies in every caller
     private static final int CAP = 8;
 
@@ -54,6 +60,7 @@ class ImplementationReturns {
         Set<Variable> added = new HashSet<>();
         for (MethodInfo implementation : ordered) {
             if (implementation == methodInfo || implementation.isAbstract()) continue;
+            if (typeParameters && onlyForwards(implementation, methodInfo)) continue;
             MethodLinkedVariables mlv = implementation.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                     MethodLinkedVariablesImpl.class);
             if (mlv == null || !(mlv.ofReturnValue().primary() instanceof ReturnVariable own)) continue;
@@ -64,9 +71,12 @@ class ImplementationReturns {
                 ParameterInfo pi = Util.parameterPrimaryOrNull(link.to());
                 if (pi == null || pi.methodInfo() != implementation || pi.index() >= methodInfo.parameters().size()) continue;
                 ParameterInfo mine = methodInfo.parameters().get(pi.index());
-                // a type parameter made concrete in the implementation has no such field here
-                if (mine.parameterizedType().typeInfo() == null
-                    || mine.parameterizedType().typeInfo() != pi.parameterizedType().typeInfo()) continue;
+                // a type parameter made concrete in the implementation has no such field here; the parameter itself is
+                // returned when the method's type is the same type parameter
+                if (!(typeParameters && link.to() instanceof ParameterInfo && sameTypeParameter(methodInfo, mine))
+                    && (mine.parameterizedType().typeInfo() == null
+                        || mine.parameterizedType().typeInfo() != pi.parameterizedType().typeInfo())) continue;
+                if (typeParameters && link.to() instanceof ParameterInfo && throughTheObject(shallow, mine)) continue;
                 Variable to = new VariableTranslationMap(runtime).put(pi, mine).translateVariableRecursively(link.to());
                 if (added.add(to)) {
                     if (added.size() > CAP) return shallow;
@@ -76,5 +86,64 @@ class ImplementationReturns {
         }
         return added.isEmpty() ? shallow : new MethodLinkedVariablesImpl(builder.build(), shallow.ofParameters(),
                 shallow.modified(), shallow.assigned(), shallow.deepOnlyModified());
+    }
+
+    /*
+     'T apply(T t) { seen.add(t); return t; }' has 't → this.§t' and 'apply ← this.§t': that the result can be t follows
+     already. Said once more, a call 'c.apply(value)' puts its result and value in one group, 'c.§t ← value' is found to go
+     through the result, and leaves with it: c lost its link to value (API.Match of vavr).
+     */
+    private static boolean throughTheObject(MethodLinkedVariables shallow, ParameterInfo pi) {
+        if (pi.index() >= shallow.ofParameters().size()) return false;
+        Links ofReturn = shallow.ofReturnValue();
+        if (ofReturn.primary() == null) return false;
+        for (Link link : shallow.ofParameters().get(pi.index())) {
+            if (!pi.equals(link.from()) || !link.linkNature().equals(LinkNatureImpl.IS_ASSIGNED_TO)) continue;
+            if (ofReturn.stream().anyMatch(l -> l.from().equals(ofReturn.primary()) && l.linkNature().isAssignedFrom()
+                                                && l.to().equals(link.to()))) return true;
+        }
+        return false;
+    }
+
+    /*
+     'E intern(E sample)', not 'EndpointPair<N> incidentNodes(E edge)': guava's ForwardingNetwork returns what the abstract
+     method returns, which returns what its implementations do; a link between the two, wrong by its types, then stays because
+     it is there. 'T apply(F f)' is left out as well, although an implementation with F = T may return f.
+     */
+    private static boolean sameTypeParameter(MethodInfo methodInfo, ParameterInfo pi) {
+        return pi.parameterizedType().typeParameter() != null
+               && pi.parameterizedType().typeParameter().equals(methodInfo.returnType().typeParameter())
+               && pi.parameterizedType().arrays() == methodInfo.returnType().arrays();
+    }
+
+    /*
+     'Integer next(Integer value) { return integers().next(value); }' returns what the abstract method returns: nothing that
+     the other implementations do not say. Taken along, a link of the first pass, when little is known, stays because it is
+     there (guava's DiscreteDomain). Any other returned expression, a local say, and the implementation counts.
+     */
+    private static boolean onlyForwards(MethodInfo implementation, MethodInfo methodInfo) {
+        boolean[] seen = {false, false}; // forwards, something else
+        implementation.methodBody().visit(e -> {
+            if (e instanceof ReturnStatement rs && rs.expression() != null) {
+                returned(rs.expression(), methodInfo, seen);
+            }
+            return true;
+        });
+        return seen[0] && !seen[1];
+    }
+
+    private static void returned(Expression expression, MethodInfo methodInfo, boolean[] seen) {
+        switch (expression) {
+            case EnclosedExpression ee -> returned(ee.inner(), methodInfo, seen);
+            case Cast cast -> returned(cast.expression(), methodInfo, seen);
+            case InlineConditional ic -> {
+                returned(ic.ifTrue(), methodInfo, seen);
+                returned(ic.ifFalse(), methodInfo, seen);
+            }
+            case ConstantExpression<?> _ -> {
+            }
+            case MethodCall mc when mc.methodInfo() == methodInfo -> seen[0] = true;
+            default -> seen[1] = true;
+        }
     }
 }
