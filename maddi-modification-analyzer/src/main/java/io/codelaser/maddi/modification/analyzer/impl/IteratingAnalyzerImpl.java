@@ -82,6 +82,8 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
      * and with it the Element family's eventual verdict. {@code MODREACH_ROUNDS=n} to measure.
      */
     static final int MODREACH_MAX_ROUNDS = Integer.parseInt(System.getenv().getOrDefault("MODREACH_ROUNDS", "10"));
+    // gate KEEPITERATIONCUT (#300): a run once cut by the iteration cap finishes pessimistically whatever follows (A/B)
+    private static final boolean KEEP_ITERATION_CUT = System.getenv("KEEPITERATIONCUT") != null;
 
     /*
      The ownership round (docs/roadmap/ownership.md, "Fed into the fixpoint"): with the ownership pass on, the
@@ -792,6 +794,13 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         boolean cutShort = false;
         boolean unsettledAll = false;
         Set<Info> unsettledSeeds = new HashSet<>();
+        // #300: an iteration cut that a later certification covers does not weaken the verdicts. 'cutRechecked': at the
+        // first certified stop after a cut, the steps that run over the settled state were re-armed (once per run);
+        // 'cutCovered': no cut since; 'reachabilitySettled': the last MODREACH pass ran over a certified state and wrote
+        // nothing
+        boolean cutRechecked = false;
+        boolean cutCovered = false;
+        boolean reachabilitySettled = false;
         // #137: per element, the main modification value after each round that changed it; an element that went
         // FALSE, TRUE, FALSE is oscillating (its links depend on its own verdict) and is settled at FALSE
         Map<Info, List<Boolean>> modReachHistory = new HashMap<>();
@@ -1170,6 +1179,16 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                     // of a field (MoreFilesTest.root(), 2026-12-14): the remainder is not worth a wrong verdict.
                     cutShort = true;
                     unsettledAll = true;
+                    cutCovered = false;
+                    if (cutRechecked) LOGGER.info("Cut again by the iteration cap: the finish stays pessimistic");
+                } else if (done && unsettledAll && !cutRechecked && !incremental && !KEEP_ITERATION_CUT) {
+                    // the passes went on after the cut and now certify. What an uncut run does once, over the settled
+                    // state, the cut round may have done over provisional values: do it again
+                    cutRechecked = true;
+                    cutCovered = true;
+                    eventualDeferralRounds = 0;
+                    ownershipRounds = 0;
+                    LOGGER.info("Certified after a cut by the iteration cap: repeating the steps over the settled state");
                 }
                 // clean iff we terminate via a genuine certification (not plateau / maxIterations) with no frozen
                 // optimistic values; re-evaluated on each terminal pass, so a MODREACH re-derivation that continues
@@ -1203,6 +1222,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                     // pass re-runs after each re-derivation until a round writes nothing (joint
                     // fixpoint; guava measured 2 second-round downgrades, fernflower 0), bounded.
                     modReachRounds++;
+                    reachabilitySettled = false;
                     {
                         int round = modReachRounds;
                         feed(f -> f.stage("MODREACH round " + round));
@@ -1402,6 +1422,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                             continue;
                         }
                         LOGGER.info("MODREACH joint fixpoint after {} round(s)", modReachRounds);
+                        reachabilitySettled = done;
                         DerivedScopeMeasure.finish("the joint fixpoint");
                     } catch (RuntimeException | AssertionError | StackOverflowError e) {
                         modReachFailures++;
@@ -1553,6 +1574,14 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                     if (EventualCluster.ENABLED
                         && singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl sia) {
                         EventualClusterContraction.retract(analysisOrder, sia.eventualCluster());
+                    }
+                    // refused downgrades are no sign of the cut: the passes after it are the uncut run's, which refuses
+                    // the same ones (Exposed: 64 either way, and every verdict equal)
+                    if (unsettledAll && cutCovered && done
+                        && (reachabilitySettled || !configuration.modificationViaReachability())) {
+                        LOGGER.info("The cut by the iteration cap is covered by the certification after it");
+                        unsettledAll = false;
+                        cutShort = !unsettledSeeds.isEmpty(); // a cut by the reachability round cap keeps its mark
                     }
                     if (cutShort && configuration.finishPessimistically() && !PessimisticFinish.DISABLED) {
                         feed(f -> f.stage("pessimistic finish"));

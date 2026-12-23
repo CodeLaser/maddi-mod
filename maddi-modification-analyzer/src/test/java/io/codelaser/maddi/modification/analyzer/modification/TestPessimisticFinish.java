@@ -17,6 +17,7 @@
 package io.codelaser.maddi.modification.analyzer.modification;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -41,7 +42,7 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 /**
  * docs/design/pessimistic-finish.md: a run cut short by the iteration cap or the reachability round cap finishes on
  * the weak side. Each verdict of a capped run is at most as strong as the certified run's, and none is undecided;
- * a certified run is the same with the step on or off.
+ * a certified run is the same with the step on or off, and so is one that was cut and certified later (#300).
  */
 public class TestPessimisticFinish extends CommonTest {
 
@@ -90,6 +91,77 @@ public class TestPessimisticFinish extends CommonTest {
         }
     }
 
+    // TestAbstractMethodLoopThroughCopy's: the first round needs five passes, the later ones three
+    @Language("java")
+    private static final String SLOW = """
+            package PKG;
+            public class X {
+                static abstract class Zone { abstract int offset(long t); }
+                static abstract class Chrono {
+                    abstract Zone getZone();
+                    abstract Chrono withZone(Zone z);
+                }
+                static abstract class Assembled extends Chrono {
+                    private final Chrono base;
+                    Assembled(Chrono base) { this.base = base; }
+                    protected final Chrono getBase() { return base; }
+                    Zone getZone() { return base.getZone(); }
+                }
+                static final class Plain extends Chrono {
+                    private final Zone zone;
+                    Plain(Zone zone) { this.zone = zone; }
+                    Zone getZone() { return zone; }
+                    Chrono withZone(Zone z) { if (z == zone) return this; return new Plain(z); }
+                }
+                static final class Instant {
+                    private final long millis;
+                    private final Chrono chrono;
+                    Instant(long m, Chrono c) { millis = m; chrono = c; }
+                    MutInstant toMutable() { return new MutInstant(millis, chrono); }
+                }
+                static final class MutInstant {
+                    private long millis;
+                    private Chrono chrono;
+                    MutInstant(long m, Chrono c) { millis = m; chrono = c; }
+                    void setZone(Zone z) { chrono = chrono.withZone(z); }
+                    Instant toInstant() { return new Instant(millis, chrono); }
+                }
+                static final class Limit extends Assembled {
+                    private final Instant lower;
+                    Limit(Chrono base, Instant lower) { super(base); this.lower = lower; }
+                    Chrono withZone(Zone z) {
+                        if (z == getZone()) return this;
+                        Instant low = lower;
+                        if (low != null) { MutInstant m = low.toMutable(); m.setZone(z); low = m.toInstant(); }
+                        return new Limit(getBase().withZone(z), low);
+                    }
+                }
+                static final class User {
+                    private final Chrono c;
+                    User(Chrono c) { this.c = c; }
+                    Chrono use(Zone z) { return c.withZone(z); }
+                }
+            }
+            """;
+
+    /*
+     #300: cut in its first round, certified in a later one. The verdicts are those of the run that was never cut; they
+     were all weakened. A cap so small that every round is cut still weakens. Gate KEEPITERATIONCUT: the old rule.
+     */
+    @Test
+    public void certifiedAfterACut() {
+        for (boolean reachability : new boolean[]{true, false}) {
+            Map<String, Integer> full = run("b.full" + reachability, 100, 0, true, SLOW, reachability);
+            for (int cap : reachability ? new int[]{3, 4, 5} : new int[]{4, 5}) {
+                assertEquals(full, run("b.cap" + cap + reachability, cap, 0, true, SLOW, reachability),
+                        "maxIterations " + cap + ", reachability " + reachability);
+            }
+            Map<String, Integer> alwaysCut = run("b.cap2" + reachability, 2, 0, true, SLOW, reachability);
+            assertNotEquals(full, alwaysCut);
+            full.forEach((k, v) -> assertTrue(v == null || alwaysCut.get(k) <= v, k));
+        }
+    }
+
     @Test
     public void certifiedRunUnchanged() {
         assertEquals(run("a.off", 30, 0, false), run("a.on", 30, 0, true));
@@ -97,11 +169,16 @@ public class TestPessimisticFinish extends CommonTest {
 
     // per verdict: its strength, higher is stronger; null when undecided
     private Map<String, Integer> run(String pkg, int maxIterations, int reachabilityRounds, boolean finish) {
-        TypeInfo X = javaInspector.parse(pkg + ".X", INPUT.replace("PKG", pkg));
+        return run(pkg, maxIterations, reachabilityRounds, finish, INPUT, true);
+    }
+
+    private Map<String, Integer> run(String pkg, int maxIterations, int reachabilityRounds, boolean finish,
+                                     String input, boolean reachability) {
+        TypeInfo X = javaInspector.parse(pkg + ".X", input.replace("PKG", pkg));
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
                 .setMaxIterations(maxIterations).setMaxReachabilityRounds(reachabilityRounds)
-                .setModificationViaReachability(true).setFinishPessimistically(finish).build()).analyze(ao);
+                .setModificationViaReachability(reachability).setFinishPessimistically(finish).build()).analyze(ao);
         Map<String, Integer> verdicts = new TreeMap<>();
         X.recursiveSubTypeStream().forEach(t -> {
             String tn = t.fullyQualifiedName().substring(pkg.length() + 1);
