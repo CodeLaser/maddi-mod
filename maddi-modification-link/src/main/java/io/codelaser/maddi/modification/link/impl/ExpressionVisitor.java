@@ -741,8 +741,8 @@ public record ExpressionVisitor(Runtime runtime,
     private record ResultVd(Result result, VariableData variableData) {
     }
 
-    // opt-in gate SWITCHARMLINKS: an arm that is an expression keeps its own links. Settable for tests
-    static boolean switchArmLinks = Gate.isSet("SWITCHARMLINKS");
+    // an arm that is an expression keeps its own links; opt-out gate NOSWITCHARMLINKS. Settable for tests
+    static boolean switchArmLinks = !Gate.isSet("NOSWITCHARMLINKS");
 
     // this part of the switchExpression code copies from instanceof and ...
     private ResultVd evaluateSwitchEntry(SwitchEntry entry, VariableData variableData, Stage stage, Variable primary,
