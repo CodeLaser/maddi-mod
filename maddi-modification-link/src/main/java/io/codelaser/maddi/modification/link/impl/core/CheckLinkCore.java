@@ -43,7 +43,7 @@ import io.codelaser.maddi.modification.link.impl.idgraph.IdVirtualModificationId
 public final class CheckLinkCore implements LinkCore {
 
     private static final Set<String> JAVA_ONLY = Set.of("counts", "countExtracted", "extracted", "workPerOp",
-            "workDetail", "expensiveEdges", "loops", "print", "printEdges", "printEquivalence", "printShared");
+            "workDetail", "expensiveEdges", "groupsByName", "loops", "print", "printEdges", "printEquivalence", "printShared");
 
     private final LinkCore java;
     private final LinkCore other;
