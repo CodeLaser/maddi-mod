@@ -221,9 +221,13 @@ public record LinkMethodCall(JavaInspector javaInspector,
                 // 'boxes[0].set(x)' (arraySet) roots at the indexed element 'boxes[0]'.
                 extra.merge(objectPrimary, newObjectLinks, Links::merge);
             }
+            // 'h.rec(x, list)', where rec does 'list.add(x)': the arguments relate to each other as in a static call (#305);
             // a ref or out argument holds what the callee assigned to it, another argument too (#192)
-            if (methodInfo.parameters().stream().anyMatch(pi -> pi.passing().assignsArgument())) {
+            boolean byReference = methodInfo.parameters().stream().anyMatch(pi -> pi.passing().assignsArgument());
+            if (ARGUMENT_LINKS || byReference) {
                 linksBetweenParameters(methodInfo, params, mlv, extra);
+            }
+            if (byReference) {
                 byReferenceFromObject(methodInfo, params, mlv, objectPrimary, extra);
             }
         } else {
@@ -288,6 +292,9 @@ public record LinkMethodCall(JavaInspector javaInspector,
             }
         }
     }
+
+    // CodeLaser/maddi-mod#305, on by default since 2026-12-23, opt-out NOARGUMENTLINKS: a call on an object links its arguments to each other too
+    public static boolean ARGUMENT_LINKS = !Gate.isSet("NOARGUMENTLINKS");
 
     private void linksBetweenParameters(MethodInfo methodInfo,
                                         List<Result> params,
@@ -852,6 +859,9 @@ public record LinkMethodCall(JavaInspector javaInspector,
         return true;
     }
 
+    // CodeLaser/maddi-mod#304, opt-in gate STATICFUNCTIONSOURCE. Settable for tests
+    public static boolean STATIC_FUNCTION_SOURCE = Gate.isSet("STATICFUNCTIONSOURCE");
+
     private void translateHandleFunctional(TranslationMap defaultTm,
                                            Link link,
                                            Variable fromTranslated,
@@ -869,10 +879,16 @@ public record LinkMethodCall(JavaInspector javaInspector,
             // LEAF A — the return relates to a functional-interface argument (the method lifts a lambda through the
             // data). E.g. 'list.stream().map(mapper)': the result's elements relate to the source's elements via the
             // mapper's own return↔param relationship. Delegated to LinkFunctionalInterface. See TestStreamMapSpec.
-            List<LinkFunctionalInterface.Triplet> toAdd =
-                    new LinkFunctionalInterface(runtime, virtualFieldComputer, currentMethod)
-                            .go(parameterizedType, fromTranslated, linkNature, builder.primary(),
-                                    paramProvider.apply(link.to()), objectPrimary);
+            // 'boxes.map { it.part }', static on the JVM: the argument holding the elements plays the object (#304)
+            ParameterInfo elements = STATIC_FUNCTION_SOURCE && objectPrimary == null
+                                     && link.to() instanceof ParameterInfo function
+                    ? MethodModification.elementSource(function) : null;
+            LinkFunctionalInterface lift = new LinkFunctionalInterface(runtime, virtualFieldComputer, currentMethod);
+            List<LinkFunctionalInterface.Triplet> toAdd = elements != null
+                    ? lift.goElements(parameterizedType, fromTranslated, linkNature, builder.primary(),
+                    paramProvider.apply(link.to()), defaultTm.translateVariableRecursively(elements))
+                    : lift.go(parameterizedType, fromTranslated, linkNature, builder.primary(),
+                    paramProvider.apply(link.to()), objectPrimary);
             LinkFunctionalInterface.addResultLinks(builder, toAdd);
             extraTest = true;
         } else if (link.to() instanceof AppliedFunctionalInterfaceVariable applied) {

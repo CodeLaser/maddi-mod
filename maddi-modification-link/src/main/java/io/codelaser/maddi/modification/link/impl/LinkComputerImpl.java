@@ -24,10 +24,14 @@ import io.codelaser.maddi.cst.api.analysis.Codec;
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.element.Element;
+import io.codelaser.maddi.cst.api.expression.And;
 import io.codelaser.maddi.cst.api.expression.Assignment;
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
 import io.codelaser.maddi.cst.api.expression.Lambda;
 import io.codelaser.maddi.cst.api.expression.Expression;
+import io.codelaser.maddi.cst.api.expression.InlineConditional;
+import io.codelaser.maddi.cst.api.expression.Or;
+import io.codelaser.maddi.cst.api.expression.SwitchExpression;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.expression.NullConstant;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
@@ -2547,9 +2551,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             if (linked != null) {
                 this.erase.addAll(linked.erase());
-                linkGraph.compute(statementIndex,
+                computeLinks(statement, linked,
                         GONE_LOCALS ? withoutGoneLocals(linked.extra().map(), vd) : linked.extra().map(),
-                        linked.erase(), certainlyAssigned(statement), replaceConstants, linked.modified());
+                        replaceConstants);
             }
             // after this statement's own links: a return clears the return variable, and what the alternatives set
             // aside hold of its fields must be in what is written out below (the merge of the sub-blocks keeps it)
@@ -2581,8 +2585,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             writeCasts(r == null ? new HashMap<>() : r.casts(), previousVd, stageOfPrevious, vd);
             if (beforeUpdaters != null) {
                 linkGraph.graph().restore(beforeUpdaters);
-                linkGraph.compute(statementIndex, r.extra().map(), r.erase(), certainlyAssigned(statement),
-                        replaceConstants, r.modified());
+                computeLinks(statement, r, r.extra().map(), replaceConstants);
             }
 
             if (statement.hasSubBlocks() || pendingUpdaters.containsKey(statement)) {
@@ -2844,6 +2847,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 } else if (!NO_FORK && isAlternatives(statement)
                            && (!blocks.isEmpty() || pendingUpdaters.containsKey(statement))) {
                     linkAlternatives(statement, blocks, mayRunNone(statement, blocks), vd, vds);
+                } else if (MAYBE_ASSIGNED && !NO_FORK && statement instanceof TryStatement ts
+                           && (!ts.catchClauses().isEmpty() || !ts.finallyBlock().isEmpty())
+                           && !assignedIn(blocks).isEmpty()) {
+                    linkTry(ts, blocks, vd, vds);
                 } else {
                     for (Block block : blocks) {
                         VariableData subVd = doBlock(block, vd);
@@ -2962,6 +2969,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 if (updaters != null) assignedByOpenUpdaters.removeAll(updaters.assigned());
             }
             if (none) ends.add(before);
+            setAsideExited(ends, exited, exitedVds);
+            graph.join(ends, statement.source().index());
+        }
+
+        // the states of the alternatives that leave are not joined into 'ends', unless all of them leave
+        private void setAsideExited(List<Graph.State> ends, List<Graph.State> exited, List<VariableData> exitedVds) {
             if (ends.isEmpty()) ends.addAll(exited); // every alternative leaves: nothing follows, as before
             else {
                 exitStates.addAll(exited);
@@ -2978,7 +2991,169 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     }
                 }
             }
-            graph.join(ends, statement.source().index());
+        }
+
+        /*
+         CodeLaser/maddi-mod#298, opt-in gate MAYBEASSIGNED: an assignment that may not take effect leaves the old value
+         as a possibility: 'c ? (y = make()) : null', 'c && (y = make()) != null', and one in a try block or a catch
+         clause. The statement, or the block, is linked with and without it, and the two states are joined, as for an
+         'if'. Settable for tests.
+         */
+        public static boolean MAYBE_ASSIGNED = Gate.isSet("MAYBEASSIGNED");
+
+        private void computeLinks(Statement statement, Result linked, Map<Variable, Links> newLinks,
+                                  TranslationMap replaceConstants) {
+            String statementIndex = statement.source().index();
+            Set<Variable> certain = certainlyAssigned(statement);
+            Set<Variable> maybe = MAYBE_ASSIGNED && !NO_FORK ? maybeSkipped(statement, linked.erase()) : Set.of();
+            Graph graph = linkGraph.graph();
+            Graph.State before = maybe.isEmpty() ? null : graph.snapshot();
+            linkGraph.compute(statementIndex, newLinks, linked.erase(), certain, replaceConstants, linked.modified());
+            if (before == null) return;
+            Graph.State assigned = graph.detach();
+            graph.restore(before);
+            Map<Variable, Links> otherLinks = new LinkedHashMap<>(newLinks);
+            otherLinks.keySet().removeAll(maybe);
+            Set<Variable> otherErase = new HashSet<>(linked.erase());
+            otherErase.removeAll(maybe);
+            linkGraph.compute(statementIndex, otherLinks, otherErase, certain, replaceConstants, linked.modified());
+            graph.join(List.of(assigned, graph.detach()), statementIndex);
+        }
+
+        // the variables assigned in a part of the statement's expression that may not be evaluated, and nowhere else
+        private Set<Variable> maybeSkipped(Statement statement, Set<Variable> erase) {
+            if (erase.isEmpty()) return Set.of();
+            Set<Variable> maybe = new HashSet<>();
+            Set<Variable> certain = new HashSet<>();
+            if (statement instanceof LocalVariableCreation lvc) {
+                lvc.localVariableStream().map(LocalVariable::assignmentExpression)
+                        .forEach(e -> collectAssigned(e, false, maybe, certain));
+            } else {
+                collectAssigned(statement.expression(), false, maybe, certain);
+            }
+            maybe.removeAll(certain);
+            maybe.retainAll(erase);
+            return maybe;
+        }
+
+        private void collectAssigned(Expression expression, boolean skippable, Set<Variable> maybe, Set<Variable> certain) {
+            if (expression == null) return;
+            expression.visit(element -> {
+                if (element instanceof Lambda
+                    || element instanceof ConstructorCall cc && cc.anonymousClass() != null) return false;
+                if (element instanceof Assignment a) {
+                    (skippable ? maybe : certain).add(a.variableTarget());
+                    if (a.variableTarget() instanceof ParameterInfo pi && parameterLocals.get(pi) != null) {
+                        (skippable ? maybe : certain).add(parameterLocals.get(pi));
+                    }
+                } else if (!skippable && element instanceof And and) {
+                    collectOperands(and.expressions(), maybe, certain);
+                    return false;
+                } else if (!skippable && element instanceof Or or) {
+                    collectOperands(or.expressions(), maybe, certain);
+                    return false;
+                } else if (!skippable && element instanceof InlineConditional ic) {
+                    collectAssigned(ic.condition(), false, maybe, certain);
+                    collectAssigned(ic.ifTrue(), true, maybe, certain);
+                    collectAssigned(ic.ifFalse(), true, maybe, certain);
+                    return false;
+                } else if (element instanceof SwitchExpression se) {
+                    // an arm that is a block is linked by itself, statement by statement
+                    collectAssigned(se.selector(), skippable, maybe, certain);
+                    for (SwitchEntry entry : se.entries()) {
+                        if (entry.statement() instanceof ExpressionAsStatement eas) {
+                            collectAssigned(eas.expression(), true, maybe, certain);
+                        }
+                    }
+                    return false;
+                }
+                return true;
+            });
+        }
+
+        private void collectOperands(List<Expression> operands, Set<Variable> maybe, Set<Variable> certain) {
+            for (int i = 0; i < operands.size(); i++) collectAssigned(operands.get(i), i > 0, maybe, certain);
+        }
+
+        // the variables and fields that the blocks assign, but for their own locals
+        private static Set<Variable> assignedIn(List<Block> blocks) {
+            Set<Variable> assigned = new HashSet<>();
+            Set<LocalVariable> declared = new HashSet<>();
+            for (Block block : blocks) {
+                block.visit(e -> {
+                    if (e instanceof Assignment a && !(a.variableTarget() instanceof DependentVariable)) {
+                        assigned.add(a.variableTarget());
+                    }
+                    if (e instanceof LocalVariableCreation lvc) declared.addAll(lvc.newLocalVariables());
+                    return true;
+                });
+            }
+            assigned.removeAll(declared);
+            return assigned;
+        }
+
+        /*
+         A catch clause starts from the state before the try block or the one at its end, whichever: in between is not
+         represented, a value held only inside the block is missed. The statement after sees the end of the block and
+         of the clauses that do not leave. The finally block also runs when an exception passes: it gets the state before
+         the try block too, when it mentions one of the variables assigned.
+         */
+        private void linkTry(TryStatement ts, List<Block> blocks, VariableData vd, List<VariableData> vds) {
+            Graph graph = linkGraph.graph();
+            String statementIndex = ts.source().index();
+            Block tryBlock = subBlocksForLinking(ts).findFirst().orElseThrow();
+            Set<Variable> assigned = assignedIn(List.of(tryBlock));
+            List<Block> clauses = ts.catchClauses().stream().map(TryStatement.CatchClause::block).toList();
+            // a clause that leaves without a look at what the try block assigned shows the old value to nobody
+            Set<Block> needBefore = clauses.stream()
+                    .filter(b -> !assigned.isEmpty() && (!endsInExit(b) || mentions(b, assigned)))
+                    .collect(Collectors.toCollection(() -> Collections.newSetFromMap(new IdentityHashMap<>())));
+            boolean finallyNeedsBefore = !ts.finallyBlock().isEmpty() && mentions(ts.finallyBlock(), assignedIn(blocks));
+            Graph.State before = !needBefore.isEmpty() || finallyNeedsBefore ? graph.snapshot() : null;
+            List<Graph.State> ends = new ArrayList<>();
+            List<Graph.State> exited = new ArrayList<>();
+            List<VariableData> exitedVds = new ArrayList<>();
+            graph.enterAlternatives();
+            try {
+                endOfAlternative(tryBlock, vd, vds, ends, exited, exitedVds);
+                if (!ts.catchClauses().isEmpty()) {
+                    Graph.State end = ends.isEmpty() ? exited.getFirst() : ends.getFirst();
+                    Graph.State start = null;
+                    if (!needBefore.isEmpty()) {
+                        graph.join(new ArrayList<>(List.of(end.copy(), before.copy())), statementIndex);
+                        start = graph.detach();
+                    }
+                    for (Block clause : clauses) {
+                        graph.restore((needBefore.contains(clause) ? start : end).copy());
+                        endOfAlternative(clause, vd, vds, ends, exited, exitedVds);
+                    }
+                }
+            } finally {
+                graph.leaveAlternatives();
+            }
+            setAsideExited(ends, exited, exitedVds);
+            if (finallyNeedsBefore) ends.add(before);
+            graph.join(ends, statementIndex);
+            if (!ts.finallyBlock().isEmpty()) {
+                VariableData subVd = doBlock(ts.finallyBlock(), vd);
+                if (subVd != null) vds.add(subVd);
+            }
+        }
+
+        private void endOfAlternative(Block block, VariableData vd, List<VariableData> vds, List<Graph.State> ends,
+                                      List<Graph.State> exited, List<VariableData> exitedVds) {
+            VariableData subVd = block.isEmpty() ? null : doBlock(block, vd);
+            if (subVd != null) vds.add(subVd);
+            if (EXIT_FORK && !inLastStatement && endsInExit(block)) {
+                exited.add(linkGraph.graph().detach());
+                if (subVd != null) exitedVds.add(subVd);
+            } else {
+                ends.add(linkGraph.graph().detach());
+            }
+        }
+
+        private static boolean mentions(Block block, Set<Variable> variables) {
+            return block.variableStreamDescend().anyMatch(variables::contains);
         }
 
         /*
