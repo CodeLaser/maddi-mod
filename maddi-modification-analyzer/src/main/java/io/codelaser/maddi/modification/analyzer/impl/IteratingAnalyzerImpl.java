@@ -359,16 +359,16 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
     }
 
     /*
-     CodeLaser/maddi-mod#285, opt-in gate TYPESFIRST. After the clear of the derived family, the next pass linked the
+     CodeLaser/maddi-mod#285, on by default, opt-out NOTYPESFIRST. After the clear of the derived family, the next pass linked the
      methods against absent values, read as @Mutable, and the pass after it linked them again against the values that
      had come back: fernflower, 1,171 computations, 1,140 of them with the summary of before.
 
      Here the family is derived first, from the links that are there; then the methods whose inputs changed are linked.
      The old links were made with the values of before the clear, and a derived value never weakens, so one that rests
      on an old link may be too strong. Therefore: clear, and derive again from the new links. The same values: they and
-     the links agree. Other values: link again. No agreement within the bound: cleared, and derived as without the gate.
+     the links agree. Other values: link again. No agreement within the bound: cleared, and derived as with the opt-out.
      */
-    private static final boolean TYPES_FIRST = io.codelaser.maddi.modification.link.impl.Gate.isSet("TYPESFIRST");
+    private static final boolean TYPES_FIRST = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOTYPESFIRST");
     static volatile boolean typesFirst = TYPES_FIRST; // settable for tests
     private static final int TYPES_FIRST_ROUNDS = 5;
     private static final int TYPES_FIRST_PASSES = 30;

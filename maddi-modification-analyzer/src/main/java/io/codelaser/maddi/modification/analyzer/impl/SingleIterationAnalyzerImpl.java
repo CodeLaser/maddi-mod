@@ -1224,12 +1224,12 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     }
 
     /*
-     CodeLaser/maddi-mod#285, opt-in gate FREEZEHITS. At the freeze of the modification properties every method was
+     CodeLaser/maddi-mod#285, on by default, opt-out NOFREEZEHITS. At the freeze of the modification properties every method was
      linked again, nearly always to the same summary. The freeze only refuses writes: when the verdicts a recording
      from before it left behind are still there, a frozen computation leaves them there too. The other way round does
      not hold: a frozen computation did not record the writes it was refused.
      */
-    private static final boolean FREEZE_HITS = Gate.isSet("FREEZEHITS");
+    private static final boolean FREEZE_HITS = !Gate.isSet("NOFREEZEHITS");
 
     private static String linkCacheChange(AnalysisAccessRecorder.Recording recording) {
         String change = recording.firstChange(linkCacheContext());

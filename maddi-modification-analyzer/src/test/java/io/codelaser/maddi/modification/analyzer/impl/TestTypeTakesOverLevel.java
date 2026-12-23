@@ -22,7 +22,7 @@ public class TestTypeTakesOverLevel {
     public void test() {
         for (int level = 0; level <= 2; level++) {
             Value.Independent returned = new IndependentImpl(level, Map.of(-1, 0), List.of());
-            assertEquals(new IndependentImpl(level), TypeIndependentAnalyzerImpl.forType(returned));
+            assertEquals(new IndependentImpl(level, Map.of(), List.of()), TypeIndependentAnalyzerImpl.forType(returned));
         }
         assertSame(IndependentImpl.INDEPENDENT_HC, TypeIndependentAnalyzerImpl.forType(IndependentImpl.INDEPENDENT_HC));
     }
