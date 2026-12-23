@@ -189,7 +189,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             for (int round = 0; changed && round < CYCLE_RESTART_ROUNDS; round++) {
                 changed = false;
                 for (MethodInfo m : members) {
-                    MethodLinkedVariables mlv = linkComputer.doMethod(m);
+                    MethodLinkedVariables mlv = restartMethod(m);
                     recomputed++;
                     if (TolerantWrite.setLatestWins(m.analysis(), METHOD_LINKS, mlv, m)) changed = true;
                     changedInfos.add(m);
@@ -309,7 +309,8 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             return o;
         }
         MethodInfo m = members.getFirst();
-        replaceSummary(m, linkComputer.doMethod(m));
+        if (faultTolerant && failed.contains(m)) return new RestartOutcome(1, true, 0); // as in a pass: left alone
+        replaceSummary(m, restartMethod(m));
         linkRecordings.remove(m);
         changedInfos.add(m);
         summaryChangedInfos.add(m);
@@ -332,6 +333,33 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         TolerantWrite.setAllowControlledOverwrite(m.analysis(), METHOD_LINKS, value, m);
     }
 
+    /*
+     A method's summary in the restart, with the fault tolerance of a pass (analyzeInfo): a method that fails is
+     reported and keeps its shallow summary, also in the rounds that follow. One failing method in a call cycle ended
+     the whole analysis: trino, after 50 minutes.
+     */
+    private MethodLinkedVariables restartMethod(MethodInfo m) {
+        if (faultTolerant && failed.contains(m)) return linkComputer.doMethodShallow(m);
+        try {
+            return linkComputer.doMethod(m);
+        } catch (RuntimeException | AssertionError | StackOverflowError e) {
+            LOGGER.error("Caught exception restarting {}", m, e);
+            if (!faultTolerant) throw e;
+            markFailed(m, e);
+            return linkComputer.doMethodShallow(m);
+        }
+    }
+
+    private void markFailed(Info info, Throwable e) {
+        failed.add(info);
+        // degradation marker (task #36): consumers relying on per-call data must go pessimistic here
+        if (info instanceof MethodInfo mi) {
+            // atomically: a linker thread may be marking it at the same time
+            mi.analysis().getOrCreate(PropertyImpl.DEGRADED_ANALYSIS_METHOD, () -> ValueImpl.BoolImpl.TRUE);
+        }
+        messages.add(crashFinding(info, e));
+    }
+
     private RestartOutcome jacobiSettles(List<MethodInfo> members) {
         boolean trace = CYCLE_TRACE != null && members.stream().anyMatch(m -> m.fullyQualifiedName().contains(CYCLE_TRACE));
         if (trace) System.out.println("CYCLETRACE cycle " + members.size() + " " + members);
@@ -345,13 +373,13 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         while (changed && jacobiRounds < CYCLE_RESTART_ROUNDS) {
             jacobiRounds++;
             List<MethodLinkedVariables> next = CYCLE_RESTART_SEIDEL ? null
-                    : new java.util.ArrayList<>(members.stream().map(linkComputer::doMethod).toList());
+                    : new java.util.ArrayList<>(members.stream().map(this::restartMethod).toList());
             changed = false;
             for (int i = 0; i < members.size(); i++) {
                 MethodInfo m = members.get(i);
                 if (CYCLE_RESTART_SEIDEL) {
                     if (next == null) next = new java.util.ArrayList<>();
-                    next.add(linkComputer.doMethod(m));
+                    next.add(restartMethod(m));
                 }
                 MethodLinkedVariables before = m.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
                 boolean same = before != null && before.sameContent(next.get(i));
@@ -1448,14 +1476,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         } catch (RuntimeException | AssertionError | StackOverflowError e) {
             LOGGER.error("Caught exception processing {}", info, e);
             if (!faultTolerant) throw e;
-            failed.add(info);
-            // degradation marker (task #36): consumers relying on per-call data must go pessimistic here
-            if (info instanceof MethodInfo mi) {
-                // atomically: a linker thread may be marking it at the same time
-                mi.analysis().getOrCreate(PropertyImpl.DEGRADED_ANALYSIS_METHOD,
-                        () -> ValueImpl.BoolImpl.TRUE);
-            }
-            messages.add(crashFinding(info, e));
+            markFailed(info, e);
         } finally {
             ConsumptionEdgeRecorder.clearCurrent();
             // under PARALLEL the delta can over-attribute (another thread's change lands in the window);
