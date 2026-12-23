@@ -375,7 +375,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
 
     /** the derived family has just been cleared; @return whether values and links agree (else the family is clear) */
     private boolean rederiveTypesFirst(List<Info> analysisOrder, SingleIterationAnalyzerImpl sia) {
-        Set<String> keys = derivedFamilyKeys();
+        Set<String> keys = derivedKeysOfLinks();
         long start = System.currentTimeMillis();
         List<Object> before = null;
         try {
@@ -429,6 +429,25 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         int n = 0;
         for (int i = 0; i < a.size(); i++) if (!a.get(i).equals(b.get(i))) n++;
         return n;
+    }
+
+    /*
+     The values to compare: those a link computation can read. The values are derived from the links last, so they fit;
+     whether the links fit the values depends on these alone. The eventual family is read by no link computation, and
+     the immutability of what a field or parameter holds only by ReceiverLevel's rule. Both came and went between
+     rounds on guava, on a handful of elements.
+     */
+    private static Set<String> derivedKeysOfLinks() {
+        Set<String> keys = derivedFamilyKeys();
+        keys.removeAll(Set.of(PropertyImpl.EVENTUAL_METHOD.key(),
+                PropertyImpl.EVENTUALLY_NON_MODIFYING_METHOD.key(),
+                PropertyImpl.EVENTUALLY_UNMODIFIED_PARAMETER.key(),
+                PropertyImpl.EVENTUALLY_IMMUTABLE_TYPE.key()));
+        if (!io.codelaser.maddi.modification.link.impl.ReceiverLevel.enabled()) {
+            keys.remove(PropertyImpl.IMMUTABLE_FIELD.key());
+            keys.remove(PropertyImpl.IMMUTABLE_PARAMETER.key());
+        }
+        return keys;
     }
 
     // the first 20 elements whose values moved between two rounds, in the order of derivedValues
