@@ -182,6 +182,20 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return true;
         }
 
+        // equals sees the primaries only; the link cache (#76), and LINKCACHECHECK with it, must see the links. Under
+        // ARGUMENTLINKSUNRECORDED only: before it, every other list made the recording unusable
+        @Override
+        public boolean sameContent(Value other) {
+            if (!ExpressionVisitor.ARGUMENT_LINKS_UNRECORDED) return equals(other);
+            if (!(other instanceof ListOfLinksImpl o) || o.list.size() != list.size()) return false;
+            for (int i = 0; i < list.size(); i++) {
+                Links mine = list.get(i);
+                Links theirs = o.list.get(i);
+                if (mine == null ? theirs != null : theirs == null || !mine.sameContent(theirs)) return false;
+            }
+            return true;
+        }
+
         // NO strictlyRicherThan here, deliberately (docs/design/eventual-info-hierarchy.md §"The edge hunt"):
         // record equality delegates to List.equals over Links (PRIMARY-ONLY), so re-derived call-site
         // argument links with the same primaries are "equal" — but canonical-max retention has the

@@ -1331,7 +1331,7 @@ public record ExpressionVisitor(Runtime runtime,
      written another value', and was not kept: the next pass computed the method again whatever its inputs. As for the
      causes, see LinkComputerImpl.CausesSnapshot.
      */
-    private static final boolean ARGUMENT_LINKS_UNRECORDED = Gate.isSet("ARGUMENTLINKSUNRECORDED");
+    static boolean ARGUMENT_LINKS_UNRECORDED = Gate.isSet("ARGUMENTLINKSUNRECORDED"); // settable for tests
 
     static void writeArgumentLinks(PropertyValueMap analysis, io.codelaser.maddi.cst.api.analysis.Property property,
                                    LinkComputer.ListOfLinks list) {
