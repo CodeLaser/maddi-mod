@@ -283,13 +283,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     }
 
     /*
-     CodeLaser/maddi-mod#285, opt-in gate TRIPMEMORY: a method that ran into the work ceiling twice in a row goes straight
+     CodeLaser/maddi-mod#285, on by default since 2026-12-23, opt-out NOTRIPMEMORY: a method that ran into the work
+     ceiling twice in a row goes straight
      to its shallow summary from then on. Each pass that finds one of its inputs changed computed it again up to the
      ceiling, for a result that is thrown away: on fernflower 8 methods, 6 to 11 times each, a third of all link work, and
      none ever came through. Twice, because the first computation may stand on the defaults of callees not yet computed.
      Settable for tests.
      */
-    static volatile boolean tripMemory = Gate.isSet("TRIPMEMORY");
+    static volatile boolean tripMemory = !Gate.isSet("NOTRIPMEMORY");
     private static final int TRIPS_BEFORE_GIVING_UP = 2;
     private final Map<MethodInfo, Integer> tripsInARow = new ConcurrentHashMap<>();
 
