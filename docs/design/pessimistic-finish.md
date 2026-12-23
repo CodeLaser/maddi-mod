@@ -68,13 +68,16 @@ end when the run is certified, no iteration cut came after the re-arming, and MO
 every element is weakened, as before. A cut by the reachability round cap keeps its own mark and its own unsettled
 elements either way. An incremental run keeps its mark: MODREACH does not run in it.
 
-**Such a run can end stronger than the uncut one.** The call-cycle restart (#195) runs once, at the first certification:
-before the first MODREACH round in an uncut run, after it in a run whose first round was cut. The later restart clears
-modifications that kept themselves alive in a call cycle. Fernflower cut at 6, 9 or 12 passes: 7 verdicts stronger;
-guava cut at 17, 18 or 19: 27, the same in all three. An uncut run that repeats the restart after its first MODREACH
-round gives the same result as the cut run, on both. Read against the sources these verdicts are right (guava's `Joiner`
-is immutable). Guava first had 7 more that were wrong, on `AbstractFutureState.listenersField`: a modification the link
-engine did not see, right in the uncut run only because of test code (#306, fixed).
+**Such a run ended stronger than an uncut one, and no longer does.** The call-cycle restart (#195) ran once, at the first
+certification: before the first MODREACH round in an uncut run, after it in a run whose first round was cut. The later
+restart clears modifications that kept themselves alive in a call cycle. Fernflower cut at 6, 9 or 12 passes: 7 verdicts
+stronger; guava cut at 17, 18 or 19: 27, the same in all three. Read against the sources these verdicts are right
+(guava's `Joiner` is immutable). Guava first had 7 more that were wrong, on `AbstractFutureState.listenersField`: a
+modification the link engine did not see, right in the uncut run only because of test code (#306, fixed).
+
+So every run now restarts the call cycles once more after its first MODREACH round, and an uncut run gives those same 7
+and 27. Gate `NOLATECYCLERESTART`: once only, as before. No small example is known; the check is in
+`TestFernflowerNullabilityCauses` (slow).
 
 Gate `KEEPITERATIONCUT`: a run once cut stays weakened, for A/Bs.
 

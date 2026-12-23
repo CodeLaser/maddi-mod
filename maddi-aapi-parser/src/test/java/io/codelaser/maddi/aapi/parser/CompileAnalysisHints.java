@@ -347,8 +347,8 @@ public class CompileAnalysisHints {
     }
 
     /**
-     * A factory whose class path is java.base + maddi-annotation + kotlin-stdlib: enough to load
-     * {@code kotlin.Lazy} and to resolve the annotations the shadow puts on it, and nothing else.
+     * A factory whose class path is java.base + maddi-annotation + kotlin-stdlib + kotlin-reflect: enough to load
+     * {@code kotlin.Lazy} and {@code kotlin.reflect.full.KClasses} (maddi#268), and to resolve the annotations the shadow puts on it, and nothing else.
      */
     static JavaInspectorFactory kotlinJavaInspectorFactory() {
         SourceSet javaBase = SourceSetImpl.javaBase();
@@ -357,12 +357,13 @@ public class CompileAnalysisHints {
         // sourceSetOf is what derives that name. A friendlier name makes every type in the jar off-classpath.
         SourceSet maddiAnnotation = SourceSetImpl.sourceSetOf(Immutable.class);
         SourceSet kotlinStdlib = SourceSetImpl.sourceSetOf(Lazy.class);
-        List<SourceSet> classPath = List.of(javaBase, maddiAnnotation, kotlinStdlib);
+        SourceSet kotlinReflect = SourceSetImpl.sourceSetOf(kotlin.reflect.full.KClasses.class);
+        List<SourceSet> classPath = List.of(javaBase, maddiAnnotation, kotlinStdlib, kotlinReflect);
 
         return new JavaInspectorFactory() {
             @Override
             public List<SourceSet> dependencies() {
-                return List.of(maddiAnnotation, kotlinStdlib);
+                return List.of(maddiAnnotation, kotlinStdlib, kotlinReflect);
             }
 
             @Override
