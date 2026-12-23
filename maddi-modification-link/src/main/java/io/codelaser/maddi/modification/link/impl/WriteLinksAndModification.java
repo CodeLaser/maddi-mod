@@ -2074,11 +2074,15 @@ class WriteLinksAndModification {
                 && !(fr.scopeVariable() instanceof FieldReference) && !Util.virtual(link.from())) {
                 Variable scope = followGraph.graph().translateForward(fr.scopeVariable());
                 if (allOwners(variable)) {
-                    for (Variable owner : ownersOf(scope)) {
-                        Variable through = runtime.newFieldReference(fr.fieldInfo(),
-                                runtime.newVariableExpression(owner), fr.parameterizedType());
-                        if (!Objects.equals(Util.primary(through), Util.primary(link.from()))) {
-                            added.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), through, link.mediated()));
+                    List<Variable> throughOwners = ownersOf(scope).stream().map(owner -> (Variable) runtime
+                            .newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(owner),
+                                    fr.parameterizedType())).toList();
+                    // 'Reg r = c ? a : b': a.array is r.array in one alternative, and is not stored in b's
+                    if (!throughOwners.contains(link.from())) {
+                        for (Variable through : throughOwners) {
+                            if (!Objects.equals(Util.primary(through), Util.primary(link.from()))) {
+                                added.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), through, link.mediated()));
+                            }
                         }
                     }
                 }
