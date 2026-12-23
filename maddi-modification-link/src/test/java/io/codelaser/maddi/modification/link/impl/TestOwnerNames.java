@@ -166,4 +166,30 @@ public class TestOwnerNames extends CommonTest {
                 putFindOrMake [0:v→this*.root.key] --> -
                 """, summaries("a.d", "all"));
     }
+
+    @Language("java")
+    private static final String ALTERNATIVES = """
+            package PACKAGE;
+            abstract class X<T> implements Iterable<T> {
+                static class Tree<T> { T[] items; }
+                Tree<T> tree; X<T> tail; static final X<?> EMPTY = null;
+                static <T> X<T> empty() { return (X<T>) EMPTY; }
+                static <T> X<T> of(Iterable<T> in) { if (in instanceof X) { X<T> h = (X<T>) in; Tree<T> t = h.tree; X<T> u = h.tail; return h; } return empty(); }
+                X<T> orElse(Iterable<T> other) { return tree == null ? of(other) : this; }
+                X<T> store(boolean c, X<T> a, Tree<T> v) { X<T> n = c ? a : this; n.tree = v; return n; }
+            }
+            """;
+
+    @DisplayName("what the object itself holds is not in the other alternative (vavr's orElse); what is stored in it is in either")
+    @Test
+    public void alternatives() {
+        WriteLinksAndModification.ownerNames = "all";
+        TypeInfo X = javaInspector.parse("a.e.X", ALTERNATIVES.replace("PACKAGE", "a.e"));
+        new PrepAnalyzer(runtime).doPrimaryType(X);
+        LinkComputer linkComputer = new LinkComputerImpl(javaInspector);
+        String orElse = linkComputer.doMethod(X.findUniqueMethod("orElse", 1)).toString();
+        assertEquals("[-]", orElse.substring(0, orElse.indexOf(" --> ")));
+        String store = linkComputer.doMethod(X.findUniqueMethod("store", 3)).toString();
+        assertEquals("[-, 1:a*≈this*,1:a*.§m≡this*.§m, 2:v→this*.tree,2:v→1:a*.tree]", store.substring(0, store.indexOf(" --> ")));
+    }
 }

@@ -2006,6 +2006,15 @@ class WriteLinksAndModification {
                              && !(Util.primary(v) instanceof MarkerVariable)).toList());
     }
 
+    // 'other.tail', read through a cast, is a field of Iterable, other's type, in one link and of the cast's type in another
+    private static boolean sameButForCasts(Variable a, Variable b) {
+        if (a instanceof FieldReference fa && b instanceof FieldReference fb && fa.scopeVariable() != null
+            && fb.scopeVariable() != null) {
+            return fa.fieldInfo().name().equals(fb.fieldInfo().name()) && sameButForCasts(fa.scopeVariable(), fb.scopeVariable());
+        }
+        return a.equals(b);
+    }
+
     // per primary, the names with the fewest steps; none when that leaves too many
     private static List<Variable> shortestNames(List<Variable> names) {
         Map<Variable, Integer> steps = new HashMap<>();
@@ -2028,13 +2037,17 @@ class WriteLinksAndModification {
         return result;
     }
 
-    private static List<Variable> chosenAliases(Variable variable, List<Variable> aliases) {
+    private static List<Variable> chosenAliases(Variable variable, Variable from, List<Variable> aliases) {
         if (aliases.size() <= 1) return aliases;
         if (ownerNames == null) return List.of();
         // nor is the returned object an owner: its own links say what its fields hold
         List<Variable> named = aliases.stream().filter(a -> !LinkComputerImpl.isFaceOfObjectCreation(a)
                                                             && !(Util.primary(a) instanceof ReturnVariable)).toList();
-        return named.size() == 1 ? named : allOwners(variable) ? shortestNames(named) : List.of();
+        if (named.size() == 1) return named;
+        // 'isEmpty() ? ofAll(other) : this' (vavr's List.orElse): '((Cons)other).tail → r.tail' because r may be other, and is
+        // then not this
+        if (!allOwners(variable) || named.stream().anyMatch(a -> sameButForCasts(a, from))) return List.of();
+        return shortestNames(named);
     }
 
     private void addScopeAliases(Variable variable, Links.Builder builder) {
@@ -2063,7 +2076,7 @@ class WriteLinksAndModification {
             if (all == null && overflows++ == 0) firstOverflow = link.to();
             List<Variable> aliases = all == null ? List.of() : all.stream()
                     .filter(alias -> !alias.equals(link.to()) && !rootedInLocal(alias)).toList();
-            for (Variable alias : chosenAliases(variable, aliases)) {
+            for (Variable alias : chosenAliases(variable, link.from(), aliases)) {
                 // an element of a call's result ('c.getSubtypes()[k]') is its own primary since #197, as 'f().x' is;
                 // when primary returned null for it, hibernate-orm's Cascade.cascadeLogicalOneToOneOrphanRemoval
                 // crashed here. The null check is defensive only
@@ -2087,7 +2100,7 @@ class WriteLinksAndModification {
                             .newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(owner),
                                     fr.parameterizedType())).toList();
                     // 'Reg r = c ? a : b': a.array is r.array in one alternative, and is not stored in b's
-                    if (!throughOwners.contains(link.from())) {
+                    if (throughOwners.stream().noneMatch(o -> sameButForCasts(o, link.from()))) {
                         for (Variable through : throughOwners) {
                             if (!Objects.equals(Util.primary(through), Util.primary(link.from()))) {
                                 added.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), through, link.mediated()));
