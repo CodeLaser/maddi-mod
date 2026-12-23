@@ -126,14 +126,15 @@ public final class TolerantWrite {
                                                           Object context) {
         String traceBefore;
         synchronized (analysis) {
-            if (!analysis.haveAnalyzedValueFor(property)) {
+            boolean unread = mergedWrites && analysis instanceof AnalysisAccessRecorder.Owner;
+            V current = stored(analysis, property, value, unread);
+            if (current == null || !current.equals(value)) {
                 return setAllowControlledOverwrite(analysis, property, value, context);
             }
-            V current = analysis.getOrDefault(property, value);
-            if (!current.equals(value)) {
-                return setAllowControlledOverwrite(analysis, property, value, context);
+            if (current == value || current.sameContent(value)) {
+                if (unread) analysis.haveAnalyzedValueFor(property); // nothing is written: the old value is an input
+                return false;
             }
-            if (current == value || current.sameContent(value)) return false;
             traceBefore = MLTRACE ? String.valueOf(current) : null;
             if (RETAINTRACE) System.out.println("RT latest " + context);
             String propBefore = propTraced(context) ? String.valueOf(current) : null;
@@ -273,15 +274,24 @@ public final class TolerantWrite {
      CodeLaser/maddi-mod#285, opt-in gate MERGEDWRITES. The check of the old value before a write counted as a read of
      the link cache's recording; followed by the write, it made the recording "reproduced", hence unusable: after the
      first computation of a method, whose variables have no verdict yet, and after each one that raises a verdict.
-     For a Bool the write is a maximum: repeated with the same value, it leaves the same state. So when it goes
-     through, the value left behind, which the recording keeps for a written slot, is all that has to be checked. When
-     it does not (refused, or nothing to change), the old value is an input, and the ordinary path reads it.
+     A write that goes through leaves the new value, whatever was there, and repeated with the same value it changes
+     nothing. So the value left behind, which the recording keeps for a written slot, is all that has to be checked.
+     When it does not go through (refused, or nothing to change), the old value is an input, and the ordinary path
+     reads it; so does the richer-wins retention of an equal value. A computation that uses the old value to make the
+     new one has read it itself.
      */
     public static volatile boolean mergedWrites = System.getenv("MERGEDWRITES") != null; // settable for tests
 
+    // under the caller's lock on the map; null when there is no value; unread: not recorded
+    @SuppressWarnings("unchecked")
+    private static <V extends Value> V stored(PropertyValueMap analysis, Property property, V value, boolean unread) {
+        if (unread) return (V) ((AnalysisAccessRecorder.Owner) analysis).peek(property);
+        return analysis.haveAnalyzedValueFor(property) ? analysis.getOrDefault(property, value) : null;
+    }
+
     // under the caller's lock on the map; true when the value was written
     private static boolean mergeUnread(PropertyValueMap analysis, Property property, Value value) {
-        if (!(value instanceof Value.Bool) || !(analysis instanceof AnalysisAccessRecorder.Owner owner)) return false;
+        if (!(analysis instanceof AnalysisAccessRecorder.Owner owner)) return false;
         Value current = (Value) owner.peek(property);
         if (current != null && (current.equals(value) || !current.overwriteAllowed(value))) return false;
         analysis.overwrite(property, value);
