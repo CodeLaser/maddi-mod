@@ -19,13 +19,13 @@ package io.codelaser.maddi.modification.prepwork;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.analysis.Value;
+import io.codelaser.maddi.cst.api.info.InfoOrder;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 
@@ -42,16 +42,8 @@ import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
  * </ul>
  */
 final class ImplementationSets {
-    private static final Comparator<MethodInfo> ORDER = Comparator.comparing(MethodInfo::fullyQualifiedName)
-            .thenComparing(ImplementationSets::sourceSet);
-
     private final Set<Value.SetOfMethodInfo> filled =
             Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
-
-    private static String sourceSet(MethodInfo methodInfo) {
-        var sourceSet = methodInfo.typeInfo().compilationUnit().sourceSet();
-        return sourceSet == null ? "" : sourceSet.name();
-    }
 
     void add(MethodInfo overridden, Property property, MethodInfo implementation) {
         Value.SetOfMethodInfo set = overridden.analysis().getOrCreate(property, ValueImpl.SetOfMethodInfoImpl::new);
@@ -67,7 +59,7 @@ final class ImplementationSets {
             List<MethodInfo> methods = new ArrayList<>();
             set.methodInfoSet().forEach(methods::add);
             if (methods.size() > 1) {
-                methods.sort(ORDER);
+                methods.sort(InfoOrder.INSTANCE);
                 methods.forEach(set::add);
             }
         }

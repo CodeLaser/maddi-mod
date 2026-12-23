@@ -19,7 +19,6 @@ package io.codelaser.maddi.modification.analyzer.impl;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -38,6 +37,7 @@ import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.expression.MethodReference;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
+import io.codelaser.maddi.cst.api.info.InfoOrder;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.statement.ExplicitConstructorInvocation;
@@ -139,7 +139,7 @@ public class ExternalEffectsAnalyzerImpl {
         if (mi.isAbstract()) {
             // in a fixed order: the implementations are a set
             for (MethodInfo implementation : implementations(mi).stream()
-                    .sorted(Comparator.comparing(MethodInfo::fullyQualifiedName)).toList()) {
+                    .sorted(InfoOrder.INSTANCE).toList()) {
                 String text = "implemented by " + implementation.typeInfo().simpleName() + "." + implementation.name()
                               + "(..)";
                 if (follow(mi, implementation, implementation, implementation, text, wanted, sets, depth, visited, found)) {

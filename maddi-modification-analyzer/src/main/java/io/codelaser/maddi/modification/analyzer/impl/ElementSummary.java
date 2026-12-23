@@ -76,16 +76,18 @@ public class ElementSummary {
 
     /**
      * The summaries of every element of {@code primaryTypes}, theirs and their nested types', anonymous and local
-     * classes and lambdas included, by name. The early cutoff compares each seed element with its entry here, and a
+     * classes and lambdas included. By element, not by name: two methods can share one (another return type in
+     * Kotlin, MethodInfo#identity, a second source set), and an element equals its counterpart of the previous
+     * generation (CodeLaser/maddi-mod#308). The early cutoff compares each seed element with its entry here, and a
      * missing entry counts as moved: without the lambdas' types, every edit to a type that declares one fell back to
      * the cold analysis (fernflower's VarVersionsProcessor.$0, $1 on a comment-only edit).
      */
-    public static Map<String, String> ofTypes(Iterable<TypeInfo> primaryTypes) {
-        Map<String, String> map = new HashMap<>();
+    public static Map<Info, String> ofTypes(Iterable<TypeInfo> primaryTypes) {
+        Map<Info, String> map = new HashMap<>();
         Consumer<TypeInfo> put = type -> {
-            map.put(type.fullyQualifiedName(), of(type));
-            type.constructorAndMethodStream().forEach(m -> map.put(m.fullyQualifiedName(), of(m)));
-            type.fields().forEach(f -> map.put(f.fullyQualifiedName(), of(f)));
+            map.put(type, of(type));
+            type.constructorAndMethodStream().forEach(m -> map.put(m, of(m)));
+            type.fields().forEach(f -> map.put(f, of(f)));
         };
         for (TypeInfo primaryType : primaryTypes) {
             primaryType.recursiveSubTypeStreamIncludingLocal().forEach(type -> {
