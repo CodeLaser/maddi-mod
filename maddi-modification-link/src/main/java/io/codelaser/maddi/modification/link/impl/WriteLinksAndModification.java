@@ -536,7 +536,12 @@ class WriteLinksAndModification {
         return false;
     }
 
-    private static final Comparator<MethodInfo> BY_NAME = Comparator.comparing(MethodInfo::fullyQualifiedName);
+    // two methods of one name are of different source sets, as in prepwork's ImplementationSets
+    private static final Comparator<MethodInfo> BY_NAME = Comparator.comparing(MethodInfo::fullyQualifiedName)
+            .thenComparing(m -> {
+                var sourceSet = m.typeInfo().compilationUnit().sourceSet();
+                return sourceSet == null ? "" : sourceSet.name();
+            });
 
     // by its own statements; or, without a body or without statement data yet, by assumption
     private boolean modifiesArrayContentItself(MethodInfo cause) {
@@ -581,9 +586,10 @@ class WriteLinksAndModification {
     private Map<Variable, Set<MethodInfo>> containedElements(Map<Variable, Set<MethodInfo>> modified,
                                                              Set<Variable> deepOnly) {
         Map<Variable, Set<MethodInfo>> result = new HashMap<>();
-        for (Map.Entry<Variable, Set<MethodInfo>> entry : modified.entrySet()) {
-            Variable key = entry.getKey();
-            Set<MethodInfo> cause = entry.getValue();
+        // in the order of the variables: the first cause of an element is the one kept, and what one array's walk reads
+        // depends on the walks before it (#293)
+        for (Variable key : modified.keySet().stream().sorted().toList()) {
+            Set<MethodInfo> cause = modified.get(key);
             if (Util.virtual(key)) continue;
             // an array's elements are its accessible content: their modification is the array's, structurally. Only
             // through a call of a method with a body: a slot written here ('a[0] = c', its cause this method) modifies
