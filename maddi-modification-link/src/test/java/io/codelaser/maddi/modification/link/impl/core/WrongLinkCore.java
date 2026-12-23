@@ -6,13 +6,15 @@ import java.util.stream.Stream;
 
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdVirtualModificationIdenticals.Group;
+import io.codelaser.maddi.modification.link.impl.graph.DegradedAnalysisException;
 import io.codelaser.maddi.modification.link.impl.idgraph.JavaLinkCore;
 
 /**
  * The Java core with one mistake, for {@code LINKCORE=check}: does the check see it? {@code WRONGCORE=}
  * {@code groups}: another object for an unchanged group each time, which the rust binding had; {@code table}: an
  * element gets the type of its array; {@code order}: the names of a representative in reverse;
- * {@code unserved}: the table does not serve {@code element}.
+ * {@code unserved}: the table does not serve {@code element};
+ * {@code degraded}: it gives up there.
  */
 public class WrongLinkCore implements LinkCore {
     private final LinkCore java = new JavaLinkCore();
@@ -57,6 +59,9 @@ public class WrongLinkCore implements LinkCore {
             try {
                 if ("unserved".equals(mistake) && "element".equals(method.getName())) {
                     throw new UnsupportedOperationException("element");
+                }
+                if ("degraded".equals(mistake) && "element".equals(method.getName())) {
+                    throw new DegradedAnalysisException(DegradedAnalysisException.Reason.EXPANSION_ROUNDS);
                 }
                 if ("table".equals(mistake) && "element".equals(method.getName())) {
                     args[2] = ((CoreTable) target).type((int) args[0]);
