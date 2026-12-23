@@ -902,6 +902,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             logSlowest("sequential", elementMillis, linkOutcome);
             linkOutcome.clear();
         }
+        if (passScope == PassScope.LINKS) return;
         long endLoop = System.currentTimeMillis();
         // derived rather than collected during the loop: same content as before, in deterministic
         // analysisOrder order, independent of parallel completion order
@@ -1282,6 +1283,18 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         }
     }
 
+    /*
+     What a pass computes (CodeLaser/maddi-mod#285, IteratingAnalyzerImpl.rederiveTypesFirst): everything; or all but
+     the methods' links; or the methods' links alone. Set between passes, read by processElement on the workers.
+     */
+    enum PassScope {ALL, ALL_BUT_LINKS, LINKS}
+
+    private volatile PassScope passScope = PassScope.ALL;
+
+    void setPassScope(PassScope passScope) {
+        this.passScope = passScope;
+    }
+
     // CBSWEEP: set per pass in goInternal, before the loop starts; read by processElement on the workers
     private volatile boolean typesInSecondPassOnly;
 
@@ -1309,7 +1322,8 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                         DerivedScopeMeasure.end(unit, 'S', info.typeInfo(), done);
                     }
                 }
-                if ((!firstIteration || !methodInfo.analysis().haveAnalyzedValueFor(METHOD_LINKS))
+                if (passScope != PassScope.ALL_BUT_LINKS
+                    && (!firstIteration || !methodInfo.analysis().haveAnalyzedValueFor(METHOD_LINKS))
                     && !frozenByRestart.contains(methodInfo)
                     && !linkCacheHit(methodInfo, firstIteration)) {
                     AnalysisAccessRecorder.Recording recording = linkCacheEnabled() ? AnalysisAccessRecorder.start() : null;
@@ -1402,6 +1416,8 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                         if (recording != null) linkCacheStore(methodInfo, recording, completed);
                     }
                 }
+            } else if (passScope == PassScope.LINKS) {
+                return; // see the finally block for the bookkeeping
             } else if (info instanceof FieldInfo fieldInfo) {
                 sourceContractMaterializer.materialize(fieldInfo);
                 // after materialization (a contract wins over inference) and before fieldAnalyzer.go, which is
