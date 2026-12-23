@@ -6,6 +6,7 @@ import java.util.Set;
 
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.expression.*;
+import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.InfoOrder;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
@@ -18,6 +19,7 @@ import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
+import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
 import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
@@ -44,7 +46,8 @@ class ImplementationReturns {
     // more than this says little and multiplies in every caller
     private static final int CAP = 8;
 
-    static MethodLinkedVariables add(Runtime runtime, MethodInfo methodInfo, MethodLinkedVariables shallow) {
+    static MethodLinkedVariables add(Runtime runtime, VirtualFieldComputer virtualFieldComputer, MethodInfo methodInfo,
+                                     MethodLinkedVariables shallow) {
         if (!enabled || !Util.unionOverImplementations(methodInfo) || !methodInfo.hasReturnValue()
             || methodInfo.returnType().isPrimitiveExcludingVoid()
             || methodInfo.typeInfo().compilationUnit().externalLibrary()) return shallow;
@@ -65,6 +68,22 @@ class ImplementationReturns {
                     MethodLinkedVariablesImpl.class);
             if (mlv == null || !(mlv.ofReturnValue().primary() instanceof ReturnVariable own)) continue;
             for (Link link : mlv.ofReturnValue()) {
+                if (ContentOfFields.enabled && link.from() instanceof FieldReference kept && own.equals(kept.scopeVariable())
+                    && link.linkNature().isAssignedFrom() && link.to() instanceof ParameterInfo pi
+                    && pi.methodInfo() == implementation && pi.index() < methodInfo.parameters().size()) {
+                    // #205: 'Ref<V> make(V value) { return new Strong<>(value); }', 'make.referent ← value': the content of
+                    // what the abstract method returns
+                    FieldInfo content = virtualFieldComputer.compute(methodInfo.returnType(), false).virtualFields().hiddenContent();
+                    ContentOfFields.Held held = content == null ? null : ContentOfFields.holds(runtime, content,
+                            runtime.newFieldReference(content, runtime.newVariableExpression(rv), content.type()),
+                            kept.fieldInfo(), methodInfo.returnType());
+                    ParameterInfo mine = methodInfo.parameters().get(pi.index());
+                    if (held != null && mine.parameterizedType().typeParameter() != null && added.add(mine)) {
+                        if (added.size() > CAP) return shallow;
+                        builder.add(held.content(), held.nature(), mine);
+                    }
+                    continue;
+                }
                 if (!link.from().equals(own) || !link.linkNature().isAssignedFrom()
                     || !(link.to() instanceof ParameterInfo)
                        && !(link.to() instanceof FieldReference fr && !Util.virtual(fr))) continue;

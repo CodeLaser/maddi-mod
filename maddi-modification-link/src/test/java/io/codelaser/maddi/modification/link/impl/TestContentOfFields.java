@@ -1,0 +1,142 @@
+package io.codelaser.maddi.modification.link.impl;
+
+import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
+import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
+import io.codelaser.maddi.modification.link.CommonTest;
+import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
+import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * CodeLaser/maddi-mod#205, guava's {@code LocalCache.put}: the value goes into a new object made by an abstract method, and
+ * that object is stored by an abstract setter. The interfaces speak of their content, the classes of their fields.
+ */
+public class TestContentOfFields extends CommonTest {
+
+    private final boolean before = ContentOfFields.enabled;
+
+    @AfterEach
+    public void reset() {
+        ContentOfFields.enabled = before;
+    }
+
+    @Language("java")
+    private static final String ONE = """
+            package PACKAGE;
+            class X {
+                interface Ref<V> { V get(); boolean isActive(); }
+                static class Strong<V> implements Ref<V> {
+                    V referent; int count; static Object last;
+                    Strong(V v) { referent = v; }
+                    public V get() { return referent; }
+                    public boolean isActive() { return true; }
+                }
+                interface Entry<V> { Ref<V> getRef(); void setRef(Ref<V> r); }
+                interface Strength { <V> Ref<V> make(Entry<V> e, V value); }
+                static class StrongS implements Strength { public <V> Ref<V> make(Entry<V> e, V value) { return new Strong<>(value); } }
+                static class S<V> {
+                    Entry<V> root; Entry<V>[] table; Strength strength;
+                    void setter(V a) { root.setRef(new Strong<>(a)); }
+                    void setterLocal(V a) { Strong<V> s = new Strong<>(a); root.setRef(s); }
+                    void factory(V a) { Ref<V> r = strength.make(root, a); root.setRef(r); }
+                    void element(int i, V a) { Entry<V> e = table[i]; e.setRef(strength.make(e, a)); }
+                }
+            }
+            """;
+
+    @Language("java")
+    private static final String TWO = """
+            package PACKAGE;
+            class X {
+                interface Ref<K, V> { V get(); Entry<K, V> entry(); boolean isActive(); }
+                static class Strong<W, L> implements Ref<L, W> {
+                    W referent;
+                    Strong(W v) { referent = v; }
+                    public W get() { return referent; }
+                    public Entry<L, W> entry() { return null; }
+                    public boolean isActive() { return true; }
+                }
+                interface Entry<K, V> { Ref<K, V> getRef(); void setRef(Ref<K, V> r); K key(); }
+                interface Strength { <K, V> Ref<K, V> make(Entry<K, V> e, V value); }
+                static class StrongS implements Strength { public <K, V> Ref<K, V> make(Entry<K, V> e, V value) { return new Strong<>(value); } }
+                static class S<K, V> {
+                    Entry<K, V> root; Entry<K, V>[] table; Strength strength;
+                    void setter(V a) { root.setRef(new Strong<>(a)); }
+                    void setterLocal(V a) { Strong<V, K> s = new Strong<>(a); root.setRef(s); }
+                    void factory(V a) { Ref<K, V> r = strength.make(root, a); root.setRef(r); }
+                    void element(int i, V a) { Entry<K, V> e = table[i]; e.setRef(strength.make(e, a)); }
+                }
+            }
+            """;
+
+    private static void store(LinkComputerImpl linkComputer, TypeInfo X, String... types) {
+        Stream.of(types).flatMap(n -> X.findSubType(n).constructorAndMethodStream())
+                .forEach(m -> m.analysis().overwrite(MethodLinkedVariablesImpl.METHOD_LINKS, linkComputer.doMethod(m)));
+    }
+
+    private String links(String pkg, String source, boolean on) {
+        ContentOfFields.enabled = on;
+        TypeInfo X = javaInspector.parse(pkg + ".X", source.replace("PACKAGE", pkg));
+        new PrepAnalyzer(runtime).doPrimaryType(X);
+        LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector);
+        // the implementations first, then the abstract methods, then their callers: a verdict once written stays
+        store(linkComputer, X, "Strong", "StrongS");
+        // what the analyzer computes from the implementations: the setter keeps the content of its argument
+        X.findSubType("Entry").findUniqueMethod("setRef", 1).parameters().getFirst().analysis().overwrite(
+                PropertyImpl.INDEPENDENT_PARAMETER, new ValueImpl.IndependentImpl(1, Map.of(-1, 0), List.of()));
+        store(linkComputer, X, "Entry", "Strength");
+        return Stream.concat(X.findSubType("Strength").methods().stream(), X.findSubType("S").methods().stream())
+                .map(m -> m.name() + " " + linkComputer.doMethod(m) + "\n").collect(Collectors.joining());
+    }
+
+    @DisplayName("one type parameter: the field is the content")
+    @Test
+    public void one() {
+        assertEquals("""
+                make [0:e*.§m≡this*.§m, -] --> make.§m≡this*.§m,make.§v←1:value
+                setter [0:a→this.root*.§v] --> -
+                setterLocal [0:a→this.root*.§v] --> -
+                factory [0:a→this.root*.§v] --> -
+                element [-, 1:a→this.table*[0:i]*.§v,1:a≤this.table*] --> -
+                """, links("a.b", ONE, true));
+    }
+
+    @DisplayName("two type parameters, in another order in the class: the field is one half of the pair")
+    @Test
+    public void two() {
+        assertEquals("""
+                make [0:e*.§m≡this*.§m, -] --> make.§m≡this*.§m,make.§<$$>.§$~2←1:value
+                setter [0:a→this.root*.§<$$>.§$~2] --> -
+                setterLocal [0:a→this.root*.§<$$>.§$~2] --> -
+                factory [0:a→this.root*.§<$$>.§$~2] --> -
+                element [-, 1:a≤this.table*,1:a→this.table*[0:i]*.§<$$>.§$~2] --> -
+                """, links("a.c", TWO, true));
+    }
+
+    @DisplayName("without it, the value is lost")
+    @Test
+    public void off() {
+        assertEquals("""
+                make [0:e*.§m≡this*.§m, -] --> make.§m≡this*.§m
+                setter [-] --> -
+                setterLocal [-] --> -
+                factory [-] --> -
+                element [-, -] --> -
+                make [0:e*.§m≡this*.§m, -] --> make.§m≡this*.§m
+                setter [-] --> -
+                setterLocal [-] --> -
+                factory [-] --> -
+                element [-, -] --> -
+                """, links("a.d", ONE, false) + links("a.e", TWO, false));
+    }
+}
