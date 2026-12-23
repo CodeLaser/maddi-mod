@@ -122,10 +122,11 @@ public final class LinkGraph {
 
     /*
      CodeLaser/maddi-mod#290: a variable of any type, when the statement certainly assigns it ('y = y.plus(1)', whose
-     result links to nothing). Opt-in gate DROPANYOLDVALUE.
+     result links to nothing). On by default since 2026-12-23, opt-out
+     KEEPOLDVALUE.
      */
     // settable for tests
-    public static boolean DROP_ANY_OLD_VALUE = Gate.isSet("DROPANYOLDVALUE");
+    public static boolean DROP_ANY_OLD_VALUE = !Gate.isSet("KEEPOLDVALUE");
 
     /*
      The assigned variables that get a computed value: nothing is assigned to them as is ('k = k + 1', 'k -= 1000'), and
