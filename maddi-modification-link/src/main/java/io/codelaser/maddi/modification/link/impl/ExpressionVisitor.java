@@ -741,6 +741,9 @@ public record ExpressionVisitor(Runtime runtime,
     private record ResultVd(Result result, VariableData variableData) {
     }
 
+    // opt-in gate SWITCHARMLINKS: an arm that is an expression keeps its own links. Settable for tests
+    static boolean switchArmLinks = Gate.isSet("SWITCHARMLINKS");
+
     // this part of the switchExpression code copies from instanceof and ...
     private ResultVd evaluateSwitchEntry(SwitchEntry entry, VariableData variableData, Stage stage, Variable primary,
                                          Variable selector) {
@@ -760,7 +763,11 @@ public record ExpressionVisitor(Runtime runtime,
             // SELECTOR's evaluated expression, and an arm's must not displace it.
             // 'case 1 -> y = t': y's own link stays, beside the arm's value (#298)
             Result arm = ASSIGNED_OPERAND && isAssignment(eas.expression()) ? r.copyLinksToExtra() : r;
-            return new ResultVd(arm.with(linksBuilder.build()).merge(rc).setEvaluated(null), null);
+            // 'default -> f(l)': what f's summary says of its result holds for the value of the switch, as in inlineConditional
+            Links armLinks = switchArmLinks && r.links().primary() != null
+                    ? new AssignLinksToLocal(runtime).go(primary, r.links()).merge(linksBuilder.build())
+                    : linksBuilder.build();
+            return new ResultVd(arm.with(armLinks).merge(rc).setEvaluated(null), null);
         }
         // The block is linked now, during the evaluation, so before the statement's links are in the graph: the
         // binding of this arm goes in first, as a switch statement's is there before its blocks. Without it the
