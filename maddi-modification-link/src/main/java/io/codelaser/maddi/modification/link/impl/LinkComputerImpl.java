@@ -282,6 +282,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         return settledShallow.contains(methodInfo);
     }
 
+    // CodeLaser/maddi-mod#307, see SourceMethodComputer.oldFieldValues. Settable for tests
+    static volatile boolean oldFieldValue = !Gate.isSet("NOOLDFIELDVALUE");
+
     /*
      CodeLaser/maddi-mod#285, on by default since 2026-12-23, opt-out NOTRIPMEMORY: a method that ran into the work
      ceiling twice in a row goes straight
@@ -290,7 +293,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      none ever came through. Twice, because the first computation may stand on the defaults of callees not yet computed.
      Settable for tests.
      */
-    static volatile boolean oldFieldValue = Gate.isSet("OLDFIELDVALUE");
     static volatile boolean tripMemory = !Gate.isSet("NOTRIPMEMORY");
     private static final int TRIPS_BEFORE_GIVING_UP = 2;
     private final Map<MethodInfo, Integer> tripsInARow = new ConcurrentHashMap<>();
@@ -1928,7 +1930,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         private static final boolean NO_BY_REFERENCE_EXIT = Gate.isSet("NOBYREFERENCEEXIT");
 
         /*
-         CodeLaser/maddi-mod#307, opt-in gate OLDFIELDVALUE: 'Q s = seq.latest; seq = null; s.nt = t'. At the end, t is linked to
+         CodeLaser/maddi-mod#307, on by default, opt-out NOOLDFIELDVALUE: 'Q s = seq.latest; seq = null; s.nt = t'. At the end, t is linked to
          's.nt', and s still to the value the field had ('s ← this.seq.latest'), but the field's own vertex is gone or
          stands for the new value, and the local does not reach the summary. The object may well be known to others, so
          the summary says it with the name the caller has for it: 0:t → this.seq.latest.nt. The same for what is returned.
