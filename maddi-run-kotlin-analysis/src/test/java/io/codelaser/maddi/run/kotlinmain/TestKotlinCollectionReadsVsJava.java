@@ -74,7 +74,7 @@ public class TestKotlinCollectionReadsVsJava {
             "FilterIsInstanceArr", "SeqPlus", "OrEmptyCall", "Decode", "StringBytes",
             "RangeContains", "MatchValues", "KClassName", "FileExt", "DequeFirst", "DelegateRead", "SumInt", "SumLong",
             "JavaClass",
-            "MapIndexed", "MaxBy", "ZipArr", "FilterValues", "ToMapPairs", "ArrTakeWhile", "ArrIsEmpty", "CharsString", "SeqFlatMapIterable", "SeqWithIndex", "IndexedVal", "MatchDestructured", "ProgressionFirst", "LazyMode", "FileWrite", "PathWrite", "ToRegexOpt", "SeqBuilder", "MapIndex", "OnEach", "ArrAsList", "ArrBinarySearch", "FirstNotNull", "FindLast", "SumOfSel", "MinOfSel", "ArrOrEmpty", "MinDouble", "MinFloat", "MaxComparable",
+            "MapIndexed", "MaxBy", "ZipArr", "FilterValues", "ToMapPairs", "ArrTakeWhile", "ArrIsEmpty", "CharsString", "SeqFlatMapIterable", "SeqWithIndex", "IndexedVal", "MatchDestructured", "ProgressionFirst", "LazyMode", "FileWrite", "PathWrite", "ToRegexOpt", "SeqBuilder", "MapIndex", "OnEach", "ArrAsList", "ArrBinarySearch", "BytesJoin", "IntsMap", "FirstNotNull", "FindLast", "SumOfSel", "MinOfSel", "ArrOrEmpty", "MinDouble", "MinFloat", "MaxComparable",
             "ToTypedArr", "Unzip", "MapPlusMap", "MapGetValue", "MapAll", "MapMapNotNull", "SetMinus", "ArrDistinct", "ArrPartition", "ArrAssociateWith", "WithIndex", "JoinTo", "FlatMapTo", "StackTrace", "CtxPlus", "CtxGet", "CharRangeIn", "UuidJava",
             // the last census batch (2026-12-23, maddi#268)
             "FilterIndexed", "MapIndexedNotNull", "AssociateBy2", "GroupBy2", "AssociateTo", "FilterTo", "ArrGroupBy", "ArrFilterIndexed", "ArrForEachIndexed", "ArrJoinTo", "MapFilterNot", "MapNone", "MapFlatMapTo", "PutAllArg", "AppendArr", "ArrInputStream", "ArrOrEmptyCall", "MapGetOrElseCall", "SeqFirstNotNull", "ResultFold", "ResultMap", "DurUnit", "UuidBits", "InstantJava", "Base64Dec", "Suppressed", "Control");
@@ -177,6 +177,8 @@ public class TestKotlinCollectionReadsVsJava {
             class OnEach(private val s: List<String>) { fun f(): List<String> = s.onEach { it.length } }
             class ArrAsList(private val s: Array<String>) { fun f(): List<String> = s.asList() }
             class ArrBinarySearch(private val s: IntArray) { fun f(): Int = s.binarySearch(3) }
+            class BytesJoin(private val s: ByteArray) { fun f(): String = s.joinToString("") { it.toString() } }
+            class IntsMap(private val s: IntArray) { fun f(): List<String> = s.map { it.toString() } }
             class FirstNotNull(private val s: List<String>) { fun f(): Int? = s.firstNotNullOfOrNull { it.toIntOrNull() } }
             class FindLast(private val s: List<String>) { fun f(): String? = s.findLast { it.isEmpty() } }
             class SumOfSel(private val s: List<String>) { fun f(): Int = s.sumOf { it.length } }
@@ -375,6 +377,8 @@ public class TestKotlinCollectionReadsVsJava {
                 a.OnEach true
                 a.ArrAsList true
                 a.ArrBinarySearch true
+                a.BytesJoin true
+                a.IntsMap true
                 a.FirstNotNull true
                 a.FindLast true
                 a.SumOfSel true
