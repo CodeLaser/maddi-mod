@@ -5,6 +5,7 @@ import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.graph.IncrementalFixpointEngine;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdAssembly;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdSharedVariables;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLink;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdLinks;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdVirtualModificationIdenticals;
@@ -45,7 +46,8 @@ import java.util.stream.Stream;
  * <ul>
  *     <li>{@code create}, the options, the table's switches ({@link CoreTable#switches}), the method's name, then the engine's work ceiling and the
  *     two switches tests set ({@code DEGRADE_ON_ALT_SOURCES_FOR_TESTING}, {@code CONST_NO_FACES}), then
- *     {@code ordered}: its sets are in their order (a log without it, from before the seam, wrote them sorted);</li>
+ *     {@code ordered}: its sets are in their order (a log without it, from before the seam, wrote them sorted),
+ *     then {@code ownFieldFaces=true|false} (#297; a log without it ran with false, unless it was asked for);</li>
  *     <li>a call: its name and arguments, then what it makes Java answer (below), then {@code =} and its result,
  *     or {@code !} and the exception it throws;</li>
  *     <li>inside a call, {@code maker} and the question of the table's field maker or type order, the table calls
@@ -147,7 +149,8 @@ public final class GraphLog {
             // the table's switches as the core reports them, not the gates read a second time (they changed defaults)
             log.line("create", objectGraphLinks, nullTerminal, altSourcesOff, t.inner.switches(),
                     esc(t.inner.methodName()), IncrementalFixpointEngine.workCeiling(),
-                    IdGraph.DEGRADE_ON_ALT_SOURCES_FOR_TESTING, IdGraph.CONST_NO_FACES, "ordered");
+                    IdGraph.DEGRADE_ON_ALT_SOURCES_FOR_TESTING, IdGraph.CONST_NO_FACES, "ordered",
+                    "ownFieldFaces=" + IdSharedVariables.FIELD_FACES_FROM);
             if (t.typeOrder != null) {
                 IntBinaryOperator order = t.typeOrder;
                 t.inner.setTypeOrder((a, b) -> log.answer("typeOrder", a, b, () -> order.applyAsInt(a, b)));

@@ -410,7 +410,7 @@ public class IdSharedVariables {
      (IdFollowGraph's from-side). On the far side of a link every name of the slot is another link, and vavr's
      LinkedHashMap.of(k1, v1, k2, v2) went from 0.3 M to over the work ceiling of 10 M.
      */
-    static final boolean FIELD_FACES_FROM = !FIELD_FACES_EVERYWHERE && !Gate.isSet("NOOWNFIELDFACES");
+    public static final boolean FIELD_FACES_FROM = !FIELD_FACES_EVERYWHERE && !Gate.isSet("NOOWNFIELDFACES");
 
     private boolean fieldFaces = FIELD_FACES_EVERYWHERE;
 
