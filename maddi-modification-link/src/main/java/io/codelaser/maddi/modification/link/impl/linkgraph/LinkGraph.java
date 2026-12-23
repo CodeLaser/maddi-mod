@@ -128,8 +128,9 @@ public final class LinkGraph {
         return result == null ? toRemove : result;
     }
 
-    // CodeLaser/maddi-mod#295, opt-in: 'l[k] = x; k++': l[k] is another slot now. Settable for tests
-    public static boolean INDEX_ASSIGNED = Gate.isSet("INDEXASSIGNED");
+    // CodeLaser/maddi-mod#295, on by default since 2026-12-23, opt-out KEEPINDEXNAMES: 'l[k] = x; k++': l[k] is another
+    // slot now. Settable for tests
+    public static boolean INDEX_ASSIGNED = !Gate.isSet("KEEPINDEXNAMES");
 
     /*
      CodeLaser/maddi-mod#290: a variable of any type, when the statement certainly assigns it ('y = y.plus(1)', whose

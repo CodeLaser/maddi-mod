@@ -238,6 +238,21 @@ public class IdSharedVariables {
     }
 
     /*
+     Whether the slot is one of an array in an array, 't[u][v] = b[u]'. Without its names all that is left is that t and b
+     share something, t one level deeper: '∩', which is no dependence. So these keep their names (#295).
+     */
+    boolean groupHoldsNestedElement(int element) {
+        IdSharedVariable group = memberToGroup.get(element);
+        // the records too: one that has left the group, at the end of the inner loop, is still how the others are linked
+        return group.variables().stream().anyMatch(this::isNestedElement)
+               || group.assignments().stream().anyMatch(a -> isNestedElement(a.from()) || isNestedElement(a.to()));
+    }
+
+    private boolean isNestedElement(int v) {
+        return t.kind(v) == Kind.ELEMENT && isKind(t.parent(v), Kind.ELEMENT);
+    }
+
+    /*
      CodeLaser/maddi-mod#295: 'index' is about to get another value, so 'l[index]' will name another slot. The slot is
      still 'l[j]' for every other variable j of the index's group: 'k = key; l[k] = x; k++; return l[key]'. It gets the
      name of one of them, a parameter if there is one, and what was assigned to it.
@@ -332,6 +347,37 @@ public class IdSharedVariables {
             IdSharedVariable elementGroup = memberToGroup.get(e);
             if (elementGroup != null && elementGroup != joined) addIndexFace(elementGroup, e);
         }
+        if (OUTER_INDEX_FACES) {
+            addOuterIndexFace(joined, member);
+            for (int m : List.copyOf(membersByOuterIndex.getOrDefault(member, Set.of()))) {
+                IdSharedVariable group = memberToGroup.get(m);
+                if (group != null && group != joined) addOuterIndexFace(group, m);
+            }
+        }
+    }
+
+    /*
+     CodeLaser/maddi-mod#299, opt-in gate OUTERINDEXFACES: the same for an index further out on the path. After
+     'int u = key' the graph has 'ms[u].next' at 'ms[$__sv_u].next' and 't[u][v]' at 't[$__sv_u][v]', while the group that
+     'ms[u].next = x' makes had 'ms[u].next' and x only.
+     */
+    private static final boolean OUTER_INDEX_FACES = Gate.isSet("OUTERINDEXFACES");
+
+    // the members that have this variable as the index of an array further out on their path; as membersByIndex
+    private final Map<Integer, Set<Integer>> membersByOuterIndex = new HashMap<>();
+
+    private void addOuterIndexFace(IdSharedVariable group, int member) {
+        int face = member;
+        for (int scope : t.scopeVariables(member)) {
+            int index = t.kind(scope) == Kind.ELEMENT ? t.indexVertex(scope) : NONE;
+            IdSharedVariable indexGroup = index == NONE ? null : memberToGroup.get(index);
+            if (indexGroup != null && indexGroup != group) face = t.rehome(face, index, indexGroup.rep());
+        }
+        if (face == member) return;
+        int own = t.kind(face) == Kind.ELEMENT ? t.indexVertex(face) : NONE;
+        IdSharedVariable ownGroup = own == NONE ? null : memberToGroup.get(own);
+        addFace(group, member, face);
+        if (ownGroup != null && ownGroup != group) addFace(group, member, t.rehome(face, own, ownGroup.rep()));
     }
 
     private void addIndexFace(IdSharedVariable group, int element) {
@@ -1054,6 +1100,12 @@ public class IdSharedVariables {
     private void indexMember(int member) {
         int elementIndex = t.kind(member) == Kind.ELEMENT ? t.indexVertex(member) : NONE;
         if (elementIndex != NONE) membersByIndex.computeIfAbsent(elementIndex, _ -> new LinkedHashSet<>()).add(member);
+        if (OUTER_INDEX_FACES) {
+            for (int p : t.scopeVariables(member)) {
+                int index = t.kind(p) == Kind.ELEMENT ? t.indexVertex(p) : NONE;
+                if (index != NONE) membersByOuterIndex.computeIfAbsent(index, _ -> new LinkedHashSet<>()).add(member);
+            }
+        }
         membersByPrefix.computeIfAbsent(member, _ -> new LinkedHashSet<>()).add(member);
         for (int p : t.scopeVariables(member)) {
             membersByPrefix.computeIfAbsent(p, _ -> new LinkedHashSet<>()).add(member);
@@ -1121,7 +1173,7 @@ public class IdSharedVariables {
     public int translateForward(int variable) {
         int translated = t.translate(variable, x -> variableTranslationMap.getOrDefault(x, x));
         // ELEMSIB: the element of an array's rep, when it is a member of the element's group (addElementFaces)
-        if (ELEMSIB && t.kind(translated) == Kind.ELEMENT) {
+        if (ELEMSIB && (t.kind(translated) == Kind.ELEMENT || OUTER_INDEX_FACES && t.kind(translated) == Kind.FIELD)) {
             IdSharedVariable group = memberToGroup.get(translated);
             if (group != null) return group.rep();
         }

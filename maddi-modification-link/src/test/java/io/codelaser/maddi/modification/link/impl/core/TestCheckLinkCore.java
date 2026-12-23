@@ -15,7 +15,7 @@ import io.codelaser.maddi.modification.link.impl.idgraph.JavaLinkCore;
 /*
  LINKCORE=check on a few calls. On real methods: the suite with
  LINKCORE=check LINKCORE_CHECKED=io.codelaser.maddi.modification.link.impl.idgraph.JavaLinkCore (no difference), and
- with LINKCORE_CHECKED=...core.WrongLinkCore WRONGCORE=groups|table|order (differences).
+ with LINKCORE_CHECKED=...core.WrongLinkCore WRONGCORE=groups|table|order|unserved (differences; cut short).
  Two Java cores both count in Java's static counters, so with the first TestAlternativeSources fails (2 for 1).
  */
 public class TestCheckLinkCore {
@@ -28,7 +28,8 @@ public class TestCheckLinkCore {
         assertElement(new JavaLinkCore());
         assertEquals(List.of(), reports);
         // the 9 of assertElement, the closure at the end, and close
-        assertEquals("LINKCHECK total java: 1 graphs, 11 calls compared, 0 graphs different", core.totals());
+        assertEquals("LINKCHECK total java: 1 graphs, 11 calls compared, 0 graphs different, "
+                     + "0 graphs not compared to the end", core.totals());
     }
 
     @DisplayName("a wrong answer is reported once, with both answers; Java's is the one returned")
@@ -39,7 +40,18 @@ public class TestCheckLinkCore {
         String report = reports.getFirst();
         assertTrue(report.contains("in a.b.X.method()") && report.contains("type(") && report.contains("java:")
                    && report.contains("other:"), report);
-        assertTrue(core.totals().endsWith(" 1 graphs different"), core.totals());
+        assertTrue(core.totals().endsWith(" 1 graphs different, 0 graphs not compared to the end"), core.totals());
+    }
+
+    @DisplayName("a call that the other core does not serve ends the comparison, and is no difference")
+    @Test
+    public void notServed() {
+        assertElement(new WrongLinkCore("unserved"));
+        assertEquals(1, reports.size());
+        assertTrue(reports.getFirst().startsWith("LINKCHECK not served by wrong:unserved, first in a.b.X.method(), call ")
+                   && reports.getFirst().contains(": element("), reports.getFirst());
+        assertTrue(core.totals().endsWith(" 0 graphs different, 1 graphs not compared to the end, not served: element"),
+                core.totals());
     }
 
     @DisplayName("a graph on a table of another core is refused")

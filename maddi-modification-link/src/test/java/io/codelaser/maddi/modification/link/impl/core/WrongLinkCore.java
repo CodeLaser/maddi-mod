@@ -11,7 +11,8 @@ import io.codelaser.maddi.modification.link.impl.idgraph.JavaLinkCore;
 /**
  * The Java core with one mistake, for {@code LINKCORE=check}: does the check see it? {@code WRONGCORE=}
  * {@code groups}: another object for an unchanged group each time, which the rust binding had; {@code table}: an
- * element gets the type of its array; {@code order}: the names of a representative in reverse.
+ * element gets the type of its array; {@code order}: the names of a representative in reverse;
+ * {@code unserved}: the table does not serve {@code element}.
  */
 public class WrongLinkCore implements LinkCore {
     private final LinkCore java = new JavaLinkCore();
@@ -54,6 +55,9 @@ public class WrongLinkCore implements LinkCore {
         @Override
         public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) throws Throwable {
             try {
+                if ("unserved".equals(mistake) && "element".equals(method.getName())) {
+                    throw new UnsupportedOperationException("element");
+                }
                 if ("table".equals(mistake) && "element".equals(method.getName())) {
                     args[2] = ((CoreTable) target).type((int) args[0]);
                 }
