@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.link.CommonTest;
+import io.codelaser.maddi.modification.link.impl.linkgraph.LinkGraph;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 
 /** CodeLaser/maddi-mod#291: an element stored under one name of its index, read under another. Opt-out NOINDEXREAD=1. */
@@ -53,13 +54,29 @@ public class TestReadThroughOtherIndex extends CommonTest {
                 static M overwrittenOther(M x, M y, int key) { M[] l = new M[9]; int k = key; l[k] = x; l[key] = y; return l[k]; }
                 // linked to x: the slot keeps its value when the name it was stored under changes
                 static M nameChanged(M x, int key) { M[] l = new M[9]; int k = key; l[k] = x; k++; return l[key]; }
+                static M keyChangedReadK(M x, int key) { M[] l = new M[9]; int k = key; l[key] = x; key++; return l[k]; }
+                static M thirdName(M x, int key) { M[] l = new M[9]; int k = key; int j = k; l[k] = x; k++; key++; return l[j]; }
+                static M onePathOldName(M x, int key, boolean c) { M[] l = new M[9]; int k = key; l[k] = x; if (c) { k++; } return l[key]; }
+                // may still be the slot of x
+                static M mayChange(M x, int key, boolean c) { M[] l = new M[9]; int k = key; l[k] = x; if (c) { k++; } return l[k]; }
+                static M mayChangeInExpression(M x, int key, boolean c) { M[] l = new M[9]; int k = key; l[k] = x; boolean b = c && k++ > 0; return l[k]; }
+                static M mayChangeInTry(M x, int key) { M[] l = new M[9]; int k = key; l[k] = x; try { k = Integer.parseInt("3"); } catch (RuntimeException e) { } return l[k]; }
+                // x stays in the array
+                static M[] wholeArray(M x, M y, int key) { M[] l = new M[9]; int k = key; l[k] = x; k++; l[k] = y; return l; }
+                static M[] copied(M[] a) { M[] b = new M[a.length]; int i = 0; while (i < a.length) { b[i] = a[i]; i++; } return b; }
             }
             """;
 
     private Map<String, String> returnLinks() {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(X);
-        new LinkComputerImpl(javaInspector).doPrimaryType(X);
+        boolean before = LinkGraph.INDEX_ASSIGNED;
+        LinkGraph.INDEX_ASSIGNED = true;
+        try {
+            new LinkComputerImpl(javaInspector).doPrimaryType(X);
+        } finally {
+            LinkGraph.INDEX_ASSIGNED = before;
+        }
         return X.methods().stream().filter(m -> !"id".equals(m.name())).collect(Collectors.toMap(MethodInfo::name, m -> {
             String s = m.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                     MethodLinkedVariablesImpl.class).toString();
@@ -90,17 +107,21 @@ public class TestReadThroughOtherIndex extends CommonTest {
     }
 
     /*
-     KNOWN GAP: when 'k' gets another value, 'l[k]' stays a name of the slot it was stored in. The links to x are false
-     (the last two since CodeLaser/maddi-mod#291: the new alias of k leads to the old slot). 'nameChanged' reads the
-     right slot under the name that is left, and misses x.
+     CodeLaser/maddi-mod#295: when 'k' gets another value, 'l[k]' is another slot, and the one x was stored in keeps the
+     names that are left.
      */
     @DisplayName("the index changes after the store")
     @Test
     public void indexChanges() {
         Map<String, String> links = returnLinks();
         for (String name : List.of("changedBetween", "changedBetweenAdd", "reassigned", "newAlias", "newAliasInc")) {
+            assertEquals("-", links.get(name), name);
+        }
+        for (String name : List.of("nameChanged", "keyChangedReadK", "thirdName", "onePathOldName",
+                "mayChange", "mayChangeInExpression", "mayChangeInTry")) {
             assertEquals("ret←0:x", links.get(name), name);
         }
-        assertEquals("-", links.get("nameChanged"));
+        assertEquals("ret∋0:x,ret∋1:y,ret[2:key]←0:x", links.get("wholeArray"));
+        assertEquals("ret~0:a", links.get("copied"));
     }
 }

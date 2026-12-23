@@ -53,6 +53,7 @@ link.impl.core.CoreGraph.extractionWork()long  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.followGraph(int,IntPredicate,boolean)IdLinks  [callback]  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.groupVariables(int)Set  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.groupsByName()Map  <- link.impl.linkgraph.Graph
+link.impl.core.CoreGraph.indexAssigned(Set,String)void  <- link.impl.linkgraph.LinkGraph
 link.impl.core.CoreGraph.isDirect(int,LinkNature,int)boolean  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.isFreshObjectReturn(int)boolean  <- link.impl.linkgraph.Graph
 link.impl.core.CoreGraph.isMediatedPair(int,int)boolean  <- link.impl.linkgraph.Graph

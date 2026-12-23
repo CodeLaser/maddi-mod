@@ -232,6 +232,39 @@ public class IdSharedVariables {
         return index == NONE ? null : memberToGroup.get(index);
     }
 
+    /** The elements that are now a member of a group under a name whose index is this variable. */
+    List<Integer> elementsAtIndex(int index) {
+        return membersByIndex.getOrDefault(index, Set.of()).stream().filter(memberToGroup::containsKey).toList();
+    }
+
+    /*
+     CodeLaser/maddi-mod#295: 'index' is about to get another value, so 'l[index]' will name another slot. The slot is
+     still 'l[j]' for every other variable j of the index's group: 'k = key; l[k] = x; k++; return l[key]'. It gets the
+     name of one of them, a parameter if there is one, and what was assigned to it.
+     */
+    void keepNameOfSlot(int element, int index) {
+        IdSharedVariable group = memberToGroup.get(element);
+        IdSharedVariable indexGroup = memberToGroup.get(index);
+        if (group == null || indexGroup == null || indexGroup == group || !isElementOfVariable(element)) return;
+        int other = NONE;
+        for (int v : indexGroup.variables()) {
+            if (v == index || t.kind(v) != Kind.PARAMETER && t.kind(v) != Kind.LOCAL) continue;
+            if (other == NONE || t.kind(v) == Kind.PARAMETER && t.kind(other) != Kind.PARAMETER) other = v;
+        }
+        if (other == NONE) return;
+        int name = t.element(t.parent(element), other, t.type(element));
+        addFace(group, element, name);
+        if (memberToGroup.get(name) != group) return;
+        Set<IdSharedVariable.Assignment> present = new HashSet<>(group.assignments());
+        List<IdSharedVariable.Assignment> taken = new ArrayList<>();
+        for (IdSharedVariable.Assignment a : group.assignments()) {
+            if (a.from() != element || a.to() == name) continue;
+            var record = new IdSharedVariable.Assignment(name, a.to(), a.statementIndex());
+            if (present.add(record)) taken.add(record);
+        }
+        group.addAssignments(taken);
+    }
+
     /** Two elements, each of an array variable, that are one slot: the array and the index are the same, or in one group. */
     private boolean sameSlot(int element1, int element2) {
         IdSharedVariable array1 = memberToGroup.get(t.parent(element1));

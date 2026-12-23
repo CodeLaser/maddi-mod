@@ -36,6 +36,11 @@ final class JavaCoreGraph implements CoreGraph {
     }
 
     @Override
+    public void indexAssigned(Set<Integer> variables, String statementIndex) {
+        graph.indexAssigned(variables, statementIndex);
+    }
+
+    @Override
     public void computeFinish(String statementIndex, List<IdLinks> statementLinksPerRecipient, Set<Integer> modifiedInThisEvaluation) {
         linkGraph.computeFinish(statementIndex, statementLinksPerRecipient, modifiedInThisEvaluation);
     }

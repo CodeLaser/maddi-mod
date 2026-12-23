@@ -73,6 +73,12 @@ public interface CoreGraph extends AutoCloseable {
     List<IdLinks> computeStart(String statementIndex, Map<Integer, IdLinks> newLinks, Set<Integer> toRemove,
                                Set<Integer> computed);
 
+    /**
+     * Before {@link #computeStart}: these variables certainly get another value, so an element that has one as its index
+     * loses that name (#295). Called with a non-empty set only.
+     */
+    void indexAssigned(Set<Integer> variables, String statementIndex);
+
     void computeFinish(String statementIndex, List<IdLinks> statementLinksPerRecipient,
                        Set<Integer> modifiedInThisEvaluation);
 

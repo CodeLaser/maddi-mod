@@ -410,6 +410,30 @@ public class IdGraph {
         }
     }
 
+    /*
+     A variable gets another value: the elements that have it as their index are named by it no longer
+     (CodeLaser/maddi-mod#295). The group keeps the slot's value, under the names that are left.
+     */
+    public void indexAssigned(Set<Integer> variables, String statementIndex) {
+        for (int index : variables) {
+            for (int element : sharedVariables.elementsAtIndex(index)) {
+                clearRepExpansionCache();
+                touchVariable(element);
+                int rep = sharedVariables.translateForward(element);
+                if (rep != element) touchVariable(rep);
+                touchAll(sharedVariables.allShared(element));
+                sharedVariables.keepNameOfSlot(element, index);
+                if (sharedVariables.isSourceAtOtherStatement(element, statementIndex)
+                    && !sharedVariables.isReassignment(element, statementIndex)
+                    && !sharedVariables.groupHoldsReturnValue(element)) {
+                    sharedVariables.evictSource(element);
+                } else {
+                    sharedVariables.remove(element);
+                }
+            }
+        }
+    }
+
     // the variables a statement assigns: see IdSharedVariables.dropDetached
     public void dropDetached(Set<Integer> assigned) {
         assigned.forEach(sharedVariables::dropDetached);
