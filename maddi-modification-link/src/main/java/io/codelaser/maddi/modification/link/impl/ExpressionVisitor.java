@@ -313,8 +313,9 @@ public record ExpressionVisitor(Runtime runtime,
                 .setEvaluated(evaluated);
     }
 
-    // CodeLaser/maddi-mod#298, opt-in gate ASSIGNEDOPERAND: 'while ((y = next()) != null)' links y. Settable for tests
-    public static boolean ASSIGNED_OPERAND = Gate.isSet("ASSIGNEDOPERAND");
+    // CodeLaser/maddi-mod#298, on by default since 2026-12-23, opt-out NOASSIGNEDOPERAND: 'while ((y = next()) != null)'
+    // links y. Settable for tests
+    public static boolean ASSIGNED_OPERAND = !Gate.isSet("NOASSIGNEDOPERAND");
 
     private static boolean isAssignment(Expression e) {
         return e instanceof Assignment || e instanceof EnclosedExpression ee && isAssignment(ee.inner())
