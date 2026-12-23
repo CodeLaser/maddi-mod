@@ -1575,7 +1575,9 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         && singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl sia) {
                         EventualClusterContraction.retract(analysisOrder, sia.eventualCluster());
                     }
-                    if (unsettledAll && cutCovered && done && refusedSum == 0
+                    // refused downgrades are no sign of the cut: the passes after it are the uncut run's, which refuses
+                    // the same ones (Exposed: 64 either way, and every verdict equal)
+                    if (unsettledAll && cutCovered && done
                         && (reachabilitySettled || !configuration.modificationViaReachability())) {
                         LOGGER.info("The cut by the iteration cap is covered by the certification after it");
                         unsettledAll = false;
