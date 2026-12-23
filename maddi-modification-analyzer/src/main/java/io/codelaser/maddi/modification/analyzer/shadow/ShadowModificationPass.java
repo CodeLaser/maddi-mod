@@ -1514,6 +1514,33 @@ public class ShadowModificationPass {
         return links == null || links.primary() == null ? List.of() : arrayElements(vd, links);
     }
 
+    // gate DEEPERELEMENTS: whatever is somewhere in the array, at any depth (the old rule, A/B)
+    private static final boolean DEEPER_ELEMENTS = Gate.isSet("DEEPERELEMENTS");
+
+    /*
+     CodeLaser/maddi-mod#301: the objects put into 'array' that a modification of 'written' may have modified. An array
+     of arrays has members at every depth ('array[r][c] = value': 'array ∋ value'), and 'written', the row 'array[r]',
+     is not one of those below it: a slot write modifies the row, not what the row holds. A variable of fewer dimensions
+     is taken for the row only when it was put into a slot as one ('l[0] = (M[]) object'). 'written' is where the walk
+     started, not where it is now: 'array[r][c].i = 3' passes by the row too, and does modify value. A deep-only walk
+     starts from a container, the modified object somewhere below it: every depth.
+     */
+    private static List<Variable> arrayElementsOf(VariableData vd, Variable array, Variable written, boolean deepOnly) {
+        List<Variable> all = arrayElementsOf(vd, array);
+        int dimensions = written.parameterizedType().arrays();
+        if (DEEPER_ELEMENTS || deepOnly || dimensions == 0 || all.isEmpty()) return all;
+        Links links = vd.variableInfoContainerOrNull(array.fullyQualifiedName()).best().linkedVariables();
+        return all.stream().filter(e -> e.parameterizedType().arrays() >= dimensions
+                                        || links.stream().anyMatch(l -> e.equals(l.to()) && putIntoSlotOf(array, l)))
+                .toList();
+    }
+
+    // 'a[0] ← c': a slot of the array itself, not of one of its rows
+    private static boolean putIntoSlotOf(Variable array, Link l) {
+        return l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM
+               && l.from() instanceof DependentVariable dv && array.equals(dv.arrayVariable());
+    }
+
     // the real variables put into the array an argument's links are of: 'a[0] ← c' and 'a ∋ c', in the argument's own
     // links ('new Conn[]{c}') and in the statement's links of the array ('Conn[] a = {c}', 'a[0] = c')
     private static List<Variable> arrayElements(VariableData vd, Links argument) {
@@ -1525,8 +1552,7 @@ public class ShadowModificationPass {
         if (vic != null && vic.best().linkedVariables() != null) all.add(vic.best().linkedVariables());
         for (Links links : all) {
             for (Link l : links) {
-                boolean slot = l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM
-                               && l.from() instanceof DependentVariable dv && array.equals(dv.arrayVariable());
+                boolean slot = putIntoSlotOf(array, l);
                 boolean member = l.linkNature() == LinkNatureImpl.CONTAINS_AS_MEMBER && array.equals(l.from());
                 if ((slot || member) && !Util.virtual(l.to()) && !(l.to() instanceof DependentVariable)
                     && !out.contains(l.to())) {
@@ -2292,7 +2318,9 @@ public class ShadowModificationPass {
                     arrayContent(mi, dv.arrayVariable(), out);
                     // #238: the slot's object is one that was put into the array ('Conn[] a = {c}; a[0].set()')
                     if (!NO_ARRAY_SLOT_ELEMENT && dv.arrayVariable() != null) {
-                        for (Variable element : arrayElementsOf(vd, dv.arrayVariable())) pushT(todo, v, parents, element);
+                        for (Variable element : arrayElementsOf(vd, dv.arrayVariable(), start, deepOnly)) {
+                            pushT(todo, v, parents, element);
+                        }
                     }
                     // a slot of a copy of an array ('c = a.clone(); c[0].append()', 'c[0] ∩ 0:a.§$s'): the slot's
                     // object may be one of a's, so a's content, as the engine's WriteLinksAndModification does.
@@ -2360,7 +2388,7 @@ public class ShadowModificationPass {
                                             // any object put into it, in the element's own mode
                                             if (!NO_ARRAY_SLOT_ELEMENT && !Util.virtual(l.to())
                                                 && l.to().parameterizedType().arrays() > 0) {
-                                                for (Variable element : arrayElementsOf(vd, l.to())) {
+                                                for (Variable element : arrayElementsOf(vd, l.to(), start, deepOnly)) {
                                                     if (!element.equals(v)) pushT(todo, v, parents, element);
                                                 }
                                             }
