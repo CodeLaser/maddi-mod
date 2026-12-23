@@ -81,6 +81,19 @@ and 27. Gate `NOLATECYCLERESTART`: once only, as before. No small example is kno
 
 Gate `KEEPITERATIONCUT`: a run once cut stays weakened, for A/Bs.
 
+## A last reachability round with nothing but upgrades (maddi-mod#210)
+
+The round cap marks a run as cut because no round checks what the last one's writes lead to. When the last allowed round
+runs over a certified state and has only FALSE->TRUE to write (structural twins included), it writes nothing. The state
+it ran over then stands: every element that round reached is FALSE in it, and the verdicts not upgraded are at most too
+weak. The run counts as settled. Writing the upgrades and trusting them would not do: an upgrade can lead to a downgrade
+one round later (#137).
+
+Trino needed this (245,220 elements, 2026-12-23). Its first round was cut by the iteration cap, which a later
+certification covers only when MODREACH settles. Rounds 6 to 10 each upgraded one more caller in a single chain of
+structural verdicts; round 10 met the cap, so MODREACH had not settled, and all 245,220 elements were weakened: 35 of
+153,760 methods left non-modifying, no immutable type. Gate `NOLASTROUNDHOLD`: the old rule, for A/Bs.
+
 ## What it costs
 
 Precision only where the run did not settle: the weaker counts per level are the price, measured on guava

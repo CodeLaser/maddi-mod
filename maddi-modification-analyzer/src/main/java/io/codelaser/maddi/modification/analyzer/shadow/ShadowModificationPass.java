@@ -3537,10 +3537,14 @@ public class ShadowModificationPass {
      * @param changed  every element a write changed, the structural twins' writes included (they are not counted)
      * @param weakened some write lowered or decided a value FALSE, structural twins included: what was derived from
      *                 the old value may now be too strong, and only a cleared re-derivation can lower it
+     * @param onlyUpgraded every change, structural twins included, is FALSE->TRUE: without these writes each verdict
+     *                 stands as it was, decided and at most too weak
      */
     public record WriteCounts(int downgraded, int decidedFalse, int decidedTrue,
                               int leftUndecided, int reverseUpgraded, int reverseKept, int contractKept,
-                              Set<Info> changed, boolean weakened) {
+                              Set<Info> changed, boolean weakened, boolean onlyUpgraded) {
+        public static final WriteCounts NOTHING_WRITTEN = new WriteCounts(0, 0, 0, 0, 0, 0, 0, Set.of(), false, false);
+
         public String summary() {
             return "modreach wrote: " + downgraded + " TRUE->FALSE downgrades, "
                    + decidedFalse + " null->FALSE, " + decidedTrue + " null->TRUE, "
@@ -3591,12 +3595,23 @@ public class ShadowModificationPass {
      */
     public WriteCounts writeVerdicts(List<Info> analysisOrder, Report report,
                                      Predicate<Info> contracted) {
+        return writeVerdicts(analysisOrder, report, contracted, false);
+    }
+
+    /**
+     * @param trial write nothing, only tell what would be written
+     */
+    public WriteCounts writeVerdicts(List<Info> analysisOrder, Report report,
+                                     Predicate<Info> contracted, boolean trial) {
+        this.trial = trial;
         AnalysisHelper analysisHelper = new AnalysisHelper();
         int[] counts = new int[8]; // indexed by the write-result constants
         Set<Info> changed = new LinkedHashSet<>();
         boolean[] weakened = {false};
+        boolean[] decidedTrue = {false};
         BiConsumer<Info, Integer> track = (element, result) -> {
             if (result == DOWNGRADED || result == DECIDED_FALSE) weakened[0] = true;
+            if (result == DECIDED_TRUE) decidedTrue[0] = true;
             if (result == DOWNGRADED || result == DECIDED_FALSE || result == DECIDED_TRUE
                 || result == REVERSE_UPGRADED) {
                 changed.add(element);
@@ -3646,7 +3661,7 @@ public class ShadowModificationPass {
         }
         return new WriteCounts(counts[DOWNGRADED], counts[DECIDED_FALSE], counts[DECIDED_TRUE],
                 counts[LEFT_UNDECIDED], counts[REVERSE_UPGRADED], counts[REVERSE_KEPT], counts[CONTRACT_KEPT],
-                changed, weakened[0]);
+                changed, weakened[0], !changed.isEmpty() && !weakened[0] && !decidedTrue[0]);
     }
 
     /*
@@ -3655,7 +3670,7 @@ public class ShadowModificationPass {
      from an earlier round, if any, which the consumers ignore (they show a why only beside its annotation).
      */
     private void writeCulprit(Info info, Property property, Report report) {
-        if (!recordSites || !report.reached().contains(info)) return;
+        if (trial || !recordSites || !report.reached().contains(info)) return;
         Value.Bool value = info.analysis().getOrNull(property, ValueImpl.BoolImpl.class);
         if (value == null || !value.isFalse()) return;
         List<Value.Culprit.Step> steps = culprit(info, report);
@@ -3771,6 +3786,16 @@ public class ShadowModificationPass {
     private static final int NO_CHANGE = 0, DOWNGRADED = 1, DECIDED_FALSE = 2, DECIDED_TRUE = 3,
             LEFT_UNDECIDED = 4, REVERSE_KEPT = 5, REVERSE_UPGRADED = 6, CONTRACT_KEPT = 7;
 
+    private boolean trial; // see writeVerdicts
+
+    private void set(PropertyValueMap analysis, Property property, Value value) {
+        if (!trial) analysis.set(property, value);
+    }
+
+    private void overwrite(PropertyValueMap analysis, Property property, Value value) {
+        if (!trial) analysis.overwrite(property, value);
+    }
+
     private int write(PropertyValueMap analysis, Property property,
                       boolean reached, boolean tainted, boolean immutableType, Object element,
                       boolean contracted) {
@@ -3788,11 +3813,11 @@ public class ShadowModificationPass {
             // the type's immutability yet (the family is re-derived between rounds). Under the freeze nothing else
             // may correct either: fernflower's VarType constants ended without unmodifiedField (maddi-mod#101).
             if (current == null) {
-                analysis.set(property, ValueImpl.BoolImpl.TRUE);
+                set(analysis, property, ValueImpl.BoolImpl.TRUE);
                 return DECIDED_TRUE;
             }
             if (current.isFalse()) {
-                analysis.overwrite(property, ValueImpl.BoolImpl.TRUE);
+                overwrite(analysis, property, ValueImpl.BoolImpl.TRUE);
                 return REVERSE_UPGRADED;
             }
             return NO_CHANGE;
@@ -3803,18 +3828,18 @@ public class ShadowModificationPass {
         }
         if (reached) {
             if (current == null) {
-                analysis.set(property, ValueImpl.BoolImpl.FALSE);
+                set(analysis, property, ValueImpl.BoolImpl.FALSE);
                 return DECIDED_FALSE;
             }
             if (current.isTrue()) {
-                analysis.overwrite(property, ValueImpl.BoolImpl.FALSE);
+                overwrite(analysis, property, ValueImpl.BoolImpl.FALSE);
                 return DOWNGRADED;
             }
             return NO_CHANGE; // already FALSE: agreement
         }
         if (current == null) {
             if (!tainted) {
-                analysis.set(property, ValueImpl.BoolImpl.TRUE);
+                set(analysis, property, ValueImpl.BoolImpl.TRUE);
                 return DECIDED_TRUE;
             }
             return LEFT_UNDECIDED;
@@ -3824,10 +3849,10 @@ public class ShadowModificationPass {
                 // P3: with primitive seeding, complete-frontier unreached is positive evidence of
                 // "unmodified" — the same trust the null->TRUE branch above has always exercised.
                 // This class is the fixpoint's undecided-callee recursion pessimism.
-                analysis.overwrite(property, ValueImpl.BoolImpl.TRUE);
+                overwrite(analysis, property, ValueImpl.BoolImpl.TRUE);
                 return REVERSE_UPGRADED;
             }
-            LOGGER.warn("modreach reverse-kept (tainted): {} {}", property.key(), element);
+            if (!trial) LOGGER.warn("modreach reverse-kept (tainted): {} {}", property.key(), element);
             return REVERSE_KEPT;
         }
         return NO_CHANGE; // TRUE and unreached: agreement
