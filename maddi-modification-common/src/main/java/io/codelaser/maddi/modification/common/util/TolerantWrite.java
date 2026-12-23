@@ -3,6 +3,7 @@ package io.codelaser.maddi.modification.common.util;
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.analysis.PropertyValueMap;
 import io.codelaser.maddi.cst.api.analysis.Value;
+import io.codelaser.maddi.cst.impl.analysis.AnalysisAccessRecorder;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Map;
@@ -268,6 +269,25 @@ public final class TolerantWrite {
         return MODIFICATION_FROZEN;
     }
 
+    /*
+     CodeLaser/maddi-mod#285, opt-in gate MERGEDWRITES. The check of the old value before a write counted as a read of
+     the link cache's recording; followed by the write, it made the recording "reproduced", hence unusable: after the
+     first computation of a method, whose variables have no verdict yet, and after each one that raises a verdict.
+     For a Bool the write is a maximum: repeated with the same value, it leaves the same state. So when it goes
+     through, the value left behind, which the recording keeps for a written slot, is all that has to be checked. When
+     it does not (refused, or nothing to change), the old value is an input, and the ordinary path reads it.
+     */
+    public static volatile boolean mergedWrites = System.getenv("MERGEDWRITES") != null; // settable for tests
+
+    // under the caller's lock on the map; true when the value was written
+    private static boolean mergeUnread(PropertyValueMap analysis, Property property, Value value) {
+        if (!(value instanceof Value.Bool) || !(analysis instanceof AnalysisAccessRecorder.Owner owner)) return false;
+        Value current = (Value) owner.peek(property);
+        if (current != null && (current.equals(value) || !current.overwriteAllowed(value))) return false;
+        analysis.overwrite(property, value);
+        return true;
+    }
+
     public static <V extends Value> boolean setAllowControlledOverwrite(PropertyValueMap analysis,
                                                                         Property property,
                                                                         V value) {
@@ -294,7 +314,8 @@ public final class TolerantWrite {
                 System.out.println("RT first " + context);
             }
             propBefore = propBefore(analysis, property, context);
-            if (analysis.haveAnalyzedValueFor(property)) {
+            boolean merged = mergedWrites && mergeUnread(analysis, property, value);
+            if (!merged && analysis.haveAnalyzedValueFor(property)) {
                 V current = analysis.getOrDefault(property, value);
                 if (current != value && current.equals(value)
                     && value.strictlyRicherThan(current)) {
@@ -352,7 +373,7 @@ public final class TolerantWrite {
                     return false;
                 }
             }
-            changed = analysis.setAllowControlledOverwrite(property, value);
+            changed = merged || analysis.setAllowControlledOverwrite(property, value);
         }
         if (changed) {
             CHANGES.computeIfAbsent(property.key(), _ -> new LongAdder()).increment();
