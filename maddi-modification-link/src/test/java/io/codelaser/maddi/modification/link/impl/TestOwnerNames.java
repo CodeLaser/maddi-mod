@@ -37,9 +37,21 @@ public class TestOwnerNames extends CommonTest {
                     void altFields(K k, boolean c) { Node n = c ? root : other; n.key = k; }
                     void oneOf(K k, boolean c) { Node n = new Node(k); if (c) { root = n; } else { other = n; } }
                     void maybe(K k, boolean c) { Node n = new Node(k); if (c) { root = n; } }
+                    K readAlt(Node a, Node b, boolean c) { Node n = c ? a : b; return n.key; }
                     void param(Node n, K k) { n.key = k; root = n; }
                     void paramTwo(Node n, K k) { n.key = k; Node m = n; root = n; }
                     void otherOrder(Node n, K k) { Node m = n; n.key = k; root = n; }
+                    // the node comes from another method, as in gson's LinkedTreeMap
+                    Node make() { Node n = new Node(); root = n; return n; }
+                    Node get() { return root; }
+                    Node store(Node p) { root = p; return p; }
+                    Node findOrMake(boolean b) { Node n = root; if (b) return n; Node c = new Node(); root = c; return c; }
+                    void putGet(K v) { Node n = get(); n.key = v; }
+                    void putMake(K v) { Node n = make(); n.key = v; }
+                    void putMakeDirect(K v) { make().key = v; }
+                    void putStore(K v, Node q) { Node n = store(q); n.key = v; }
+                    void putStoreNew(K v) { Node n = store(new Node()); n.key = v; }
+                    void putFindOrMake(K v) { Node n = findOrMake(true); n.key = v; }
                 }
                 """;
 
@@ -74,9 +86,20 @@ public class TestOwnerNames extends CommonTest {
                 altFields [-, -] --> -
                 oneOf [-, -] --> -
                 maybe [-, -] --> -
+                readAlt [0:a≈1:b, 1:b≈0:a, -] --> readAlt≺0:a,readAlt≺1:b
                 param [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
                 paramTwo [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
                 otherOrder [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
+                make [] --> make→this*.root,make←oc:22-28
+                get [] --> get←this.root
+                store [0:p→this*.root] --> store→this*.root,store←0:p
+                findOrMake [-] --> findOrMake←this*.root,findOrMake→this*.root,findOrMake←oc:25-75
+                putGet [0:v→this.root*.key] --> -
+                putMake [-] --> -
+                putMakeDirect [-] --> -
+                putStore [-, 1:q*.key←0:v,1:q*→this*.root] --> -
+                putStoreNew [-] --> -
+                putFindOrMake [-] --> -
                 """, summaries("a.b", null));
     }
 
@@ -95,9 +118,20 @@ public class TestOwnerNames extends CommonTest {
                 altFields [-, -] --> -
                 oneOf [0:k→this*.root.key,0:k→this*.other.key, -] --> -
                 maybe [0:k→this*.root.key, -] --> -
+                readAlt [0:a≈1:b, 1:b≈0:a, -] --> readAlt≺0:a,readAlt≺1:b
                 param [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
                 paramTwo [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
                 otherOrder [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
+                make [] --> make→this*.root,make←oc:22-28
+                get [] --> get←this.root
+                store [0:p→this*.root] --> store→this*.root,store←0:p
+                findOrMake [-] --> findOrMake←this*.root,findOrMake→this*.root,findOrMake←oc:25-75
+                putGet [0:v→this.root*.key] --> -
+                putMake [-] --> -
+                putMakeDirect [-] --> -
+                putStore [-, 1:q*.key←0:v,1:q*→this*.root] --> -
+                putStoreNew [0:v→this*.root.key] --> -
+                putFindOrMake [-] --> -
                 """, summaries("a.c", "1"));
     }
 
@@ -112,13 +146,24 @@ public class TestOwnerNames extends CommonTest {
                 after [0:k→this.root*.key] --> -
                 twoLocals [0:k→this*.root.key] --> -
                 twoFields [0:k→this*.other.key,0:k→this*.root.key] --> -
-                alternatives [-, 1:a*≈2:b*, 2:b*≈1:a*, -] --> -
-                altFields [-, -] --> -
+                alternatives [0:k→1:a*.key,0:k→2:b*.key, 1:a*≈2:b*, 2:b*≈1:a*, -] --> -
+                altFields [0:k→this.other*.key,0:k→this.root*.key, -] --> -
                 oneOf [0:k→this*.root.key,0:k→this*.other.key, -] --> -
                 maybe [0:k→this*.root.key, -] --> -
+                readAlt [0:a≈1:b, 1:b≈0:a, -] --> readAlt≺0:a,readAlt≺1:b
                 param [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
                 paramTwo [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
                 otherOrder [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
+                make [] --> make→this*.root,make←oc:22-28
+                get [] --> get←this.root
+                store [0:p→this*.root] --> store→this*.root,store←0:p
+                findOrMake [-] --> findOrMake←this*.root,findOrMake→this*.root,findOrMake←oc:25-75
+                putGet [0:v→this.root*.key] --> -
+                putMake [0:v→this*.root.key] --> -
+                putMakeDirect [0:v→this*.root.key] --> -
+                putStore [0:v→1:q*.key,0:v→this*.root.key, 1:q*.key←0:v,1:q*→this*.root] --> -
+                putStoreNew [0:v→this*.root.key] --> -
+                putFindOrMake [0:v→this*.root.key] --> -
                 """, summaries("a.d", "all"));
     }
 }
