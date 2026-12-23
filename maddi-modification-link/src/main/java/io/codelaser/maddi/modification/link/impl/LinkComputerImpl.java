@@ -2409,8 +2409,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // the iterator().next() path produces no link, so link the loop variable to an array element
                 // instead. For an array of a type that carries hidden content (e.g. a varargs Collection<X>...),
                 // the iterable path already links correctly (via §iss), so keep using it.
+                // Nor for an array of arrays, 'for (M[] row : value)': the row had no link to value at all, and what the
+                // loop did to it was missed (CodeLaser/maddi-mod#302, opt-in gate ARRAYROWLOOP).
                 boolean arrayOfTypeParameter = e.parameterizedType().arrays() > 0
-                        && forEachLv.parameterizedType().typeParameter() != null;
+                        && forEachLv.parameterizedType().typeParameter() != null
+                                               || ARRAY_ROW_LOOP && e.parameterizedType().arrays() > 1;
                 Result u = arrayOfTypeParameter
                         ? forEach.linkIntoArray(e, previousVd, stageOfPrevious)
                         : forEach.linkIntoIterable(forEachLv.parameterizedType(), e, previousVd, stageOfPrevious);
@@ -3398,6 +3401,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 }
             });
         }
+
+        // settable for tests
+        public static boolean ARRAY_ROW_LOOP = Gate.isSet("ARRAYROWLOOP");
 
         public Result handleLvc(LocalVariableCreation lvc,
                                 VariableData previousVd,
