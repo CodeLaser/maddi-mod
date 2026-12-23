@@ -94,4 +94,46 @@ public class TestReturnedPart extends CommonTest {
                 .linkToParametersReturnValue().containsKey(-1)));
         return result;
     }
+
+    @Language("java")
+    private static final String KEPT_AND_RETURNED = """
+            package a.c;
+            import java.util.ArrayList;
+            import java.util.List;
+            public class Y {
+                interface Case<T> { T apply(T t); }
+                static final class Keep<T> implements Case<T> {
+                    private final List<T> seen = new ArrayList<>();
+                    public T apply(T t) { seen.add(t); return t; }
+                }
+                static final class Match<T> {
+                    private final T value;
+                    Match(T value) { this.value = value; }
+                    T of(Case<T>[] cases) { for (Case<T> c : cases) { return c.apply(value); } return null; }
+                    T one(Case<T> c) { return c.apply(value); }
+                    void put(Case<T> c) { c.apply(value); }
+                }
+            }
+            """;
+
+    /*
+     vavr's API.Match.of: 'apply' returns its parameter and keeps it as well. Its value says both (hc=true and
+     dependentReturnValue), and a caller that hands over its own field shares that content with the case.
+     */
+    @Test
+    public void keptAndReturned() {
+        TypeInfo Y = javaInspector.parse("a.c.Y", KEPT_AND_RETURNED);
+        List<Info> ao = prepWork(Y);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(30).setModificationViaReachability(true).build()).analyze(ao);
+        assertEquals("@Independent(hc=true, dependentReturnValue=true)", independent(Y, "Case", "apply"));
+        for (String name : List.of("of", "one", "put")) {
+            assertEquals("@Independent(hc=true)", independent(Y, "Match", name), name);
+        }
+    }
+
+    private static String independent(TypeInfo type, String subType, String method) {
+        return type.findSubType(subType).findUniqueMethod(method, 1).parameters().getFirst().analysis()
+                .getOrDefault(PropertyImpl.INDEPENDENT_PARAMETER, ValueImpl.IndependentImpl.DEPENDENT).toString();
+    }
 }
