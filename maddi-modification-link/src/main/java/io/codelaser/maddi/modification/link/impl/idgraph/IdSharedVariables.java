@@ -668,7 +668,7 @@ public class IdSharedVariables {
     private IdSharedVariable joinUnderItsType(int joining, IdSharedVariable group, int from, int to,
                                              String statementIndex) {
         String newName = makeName(IdSharedVariable.PREFIX + t.simpleName(joining));
-        IdSharedVariable sv = new IdSharedVariable(t.addShared(newName, t.type(joining)), membershipVersion);
+        IdSharedVariable sv = repObject(t.addShared(newName, t.type(joining)));
         sharedVariablesByName.put(t.key(sv.rep()), sv);
         reps.put(sv.rep(), sv);
         add(sv, joining);
@@ -1442,12 +1442,29 @@ public class IdSharedVariables {
         return alternativeDepth > 0;
     }
 
+    /*
+     Opt-in gate ONEREPOBJECT: one object stands for a rep in every copy of the state (see IdSharedVariable), also when a
+     name is used again and the table returns the vertex of an earlier rep. With a second object for that vertex, a join
+     kept one Data for the two, and installed it in one of them: a detached record that pointed at the other one was
+     dropped from a group nobody reads, and stayed in the live one (guava's PreconditionsTest.allSignatures; found by
+     the rust workspace, whose core knows a group by its vertex).
+     */
+    private static final boolean ONE_REP_OBJECT = Gate.isSet("ONEREPOBJECT");
+
+    private IdSharedVariable repObject(int vertex) {
+        IdSharedVariable known = ONE_REP_OBJECT ? reps.get(vertex) : null;
+        if (known == null) return new IdSharedVariable(vertex, membershipVersion);
+        // the content of the earlier group is that of the states that hold it
+        known.setData(new IdSharedVariable.Data());
+        return known;
+    }
+
     private IdSharedVariable create(int referenceVariable, int firstAssignedTo) {
         String newName = makeName(IdSharedVariable.PREFIX + t.simpleName(referenceVariable));
         // the table interns by name; when a vertex named newName exists already (a rep of an earlier,
         // merged-away group of that name, or a face spelled like a rep), addShared returns it with its own type,
         // not the reference variable's
-        IdSharedVariable sv = new IdSharedVariable(t.addShared(newName, t.type(referenceVariable)), membershipVersion);
+        IdSharedVariable sv = repObject(t.addShared(newName, t.type(referenceVariable)));
         sharedVariablesByName.put(t.key(sv.rep()), sv);
         reps.put(sv.rep(), sv);
         add(sv, referenceVariable);
