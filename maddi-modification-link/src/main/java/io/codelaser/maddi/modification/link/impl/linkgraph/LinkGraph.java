@@ -129,12 +129,12 @@ public final class LinkGraph {
     }
 
     /*
-     CodeLaser/maddi-mod#299, opt-in with OUTERINDEXFACES: 'ms[u].next ← x', u a local, lifted to the array is 'ms ≥ x':
+     CodeLaser/maddi-mod#299, on by default since 2026-12-23, opt-out NOOUTERINDEXFACES: 'ms[u].next ← x', u a local, lifted to the array is 'ms ≥ x':
      the slot holds x. Composing gives nothing for '≻ . ←', as two assignments into one variable are alternatives; so the
      link was dropped at the export, and 'int u = key; ms[u].next = x' had no link between ms and x.
      */
     // settable for tests
-    public static boolean LIFT_ASSIGNED = Gate.isSet("OUTERINDEXFACES");
+    public static boolean LIFT_ASSIGNED = !Gate.isSet("NOOUTERINDEXFACES");
 
     // CodeLaser/maddi-mod#295, on by default since 2026-12-23, opt-out KEEPINDEXNAMES: 'l[k] = x; k++': l[k] is another
     // slot now. Settable for tests

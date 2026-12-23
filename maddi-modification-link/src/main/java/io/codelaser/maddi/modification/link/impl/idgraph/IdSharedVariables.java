@@ -357,12 +357,12 @@ public class IdSharedVariables {
     }
 
     /*
-     CodeLaser/maddi-mod#299, opt-in gate OUTERINDEXFACES: the same for an index further out on the path. After
+     CodeLaser/maddi-mod#299, on by default since 2026-12-23, opt-out NOOUTERINDEXFACES: the same for an index further out on the path. After
      'int u = key' the graph has 'ms[u].next' at 'ms[$__sv_u].next' and 't[u][v]' at 't[$__sv_u][v]', while the group that
      'ms[u].next = x' makes had 'ms[u].next' and x only.
      */
     // settable for tests, with LinkGraph.LIFT_ASSIGNED
-    public static boolean OUTER_INDEX_FACES = Gate.isSet("OUTERINDEXFACES");
+    public static boolean OUTER_INDEX_FACES = !Gate.isSet("NOOUTERINDEXFACES");
 
     // the members that have this variable as the index of an array further out on their path; as membersByIndex
     private final Map<Integer, Set<Integer>> membersByOuterIndex = new HashMap<>();
