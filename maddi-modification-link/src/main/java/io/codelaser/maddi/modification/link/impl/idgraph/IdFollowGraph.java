@@ -67,9 +67,12 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
             for (int v : graph.verticesPartOf(primary)) {
                 fromList.add(new FromPair(v, v));
             }
+            // FIELDFACEEXPAND=from: a parameter's own parts under all their names; for a return variable these are many
+            // (vavr's LinkedHashMap.wrapNonUnique), and its links name them already
+            boolean ownNames = t.kind(primary) == Kind.PARAMETER;
             for (int v : graph.verticesWithRepInScope()) {
                 if (t.isPartOf(primary, v)) continue;
-                graph.expandRepToMembers(v).filter(e -> e != v).forEach(e -> {
+                (ownNames ? graph.expandRepToOwnNames(v) : graph.expandRepToMembers(v)).filter(e -> e != v).forEach(e -> {
                     if (primaryIsShared && t.isPartOf(primary, e)) {
                         fromList.add(new FromPair(v, e));
                         return;

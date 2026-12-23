@@ -19,10 +19,14 @@ import io.codelaser.maddi.modification.link.impl.Gate;
  * interface. Without it, the Java core ({@value #JAVA_CORE}). {@code LINKCORE_CLASSPATH=<jars or directories>},
  * separated as a class path is: where to find that class when it is not on the application's class path. An
  * environment variable reaches every forked test JVM, a class path needs a build change.
+ * <p>
+ * {@code LINKCORE=check}, {@code LINKCORE_CHECKED=<class>}: the Java core, with that core beside it, every answer
+ * compared ({@link CheckLinkCore}).
  */
 public interface LinkCore {
 
     String JAVA_CORE = "io.codelaser.maddi.modification.link.impl.idgraph.JavaLinkCore";
+    String CHECK = "check";
 
     /** The core of this run ({@code LINKCORE}), made once. */
     static LinkCore get() {
@@ -55,7 +59,16 @@ public interface LinkCore {
         }
 
         // GRAPHLOG=<dir>: the core of the run, logged (GraphLog)
-        static final LinkCore CORE = GraphLog.around(load(Gate.isSet("LINKCORE") ? Gate.get("LINKCORE") : JAVA_CORE));
+        static final LinkCore CORE = GraphLog.around(ofRun());
+
+        private static LinkCore ofRun() {
+            if (!Gate.isSet("LINKCORE")) return load(JAVA_CORE);
+            if (!CHECK.equals(Gate.get("LINKCORE"))) return load(Gate.get("LINKCORE"));
+            if (!Gate.isSet("LINKCORE_CHECKED")) {
+                throw new IllegalStateException("LINKCORE=check: LINKCORE_CHECKED=<class> names the core to check");
+            }
+            return CheckLinkCore.ofRun(load(JAVA_CORE), load(Gate.get("LINKCORE_CHECKED")));
+        }
 
         private static LinkCore load(String className) {
             try {

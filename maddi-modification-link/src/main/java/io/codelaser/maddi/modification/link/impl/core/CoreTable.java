@@ -153,6 +153,7 @@ public interface CoreTable {
 
     int addOpaqueField(String key, String name, int field, int type, int flags);
 
+    /** {@code indexKey} and {@code indexSimple} may be null. */
     int addOpaqueElement(String key, String simpleName, int indexVertex, String indexKey, String indexSimple,
                          Long indexConstant, int type, int flags);
 

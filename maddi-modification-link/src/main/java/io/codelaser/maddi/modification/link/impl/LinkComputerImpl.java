@@ -2509,7 +2509,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                 if (exits != null) {
                                     LinksImpl.Builder b = before == null || before.primary() == null
                                             ? new LinksImpl.Builder(returnVariable) : new LinksImpl.Builder(before);
-                                    b.addAllDistinct(exits);
+                                    addAlternative(b, exits);
                                     before = b.build();
                                 }
                                 linkGraph.carryReturn(before);
@@ -2958,7 +2958,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     if (links != null && links.primary() != null) {
                         LinksImpl.Builder b = exitReturn == null ? new LinksImpl.Builder(returnVariable)
                                 : new LinksImpl.Builder(exitReturn);
-                        b.addAllDistinct(links);
+                        addAlternative(b, links);
                         exitReturn = b.build();
                     }
                 }
@@ -3164,6 +3164,44 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return statement.subBlockStream();
         }
 
+        /*
+         The union of the links of alternatives, one link per pair: the first one, whatever its nature. One alternative
+         can have two on a pair, though, from two groups that hold the same slot. Both are true there, so the nature that
+         implies the other stands for them; the first took a parameter's '~' to a field's content away when its '∩' was
+         written before it, and with it the dependence (CodeLaser/maddi-mod#294). Not across alternatives: '⊆' in one and
+         '~' in another is not '⊆' (langchain4j's ContentRetriever.addListener lost its hidden content that way). Gate
+         NOSTRONGESTMERGE.
+         */
+        private static final boolean NO_STRONGEST_MERGE = Gate.isSet("NOSTRONGESTMERGE");
+
+        // tested directly: of our small inputs none has the two groups that fernflower's processExprent has
+        static void addAlternative(Links.Builder collect, Links alternative) {
+            collect.addAllDistinct(NO_STRONGEST_MERGE ? alternative : strongestPerPair(alternative));
+        }
+
+        private static Links strongestPerPair(Links links) {
+            // a link's equality is that of its two ends
+            Map<Link, Link> strongest = new LinkedHashMap<>();
+            boolean changed = false;
+            for (Link link : links) {
+                Link present = strongest.putIfAbsent(link, link);
+                if (present != null && strictlyImplies(link, present)) {
+                    strongest.put(present, link);
+                    changed = true;
+                }
+            }
+            if (!changed) return links;
+            Links.Builder builder = new LinksImpl.Builder(links.primary());
+            builder.replaceAll(new ArrayList<>(strongest.values()));
+            return builder.build();
+        }
+
+        private static boolean strictlyImplies(Link a, Link b) {
+            return a.linkNature() != b.linkNature()
+                   && LinkNatureImpl.implies(a.linkNature(), b.linkNature())
+                   && !LinkNatureImpl.implies(b.linkNature(), a.linkNature());
+        }
+
         // also called from ExpressionVisitor.switchExpression
         void handleSubBlocks(List<VariableData> vds, VariableData vd, Set<Variable> toRemove) {
             vd.variableInfoContainerStream().forEach(vic -> {
@@ -3185,7 +3223,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                             VariableInfo subVi = subVic.best();
                             Links subTlv = subVi.linkedVariables();
                             if (subTlv != null && subTlv.primary() != null) {
-                                collect.addAllDistinct(subTlv);
+                                addAlternative(collect, subTlv);
                                 if (!NO_SCOPE_HOPS) throughLeavingLocals(subTlv, subVd, vd, collect);
                             }
                             if (subVi.isModified()) unmodified.set(false);

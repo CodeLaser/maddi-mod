@@ -53,6 +53,7 @@ public final class Graph {
 
     /** See {@link CoreGraph#close}. */
     public void close() {
+        ids.counts().addToTotals();
         ids.close();
     }
 

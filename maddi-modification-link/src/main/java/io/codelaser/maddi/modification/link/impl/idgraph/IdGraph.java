@@ -560,6 +560,7 @@ public class IdGraph {
 
     private void clearRepExpansionCache() {
         repExpansionCache.clear();
+        ownNamesCache.clear();
     }
 
     private void touchVariable(int v) {
@@ -1746,6 +1747,31 @@ public class IdGraph {
         return hasRepInChainOrIndex(variable) ? cachedRepExpansion(variable).stream() : Stream.of(variable);
     }
 
+    // the names under which a variable recognises a vertex as its own (FIELDFACEEXPAND=from); as above without that gate
+    private final Map<Integer, List<Integer>> ownNamesCache = new HashMap<>();
+    private long ownNamesVersion = -1;
+
+    Stream<Integer> expandRepToOwnNames(int variable) {
+        if (!IdSharedVariables.FIELD_FACES_FROM) return expandRepToMembers(variable);
+        if (!hasRepInChainOrIndex(variable)) return Stream.of(variable);
+        long version = sharedVariables.membershipVersion();
+        if (version != ownNamesVersion) {
+            ownNamesCache.clear();
+            ownNamesVersion = version;
+        }
+        List<Integer> cached = ownNamesCache.get(variable);
+        if (cached != null) return cached.stream();
+        // the nested expansions are not to be answered from, nor kept in, the other cache
+        boolean before = sharedVariables.setFieldFaces(true);
+        try {
+            List<Integer> computed = computeRepExpansion(variable).toList();
+            ownNamesCache.put(variable, computed);
+            return computed.stream();
+        } finally {
+            sharedVariables.setFieldFaces(before);
+        }
+    }
+
     private boolean hasRepInChainOrIndex(int v) {
         for (int x = v; x != VertexTable.NONE; ) {
             Kind k = t.kind(x);
@@ -1761,7 +1787,7 @@ public class IdGraph {
     // as long as no group's members change (Graph.cachedRepExpansion); not while a rep's faces are being expanded,
     // when an expansion is cut short
     private List<Integer> cachedRepExpansion(int variable) {
-        if (sharedVariables.isExpanding()) return computeRepExpansion(variable).toList();
+        if (sharedVariables.isExpanding() || sharedVariables.fieldFacesForOwnNames()) return computeRepExpansion(variable).toList();
         long version = sharedVariables.membershipVersion();
         if (version != repExpansionVersion) {
             clearRepExpansionCache();

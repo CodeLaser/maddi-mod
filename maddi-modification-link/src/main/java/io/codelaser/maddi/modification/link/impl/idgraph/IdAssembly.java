@@ -140,6 +140,11 @@ public record IdAssembly(VertexTable t, IdGraph graph) {
         return GROUP_VISITS.get();
     }
 
+    /** The visits of a core that does not count here itself ({@code CoreCounts}). */
+    public static void addGroupVisits(long visits) {
+        GROUP_VISITS.addAndGet(visits);
+    }
+
     private List<Integer> expandShared(int variable, boolean recipientSide) {
         if (!recipientSide) return graph.expandRepToMembers(variable).toList();
         return graph.expandRepToMembers(variable).filter(m -> !graph.isPureAssignmentSource(m)).toList();
