@@ -52,10 +52,8 @@ A run goes on after an iteration cut when a later step (a MODREACH round, an own
 grants a new pass budget, and it can certify then. Until 2026-12-23 it was weakened all the same: Exposed, which needs
 about 30 passes, ended with 0 immutable types or 224, depending on the pass count.
 
-The passes after the cut are the ones an uncut run makes, and a clean full pass covers everything they compute. That
-includes the downgrades a pass refuses (`TolerantWrite`): an uncut run ends with the same ones. Measured on Exposed, cut
-at 30 passes against never cut: 64 refused at the end of both, and all 24,287 verdict lines equal. A clean full pass
-does not cover the three steps that run over the settled state and may
+A clean full pass covers everything the passes compute: a value that was only provisional at the cut is written again,
+and a downgrade that is refused is counted. It does not cover the three steps that run over the settled state and may
 have run over the cut one:
 
 - **MODREACH** is the authority for the modification properties, which are frozen between its rounds. Its last round
@@ -65,7 +63,8 @@ have run over the cut one:
 - **The eventual deferral** runs once, and what it derives is write-once.
 
 So at the first certified stop after a cut, the last two are re-armed, once per run. The iteration cut is dropped at the
-end when the run is certified, no iteration cut came after the re-arming, and MODREACH has settled as above. Otherwise every element is weakened, as before. A cut by the reachability round cap keeps its own mark
+end when the run is certified with no refused downgrade, no iteration cut came after the re-arming, and MODREACH has
+settled as above. Otherwise every element is weakened, as before. A cut by the reachability round cap keeps its own mark
 and its own unsettled elements either way. An incremental run keeps its mark: MODREACH does not run in it.
 
 Gate `KEEPITERATIONCUT`: a run once cut stays weakened, for A/Bs.
