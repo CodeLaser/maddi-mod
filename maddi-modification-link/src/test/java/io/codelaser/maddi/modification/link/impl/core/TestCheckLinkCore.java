@@ -15,7 +15,7 @@ import io.codelaser.maddi.modification.link.impl.idgraph.JavaLinkCore;
 /*
  LINKCORE=check on a few calls. On real methods: the suite with
  LINKCORE=check LINKCORE_CHECKED=io.codelaser.maddi.modification.link.impl.idgraph.JavaLinkCore (no difference), and
- with LINKCORE_CHECKED=...core.WrongLinkCore WRONGCORE=groups|table|order|unserved (differences; cut short).
+ with LINKCORE_CHECKED=...core.WrongLinkCore WRONGCORE=groups|table|order|unserved|degraded (differences; cut short).
  Two Java cores both count in Java's static counters, so with the first TestAlternativeSources fails (2 for 1).
  */
 public class TestCheckLinkCore {
@@ -52,6 +52,16 @@ public class TestCheckLinkCore {
                    && reports.getFirst().contains(": element("), reports.getFirst());
         assertTrue(core.totals().endsWith(" 0 graphs different, 1 graphs not compared to the end, not served: element"),
                 core.totals());
+    }
+
+    @DisplayName("a core that gives up where Java's does not is a difference, not a call that is not served")
+    @Test
+    public void degraded() {
+        assertElement(new WrongLinkCore("degraded"));
+        assertEquals(1, reports.size());
+        assertTrue(reports.getFirst().startsWith("LINKCHECK difference in a.b.X.method()")
+                   && reports.getFirst().contains("throws DegradedAnalysisException EXPANSION_ROUNDS"), reports.getFirst());
+        assertTrue(core.totals().endsWith(" 1 graphs different, 0 graphs not compared to the end"), core.totals());
     }
 
     @DisplayName("a graph on a table of another core is refused")

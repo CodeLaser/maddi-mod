@@ -1934,17 +1934,24 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return builder.build();
         }
 
+        private static boolean isConstantMarker(Variable v) {
+            return v instanceof MarkerVariable mv && mv.isConstant();
+        }
+
         // the link itself when neither end is locally indexed; null when the lift composes to nothing
         private static Link liftOne(Link link, Variable primary, Set<Variable> inClosure) {
             Variable from = link.from();
             Variable to = link.to();
             LinkNature nature = link.linkNature();
+            // not for a constant: 'ms[u].i = 3' says nothing about ms
+            boolean liftAssigned = LinkGraph.LIFT_ASSIGNED && !isConstantMarker(from) && !isConstantMarker(to);
             while (nature.valid() && locallyIndexed(to) && !isInClosure(to, inClosure)) {
-                nature = nature.combine(upNature(to));
+                nature = liftAssigned && nature == LinkNatureImpl.IS_ASSIGNED_TO ? upNature(to) : nature.combine(upNature(to));
                 to = upVariable(to);
             }
             while (nature.valid() && locallyIndexed(from) && !isInClosure(from, inClosure) && !from.equals(primary)) {
-                nature = upNature(from).reverse().combine(nature);
+                nature = liftAssigned && nature.isAssignedFrom() ? upNature(from).reverse()
+                        : upNature(from).reverse().combine(nature);
                 from = upVariable(from);
             }
             if (from == link.from() && to == link.to()) return link;

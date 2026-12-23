@@ -361,7 +361,8 @@ public class IdSharedVariables {
      'int u = key' the graph has 'ms[u].next' at 'ms[$__sv_u].next' and 't[u][v]' at 't[$__sv_u][v]', while the group that
      'ms[u].next = x' makes had 'ms[u].next' and x only.
      */
-    private static final boolean OUTER_INDEX_FACES = Gate.isSet("OUTERINDEXFACES");
+    // settable for tests, with LinkGraph.LIFT_ASSIGNED
+    public static boolean OUTER_INDEX_FACES = Gate.isSet("OUTERINDEXFACES");
 
     // the members that have this variable as the index of an array further out on their path; as membersByIndex
     private final Map<Integer, Set<Integer>> membersByOuterIndex = new HashMap<>();
