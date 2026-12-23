@@ -254,7 +254,7 @@ public class TypeIndependentAnalyzerImpl extends CommonAnalyzerImpl implements T
                         return DEPENDENT;
                     }
                 } else {
-                    result = result.min(methodIndependent);
+                    result = result.min(forType(methodIndependent));
                 }
                 for (ParameterInfo pi : abstractMethod.parameters()) {
                     Independent paramIndependent = pi.analysis().getOrNull(INDEPENDENT_PARAMETER,
@@ -268,12 +268,23 @@ public class TypeIndependentAnalyzerImpl extends CommonAnalyzerImpl implements T
                     } else if (paramIndependent.isDependent()) {
                         if (!contractedIndependentHcParam(pi)) return DEPENDENT;
                     } else {
-                        result = result.min(paramIndependent);
+                        result = result.min(forType(paramIndependent));
                     }
                 }
             }
         }
         return undecided ? null : result;
+    }
+
+    /*
+     What a type takes over from a method or a parameter: the level, and the methods it is dependent through. Not what the
+     value says about other parameters and the return value: 'T apply(T t)' that keeps t and returns it has
+     @Independent(hc=true, dependentReturnValue=true) on t, which says nothing about the type.
+     */
+    static Independent forType(Independent independent) {
+        if (independent.linkToParametersReturnValue().isEmpty()) return independent;
+        return new ValueImpl.IndependentImpl(independent.isIndependent() ? 2 : independent.isDependent() ? 0 : 1,
+                Map.of(), independent.dependentMethods());
     }
 
     /** A source interface is always walked; a jar interface only when its abstract methods carry verdicts to walk
@@ -438,7 +449,7 @@ public class TypeIndependentAnalyzerImpl extends CommonAnalyzerImpl implements T
                         return DEPENDENT;
                     }
                 } else if (independent != null) {
-                    independent = independent.min(methodIndependent);
+                    independent = independent.min(forType(methodIndependent));
                 }
                 for (ParameterInfo pi : methodInfo.parameters()) {
                     Independent paramIndependent = pi.analysis().getOrNull(INDEPENDENT_PARAMETER,
@@ -456,7 +467,7 @@ public class TypeIndependentAnalyzerImpl extends CommonAnalyzerImpl implements T
                             return DEPENDENT;
                         }
                     } else if (independent != null) {
-                        independent = independent.min(paramIndependent);
+                        independent = independent.min(forType(paramIndependent));
                     }
                 }
             }

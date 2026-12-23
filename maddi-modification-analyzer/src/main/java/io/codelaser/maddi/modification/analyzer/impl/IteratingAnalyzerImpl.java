@@ -358,6 +358,118 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         return cleared[0];
     }
 
+    /*
+     CodeLaser/maddi-mod#285, on by default, opt-out NOTYPESFIRST. After the clear of the derived family, the next pass linked the
+     methods against absent values, read as @Mutable, and the pass after it linked them again against the values that
+     had come back: fernflower, 1,171 computations, 1,140 of them with the summary of before.
+
+     Here the family is derived first, from the links that are there; then the methods whose inputs changed are linked.
+     The old links were made with the values of before the clear, and a derived value never weakens, so one that rests
+     on an old link may be too strong. Therefore: clear, and derive again from the new links. The same values: they and
+     the links agree. Other values: link again. No agreement within the bound: cleared, and derived as with the opt-out.
+     */
+    private static final boolean TYPES_FIRST = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOTYPESFIRST");
+    static volatile boolean typesFirst = TYPES_FIRST; // settable for tests
+    private static final int TYPES_FIRST_ROUNDS = 5;
+    private static final int TYPES_FIRST_PASSES = 30;
+
+    /** the derived family has just been cleared; @return whether values and links agree (else the family is clear) */
+    private boolean rederiveTypesFirst(List<Info> analysisOrder, SingleIterationAnalyzerImpl sia) {
+        Set<String> keys = derivedKeysOfLinks();
+        long start = System.currentTimeMillis();
+        List<Object> before = null;
+        try {
+            for (int round = 1; round <= TYPES_FIRST_ROUNDS; round++) {
+                sia.setPassScope(SingleIterationAnalyzerImpl.PassScope.ALL_BUT_LINKS);
+                int passes = 0;
+                do {
+                    sia.go(analysisOrder, false, false);
+                } while (sia.propertiesChanged() > 0 && ++passes < TYPES_FIRST_PASSES);
+                List<Object> now = derivedValues(analysisOrder, keys);
+                if (now.equals(before)) {
+                    LOGGER.info("TYPESFIRST: values and links agree after {} round(s), {} ms", round,
+                            System.currentTimeMillis() - start);
+                    return true;
+                }
+                LOGGER.info("TYPESFIRST round {}: {} pass(es), {} value(s) differ from the round before", round,
+                        passes + 1, before == null ? "-" : differences(before, now));
+                if (before != null) logDifferences(analysisOrder, before, now);
+                before = now;
+                sia.setPassScope(SingleIterationAnalyzerImpl.PassScope.LINKS);
+                sia.go(analysisOrder, false, false);
+                sia.propertiesChanged();
+                clearDerivedFamily(analysisOrder);
+                if (EventualCluster.ENABLED) sia.eventualCluster().resetForRederivation();
+            }
+        } finally {
+            sia.setPassScope(SingleIterationAnalyzerImpl.PassScope.ALL);
+        }
+        LOGGER.info("TYPESFIRST: no agreement after {} rounds; deriving from the cleared state", TYPES_FIRST_ROUNDS);
+        return false;
+    }
+
+    // per element (a method's parameters after it) the values of the keys, in a fixed order
+    private static List<Object> derivedValues(List<Info> analysisOrder, Set<String> keys) {
+        List<Object> result = new ArrayList<>();
+        for (Info info : analysisOrder) {
+            result.add(derivedValues(info, keys));
+            if (info instanceof MethodInfo mi) mi.parameters().forEach(pi -> result.add(derivedValues(pi, keys)));
+        }
+        return result;
+    }
+
+    private static Map<String, Object> derivedValues(Info info, Set<String> keys) {
+        Map<String, Object> map = new TreeMap<>();
+        // a link computation reads an absent independence as @Dependent
+        info.analysis().propertyValueStream().filter(pv -> keys.contains(pv.property().key())
+                                                           && !ValueImpl.IndependentImpl.DEPENDENT.equals(pv.value()))
+                .forEach(pv -> map.put(pv.property().key(), pv.value()));
+        return map;
+    }
+
+    private static int differences(List<Object> a, List<Object> b) {
+        int n = 0;
+        for (int i = 0; i < a.size(); i++) if (!a.get(i).equals(b.get(i))) n++;
+        return n;
+    }
+
+    /*
+     The values to compare: those a link computation can read. The values are derived from the links last, so they fit;
+     whether the links fit the values depends on these alone. The eventual family and the unmodifiable views are read by
+     no link computation; the immutability of what a field or parameter holds only by ReceiverLevel's rule; that of what
+     a method returns only on library methods (ImmutableConstant), which are not derived here. These came and went
+     between rounds, on a handful of elements in guava and some 40 in vavr.
+     */
+    private static Set<String> derivedKeysOfLinks() {
+        Set<String> keys = derivedFamilyKeys();
+        keys.removeAll(Set.of(PropertyImpl.EVENTUAL_METHOD.key(),
+                PropertyImpl.EVENTUALLY_NON_MODIFYING_METHOD.key(),
+                PropertyImpl.EVENTUALLY_UNMODIFIED_PARAMETER.key(),
+                PropertyImpl.EVENTUALLY_IMMUTABLE_TYPE.key(),
+                PropertyImpl.UNMODIFIABLE_VIEW_METHOD.key(),
+                PropertyImpl.IMMUTABLE_METHOD.key()));
+        if (!io.codelaser.maddi.modification.link.impl.ReceiverLevel.enabled()) {
+            keys.remove(PropertyImpl.IMMUTABLE_FIELD.key());
+            keys.remove(PropertyImpl.IMMUTABLE_PARAMETER.key());
+        }
+        return keys;
+    }
+
+    // the first 20 elements whose values moved between two rounds, in the order of derivedValues
+    private static void logDifferences(List<Info> analysisOrder, List<Object> before, List<Object> now) {
+        List<Info> elements = new ArrayList<>();
+        for (Info info : analysisOrder) {
+            elements.add(info);
+            if (info instanceof MethodInfo mi) elements.addAll(mi.parameters());
+        }
+        int logged = 0;
+        for (int i = 0; i < before.size() && logged < 20; i++) {
+            if (before.get(i).equals(now.get(i))) continue;
+            LOGGER.info("TYPESFIRST moved: {} {} -> {}", elements.get(i).fullyQualifiedName(), before.get(i), now.get(i));
+            ++logged;
+        }
+    }
+
     private static Set<String> derivedFamilyKeys() {
         Set<String> keys = new HashSet<>(Set.of(
                 PropertyImpl.IMMUTABLE_TYPE.key(),
@@ -1427,6 +1539,9 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                             }
                             LOGGER.debug("MODREACH cleared {} derived values; re-deriving with modification frozen",
                                     cleared);
+                            if (typesFirst && singleIterationAnalyzer instanceof SingleIterationAnalyzerImpl sia) {
+                                rederiveTypesFirst(analysisOrder, sia);
+                            }
                             eventualDeferralRounds = 0; // the eventual family was cleared too: re-arm the deferral
                             nextPassKind = "re-derivation after MODREACH round " + modReachRounds;
                             cycleBreakingActive = false;

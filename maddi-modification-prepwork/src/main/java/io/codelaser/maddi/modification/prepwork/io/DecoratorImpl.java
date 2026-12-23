@@ -472,6 +472,15 @@ public class DecoratorImpl implements Qualification.Decorator {
             } else if (independent.isIndependentHc()) {
                 b.addKeyValuePair("hc", runtime.constantTrue());
             }
+            // the methods of the result that stay dependent: an iterator's remove()
+            List<Expression> except = independent.dependentMethods().stream()
+                    .map(m -> (Expression) runtime.newStringConstant(m.name())).toList();
+            if (except.size() == 1) {
+                b.addKeyValuePair("except", except.getFirst());
+            } else if (!except.isEmpty()) {
+                b.addKeyValuePair("except", runtime.newArrayInitializerBuilder()
+                        .setCommonType(runtime.stringParameterizedType()).setExpressions(except).build());
+            }
             list.add(new AnnotationProperty(b.build(), propertyIndependent));
         } else if (explicit && !(info instanceof TypeParameter)
                    && propertyIndependent != null && independent != null && independent.isDependent()) {

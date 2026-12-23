@@ -156,7 +156,9 @@ public class TestPessimisticFinish extends CommonTest {
                 assertEquals(full, run("b.cap" + cap + reachability, cap, 0, true, SLOW, reachability),
                         "maxIterations " + cap + ", reachability " + reachability);
             }
-            Map<String, Integer> alwaysCut = run("b.cap2" + reachability, 2, 0, true, SLOW, reachability);
+            // with reachability, two passes certify after the first clear (#285, rederiveTypesFirst); one never does
+            int never = reachability ? 1 : 2;
+            Map<String, Integer> alwaysCut = run("b.cap2" + reachability, never, 0, true, SLOW, reachability);
             assertNotEquals(full, alwaysCut);
             full.forEach((k, v) -> assertTrue(v == null || alwaysCut.get(k) <= v, k));
         }

@@ -902,6 +902,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             logSlowest("sequential", elementMillis, linkOutcome);
             linkOutcome.clear();
         }
+        if (passScope == PassScope.LINKS) return;
         long endLoop = System.currentTimeMillis();
         // derived rather than collected during the loop: same content as before, in deterministic
         // analysisOrder order, independent of parallel completion order
@@ -1190,7 +1191,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             return false;
         }
         AnalysisAccessRecorder.Recording previous = linkRecordings.get(methodInfo);
-        String change = previous == null ? "new" : previous.firstChange(linkCacheContext());
+        String change = previous == null ? "new" : linkCacheChange(previous);
         if (change != null) {
             if (MISS_TRACE != null && MISS_TRACE.contains(change)) {
                 LOGGER.info("MISSTRACE {} {}", methodInfo, previous.firstChangeDetail(linkCacheContext()));
@@ -1214,8 +1215,26 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     an empty stack, and nested on-demand computations recorded inside it see the same stack each time.
      */
     private static Object linkCacheContext() {
-        return List.of(TolerantWrite.modificationPropertiesFrozen(),
-                ReceiverLevel.enabled(), io.codelaser.maddi.modification.link.impl.DispatchCone.enabled());
+        return linkCacheContext(TolerantWrite.modificationPropertiesFrozen());
+    }
+
+    private static Object linkCacheContext(boolean frozen) {
+        return List.of(frozen, ReceiverLevel.enabled(),
+                io.codelaser.maddi.modification.link.impl.DispatchCone.enabled());
+    }
+
+    /*
+     CodeLaser/maddi-mod#285, on by default, opt-out NOFREEZEHITS. At the freeze of the modification properties every method was
+     linked again, nearly always to the same summary. The freeze only refuses writes: when the verdicts a recording
+     from before it left behind are still there, a frozen computation leaves them there too. The other way round does
+     not hold: a frozen computation did not record the writes it was refused.
+     */
+    private static final boolean FREEZE_HITS = !Gate.isSet("NOFREEZEHITS");
+
+    private static String linkCacheChange(AnalysisAccessRecorder.Recording recording) {
+        String change = recording.firstChange(linkCacheContext());
+        return FREEZE_HITS && "context".equals(change) && TolerantWrite.modificationPropertiesFrozen()
+                ? recording.firstChange(linkCacheContext(false)) : change;
     }
 
     private void linkCacheStore(MethodInfo methodInfo, AnalysisAccessRecorder.Recording recording, boolean completed) {
@@ -1264,6 +1283,18 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         }
     }
 
+    /*
+     What a pass computes (CodeLaser/maddi-mod#285, IteratingAnalyzerImpl.rederiveTypesFirst): everything; or all but
+     the methods' links; or the methods' links alone. Set between passes, read by processElement on the workers.
+     */
+    enum PassScope {ALL, ALL_BUT_LINKS, LINKS}
+
+    private volatile PassScope passScope = PassScope.ALL;
+
+    void setPassScope(PassScope passScope) {
+        this.passScope = passScope;
+    }
+
     // CBSWEEP: set per pass in goInternal, before the loop starts; read by processElement on the workers
     private volatile boolean typesInSecondPassOnly;
 
@@ -1291,7 +1322,8 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                         DerivedScopeMeasure.end(unit, 'S', info.typeInfo(), done);
                     }
                 }
-                if ((!firstIteration || !methodInfo.analysis().haveAnalyzedValueFor(METHOD_LINKS))
+                if (passScope != PassScope.ALL_BUT_LINKS
+                    && (!firstIteration || !methodInfo.analysis().haveAnalyzedValueFor(METHOD_LINKS))
                     && !frozenByRestart.contains(methodInfo)
                     && !linkCacheHit(methodInfo, firstIteration)) {
                     AnalysisAccessRecorder.Recording recording = linkCacheEnabled() ? AnalysisAccessRecorder.start() : null;
@@ -1384,6 +1416,8 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                         if (recording != null) linkCacheStore(methodInfo, recording, completed);
                     }
                 }
+            } else if (passScope == PassScope.LINKS) {
+                return; // see the finally block for the bookkeeping
             } else if (info instanceof FieldInfo fieldInfo) {
                 sourceContractMaterializer.materialize(fieldInfo);
                 // after materialization (a contract wins over inference) and before fieldAnalyzer.go, which is
@@ -1476,7 +1510,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 }
                 AnalysisAccessRecorder.Recording recording = linkRecordings.get(methodInfo);
                 String cache = recording == null ? "no recording"
-                        : String.valueOf(recording.firstChange(linkCacheContext()));
+                        : String.valueOf(linkCacheChange(recording));
                 LOGGER.warn("LINKRECHECK {}: 6 recomputations give {} distinct result(s), the stored one {} among them;"
                             + " link cache: first changed input = {}", methodInfo, distinct.size(),
                         distinct.contains(stored + " " + before) ? "is" : "is not", cache);
