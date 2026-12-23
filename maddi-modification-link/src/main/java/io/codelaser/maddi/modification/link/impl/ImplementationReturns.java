@@ -69,8 +69,8 @@ class ImplementationReturns {
                 if (pi == null || pi.methodInfo() != implementation || pi.index() >= methodInfo.parameters().size()) continue;
                 ParameterInfo mine = methodInfo.parameters().get(pi.index());
                 // a type parameter made concrete in the implementation has no such field here; the parameter itself is
-                // returned whatever its type
-                if (!(typeParameters && link.to() instanceof ParameterInfo)
+                // returned when the method's type is the same type parameter
+                if (!(typeParameters && link.to() instanceof ParameterInfo && sameTypeParameter(methodInfo, mine))
                     && (mine.parameterizedType().typeInfo() == null
                         || mine.parameterizedType().typeInfo() != pi.parameterizedType().typeInfo())) continue;
                 if (typeParameters && link.to() instanceof ParameterInfo && throughTheObject(shallow, mine)) continue;
@@ -100,5 +100,16 @@ class ImplementationReturns {
                                                 && l.to().equals(link.to()))) return true;
         }
         return false;
+    }
+
+    /*
+     'E intern(E sample)', not 'EndpointPair<N> incidentNodes(E edge)': guava's ForwardingNetwork returns what the abstract
+     method returns, which returns what its implementations do; a link between the two, wrong by its types, then stays because
+     it is there. 'T apply(F f)' is left out as well, although an implementation with F = T may return f.
+     */
+    private static boolean sameTypeParameter(MethodInfo methodInfo, ParameterInfo pi) {
+        return pi.parameterizedType().typeParameter() != null
+               && pi.parameterizedType().typeParameter().equals(methodInfo.returnType().typeParameter())
+               && pi.parameterizedType().arrays() == methodInfo.returnType().arrays();
     }
 }

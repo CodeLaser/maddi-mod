@@ -30,8 +30,8 @@ public class TestGenericReturned extends CommonTest {
         ImplementationReturns.typeParameters = before;
     }
 
-    private static void independent(TypeInfo X, String method, int level) {
-        X.findSubType("A").findUniqueMethod(method, 1).parameters().getFirst().analysis().set(
+    private static void independent(TypeInfo X, String type, String method, int level) {
+        X.findSubType(type).findUniqueMethod(method, 1).parameters().getFirst().analysis().set(
                 PropertyImpl.INDEPENDENT_PARAMETER, new ValueImpl.IndependentImpl(level, Map.of(-1, 0), List.of()));
     }
 
@@ -39,6 +39,7 @@ public class TestGenericReturned extends CommonTest {
         ImplementationReturns.typeParameters = on;
         TypeInfo X = javaInspector.parse(pkg + ".X", """
                 package PACKAGE;
+                import java.util.*;
                 class X {
                     static class N { N next; int i; }
                     static abstract class A<T> {
@@ -61,26 +62,52 @@ public class TestGenericReturned extends CommonTest {
                         N other(N n) { return n.next; }
                         <U> U generic(U u, N n) { return null; }
                     }
+                    // the content of an L is a list: 'keptInList ∈ this.§ts' rather than '← this.§t'
+                    static abstract class L<T> {
+                        abstract T keptInList(T t);
+                        abstract List<T> all();
+                    }
+                    static class LI<T> extends L<T> {
+                        List<T> list = new ArrayList<>();
+                        T keptInList(T t) { list.add(t); return t; }
+                        List<T> all() { return list; }
+                    }
+                    static class Pair<P> { P p; Pair(P p) { this.p = p; } }
+                    static abstract class Net<P, E> { abstract Pair<P> ends(E e); }
+                    static class NetForwarding<P, E> extends Net<P, E> {
+                        Net<P, E> to;
+                        Pair<P> ends(E e) { return to.ends(e); }
+                    }
+                    static class NetImpl<P, E> extends Net<P, E> {
+                        Map<E, P> map = new HashMap<>();
+                        Pair<P> ends(E e) { return new Pair<>(map.get(e)); }
+                    }
+                    static void keep(A<N> a, N n) { a.kept(n); }
+                    static void keepInList(L<N> a, N n) { a.keptInList(n); }
                     static void modify(A<N> a, N n) { N m = a.same(n); m.i = 3; }
                     static void modifyOther(A<N> a, N n) { N m = a.other(n); m.i = 3; }
                 }
                 """.replace("PACKAGE", pkg));
         new PrepAnalyzer(runtime).doPrimaryType(X);
         // what the analyzer computes from the implementations: t is only returned, or its content is kept as well
-        independent(X, "same", 2);
-        independent(X, "kept", 1);
+        independent(X, "A", "same", 2);
+        independent(X, "A", "kept", 1);
+        independent(X, "L", "keptInList", 1);
+        independent(X, "Net", "ends", 2);
         LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector);
         // the implementations first, then the abstract methods, then their callers: a verdict once written stays
-        Stream.concat(Stream.of("B", "C").flatMap(n -> X.findSubType(n).methods().stream()),
-                        X.findSubType("A").methods().stream().filter(MethodInfo::isAbstract))
+        Stream.concat(Stream.of("B", "C", "LI", "NetImpl", "NetForwarding").flatMap(n -> X.findSubType(n).methods().stream()),
+                        Stream.of("A", "L", "Net").flatMap(n -> X.findSubType(n).methods().stream())
+                                .filter(MethodInfo::isAbstract))
                 .forEach(m -> m.analysis().overwrite(MethodLinkedVariablesImpl.METHOD_LINKS, linkComputer.doMethod(m)));
-        TypeInfo A = X.findSubType("A");
-        String ofA = A.methods().stream().filter(m -> !m.isConstructor())
+        String ofAbstract = Stream.of("A", "L", "Net").flatMap(n -> X.findSubType(n).methods().stream())
+                .filter(m -> !m.isConstructor())
                 .map(m -> m.name() + " " + linkComputer.doMethod(m).ofReturnValue() + "\n").collect(Collectors.joining());
-        String modified = X.methods().stream().filter(MethodInfo::isStatic)
-                .map(m -> m.name() + " " + ((MethodLinkedVariablesImpl) linkComputer.doMethod(m)).modified().stream()
-                        .map(v -> v.simpleName()).sorted().toList() + "\n").collect(Collectors.joining());
-        return ofA + modified;
+        String ofCallers = X.methods().stream().filter(MethodInfo::isStatic).map(m -> {
+            MethodLinkedVariablesImpl mlv = (MethodLinkedVariablesImpl) linkComputer.doMethod(m);
+            return m.name() + " " + mlv.modified().stream().map(v -> v.simpleName()).sorted().toList() + " " + mlv + "\n";
+        }).collect(Collectors.joining());
+        return ofAbstract + ofCallers;
     }
 
     @DisplayName("the parameter that is returned as is")
@@ -92,8 +119,13 @@ public class TestGenericReturned extends CommonTest {
                 other other←this.§t
                 generic generic←0:u
                 call call←0:t,call←this.§t
-                modify [a, n]
-                modifyOther [a, n]
+                keptInList keptInList∈this.§ts,keptInList←0:t
+                all all.§es⊆this.§ts,all.§m≡this.§m
+                ends -
+                keep [a] [0:a*.§t←1:n, 1:n→0:a*.§t] --> -
+                keepInList [a] [0:a*.§ts∋1:n, 1:n∈0:a*.§ts] --> -
+                modify [a, n] [-, 1:n*.i←$_ce1,1:n*.i→0:a*.§t.i] --> -
+                modifyOther [a, n] [0:a*.§t←1:n*, 1:n*→0:a*.§t] --> -
                 """, links("a.b", true));
     }
 
@@ -106,8 +138,13 @@ public class TestGenericReturned extends CommonTest {
                 other other←this.§t
                 generic -
                 call call←this.§t
-                modify [a]
-                modifyOther [a, n]
+                keptInList keptInList∈this.§ts
+                all all.§es⊆this.§ts,all.§m≡this.§m
+                ends -
+                keep [a] [0:a*.§t←1:n, 1:n→0:a*.§t] --> -
+                keepInList [a] [0:a*.§ts∋1:n, 1:n∈0:a*.§ts] --> -
+                modify [a] [-, -] --> -
+                modifyOther [a, n] [0:a*.§t←1:n*, 1:n*→0:a*.§t] --> -
                 """, links("a.c", false));
     }
 }
