@@ -293,8 +293,8 @@ public record LinkMethodCall(JavaInspector javaInspector,
         }
     }
 
-    // CodeLaser/maddi-mod#305, opt-in gate ARGUMENTLINKS: a call on an object links its arguments to each other too
-    public static boolean ARGUMENT_LINKS = Gate.isSet("ARGUMENTLINKS");
+    // CodeLaser/maddi-mod#305, on by default since 2026-12-23, opt-out NOARGUMENTLINKS: a call on an object links its arguments to each other too
+    public static boolean ARGUMENT_LINKS = !Gate.isSet("NOARGUMENTLINKS");
 
     private void linksBetweenParameters(MethodInfo methodInfo,
                                         List<Result> params,
