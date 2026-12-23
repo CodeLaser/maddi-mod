@@ -942,7 +942,7 @@ normal methods: does a modification to the return value imply any modification i
      carries the entry the hint's '@Independent(dependentReturnValue = true)' stands for (-1 → 0). Its level is kept:
      what the parameter shares with the object does not change. Gate NOSOURCERETURNEDPARAMETER.
      */
-    private static Independent withReturned(ParameterInfo pi, MethodLinkedVariables mlv, Independent independent) {
+    private Independent withReturned(ParameterInfo pi, MethodLinkedVariables mlv, Independent independent) {
         if (independent == null || NO_SOURCE_RETURNED_PARAMETER || mlv.ofReturnValue() == null
             || !pi.methodInfo().hasReturnValue() || independent.linkToParametersReturnValue().containsKey(-1)
             // a DEPENDENT value whose only entry is the return value reads, as a hint does, "dependent ONLY on the
@@ -955,7 +955,8 @@ normal methods: does a modification to the return value imply any modification i
         boolean returned = false;
         for (Link link : mlv.ofReturnValue()) {
             LinkNature nature = link.linkNature();
-            if (pi.equals(link.to()) && link.from().equals(mlv.ofReturnValue().primary())
+            if ((pi.equals(link.to()) || RETURNED_PART && isMutablePartOf(pi, link.to()))
+                && link.from().equals(mlv.ofReturnValue().primary())
                 && (nature == LinkNatureImpl.IS_ASSIGNED_FROM || nature == LinkNatureImpl.MAY_BE_SAME
                     || nature.isIdenticalTo())) {
                 returned = true;
@@ -966,6 +967,17 @@ normal methods: does a modification to the return value imply any modification i
         Map<Integer, Integer> map = new HashMap<>(independent.linkToParametersReturnValue());
         map.put(-1, 0);
         return new ValueImpl.IndependentImpl(levelOf(independent), Map.copyOf(map), independent.dependentMethods());
+    }
+
+    /*
+     #306, opt-in gate RETURNEDPART: 'return f.next' returns a part of f, and what modifies the result modifies f, as
+     with 'return f'. Not a virtual field (content, which the level describes), nor a part that cannot be modified.
+     */
+    static final boolean RETURNED_PART = Gate.isSet("RETURNEDPART");
+
+    private boolean isMutablePartOf(ParameterInfo pi, Variable part) {
+        return !pi.equals(part) && pi.equals(Util.primary(part)) && !Util.virtual(part)
+               && !analysisHelper.typeImmutable(part.parameterizedType()).isAtLeastImmutableHC();
     }
 
     private static int levelOf(Independent independent) {
