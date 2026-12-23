@@ -7,8 +7,10 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
@@ -22,6 +24,7 @@ import io.codelaser.maddi.analysis.api.PrepOutcome;
 import io.codelaser.maddi.analysis.api.PrepRequest;
 import io.codelaser.maddi.callgraph.ComputeAnalysisOrder;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
+import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.type.NullableState;
@@ -132,6 +135,26 @@ public class TestFernflowerNullabilityCauses {
         }
         Files.write(Path.of("build/" + corpusName + "-nullability-timing.txt"), timing);
         timing.forEach(t -> System.err.println("NULLTIMING " + corpusName + " " + t));
+        if ("fernflower".equals(corpusName) && System.getenv("NOLATECYCLERESTART") == null) {
+            recursionKeepsNoModification(order);
+        }
+    }
+
+    /*
+     CodeLaser/maddi-mod#300. Nothing modifies these fields; the call cycle appendCastName - appendTypeArguments -
+     getCastTypeName - getTypeName kept them modified until its summaries were computed again after the first
+     reachability round. A check on the corpus because no small example of it is known.
+     */
+    private static void recursionKeepsNoModification(List<Info> order) {
+        Set<String> fields = Set.of("GenericType.parent", "GenericType.arguments", "NewExprent.newType");
+        Map<String, Boolean> unmodified = new TreeMap<>();
+        for (Info info : order) {
+            if (info instanceof FieldInfo f && fields.contains(f.owner().simpleName() + "." + f.name())) {
+                unmodified.put(f.owner().simpleName() + "." + f.name(), f.isUnmodified());
+            }
+        }
+        Assertions.assertEquals("{GenericType.arguments=true, GenericType.parent=true, NewExprent.newType=true}",
+                unmodified.toString());
     }
 
     private static List<String> lines(Report report, JavaToKotlinRatchet.Corpus corpus) {
