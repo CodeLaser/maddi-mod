@@ -34,8 +34,9 @@ import io.codelaser.maddi.modification.link.impl.idgraph.IdVirtualModificationId
  * core: its side remembers what it has entered in the table, so a second answer would enter nothing. The calls an
  * answer makes are recorded and made on the other core when that asks the same question.
  * <p>
- * Not compared: the diagnostics ({@link #JAVA_ONLY}), and what the other core does not serve
- * ({@link UnsupportedOperationException}).
+ * Not compared: the diagnostics ({@link #JAVA_ONLY}). A graph in which the other core does not serve a call
+ * ({@link UnsupportedOperationException}) is compared up to there: a line {@code LINKCHECK not served} names the call, once
+ * per method of the seam, and the total counts such graphs. Going on would blame a later call for what was left out.
  */
 public final class CheckLinkCore implements LinkCore {
 
@@ -49,6 +50,8 @@ public final class CheckLinkCore implements LinkCore {
     private final AtomicLong graphs = new AtomicLong();
     private final AtomicLong calls = new AtomicLong();
     private final AtomicLong different = new AtomicLong();
+    private final AtomicLong cutShort = new AtomicLong();
+    private final Set<String> notServed = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     CheckLinkCore(LinkCore java, LinkCore other, Consumer<String> report) {
         this.java = java;
@@ -65,7 +68,9 @@ public final class CheckLinkCore implements LinkCore {
 
     String totals() {
         return "LINKCHECK total " + other.name() + ": " + graphs.get() + " graphs, " + calls.get()
-               + " calls compared, " + different.get() + " graphs different";
+               + " calls compared, " + different.get() + " graphs different, "
+               + cutShort.get() + " graphs not compared to the end" + (notServed.isEmpty() ? ""
+                : ", not served: " + String.join(", ", new java.util.TreeSet<>(notServed)));
     }
 
     @Override
@@ -148,6 +153,15 @@ public final class CheckLinkCore implements LinkCore {
             different.incrementAndGet();
             report.accept("LINKCHECK difference in " + javaTable.methodName() + ", call " + calls + ": " + call
                           + "\n  java:  " + javaAnswer + "\n  other: " + otherAnswer);
+        }
+
+        private void notServed(String method, String call) {
+            stopped = true;
+            cutShort.incrementAndGet();
+            if (CheckLinkCore.this.notServed.add(method)) {
+                report.accept("LINKCHECK not served by " + other.name() + ", first in " + javaTable.methodName()
+                              + ", call " + calls + ": " + call + "; such a graph is not compared from there");
+            }
         }
 
         // Java's side answers the Java core, and what it calls meanwhile is recorded
@@ -362,6 +376,7 @@ public final class CheckLinkCore implements LinkCore {
                     pair.checkGroups(j.list, o.list);
                 }
             } catch (UnsupportedOperationException e) {
+                if (!stopped) pair.notServed(method.getName(), call);
                 return null;
             } catch (StopException e) {
                 otherText = e.getMessage();
@@ -386,6 +401,7 @@ public final class CheckLinkCore implements LinkCore {
             try {
                 otherLines = ((CoreGraph) other).closureLines();
             } catch (UnsupportedOperationException e) {
+                pair.notServed("closureLines", "the closure at the end");
                 return;
             }
             pair.counted();
