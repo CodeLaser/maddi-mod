@@ -6,9 +6,11 @@ import java.util.List;
 import java.util.Set;
 
 import io.codelaser.maddi.cst.api.analysis.Value;
+import io.codelaser.maddi.cst.api.expression.*;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
+import io.codelaser.maddi.cst.api.statement.ReturnStatement;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
@@ -58,6 +60,7 @@ class ImplementationReturns {
         Set<Variable> added = new HashSet<>();
         for (MethodInfo implementation : ordered) {
             if (implementation == methodInfo || implementation.isAbstract()) continue;
+            if (typeParameters && onlyForwards(implementation, methodInfo)) continue;
             MethodLinkedVariables mlv = implementation.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                     MethodLinkedVariablesImpl.class);
             if (mlv == null || !(mlv.ofReturnValue().primary() instanceof ReturnVariable own)) continue;
@@ -111,5 +114,36 @@ class ImplementationReturns {
         return pi.parameterizedType().typeParameter() != null
                && pi.parameterizedType().typeParameter().equals(methodInfo.returnType().typeParameter())
                && pi.parameterizedType().arrays() == methodInfo.returnType().arrays();
+    }
+
+    /*
+     'Integer next(Integer value) { return integers().next(value); }' returns what the abstract method returns: nothing that
+     the other implementations do not say. Taken along, a link of the first pass, when little is known, stays because it is
+     there (guava's DiscreteDomain). Any other returned expression, a local say, and the implementation counts.
+     */
+    private static boolean onlyForwards(MethodInfo implementation, MethodInfo methodInfo) {
+        boolean[] seen = {false, false}; // forwards, something else
+        implementation.methodBody().visit(e -> {
+            if (e instanceof ReturnStatement rs && rs.expression() != null) {
+                returned(rs.expression(), methodInfo, seen);
+            }
+            return true;
+        });
+        return seen[0] && !seen[1];
+    }
+
+    private static void returned(Expression expression, MethodInfo methodInfo, boolean[] seen) {
+        switch (expression) {
+            case EnclosedExpression ee -> returned(ee.inner(), methodInfo, seen);
+            case Cast cast -> returned(cast.expression(), methodInfo, seen);
+            case InlineConditional ic -> {
+                returned(ic.ifTrue(), methodInfo, seen);
+                returned(ic.ifFalse(), methodInfo, seen);
+            }
+            case ConstantExpression<?> _ -> {
+            }
+            case MethodCall mc when mc.methodInfo() == methodInfo -> seen[0] = true;
+            default -> seen[1] = true;
+        }
     }
 }

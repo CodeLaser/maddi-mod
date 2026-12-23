@@ -31,8 +31,14 @@ public class TestGenericReturned extends CommonTest {
     }
 
     private static void independent(TypeInfo X, String type, String method, int level) {
-        X.findSubType(type).findUniqueMethod(method, 1).parameters().getFirst().analysis().set(
+        X.findSubType(type).findUniqueMethod(method, 1).parameters().getFirst().analysis().overwrite(
                 PropertyImpl.INDEPENDENT_PARAMETER, new ValueImpl.IndependentImpl(level, Map.of(-1, 0), List.of()));
+    }
+
+    private static void store(LinkComputerImpl linkComputer, TypeInfo X, boolean implementations, String... types) {
+        Stream.of(types).flatMap(n -> X.findSubType(n).methods().stream())
+                .filter(m -> implementations || m.isAbstract())
+                .forEach(m -> m.analysis().overwrite(MethodLinkedVariablesImpl.METHOD_LINKS, linkComputer.doMethod(m)));
     }
 
     private String links(String pkg, boolean on) {
@@ -72,6 +78,17 @@ public class TestGenericReturned extends CommonTest {
                         T keptInList(T t) { list.add(t); return t; }
                         List<T> all() { return list; }
                     }
+                    // guava's DiscreteDomain: no implementation returns its argument
+                    static abstract class Dom<D> { abstract D next(D d); abstract D orSame(D d); }
+                    static class DomImpl extends Dom<N> {
+                        N next(N n) { return new N(); }
+                        N orSame(N n) { return null; }
+                    }
+                    static class DomForwarding<D> extends Dom<D> {
+                        Dom<D> to;
+                        D next(D d) { return d == null ? null : (D) to.next(d); }
+                        D orSame(D d) { return d.equals(to) ? d : to.orSame(d); }
+                    }
                     static class Pair<P> { P p; Pair(P p) { this.p = p; } }
                     static abstract class Net<P, E> { abstract Pair<P> ends(E e); }
                     static class NetForwarding<P, E> extends Net<P, E> {
@@ -89,18 +106,18 @@ public class TestGenericReturned extends CommonTest {
                 }
                 """.replace("PACKAGE", pkg));
         new PrepAnalyzer(runtime).doPrimaryType(X);
+        LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector);
+        // the implementations first, then the abstract methods, then their callers: a verdict once written stays
+        store(linkComputer, X, true, "B", "C", "LI", "NetImpl", "NetForwarding", "DomImpl", "DomForwarding");
         // what the analyzer computes from the implementations: t is only returned, or its content is kept as well
         independent(X, "A", "same", 2);
         independent(X, "A", "kept", 1);
         independent(X, "L", "keptInList", 1);
         independent(X, "Net", "ends", 2);
-        LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector);
-        // the implementations first, then the abstract methods, then their callers: a verdict once written stays
-        Stream.concat(Stream.of("B", "C", "LI", "NetImpl", "NetForwarding").flatMap(n -> X.findSubType(n).methods().stream()),
-                        Stream.of("A", "L", "Net").flatMap(n -> X.findSubType(n).methods().stream())
-                                .filter(MethodInfo::isAbstract))
-                .forEach(m -> m.analysis().overwrite(MethodLinkedVariablesImpl.METHOD_LINKS, linkComputer.doMethod(m)));
-        String ofAbstract = Stream.of("A", "L", "Net").flatMap(n -> X.findSubType(n).methods().stream())
+        independent(X, "Dom", "next", 2);
+        independent(X, "Dom", "orSame", 2);
+        store(linkComputer, X, false, "A", "L", "Net", "Dom");
+        String ofAbstract = Stream.of("A", "L", "Net", "Dom").flatMap(n -> X.findSubType(n).methods().stream())
                 .filter(m -> !m.isConstructor())
                 .map(m -> m.name() + " " + linkComputer.doMethod(m).ofReturnValue() + "\n").collect(Collectors.joining());
         String ofCallers = X.methods().stream().filter(MethodInfo::isStatic).map(m -> {
@@ -122,6 +139,8 @@ public class TestGenericReturned extends CommonTest {
                 keptInList keptInList∈this.§ts,keptInList←0:t
                 all all.§es⊆this.§ts,all.§m≡this.§m
                 ends -
+                next next←this.§d
+                orSame orSame←this.§d,orSame←0:d
                 keep [a] [0:a*.§t←1:n, 1:n→0:a*.§t] --> -
                 keepInList [a] [0:a*.§ts∋1:n, 1:n∈0:a*.§ts] --> -
                 modify [a, n] [-, 1:n*.i←$_ce1,1:n*.i→0:a*.§t.i] --> -
@@ -141,6 +160,8 @@ public class TestGenericReturned extends CommonTest {
                 keptInList keptInList∈this.§ts
                 all all.§es⊆this.§ts,all.§m≡this.§m
                 ends -
+                next next←this.§d
+                orSame orSame←this.§d
                 keep [a] [0:a*.§t←1:n, 1:n→0:a*.§t] --> -
                 keepInList [a] [0:a*.§ts∋1:n, 1:n∈0:a*.§ts] --> -
                 modify [a] [-, -] --> -
