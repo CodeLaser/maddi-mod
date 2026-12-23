@@ -152,7 +152,7 @@ X.ArrayCache.cache unmodifiedField=true independentField=@Independent nullabilit
 X.ArrayCache.lookup(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.ArrayCache.lookup(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.ArrayCache.year(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-X.ArrayCache.year(int):0:y unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+X.ArrayCache.year(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.Info immutableType=@Immutable independentType=@Independent
 X.Info.year unmodifiedField=true independentField=@Independent nullabilityField=N
 X.Info.<init>(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
@@ -165,17 +165,17 @@ X.MethodAnnotated.cache unmodifiedField=false independentField=@Independent null
 X.MethodAnnotated.lookup(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.MethodAnnotated.lookup(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.MethodAnnotated.year(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-X.MethodAnnotated.year(int):0:y unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+X.MethodAnnotated.year(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.PlainArray immutableType=@FinalFields independentType=@Independent
 X.PlainArray.cache unmodifiedField=false independentField=@Independent nullabilityField=N(Q)
 X.PlainArray.lookup(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.PlainArray.lookup(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.PlainArray.year(int) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
-X.PlainArray.year(int):0:y unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+X.PlainArray.year(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.ScalarCache immutableType=@Mutable independentType=@Independent
 X.ScalarCache.hash unmodifiedField=true independentField=@Independent nullabilityField=N
 X.ScalarCache.hash(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-X.ScalarCache.hash(int):0:y unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+X.ScalarCache.hash(int):0:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 == array analyzer TestIndependent e5564b82
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.ArrHolder immutableType=@FinalFields independentType=@Dependent
@@ -423,22 +423,22 @@ X.names unmodifiedField=true independentField=@Dependent nullabilityField=Q(N)
 == array link TestFieldOfElementOfLocalArray b7cb8c7f
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.elementParameter(X.Token[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-X.elementParameter(X.Token[]):0:array unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
+X.elementParameter(X.Token[]):0:array unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N(N)
 X.fieldOfFieldOfLocal(X.Holders) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-X.fieldOfFieldOfLocal(X.Holders):0:hs unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.fieldOfFieldOfLocal(X.Holders):0:hs unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.fieldOfLocal(X.Holder) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-X.fieldOfLocal(X.Holder):0:h unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.fieldOfLocal(X.Holder):0:h unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.nested(X.Token[][]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-X.nested(X.Token[][]):0:aa unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N(N))
+X.nested(X.Token[][]):0:aa unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N(N(N))
 X.store(X.Tokens,java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 X.store(X.Tokens,java.util.List):0:tokens unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
 X.store(X.Tokens,java.util.List):1:ids unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 X.viaGetter(X.Tokens) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-X.viaGetter(X.Tokens):0:tokens unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.viaGetter(X.Tokens):0:tokens unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.viaGetterAndLocal(X.Tokens) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-X.viaGetterAndLocal(X.Tokens):0:tokens unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.viaGetterAndLocal(X.Tokens):0:tokens unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.viaLocal(X.Tokens) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-X.viaLocal(X.Tokens):0:tokens unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.viaLocal(X.Tokens):0:tokens unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.Holder immutableType=@Mutable independentType=@Dependent
 X.Holder.token unmodifiedField=true independentField=@Dependent nullabilityField=Q
 X.Holders immutableType=@Mutable independentType=@Dependent
@@ -566,11 +566,11 @@ X.addToFirstViaLocal(X.Tokens):0:tokens unmodifiedParameter=false independentPar
 X.addToHolder(X.Holders) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 X.addToHolder(X.Holders):0:hs unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
 X.idsOfFirst(X.Tokens) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-X.idsOfFirst(X.Tokens):0:tokens unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.idsOfFirst(X.Tokens):0:tokens unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.idsOfFirstDirect(X.Tokens) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-X.idsOfFirstDirect(X.Tokens):0:tokens unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.idsOfFirstDirect(X.Tokens):0:tokens unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.idsOfHolder(X.Holders) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-X.idsOfHolder(X.Holders):0:hs unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.idsOfHolder(X.Holders):0:hs unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.iterateLast(X.Path) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 X.iterateLast(X.Path):0:path unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
 X.iterateLastField(X.Path) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
@@ -595,7 +595,7 @@ C.method1(Object[]):0:x unmodifiedParameter=true independentParameter=@Independe
 C.method2(Object[][]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=U
 C.method2(Object[][]):0:x unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N(U))
 C.method3(Object[][]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(U)
-C.method3(Object[][]):0:x unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N(U))
+C.method3(Object[][]):0:x unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N(N(U))
 C.method4(Object[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q(N(U))
 C.method4(Object[]):0:x unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q(U)
 C.method5(Object[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q(N(N(U)))
@@ -1182,7 +1182,7 @@ LI immutableType=@Immutable(hc=true) independentType=@Independent
 LI.next(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 LI.next(String):0:current unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 LI.step(String,java.util.function.Supplier) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-LI.step(String,java.util.function.Supplier):0:current unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+LI.step(String,java.util.function.Supplier):0:current unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 LI.step(String,java.util.function.Supplier):1:proceed unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
 LI.Chain immutableType=@FinalFields independentType=@Dependent
 LI.Chain.functions unmodifiedField=false independentField=@Dependent nullabilityField=N(N(N(U),U))
@@ -1356,7 +1356,7 @@ X.B4 immutableType=@Immutable(hc=true) independentType=@Independent
 X.B4.list unmodifiedField=true independentField=@Independent nullabilityField=N(N)
 X.B4.build() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(N)
 X.B4.make(X.B4) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-X.B4.make(X.B4):0:b unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.B4.make(X.B4):0:b unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.B4.other() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
 X.B5 immutableType=@FinalFields independentType=@Independent
 X.B5.list unmodifiedField=false independentField=@Independent nullabilityField=N(N)
@@ -2290,7 +2290,7 @@ EB immutableType=@Immutable(hc=true) independentType=@Independent
 EB.Entry immutableType=@Immutable(hc=true) independentType=@Independent
 EB.Helper immutableType=@Immutable(hc=true) independentType=@Independent
 EB.Helper.copy(EB.Entry) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=U
-EB.Helper.copy(EB.Entry):0:entry unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
+EB.Helper.copy(EB.Entry):0:entry unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=U
 EB.Nullable immutableType=@Immutable independentType=@Independent
 EB.Strong immutableType=@Immutable independentType=@Independent
 EB.StrongHelper immutableType=@Immutable independentType=@Independent
@@ -3528,17 +3528,17 @@ Views.setThroughListIterator(java.util.List,Object):1:t unmodifiedParameter=true
 == loop analyzer TestNullGraph b5476fb6
 R immutableType=@Immutable(hc=true) independentType=@Independent
 R.conditional(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
-R.conditional(String):0:r unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+R.conditional(String):0:r unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 R.constant(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 R.constant(String):0:q unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 R.decode(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
-R.decode(String):0:s unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+R.decode(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 R.incoming(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
 R.incoming(String):0:value unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 R.length(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 R.length(String):0:t unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 R.loop(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-R.loop(String):0:p unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+R.loop(String):0:p unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 == loop analyzer TestOptimisticModificationShapes 2cc9bead
 O4 immutableType=@FinalFields independentType=@Independent(hc=true, except={"remove"})
 O4.removeIf2(java.util.function.Predicate) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
@@ -4015,7 +4015,7 @@ SC.put(Object) nonModifyingMethod=true independentMethod=@Independent nullabilit
 SC.put(Object):0:o unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
 SC.returned(int,String) nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=Q
 SC.returned(int,String):0:k unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
-SC.returned(int,String):1:s unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+SC.returned(int,String):1:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 SC.rule(int,String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 SC.rule(int,String):0:k unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 SC.rule(int,String):1:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
@@ -4100,10 +4100,10 @@ N8.addLocal(java.util.List):0:list unmodifiedParameter=false independentParamete
 N8.arm(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
 N8.arm(int):0:k unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 N8.check(String,boolean) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
-N8.check(String,boolean):0:k unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+N8.check(String,boolean):0:k unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 N8.check(String,boolean):1:b unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 N8.identity(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
-N8.identity(String):0:key unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+N8.identity(String):0:key unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 N8.join(boolean,String) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 N8.join(boolean,String):0:b unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 N8.join(boolean,String):1:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
@@ -4113,7 +4113,7 @@ N8.safeGet(java.util.Map,String,boolean):1:k unmodifiedParameter=true independen
 N8.safeGet(java.util.Map,String,boolean):2:b unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 N8.viaHolder() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
 N8.viaLocal(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-N8.viaLocal(String):0:s unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+N8.viaLocal(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 N8.Box immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
 N8.Box.t unmodifiedField=true independentField=@Independent(hc=true) nullabilityField=Q
 N8.Box.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=Q
@@ -4176,14 +4176,14 @@ PT.Builder.names(java.util.List):0:names unmodifiedParameter=true independentPar
 W immutableType=@Mutable independentType=@Independent
 W.stored unmodifiedField=true independentField=@Independent nullabilityField=N
 W.checked(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-W.checked(String):0:s unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=Q
+W.checked(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
 W.early(String,boolean) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 W.early(String,boolean):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 W.early(String,boolean):1:b unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 W.echo(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-W.echo(String):0:s unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+W.echo(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 W.helper(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-W.helper(String):0:s unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+W.helper(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 W.internal(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 W.internal(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 W.length(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
@@ -4204,7 +4204,7 @@ RJ.<init>(String):0:text unmodifiedParameter=true independentParameter=@Independ
 RJ.dereferenced(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 RJ.dereferenced(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 RJ.ensureNotBlank(String,String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-RJ.ensureNotBlank(String,String):0:s unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=Q
+RJ.ensureNotBlank(String,String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
 RJ.ensureNotBlank(String,String):1:name unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 RJ.helped(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 RJ.helped(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
@@ -4214,13 +4214,13 @@ RJ.required(String):0:s unmodifiedParameter=true independentParameter=@Independe
 == throw analyzer TestSeeds 3a62321e
 JN immutableType=@Immutable(hc=true) independentType=@Independent
 JN.ensureNotBlank(String,String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-JN.ensureNotBlank(String,String):0:s unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=Q
+JN.ensureNotBlank(String,String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
 JN.ensureNotBlank(String,String):1:name unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 JN.fails(String,int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 JN.fails(String,int):0:text unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
 JN.fails(String,int):1:n unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 JN.from(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-JN.from(String):0:text unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=Q
+JN.from(String):0:text unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
 JN.ok() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 JN.NullSource immutableType=@Immutable independentType=@Independent
 JN.ValueSource immutableType=@Immutable independentType=@Independent
@@ -4243,9 +4243,9 @@ DN.Range.<init>(String):0:lowerBound unmodifiedParameter=true independentParamet
 == throw link TestLinkModificationArea f1bc5a2a
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.getA(X.R) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-X.getA(X.R):0:r unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.getA(X.R):0:r unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.getADirectly(X.R) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-X.getADirectly(X.R):0:r unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+X.getADirectly(X.R):0:r unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 X.nonNull(Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=U
 X.nonNull(Object):0:t unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=Q
 X.M immutableType=@Mutable independentType=@Independent
@@ -4404,7 +4404,7 @@ KA.map unmodifiedField=true independentField=@Dependent nullabilityField=N(N,N)
 KA.resolve(Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 KA.resolve(Object):0:type unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
 KA.resolveInternal(String) nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=N
-KA.resolveInternal(String):0:key unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N
+KA.resolveInternal(String):0:key unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 == type-test analyzer TestCast 64860c75
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.noCast(X.R) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
