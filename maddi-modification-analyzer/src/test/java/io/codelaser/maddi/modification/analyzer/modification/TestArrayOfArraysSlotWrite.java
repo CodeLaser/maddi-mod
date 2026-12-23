@@ -1,7 +1,6 @@
 package io.codelaser.maddi.modification.analyzer.modification;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.util.List;
@@ -84,13 +83,7 @@ public class TestArrayOfArraysSlotWrite extends CommonTest {
     // callee writes a slot of a row only)
     private static final Set<String> MODIFIED = Set.of("castRow", "localElement", "localRow", "localThenClearAll",
             "localThenSetAll", "localThenSetRow", "storeMThenCall", "storeMThenField", "storeRowThenElement",
-            "storeRowThenSlot", "storeThenIndex", "storeThenSetRow", "viaRowThenField", "viaRowThenRow");
-    /*
-     Wrong: both do modify value. A gap of its own, in either mode and with either rule: the loop variable of a for-each
-     over an array of arrays has no link to that array ('for (M[] row : a) row[0].i = 3' leaves a unmodified). Before
-     #301, the false alarm at the store hid it here.
-     */
-    private static final Set<String> MISSED = Set.of("storeThenLoopField", "storeThenLoops");
+            "storeRowThenSlot", "storeThenIndex", "storeThenLoopField", "storeThenLoops", "storeThenSetRow", "viaRowThenField", "viaRowThenRow");
 
     @DisplayName("production configuration")
     @Test
@@ -101,13 +94,12 @@ public class TestArrayOfArraysSlotWrite extends CommonTest {
     @DisplayName("fixpoint mode")
     @Test
     public void fixpoint() throws IOException {
-        // this mode does not see 'ms[k][0]' as the object stored at 'ms[r][c]' either
-        check(false, "storeThenIndex");
+        // this mode does not see 'ms[k][0]' as the object stored at 'ms[r][c]', nor 'row[0]' in a loop over the rows
+        check(false, "storeThenIndex", "storeThenLoopField", "storeThenLoops");
     }
 
     private void check(boolean modReach, String... missed) throws IOException {
         Map<String, Boolean> actual = unmodified(modReach);
-        assertTrue(actual.keySet().containsAll(MISSED));
         Map<String, Boolean> expected = new TreeMap<>();
         actual.keySet().forEach(m -> expected.put(m, !MODIFIED.contains(m) || List.of(missed).contains(m)));
         assertEquals(expected.toString(), actual.toString());
