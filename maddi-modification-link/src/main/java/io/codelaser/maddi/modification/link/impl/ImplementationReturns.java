@@ -35,6 +35,10 @@ class ImplementationReturns {
     // settable for tests
     static boolean enabled = !Gate.isSet("NOIMPLEMENTATIONRETURNS");
 
+    // opt-in gate GENERICRETURNED: also 'E intern(E sample)', a parameter whose type is a type parameter (guava's
+    // Interner: the link from InternerFunction.apply's result to its input was lost). Settable for tests
+    static boolean typeParameters = Gate.isSet("GENERICRETURNED");
+
     // more than this says little and multiplies in every caller
     private static final int CAP = 8;
 
@@ -64,9 +68,11 @@ class ImplementationReturns {
                 ParameterInfo pi = Util.parameterPrimaryOrNull(link.to());
                 if (pi == null || pi.methodInfo() != implementation || pi.index() >= methodInfo.parameters().size()) continue;
                 ParameterInfo mine = methodInfo.parameters().get(pi.index());
-                // a type parameter made concrete in the implementation has no such field here
-                if (mine.parameterizedType().typeInfo() == null
-                    || mine.parameterizedType().typeInfo() != pi.parameterizedType().typeInfo()) continue;
+                // a type parameter made concrete in the implementation has no such field here; the parameter itself is
+                // returned whatever its type
+                if (!(typeParameters && link.to() instanceof ParameterInfo)
+                    && (mine.parameterizedType().typeInfo() == null
+                        || mine.parameterizedType().typeInfo() != pi.parameterizedType().typeInfo())) continue;
                 Variable to = new VariableTranslationMap(runtime).put(pi, mine).translateVariableRecursively(link.to());
                 if (added.add(to)) {
                     if (added.size() > CAP) return shallow;
