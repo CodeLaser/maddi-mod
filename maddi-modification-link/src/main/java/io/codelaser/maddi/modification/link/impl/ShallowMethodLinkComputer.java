@@ -56,6 +56,10 @@ Their natural application is a stream, where e.g. the filter input is part of th
 the filter output again part of the input, etc. Many streams reduce the amount of hidden content from a source.
  */
 public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer virtualFieldComputer) {
+    // CodeLaser/maddi-mod#306, opt-out NOHCBESIDERETURNED: a parameter that is returned and whose content the object keeps
+    // has both links. Settable for tests
+    static boolean hcBesideReturned = !Gate.isSet("NOHCBESIDERETURNED");
+
     private static final boolean NO_WIDE_RETURNED_ARGUMENT = Gate.isSet("NOWIDERETURNEDARGUMENT");
     private static final boolean NO_SHALLOW_DEEP_ONLY = Gate.isSet("NOSHALLOWDEEPONLY");
     private static final Logger LOGGER = LoggerFactory.getLogger(ShallowMethodLinkComputer.class);
@@ -221,7 +225,10 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
                        // (@Independent(dependentReturnValue = true): toArray's T[] a, CodeLaser/maddi#211) says nothing
                        // about the object, so no link from it into this; its base level is DEPENDENT only because the
                        // map has an entry (AnnotationToProperty). The view link is sharedModification's, below.
-                       && (methodInfo.isStatic() || !(linkLevelRv == 0 && dependencies.keySet().equals(Set.of(-1))))) {
+                       // At level hc the parameter shares its content with the object as well (computed: 'seen.add(t);
+                       // return t;'), and that link stays
+                       && (methodInfo.isStatic() || !((!hcBesideReturned || independent.isDependent()) && linkLevelRv == 0
+                                                      && dependencies.keySet().equals(Set.of(-1))))) {
                 if (hcThis != null && !methodInfo.isStatic()) {
 
                     // *************************************************

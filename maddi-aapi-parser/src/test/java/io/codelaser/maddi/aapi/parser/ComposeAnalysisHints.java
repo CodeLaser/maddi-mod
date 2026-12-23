@@ -243,7 +243,8 @@ public class ComposeAnalysisHints {
         /**
          * {@code type#method} or {@code type#*}: a member row; its expected cell is {@code @Modified} or
          * {@code @NotModified}, for the method itself (a static method only when the row names it), and/or
-         * {@code @StaticSideEffects} or {@code no @StaticSideEffects}; the first row stating each decides it. The type
+         * {@code @StaticSideEffects} or {@code no @StaticSideEffects}, and/or {@code @Dependent} (a view of the object,
+         * which is then not {@code @Fluent}); the first row stating each decides it. The type
          * part may end in {@code *}, a prefix, as a type row's pattern may.
          */
         boolean isMemberRow() {
@@ -253,8 +254,9 @@ public class ComposeAnalysisHints {
         /**
          * {@code type#method(ParamType)}: a parameter row, for every parameter whose declared type is
          * {@code ParamType} (fully qualified, {@code []} for an array) in the matching methods; its expected cell is
-         * {@code @Modified} or {@code @NotModified}. The type part may end in {@code *}, the method part may be
-         * {@code *}.
+         * {@code @Modified} or {@code @NotModified}, optionally followed by
+         * {@code @Independent(dependentReturnValue = true)}: the method returns a view of this parameter, so it is not
+         * {@code @Identity}. The type part may end in {@code *}, the method part may be {@code *}.
          */
         boolean isParameterRow() {
             return pattern.contains("#") && pattern.endsWith(")");
@@ -289,6 +291,16 @@ public class ComposeAnalysisHints {
         boolean statesModification() {
             String e = expected.trim();
             return e.startsWith("@NotModified") || e.startsWith("@Modified");
+        }
+
+        /** A member row whose expected cell says {@code @Dependent}: the result is a view of the object. */
+        boolean statesDependent() {
+            return expected.contains("@Dependent");
+        }
+
+        /** A parameter row that says {@code @Independent(dependentReturnValue = true)}: the result is a view of it. */
+        boolean statesDependentReturnValue() {
+            return expected.replace(" ", "").contains("@Independent(dependentReturnValue=true)");
         }
 
         /** The expected cell says {@code @StaticSideEffects} or {@code no @StaticSideEffects}. */
@@ -404,6 +416,12 @@ public class ComposeAnalysisHints {
                                         ValueImpl.BoolImpl.TRUE);
                             }
                         });
+                if (!methodInfo.isConstructor() && !methodInfo.isStatic()
+                    && rows.stream().anyMatch(r -> r.isMemberRow() && r.statesDependent()
+                                                   && r.matchesMember(fqn, methodInfo.name()))) {
+                    methodInfo.analysis().overwrite(PropertyImpl.INDEPENDENT_METHOD, ValueImpl.IndependentImpl.DEPENDENT);
+                    methodInfo.analysis().removeIf(p -> p == PropertyImpl.FLUENT_METHOD);
+                }
                 for (ParameterInfo pi : methodInfo.parameters()) {
                     String parameterType = declaredType(pi);
                     rows.stream().filter(r -> r.isParameterRow() && r.parameterType().equals(parameterType)
@@ -413,6 +431,11 @@ public class ComposeAnalysisHints {
                                 pi.analysis().overwrite(PropertyImpl.UNMODIFIED_PARAMETER,
                                         r.expectsNotModified() ? ValueImpl.BoolImpl.TRUE : ValueImpl.BoolImpl.FALSE);
                                 pi.analysis().removeIf(EVENTUAL_MEMBER_PROPERTIES::contains);
+                                if (r.statesDependentReturnValue()) {
+                                    pi.analysis().overwrite(PropertyImpl.INDEPENDENT_PARAMETER,
+                                            new ValueImpl.IndependentImpl(0, Map.of(-1, 0), List.of()));
+                                    methodInfo.analysis().removeIf(p -> p == PropertyImpl.IDENTITY_METHOD);
+                                }
                             });
                 }
             }

@@ -971,6 +971,20 @@ public final class IncrementalFixpointEngine<V, L> {
                && !(reachImplicit() && (label.equals(reachDown) || label.equals(reverse.apply(reachDown))));
     }
 
+    /*
+     CodeLaser/maddi-mod#285, opt-in gate FRUITLESSFREE: two labels whose composition gives nothing ('≤ ∘ ≥'), or the implicit
+     '∩', are skipped before the step is counted. Half the steps of the methods that are over the work ceiling were of this
+     kind. No fact depends on it: without combination labels the outcome is a function of the two labels, and both loops
+     drop it. What changes is which methods stay under the ceiling. Settable for tests.
+     */
+    public static volatile boolean fruitlessFree = Gate.isSet("FRUITLESSFREE");
+
+    private boolean fruitless(L first, L second) {
+        if (split != null || DERIVED_LOOPS && loopLabel != null) return false;
+        L combined = combine.apply(first, second);
+        return combined == null || !derivable(combined);
+    }
+
     private boolean isImplicit(L label) {
         return implicit != null && implicit.equals(label);
     }
@@ -2186,6 +2200,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 : graph.successors(fact.target()));
         for (Map.Entry<V, L> edge : successors) {
             if (isImplicit(edge.getValue())) continue;
+            if (fruitlessFree && fruitless(fact.label(), edge.getValue())) continue;
             countWork();
             V source = fact.source();
             V target = edge.getKey();
@@ -2319,6 +2334,7 @@ public final class IncrementalFixpointEngine<V, L> {
         Witness<V, L> factWitness = NO_BWD_ORDER ? null : witnessIndex.get(fact);
         for (Map.Entry<V, L> edge : ordered(split != null ? predecessors(source) : closure.successors(source))) {
             if (isImplicit(edge.getValue())) continue;
+            if (fruitlessFree && fruitless(reverse.apply(edge.getValue()), fact.label())) continue;
             countWork();
             V p = edge.getKey();
             V target = fact.target();
