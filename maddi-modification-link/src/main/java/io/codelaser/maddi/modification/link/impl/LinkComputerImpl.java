@@ -3007,18 +3007,23 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             String statementIndex = statement.source().index();
             Set<Variable> certain = certainlyAssigned(statement);
             Set<Variable> maybe = MAYBE_ASSIGNED && !NO_FORK ? maybeSkipped(statement, linked.erase()) : Set.of();
+            if (maybe.isEmpty()) {
+                linkGraph.compute(statementIndex, newLinks, linked.erase(), certain, replaceConstants, linked.modified());
+                return;
+            }
+            // what certainly happens first, once: linked in each of the two states, its groups would get names of their own
+            // inside a branch, and the join would take them apart
+            Map<Variable, Links> certainLinks = new LinkedHashMap<>(newLinks);
+            certainLinks.keySet().removeAll(maybe);
+            Set<Variable> certainErase = new HashSet<>(linked.erase());
+            certainErase.removeAll(maybe);
+            linkGraph.compute(statementIndex, certainLinks, certainErase, certain, replaceConstants, linked.modified());
             Graph graph = linkGraph.graph();
-            Graph.State before = maybe.isEmpty() ? null : graph.snapshot();
-            linkGraph.compute(statementIndex, newLinks, linked.erase(), certain, replaceConstants, linked.modified());
-            if (before == null) return;
-            Graph.State assigned = graph.detach();
-            graph.restore(before);
-            Map<Variable, Links> otherLinks = new LinkedHashMap<>(newLinks);
-            otherLinks.keySet().removeAll(maybe);
-            Set<Variable> otherErase = new HashSet<>(linked.erase());
-            otherErase.removeAll(maybe);
-            linkGraph.compute(statementIndex, otherLinks, otherErase, certain, replaceConstants, linked.modified());
-            graph.join(List.of(assigned, graph.detach()), statementIndex);
+            Graph.State skipped = graph.snapshot();
+            Map<Variable, Links> maybeLinks = new LinkedHashMap<>(newLinks);
+            maybeLinks.keySet().retainAll(maybe);
+            linkGraph.compute(statementIndex, maybeLinks, maybe, certain, replaceConstants, linked.modified());
+            graph.join(new ArrayList<>(List.of(graph.detach(), skipped)), statementIndex);
         }
 
         // the variables assigned in a part of the statement's expression that may not be evaluated, and nowhere else
