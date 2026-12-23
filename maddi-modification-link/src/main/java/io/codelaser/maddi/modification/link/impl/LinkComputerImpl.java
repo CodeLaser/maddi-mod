@@ -1950,7 +1950,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 for (Link link : links) {
                     if (link.linkNature().isAssignedFrom() && local.equals(link.from())
                         && link.to() instanceof FieldReference field && !Util.virtual(field)
-                        && LinkVariable.acceptForLinkedVariables(field) && !holds(vd, field, local)) {
+                        && LinkVariable.acceptForLinkedVariables(field)
+                        && reassigned(vd, field) && !holds(vd, field, local)) {
                         map.computeIfAbsent(local, _ -> new ArrayList<>()).add(field);
                     } else if (link.linkNature().isAssignedFrom() && local.equals(link.from())
                                && link.to() instanceof LocalVariable) {
@@ -1972,6 +1973,16 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 }
             }
             return map;
+        }
+
+        // the field, or a variable on the way to it, gets a value in this method. A field can stop mentioning the local for
+        // other reasons (two locals that swap what they hold in a branch, fernflower's FastSparseSet.equals)
+        private static boolean reassigned(VariableData vd, FieldReference field) {
+            for (Variable v = field; v instanceof FieldReference fr; v = fr.scopeVariable()) {
+                VariableInfoContainer vic = vd.variableInfoContainerOrNull(v.fullyQualifiedName());
+                if (vic != null && !vic.best().assignments().isEmpty()) return true;
+            }
+            return false;
         }
 
         // the field still has the value that was assigned to the local: its links say so themselves

@@ -41,6 +41,8 @@ public class TestOldFieldValue extends CommonTest {
                     void viaSecond(T t) { Q s = q; Q r = s; q = null; r.nt = t; }
                     void branch(T t, boolean b) { Q s = q; if (b) { q = null; } s.nt = t; }
                     void otherField(T t, Q r) { Q s = q; q = r; r.nt = t; }
+                    int[] data;
+                    int swapLocals(X o) { int[] a = o.data; int[] b = data; if (data.length > a.length) { b = a; a = data; } return a[0] - b[0]; }
                     void localOnly(T t) { Q s = new Q(); s.nt = t; q = null; }
                     void reassignedLocal(T t, Q r) { Q s = q; q = null; s = new Q(); s.nt = t; }
                     void param(Q p, T t) { Q s = p; p = null; s.nt = t; }
@@ -82,6 +84,7 @@ public class TestOldFieldValue extends CommonTest {
                 viaSecond [0:t→this.q*.nt] --> -
                 branch [0:t→this.q*.nt, -] --> -
                 otherField [0:t→1:r*.nt, 1:r*.nt←0:t,1:r*→this.q*] --> -
+                swapLocals [0:o.data~this.data,0:o.data∋this.data[0],0:o.data[0]∈this.data,0:o.data[0]∈0:o.data] --> -
                 localOnly [-] --> -
                 reassignedLocal [-, -] --> -
                 param [0:p*.nt←1:t, 1:t→0:p*.nt] --> -
@@ -107,6 +110,7 @@ public class TestOldFieldValue extends CommonTest {
                 viaSecond [-] --> -
                 branch [0:t→this.q*.nt, -] --> -
                 otherField [0:t→1:r*.nt, 1:r*.nt←0:t,1:r*→this.q*] --> -
+                swapLocals [0:o.data~this.data,0:o.data∋this.data[0],0:o.data[0]∈this.data,0:o.data[0]∈0:o.data] --> -
                 localOnly [-] --> -
                 reassignedLocal [-, -] --> -
                 param [0:p*.nt←1:t, 1:t→0:p*.nt] --> -
