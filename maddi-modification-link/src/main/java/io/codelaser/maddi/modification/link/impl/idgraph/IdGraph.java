@@ -417,6 +417,7 @@ public class IdGraph {
     public void indexAssigned(Set<Integer> variables, String statementIndex) {
         for (int index : variables) {
             for (int element : sharedVariables.elementsAtIndex(index)) {
+                if (sharedVariables.groupHoldsNestedElement(element)) continue;
                 clearRepExpansionCache();
                 touchVariable(element);
                 int rep = sharedVariables.translateForward(element);

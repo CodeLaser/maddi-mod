@@ -238,6 +238,21 @@ public class IdSharedVariables {
     }
 
     /*
+     Whether the slot is one of an array in an array, 't[u][v] = b[u]'. Without its names all that is left is that t and b
+     share something, t one level deeper: '∩', which is no dependence. So these keep their names (#295).
+     */
+    boolean groupHoldsNestedElement(int element) {
+        IdSharedVariable group = memberToGroup.get(element);
+        // the records too: one that has left the group, at the end of the inner loop, is still how the others are linked
+        return group.variables().stream().anyMatch(this::isNestedElement)
+               || group.assignments().stream().anyMatch(a -> isNestedElement(a.from()) || isNestedElement(a.to()));
+    }
+
+    private boolean isNestedElement(int v) {
+        return t.kind(v) == Kind.ELEMENT && isKind(t.parent(v), Kind.ELEMENT);
+    }
+
+    /*
      CodeLaser/maddi-mod#295: 'index' is about to get another value, so 'l[index]' will name another slot. The slot is
      still 'l[j]' for every other variable j of the index's group: 'k = key; l[k] = x; k++; return l[key]'. It gets the
      name of one of them, a parameter if there is one, and what was assigned to it.

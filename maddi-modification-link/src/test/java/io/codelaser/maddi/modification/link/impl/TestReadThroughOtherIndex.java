@@ -63,9 +63,12 @@ public class TestReadThroughOtherIndex extends CommonTest {
                 static M mayChangeInTry(M x, int key) { M[] l = new M[9]; int k = key; l[k] = x; try { k = Integer.parseInt("3"); } catch (RuntimeException e) { } return l[k]; }
                 // x stays in the array
                 static M[] wholeArray(M x, M y, int key) { M[] l = new M[9]; int k = key; l[k] = x; k++; l[k] = y; return l; }
+                static M[][] filled(M[] b, int n) { M[][] t = new M[n][n]; for (int u = 0; u < n; u++) { for (int v = 0; v < n; v++) { t[u][v] = b[u]; } } return t; }
                 static M[] copied(M[] a) { M[] b = new M[a.length]; int i = 0; while (i < a.length) { b[i] = a[i]; i++; } return b; }
             }
             """;
+
+    private String parameterLinksOfFilled;
 
     private Map<String, String> returnLinks() {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
@@ -77,6 +80,9 @@ public class TestReadThroughOtherIndex extends CommonTest {
         } finally {
             LinkGraph.INDEX_ASSIGNED = before;
         }
+        MethodInfo filled = X.findUniqueMethod("filled", 2);
+        parameterLinksOfFilled = filled.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class).ofParameters().getFirst().toString().replace("filled", "ret");
         return X.methods().stream().filter(m -> !"id".equals(m.name())).collect(Collectors.toMap(MethodInfo::name, m -> {
             String s = m.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                     MethodLinkedVariablesImpl.class).toString();
@@ -123,5 +129,7 @@ public class TestReadThroughOtherIndex extends CommonTest {
         }
         assertEquals("ret∋0:x,ret∋1:y,ret[2:key]←0:x", links.get("wholeArray"));
         assertEquals("ret~0:a", links.get("copied"));
+        // an array in an array: nothing is dropped, the link to b would become '∩', which is no dependence
+        assertEquals("0:b~ret", parameterLinksOfFilled);
     }
 }
