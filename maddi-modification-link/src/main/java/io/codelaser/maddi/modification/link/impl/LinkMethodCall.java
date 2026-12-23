@@ -859,8 +859,8 @@ public record LinkMethodCall(JavaInspector javaInspector,
         return true;
     }
 
-    // CodeLaser/maddi-mod#304, opt-in gate STATICFUNCTIONSOURCE. Settable for tests
-    public static boolean STATIC_FUNCTION_SOURCE = Gate.isSet("STATICFUNCTIONSOURCE");
+    // CodeLaser/maddi-mod#304, on by default since 2026-12-23, opt-out NOSTATICFUNCTIONSOURCE. Settable for tests
+    public static boolean STATIC_FUNCTION_SOURCE = !Gate.isSet("NOSTATICFUNCTIONSOURCE");
 
     private void translateHandleFunctional(TranslationMap defaultTm,
                                            Link link,
