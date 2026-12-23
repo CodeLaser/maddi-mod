@@ -794,10 +794,14 @@ public class ShadowModificationPass {
             // has it for a this-scoped face (the field node and the method)
             if (fr.scopeIsRecursivelyThis() && !mi.isConstructor() && markedBeyondTheWalk(mi, fr)
                 && inEngineSummary(mi, fr)) {
-                seedWithOrigin(structural ? mi : new DeepOnly(mi), mi, "statement-level unmodified FALSE on " + fr);
+                Object to = structural ? mi : new DeepOnly(mi);
+                if (!edgesFromCallsOnly(mi, to)) {
+                    seedWithOrigin(to, mi, "statement-level unmodified FALSE on " + fr);
+                }
             }
             if (isFieldNode(fieldInfo)) {
                 if (modifiedOnlyThroughAnalyzed(mi, fr, fieldInfo, structural)) continue;
+                if (edgesFromCallsOnly(mi, structural ? fieldInfo : new DeepOnly(fieldInfo))) continue;
                 seedWithOrigin(fieldInfo, mi, "statement-level unmodified FALSE on " + fr, structural);
             }
         }
@@ -827,6 +831,64 @@ public class ShadowModificationPass {
             for (ParameterInfo pi : c.parameters()) addEdge(pi, to);
         }
         return true;
+    }
+
+    // gate: a method that modifies nothing but through its calls seeds its statement-level marks all the same
+    private static final boolean NO_CALLS_ONLY = Gate.isSet("NOCALLSONLY");
+    private final Map<MethodInfo, Set<MethodInfo>> callsOnly = new HashMap<>();
+
+    /*
+     A method among its own causes (modifiedOnlyThroughAnalyzed, markedBeyondTheWalk) need not modify anything itself:
+     an argument marked by the callee's parameter is recorded as the caller's (MethodModification, notByVerdict). When
+     nothing in its body can modify but the calls of methods in the analysis order, its marks stand or fall with those:
+     edges, not a seed. LinkedLeaf.removeElement hands this.tail to mergeNodes, which hands it to a constructor, whose
+     parameter goes into the field tail: with a seed, a mark of the first pass kept the three modified, and nothing
+     modifies any of them.
+     */
+    private boolean edgesFromCallsOnly(MethodInfo mi, Object to) {
+        if (NO_CALLS_ONLY) return false;
+        Set<MethodInfo> callees = callsOnly.computeIfAbsent(mi, this::computeCallsOnly);
+        for (MethodInfo c : callees) {
+            if (c == mi) continue;
+            if (!c.isConstructor()) addEdge(c, to); // a constructor writes to the new object, not to one of mi's
+            for (ParameterInfo pi : c.parameters()) addEdge(pi, to);
+        }
+        return !callees.isEmpty();
+    }
+
+    /** The methods of the analysis order that the body calls; empty when something else in it may modify. */
+    private Set<MethodInfo> computeCallsOnly(MethodInfo mi) {
+        if (bodyIsOpaque(mi)) return Set.of();
+        Set<MethodInfo> callees = new HashSet<>();
+        boolean[] other = {false};
+        mi.methodBody().visit(e -> {
+            if (other[0]) return false;
+            MethodInfo callee;
+            if (e instanceof Assignment a) {
+                other[0] = !(a.variableTarget() instanceof LocalVariable || a.variableTarget() instanceof ParameterInfo);
+                return !other[0];
+            } else if (e instanceof MethodCall mc) {
+                callee = mc.methodInfo();
+            } else if (e instanceof ConstructorCall cc) {
+                callee = cc.constructor();
+                if (callee == null) return true; // a new array
+            } else if (e instanceof ExplicitConstructorInvocation eci) {
+                callee = eci.methodInfo();
+            } else {
+                other[0] = e instanceof Lambda || e instanceof MethodReference;
+                return !other[0];
+            }
+            if (callee != null && orderMethods.contains(callee)) {
+                callees.add(callee);
+            } else {
+                other[0] = callee == null || !callee.isConstructor() && callee.isModifying()
+                           || callee.parameters().stream().anyMatch(p -> p.isModified()
+                                // a function handed to a library method may modify what it gets
+                                || p.parameterizedType().isFunctionalInterface());
+            }
+            return !other[0];
+        });
+        return other[0] ? Set.of() : callees;
     }
 
     /** #25: is the structural twin of a modification property decided TRUE? Absent, it falls back to the deep one. */
