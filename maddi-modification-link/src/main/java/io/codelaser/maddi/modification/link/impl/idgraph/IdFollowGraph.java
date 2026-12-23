@@ -67,7 +67,7 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
             for (int v : graph.verticesPartOf(primary)) {
                 fromList.add(new FromPair(v, v));
             }
-            // FIELDFACEEXPAND=from: a parameter's own parts under all their names; for a return variable these are many
+            // #297: a parameter's own parts under all their names; for a return variable these are many
             // (vavr's LinkedHashMap.wrapNonUnique), and its links name them already
             boolean ownNames = t.kind(primary) == Kind.PARAMETER;
             for (int v : graph.verticesWithRepInScope()) {

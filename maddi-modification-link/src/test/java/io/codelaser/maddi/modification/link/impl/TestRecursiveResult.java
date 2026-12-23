@@ -70,7 +70,7 @@ public class TestRecursiveResult extends CommonTest {
         // gate FIELDFACEEXPAND (#195) it is
         // 2:y in fill is unmarked: a link-only test has no verdicts, and the call back into the recursion marks
         // nothing while its own are undecided (MethodModification)
-        // (not with 'from', which is for parameters only, #297)
+        // (not by default, which is for parameters only, #297)
         String gate = System.getenv("FIELDFACEEXPAND");
         String fa = gate == null || "from".equals(gate) ? "fa.first≺0:n,fa←0:n"
                 : "fa.first≺0:n,fa←0:n.first,fa←0:n";

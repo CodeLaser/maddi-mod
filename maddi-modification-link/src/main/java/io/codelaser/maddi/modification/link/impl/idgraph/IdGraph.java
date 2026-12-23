@@ -1774,7 +1774,7 @@ public class IdGraph {
         return hasRepInChainOrIndex(variable) ? cachedRepExpansion(variable).stream() : Stream.of(variable);
     }
 
-    // the names under which a variable recognises a vertex as its own (FIELDFACEEXPAND=from); as above without that gate
+    // the names under which a variable recognises a vertex as its own (#297); as above with gate NOOWNFIELDFACES
     private final Map<Integer, List<Integer>> ownNamesCache = new HashMap<>();
     private long ownNamesVersion = -1;
 
