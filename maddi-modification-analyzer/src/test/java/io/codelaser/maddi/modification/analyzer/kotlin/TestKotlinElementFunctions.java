@@ -79,11 +79,6 @@ public class TestKotlinElementFunctions extends CommonKotlinAnalyzerTest {
         put("bumpedInConstructor", false);
         put("methodReference", false);
     }};
-    /*
-     Wrong, it is modified: 'onEach' is 'C extends Iterable<T>', and the Kotlin front end does not load the bound of C
-     (maddi#276).
-     */
-    private static final List<String> MISSED = List.of("viaOnEach");
 
     @DisplayName("with the reachability pass")
     @Test
@@ -102,8 +97,7 @@ public class TestKotlinElementFunctions extends CommonKotlinAnalyzerTest {
     private void check(boolean reachability, String... missedToo) {
         Analyzed a = analyze(List.of("X.kt", KOTLIN), List.of("X.java", JAVA), reachability);
         Map<String, Boolean> expected = new TreeMap<>(KOTLIN_ONLY);
-        a.javaType("Pop").methods().forEach(m -> expected.put(m.name(), MISSED.contains(m.name())
-                                                                        || m.parameters().getFirst().isUnmodified()));
+        a.javaType("Pop").methods().forEach(m -> expected.put(m.name(), m.parameters().getFirst().isUnmodified()));
         for (String name : missedToo) expected.put(name, true);
         Map<String, Boolean> actual = new TreeMap<>();
         a.kotlinType("Pop").methods().stream().filter(m -> expected.containsKey(m.name()))
