@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.analyzer.shadow;
 
+import io.codelaser.maddi.modification.analyzer.impl.TypeModIndyAnalyzerImpl;
 import io.codelaser.maddi.modification.analyzer.impl.AbstractMethodAnalyzerImpl;
 import io.codelaser.maddi.modification.prepwork.MethodReferenceImplementation;
 import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfConstructionFinalField.neverCalled;
@@ -532,7 +533,7 @@ public class ShadowModificationPass {
         for (ParameterInfo pi : mi.parameters()) {
             Links links = mlv.ofParameters().get(pi.index());
             for (Link link : links) {
-                FieldReference fr = relevantLinkForModification(link);
+                FieldReference fr = TypeModIndyAnalyzerImpl.relevantLinkForModification(pi, link);
                 if (fr != null && !fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo())) addEdge(fr.fieldInfo(), pi);
             }
         }
@@ -3825,23 +3826,6 @@ public class ShadowModificationPass {
             }
         }
         return true;
-    }
-
-    /**
-     * The engine's own filter for "a modified field implicates this parameter"
-     * (TypeModIndyAnalyzerImpl.relevantLinkForModification, mirrored verbatim): an identicalTo
-     * link between virtual-modification faces, or a non-virtual IS_ASSIGNED_TO onto the field.
-     * Content-tier natures (∈ ∋ ~ ...) are excluded — element flow is not modification transfer.
-     */
-    private static FieldReference relevantLinkForModification(Link link) {
-        if (link.linkNature().isIdenticalTo()
-            && Util.isVirtualModification(link.from())
-            && Util.isVirtualModification(link.to())
-            && Util.firstRealVariable(link.to()) instanceof FieldReference fr) return fr;
-        if (LinkNatureImpl.IS_ASSIGNED_TO.equals(link.linkNature())
-            && !Util.virtual(link.from())
-            && !Util.virtual(link.to()) && link.to() instanceof FieldReference fr) return fr;
-        return null;
     }
 
     /*

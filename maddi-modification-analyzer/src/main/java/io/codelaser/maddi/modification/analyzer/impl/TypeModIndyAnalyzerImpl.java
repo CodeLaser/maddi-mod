@@ -483,7 +483,7 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
             if (!links.isEmpty() && unmodifiedInMethod.isTrue()) {
                 for (Link link : links) {
                     FieldReference fr;
-                    if ((fr = relevantLinkForModification(link)) != null) {
+                    if ((fr = relevantLinkForModification(pi, link)) != null) {
                         FieldReference holder = NO_STORED_HOLDER ? null : storedHolder(fr, pi.methodInfo().typeInfo());
                         if (holder != null) {
                             Bool unmodifiedHolder = holder.fieldInfo().analysis().getOrNull(UNMODIFIED_FIELD,
@@ -545,6 +545,8 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
         return outer;
     }
 
+    // gate OWNPARTISSTORED: a parameter linked to a part of itself counts as stored in that field (the old rule, A/B)
+    private static final boolean OWN_PART_IS_STORED = System.getenv("OWNPARTISSTORED") != null;
     // gate NORESPELLEDFIELD: a field declared nowhere keeps the parameter undecided (the old rule, A/B)
     private static final boolean RESPELLED_FIELD_OFF = System.getenv("NORESPELLEDFIELD") != null;
 
@@ -566,7 +568,15 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
         return null;
     }
 
-    private FieldReference relevantLinkForModification(Link link) {
+    /**
+     * The field that holds (part of) the parameter {@code pi} according to {@code link}, one of the parameter's links:
+     * when that field is modified, so is the parameter. Shared with the reachability pass (ShadowModificationPass, E3).
+     * A link to a part of the parameter itself ('0:n.left.§m ≡ 0:n.right.§m', CodeLaser/maddi-mod#297) says that two
+     * parts of the argument share an object, not that the argument is stored in a field: another object's 'right' being
+     * modified says nothing about this one.
+     */
+    public static FieldReference relevantLinkForModification(ParameterInfo pi, Link link) {
+        if (!OWN_PART_IS_STORED && pi.equals(Util.parameterPrimaryOrNull(link.to()))) return null;
         if (link.linkNature().isIdenticalTo()
             && Util.isVirtualModification(link.from())
             && Util.isVirtualModification(link.to())
