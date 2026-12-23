@@ -1282,6 +1282,22 @@ public class ShadowModificationPass {
                             }
                         }
                     }
+                    // ... and a static library callee's, a Kotlin extension function: 'parts.filter { it.bump() > 1 }',
+                    // whose first argument holds the elements (CodeLaser/maddi-mod#304)
+                    if (!disclaimed && !MethodModification.NO_ELEMENT_FUNCTION) {
+                        for (int i : MethodModification.argumentsWithModifiedElements(mc)) {
+                            Expression container = mc.parameterExpressions().get(i);
+                            if (receiverDisclaimed(container)) continue;
+                            List<Written> elements = NO_ELEMENT_FUNCTION_REACH ? List.of()
+                                    : handedElements(container.parameterizedType());
+                            Set<Object> nodes = new LinkedHashSet<>(projectReceiverChain(mi, vd, container, null));
+                            if (!NO_ELEMENT_SOURCES) nodes.addAll(elementSources(mi, vd, container, 0));
+                            for (Object node : nodes) {
+                                seedWithOrigin(elementNode(elements, node), mi, "elements handed to a modifying function by "
+                                                                   + mc.methodInfo().fullyQualifiedName());
+                            }
+                        }
+                    }
                     // ... and a lazy stream stage's ('helpers.stream().filter(h -> ..)', CodeLaser/maddi-mod#115)
                     if (!disclaimed && mc.object() != null
                         && !MethodModification.lazyStageModifiedLambdaParameters(mc).isEmpty()) {
