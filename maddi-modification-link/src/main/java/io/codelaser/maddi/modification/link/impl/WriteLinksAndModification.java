@@ -504,11 +504,43 @@ class WriteLinksAndModification {
                                                       && !Gate.isSet("NOARRAYCONTENTONLYLINK");
     private final Map<MethodInfo, Boolean> arrayContentModifiers = new HashMap<>();
 
-    private boolean modifiesArrayContent(MethodInfo cause, Set<MethodInfo> visited) {
-        if (cause == methodInfo || !visited.add(cause)) return false;
+    /*
+     Walks the callees breadth first, each method's in the order of their names: the causes come in sets whose order
+     differs per run, and the walk stops at the first hit, so the statements it read, which the link cache records, differed
+     too (CodeLaser/maddi-mod#293). 'false' is known only of a walk that found nothing, and then of every method in it; a
+     recursive walk kept 'false' for a method of a call cycle that was asked while its caller was still open.
+     */
+    private boolean modifiesArrayContent(MethodInfo start) {
+        Set<MethodInfo> walked = new LinkedHashSet<>();
+        ArrayDeque<MethodInfo> todo = new ArrayDeque<>(List.of(start));
+        while (!todo.isEmpty()) {
+            MethodInfo cause = todo.poll();
+            if (cause == methodInfo || !walked.add(cause)) continue;
+            Boolean known = arrayContentModifiers.get(cause);
+            if (known != null && !known) continue;
+            if (known != null || modifiesArrayContentItself(cause)) {
+                arrayContentModifiers.put(cause, true);
+                arrayContentModifiers.put(start, true);
+                return true;
+            }
+            if (cause.methodBody() == null || cause.methodBody().isEmpty()) continue;
+            // the callees it hands an array on to: the causes of its own modifications
+            Set<MethodInfo> deeper = new HashSet<>();
+            cause.analysis().getOrDefault(Util.MODIFICATION_CAUSES, ValueImpl.SetOfMethodInfoImpl.EMPTY)
+                    .methodInfoSet().forEach(deeper::add);
+            cause.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY).map().values()
+                    .forEach(deeper::addAll);
+            deeper.stream().sorted(BY_NAME).forEach(todo::add);
+        }
+        walked.forEach(m -> arrayContentModifiers.put(m, false));
+        return false;
+    }
+
+    private static final Comparator<MethodInfo> BY_NAME = Comparator.comparing(MethodInfo::fullyQualifiedName);
+
+    // by its own statements; or, without a body or without statement data yet, by assumption
+    private boolean modifiesArrayContentItself(MethodInfo cause) {
         if (cause.methodBody() == null || cause.methodBody().isEmpty()) return analysedCallee(cause);
-        Boolean known = arrayContentModifiers.get(cause);
-        if (known != null) return known;
         boolean[] seen = new boolean[2]; // statement data seen; array content modified
         cause.methodBody().visit(e -> {
             if (seen[1]) return false;
@@ -524,23 +556,7 @@ class WriteLinksAndModification {
             }
             return true;
         });
-        boolean result = !seen[0] || seen[1];
-        if (!result) {
-            // the callees it hands an array on to: the causes of its own modifications
-            Set<MethodInfo> deeper = new LinkedHashSet<>();
-            cause.analysis().getOrDefault(Util.MODIFICATION_CAUSES, ValueImpl.SetOfMethodInfoImpl.EMPTY)
-                    .methodInfoSet().forEach(deeper::add);
-            cause.analysis().getOrDefault(Util.VARIABLE_CAUSES, VariableCauses.EMPTY).map().values()
-                    .forEach(deeper::addAll);
-            for (MethodInfo d : deeper) {
-                if (modifiesArrayContent(d, visited)) {
-                    result = true;
-                    break;
-                }
-            }
-        }
-        arrayContentModifiers.put(cause, result);
-        return result;
+        return !seen[0] || seen[1];
     }
 
     // a slot of an array, an element of one, or a variable assigned from a slot
@@ -572,8 +588,8 @@ class WriteLinksAndModification {
             // an array's elements are its accessible content: their modification is the array's, structurally. Only
             // through a call of a method with a body: a slot written here ('a[0] = c', its cause this method) modifies
             // no element, and the library's array methods write slots (Arrays.sort, fill, System.arraycopy)
-            boolean array = key.parameterizedType().arrays() > 0 && cause.stream().anyMatch(ARRAY_CONTENT_ONLY
-                    ? c -> modifiesArrayContent(c, new HashSet<>()) : this::analysedCallee);
+            boolean array = key.parameterizedType().arrays() > 0 && cause.stream().sorted(BY_NAME)
+                    .anyMatch(ARRAY_CONTENT_ONLY ? this::modifiesArrayContent : this::analysedCallee);
             if (!array && !deepOnly.contains(key)) continue;
             Set<Variable> vertices = new LinkedHashSet<>();
             for (Variable v : followGraph.graph().allShared(key)) {
