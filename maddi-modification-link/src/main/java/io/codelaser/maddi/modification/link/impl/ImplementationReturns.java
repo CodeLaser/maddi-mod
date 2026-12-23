@@ -73,6 +73,7 @@ class ImplementationReturns {
                 if (!(typeParameters && link.to() instanceof ParameterInfo)
                     && (mine.parameterizedType().typeInfo() == null
                         || mine.parameterizedType().typeInfo() != pi.parameterizedType().typeInfo())) continue;
+                if (typeParameters && link.to() instanceof ParameterInfo && throughTheObject(shallow, mine)) continue;
                 Variable to = new VariableTranslationMap(runtime).put(pi, mine).translateVariableRecursively(link.to());
                 if (added.add(to)) {
                     if (added.size() > CAP) return shallow;
@@ -82,5 +83,22 @@ class ImplementationReturns {
         }
         return added.isEmpty() ? shallow : new MethodLinkedVariablesImpl(builder.build(), shallow.ofParameters(),
                 shallow.modified(), shallow.assigned(), shallow.deepOnlyModified());
+    }
+
+    /*
+     'T apply(T t) { seen.add(t); return t; }' has 't → this.§t' and 'apply ← this.§t': that the result can be t follows
+     already. Said once more, a call 'c.apply(value)' puts its result and value in one group, 'c.§t ← value' is found to go
+     through the result, and leaves with it: c lost its link to value (API.Match of vavr).
+     */
+    private static boolean throughTheObject(MethodLinkedVariables shallow, ParameterInfo pi) {
+        if (pi.index() >= shallow.ofParameters().size()) return false;
+        Links ofReturn = shallow.ofReturnValue();
+        if (ofReturn.primary() == null) return false;
+        for (Link link : shallow.ofParameters().get(pi.index())) {
+            if (!pi.equals(link.from()) || !link.linkNature().equals(LinkNatureImpl.IS_ASSIGNED_TO)) continue;
+            if (ofReturn.stream().anyMatch(l -> l.from().equals(ofReturn.primary()) && l.linkNature().isAssignedFrom()
+                                                && l.to().equals(link.to()))) return true;
+        }
+        return false;
     }
 }
