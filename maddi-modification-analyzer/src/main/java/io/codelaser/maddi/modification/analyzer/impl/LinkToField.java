@@ -122,10 +122,14 @@ class LinkToField {
             return reachesInstance(ve.variable(), methodInfo);
         }
         if (primaryTo instanceof This thisVar) return false;
+        if (!NO_STORED_DEEP && primaryTo instanceof DependentVariable dv && elementOfThis(dv)) return true;
         return isCaptured(primaryTo, methodInfo);
     }
 
     private static final boolean NO_THROUGH_CALL = Gate.isSet("NOTHROUGHCALL");
+    // #309: judge what goes into, or comes out of, a type parameter's field by the value's type; an element of the
+    // instance's array is part of the instance, for what is stored in the element's content
+    private static final boolean NO_STORED_DEEP = Gate.isSet("NOSTOREDDEEP");
     private static final boolean NO_CONTENT_STORED = Gate.isSet("NOCONTENTSTORED");
 
     /*
@@ -135,6 +139,13 @@ class LinkToField {
      whose sets share their factory with the receiver's (the dynamic check's 2c). Gate NOARRAYELEMENTINDEP.
      */
     private static final boolean NO_ARRAY_ELEMENT_INDEP = Gate.isSet("NOARRAYELEMENTINDEP");
+
+    // 'this.table[0:i]', of 'a → this.table*[0:i]*.§v'
+    private static boolean elementOfThis(DependentVariable dv) {
+        Variable array = dv.arrayVariable();
+        while (array instanceof DependentVariable inner) array = inner.arrayVariable();
+        return array instanceof FieldReference fr && (fr.scopeIsRecursivelyThis() || throughArrayElementOfThis(fr));
+    }
 
     private static boolean throughArrayElementOfThis(FieldReference fr) {
         Variable scope = fr.scopeVariable();
@@ -247,6 +258,11 @@ class LinkToField {
                 link.linkNature().equals(LinkNatureImpl.IS_ASSIGNED_TO)
                 || link.linkNature().equals(LinkNatureImpl.IS_ASSIGNED_FROM))) {
             // this.set ← 0:set, TestFieldAnalyzer,1,2;
+            // 'a → this.cells[0:i].v', a field 'V v' of a Cell<Mu>: the value's own type says more than V (#309)
+            if (!NO_STORED_DEEP && primaryTo.parameterizedType().isTypeParameter() && !Util.virtual(link.from())
+                && !link.from().parameterizedType().isTypeParameter()) {
+                return link.from().parameterizedType();
+            }
             return primaryTo.parameterizedType();
         }
         if (link.linkNature().equals(LinkNatureImpl.SHARES_ELEMENTS)
