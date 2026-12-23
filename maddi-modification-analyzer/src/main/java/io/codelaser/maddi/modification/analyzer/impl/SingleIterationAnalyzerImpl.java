@@ -1276,6 +1276,12 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 linkCacheCheckMoved.incrementAndGet();
                 LOGGER.info("LINKCACHECHECK fresh owner: {} writes onto an object it creates: {}", methodInfo,
                         difference);
+            } else if (difference != null && methodInfo.analysis()
+                    .getOrDefault(PropertyImpl.DEGRADED_ANALYSIS_METHOD, ValueImpl.BoolImpl.FALSE).isTrue()) {
+                // it ended in its shallow summary, and after LinkComputer.forgetTrips a computation runs up to the
+                // work ceiling again first: it leaves other statement data, which the readers skip for such a method
+                linkCacheCheckMoved.incrementAndGet();
+                LOGGER.info("LINKCACHECHECK degraded: {}: {}", methodInfo, difference);
             } else if (difference != null) {
                 linkCacheCheckFailures.incrementAndGet();
                 LOGGER.warn("LINKCACHECHECK: a cache hit on {} would differ from its computation: {}", methodInfo,
