@@ -126,6 +126,7 @@ class LinkToField {
     }
 
     private static final boolean NO_THROUGH_CALL = Gate.isSet("NOTHROUGHCALL");
+    private static final boolean NO_CONTENT_STORED = Gate.isSet("NOCONTENTSTORED");
 
     /*
      'this.elements[0].factory': a field of an element of the instance's array field. scopeIsRecursivelyThis follows
@@ -294,6 +295,12 @@ class LinkToField {
         if (!NO_THROUGH_CALL && link.linkNature().equals(LinkNatureImpl.IS_ASSIGNED_FROM) && primaryTo != link.to()
             && Util.virtual(link.to()) && !Util.virtual(link.from())) {
             // 'instTL ← this.itl.§$': 'return itl.get()' hands out the object the field holds as its content
+            return link.from().parameterizedType();
+        }
+        if (!NO_CONTENT_STORED && link.linkNature().equals(LinkNatureImpl.IS_ASSIGNED_TO) && primaryTo != link.to()
+            && Util.virtual(link.to()) && !Util.isVirtualModification(link.to()) && !Util.virtual(link.from())) {
+            // '0:a → this.mu*.§v': 'mu.set(a)' makes the argument the content of the object the field holds; judged
+            // by the value's type, as the reading side just above (CodeLaser/maddi-mod#309). Gate NOCONTENTSTORED
             return link.from().parameterizedType();
         }
         if (!NO_OBJECT_GRAPH_INDEP && link.linkNature().equals(LinkNatureImpl.IS_IN_OBJECT_GRAPH)
