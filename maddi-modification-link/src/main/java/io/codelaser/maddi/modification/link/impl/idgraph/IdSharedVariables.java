@@ -232,6 +232,39 @@ public class IdSharedVariables {
         return index == NONE ? null : memberToGroup.get(index);
     }
 
+    /** The elements that are now a member of a group under a name whose index is this variable. */
+    List<Integer> elementsAtIndex(int index) {
+        return membersByIndex.getOrDefault(index, Set.of()).stream().filter(memberToGroup::containsKey).toList();
+    }
+
+    /*
+     CodeLaser/maddi-mod#295: 'index' is about to get another value, so 'l[index]' will name another slot. The slot is
+     still 'l[j]' for every other variable j of the index's group: 'k = key; l[k] = x; k++; return l[key]'. It gets the
+     name of one of them, a parameter if there is one, and what was assigned to it.
+     */
+    void keepNameOfSlot(int element, int index) {
+        IdSharedVariable group = memberToGroup.get(element);
+        IdSharedVariable indexGroup = memberToGroup.get(index);
+        if (group == null || indexGroup == null || indexGroup == group || !isElementOfVariable(element)) return;
+        int other = NONE;
+        for (int v : indexGroup.variables()) {
+            if (v == index || t.kind(v) != Kind.PARAMETER && t.kind(v) != Kind.LOCAL) continue;
+            if (other == NONE || t.kind(v) == Kind.PARAMETER && t.kind(other) != Kind.PARAMETER) other = v;
+        }
+        if (other == NONE) return;
+        int name = t.element(t.parent(element), other, t.type(element));
+        addFace(group, element, name);
+        if (memberToGroup.get(name) != group) return;
+        Set<IdSharedVariable.Assignment> present = new HashSet<>(group.assignments());
+        List<IdSharedVariable.Assignment> taken = new ArrayList<>();
+        for (IdSharedVariable.Assignment a : group.assignments()) {
+            if (a.from() != element || a.to() == name) continue;
+            var record = new IdSharedVariable.Assignment(name, a.to(), a.statementIndex());
+            if (present.add(record)) taken.add(record);
+        }
+        group.addAssignments(taken);
+    }
+
     /** Two elements, each of an array variable, that are one slot: the array and the index are the same, or in one group. */
     private boolean sameSlot(int element1, int element2) {
         IdSharedVariable array1 = memberToGroup.get(t.parent(element1));
@@ -362,7 +395,7 @@ public class IdSharedVariables {
     }
 
     /*
-     CodeLaser/maddi-mod#195, opt-in gate FIELDFACEEXPAND: a member that is a FIELD face of another rep is expanded too,
+     CodeLaser/maddi-mod#195, opt-in gate FIELDFACEEXPAND (any value but 'from'): a member that is a FIELD face of another rep is expanded too,
      not only an element face. Guava's TypeTable.resolveInternal: the group of 'forDependants.map' had the members
      '$__sv_typeTable.map' and '$__c5.typeTable.map'; the first stayed unexpanded, both were refused by the return
      filter, and 'rawType ∈ 1:forDependants.map.§<$$>s[-2]' never reached the summary. It does not settle the
@@ -373,11 +406,11 @@ public class IdSharedVariables {
     private static final boolean FIELD_FACES_EVERYWHERE = Gate.isSet("FIELDFACEEXPAND")
                                                          && !"from".equals(Gate.get("FIELDFACEEXPAND"));
     /*
-     FIELDFACEEXPAND=from (CodeLaser/maddi-mod#297): only where a variable looks for the vertices that are its own
+     CodeLaser/maddi-mod#297, on by default since 2026-12-23, opt-out NOOWNFIELDFACES: only where a variable looks for the vertices that are its own
      (IdFollowGraph's from-side). On the far side of a link every name of the slot is another link, and vavr's
      LinkedHashMap.of(k1, v1, k2, v2) went from 0.3 M to over the work ceiling of 10 M.
      */
-    static final boolean FIELD_FACES_FROM = "from".equals(Gate.get("FIELDFACEEXPAND"));
+    static final boolean FIELD_FACES_FROM = !FIELD_FACES_EVERYWHERE && !Gate.isSet("NOOWNFIELDFACES");
 
     private boolean fieldFaces = FIELD_FACES_EVERYWHERE;
 

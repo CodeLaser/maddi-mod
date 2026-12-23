@@ -607,6 +607,11 @@ public final class GraphLog {
         }
 
         @Override
+        public void indexAssigned(Set<Integer> variables, String statementIndex) {
+            log.run("indexAssigned", () -> inner.indexAssigned(variables, statementIndex), variables, statementIndex);
+        }
+
+        @Override
         public void computeFinish(String statementIndex, List<IdLinks> statementLinksPerRecipient, Set<Integer> modifiedInThisEvaluation) {
             log.run("computeFinish", () -> inner.computeFinish(statementIndex, statementLinksPerRecipient, modifiedInThisEvaluation), statementIndex, statementLinksPerRecipient, modifiedInThisEvaluation);
         }

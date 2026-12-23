@@ -89,6 +89,14 @@ public final class LinkGraph {
         newLinks.forEach((v, links) -> in.put(graph.id(v), graph.idLinks(links)));
         if (BoundaryStats.ON) BoundaryStats.STATEMENTS.incrementAndGet();
         try {
+            if (INDEX_ASSIGNED) {
+                Set<Variable> indices = new LinkedHashSet<>();
+                for (Variable v : toRemove) {
+                    if (certainlyAssigned.contains(v) && v.parameterizedType().arrays() == 0
+                        && v.parameterizedType().isPrimitiveExcludingVoid()) indices.add(v);
+                }
+                if (!indices.isEmpty()) ids.indexAssigned(graph.ids(indices), statementIndex);
+            }
             List<IdLinks> statementLinks = ids.computeStart(statementIndex, in,
                     graph.ids(withConstantIndices(toRemove, replaceConstants)), graph.ids(computed(toRemove, certainlyAssigned, newLinks)));
             if (replaceConstants != null) {
@@ -120,12 +128,15 @@ public final class LinkGraph {
         return result == null ? toRemove : result;
     }
 
+    // CodeLaser/maddi-mod#295, opt-in: 'l[k] = x; k++': l[k] is another slot now. Settable for tests
+    public static boolean INDEX_ASSIGNED = Gate.isSet("INDEXASSIGNED");
+
     /*
      CodeLaser/maddi-mod#290: a variable of any type, when the statement certainly assigns it ('y = y.plus(1)', whose
-     result links to nothing). Opt-in gate DROPANYOLDVALUE.
+     result links to nothing). On by default since 2026-12-23, opt-out KEEPOLDVALUE.
      */
     // settable for tests
-    public static boolean DROP_ANY_OLD_VALUE = Gate.isSet("DROPANYOLDVALUE");
+    public static boolean DROP_ANY_OLD_VALUE = !Gate.isSet("KEEPOLDVALUE");
 
     /*
      The assigned variables that get a computed value: nothing is assigned to them as is ('k = k + 1', 'k -= 1000'), and

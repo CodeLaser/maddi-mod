@@ -3161,12 +3161,21 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return result;
         }
 
+        // 'i++' in the header of a loop: 'a[i]' is another element in the next iteration (CodeLaser/maddi-mod#295)
+        private Set<Variable> indicesAssignedBy(PendingUpdaters updaters) {
+            if (openTryStatements > 0) return Set.of();
+            return updaters.result().erase().stream()
+                    .filter(v -> v.parameterizedType().arrays() == 0 && v.parameterizedType().isPrimitiveExcludingVoid())
+                    .collect(Collectors.toUnmodifiableSet());
+        }
+
         private void commitUpdaters(Statement statement, PendingUpdaters updaters) {
             if (updaters == null) return;
             this.erase.addAll(updaters.result().erase());
             // its own index: the updaters' assignments are not part of the initializers' (multi-valued) assignment
             linkGraph.compute(statement.source().index() + ".u", updaters.result().extra().map(),
-                    updaters.result().erase(), Set.of(), updaters.replaceConstants(), updaters.result().modified());
+                    updaters.result().erase(),
+                    indicesAssignedBy(updaters), updaters.replaceConstants(), updaters.result().modified());
         }
 
         // The CST's subBlockStream() does not include try-with-resources declarations. Those 'res = expr'
