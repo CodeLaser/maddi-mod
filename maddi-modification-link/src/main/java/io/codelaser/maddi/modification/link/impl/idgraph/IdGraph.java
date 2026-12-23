@@ -398,7 +398,10 @@ public class IdGraph {
             int rep = sharedVariables.translateForward(v);
             if (rep != v) touchVariable(rep);
             touchAll(sharedVariables.allShared(v));
+            // assigned from something itself, it leaves by 'remove', which links the others past it: 'y = s; z = y;
+            // y = make()' keeps 'z ← s' (#290)
             if (sharedVariables.isSourceAtOtherStatement(v, statementIndex)
+                && !sharedVariables.isReassignment(v, statementIndex)
                 && !sharedVariables.groupHoldsReturnValue(v)) {
                 sharedVariables.evictSource(v);
             } else {

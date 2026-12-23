@@ -78,14 +78,19 @@ public final class LinkGraph {
         graph.install(ids, builder);
     }
 
+    /**
+     * @param certainlyAssigned those of {@code toRemove} that have the statement's value whenever anything after it is
+     *                          reached: not in 'c && (y = make()) != null', nor in a try block with a catch clause
+     */
     public void compute(String statementIndex, Map<Variable, Links> newLinks, Set<Variable> toRemove,
+                        Set<Variable> certainlyAssigned,
                         TranslationMap replaceConstants, Map<Variable, Set<MethodInfo>> modifiedInThisEvaluation) {
         Map<Integer, IdLinks> in = new LinkedHashMap<>();
         newLinks.forEach((v, links) -> in.put(graph.id(v), graph.idLinks(links)));
         if (BoundaryStats.ON) BoundaryStats.STATEMENTS.incrementAndGet();
         try {
             List<IdLinks> statementLinks = ids.computeStart(statementIndex, in,
-                    graph.ids(withConstantIndices(toRemove, replaceConstants)), graph.ids(computed(toRemove, newLinks)));
+                    graph.ids(withConstantIndices(toRemove, replaceConstants)), graph.ids(computed(toRemove, certainlyAssigned, newLinks)));
             if (replaceConstants != null) {
                 statementLinks = statementLinks.stream().map(links -> translate(links, replaceConstants)).toList();
             }
@@ -116,15 +121,25 @@ public final class LinkGraph {
     }
 
     /*
-     The assigned variables that get a computed value: of a type without identity, and nothing is assigned to them as is
-     ('k = k + 1', 'k -= 1000'). Such a variable is equal to nothing any more, not to its old value either.
+     CodeLaser/maddi-mod#290: a variable of any type, when the statement certainly assigns it ('y = y.plus(1)', whose
+     result links to nothing). Opt-in gate DROPANYOLDVALUE.
      */
-    private static Set<Variable> computed(Set<Variable> assigned, Map<Variable, Links> newLinks) {
+    // settable for tests
+    public static boolean DROP_ANY_OLD_VALUE = Gate.isSet("DROPANYOLDVALUE");
+
+    /*
+     The assigned variables that get a computed value: nothing is assigned to them as is ('k = k + 1', 'k -= 1000'), and
+     they are of a type without identity, or certainly assigned. Such a variable is equal to nothing any more, not to its
+     old value either.
+     */
+    private static Set<Variable> computed(Set<Variable> assigned, Set<Variable> certainlyAssigned,
+                                          Map<Variable, Links> newLinks) {
         Set<Variable> result = null;
         for (Variable v : assigned) {
             ParameterizedType pt = v.parameterizedType();
-            if (pt.arrays() > 0 || pt.typeInfo() == null
-                || !(pt.isPrimitiveExcludingVoid() || pt.isBoxedExcludingVoid() || pt.isJavaLangString())) continue;
+            if (!(DROP_ANY_OLD_VALUE && certainlyAssigned.contains(v))
+                && (pt.arrays() > 0 || pt.typeInfo() == null
+                    || !(pt.isPrimitiveExcludingVoid() || pt.isBoxedExcludingVoid() || pt.isJavaLangString()))) continue;
             Links links = newLinks.get(v);
             if (links != null && links.stream().anyMatch(l -> l.from().equals(v) && l.linkNature().isAssignedFrom())) {
                 continue;
