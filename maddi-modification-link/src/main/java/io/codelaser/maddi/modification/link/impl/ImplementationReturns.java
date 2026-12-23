@@ -12,6 +12,7 @@ import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.statement.ReturnStatement;
+import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
@@ -66,6 +67,12 @@ class ImplementationReturns {
             if (typeParameters && onlyForwards(implementation, methodInfo)) continue;
             MethodLinkedVariables mlv = implementation.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                     MethodLinkedVariablesImpl.class);
+            if (mlv == null && ContentOfFields.enabled) {
+                // not known yet: it may keep what it can. Said to keep nothing, a caller's argument is @Independent in the
+                // first iteration, and stays so (TolerantWrite)
+                if (!mayKeepInContent(runtime, virtualFieldComputer, methodInfo, rv, added, builder)) return shallow;
+                continue;
+            }
             if (mlv == null || !(mlv.ofReturnValue().primary() instanceof ReturnVariable own)) continue;
             for (Link link : mlv.ofReturnValue()) {
                 if (ContentOfFields.enabled && link.from() instanceof FieldReference kept && own.equals(kept.scopeVariable())
@@ -105,6 +112,28 @@ class ImplementationReturns {
         }
         return added.isEmpty() ? shallow : new MethodLinkedVariablesImpl(builder.build(), shallow.ofParameters(),
                 shallow.modified(), shallow.assigned(), shallow.deepOnlyModified());
+    }
+
+    // 'Ref<V> make(Entry<V> e, V value)': value may be the content of the result; false when there are too many
+    private static boolean mayKeepInContent(Runtime runtime, VirtualFieldComputer virtualFieldComputer, MethodInfo methodInfo,
+                                            Variable rv, Set<Variable> added, LinksImpl.Builder builder) {
+        ParameterizedType returnType = methodInfo.returnType();
+        if (returnType.typeInfo() == null || returnType.arrays() > 0) return true;
+        FieldInfo content = virtualFieldComputer.compute(returnType, false).virtualFields().hiddenContent();
+        if (content == null) return true;
+        Variable whole = runtime.newFieldReference(content, runtime.newVariableExpression(rv), content.type());
+        for (ParameterInfo pi : methodInfo.parameters()) {
+            if (pi.parameterizedType().typeParameter() == null || pi.parameterizedType().arrays() > 0) continue;
+            for (int i = 0; i < returnType.parameters().size(); i++) {
+                if (!pi.parameterizedType().typeParameter().equals(returnType.parameters().get(i).typeParameter())) continue;
+                ContentOfFields.Held held = ContentOfFields.part(runtime, content, whole, i, returnType);
+                if (held != null && added.add(pi)) {
+                    if (added.size() > CAP) return false;
+                    builder.add(held.content(), held.nature(), pi);
+                }
+            }
+        }
+        return true;
     }
 
     /*

@@ -35,7 +35,11 @@ class ContentOfFields {
         if (field.isStatic() || Util.virtual(field) || ofField == null || field.type().arrays() > 0
             || ofField.getOwner().isRight() || as.typeInfo() == null) return null;
         TypeParameter ofContent = seenAs(ofField, as.typeInfo());
-        if (ofContent == null) return null;
+        return ofContent == null ? null : part(runtime, content, target, ofContent.getIndex(), as);
+    }
+
+    /** The content of 'as' that is of its type parameter with this index. */
+    static Held part(Runtime runtime, FieldInfo content, Variable target, int index, ParameterizedType as) {
         ParameterizedType type = content.type();
         if (type.typeParameter() != null) {
             if (type.arrays() == 0) return new Held(target, LinkNatureImpl.IS_ASSIGNED_FROM);
@@ -44,9 +48,9 @@ class ContentOfFields {
         TypeInfo container = target.parameterizedType().typeInfo();
         if (type.arrays() > 0 || container == null || type.typeInfo() == null
             || container.fields().size() != type.typeInfo().fields().size()
-            || ofContent.getIndex() >= container.fields().size()
+            || index >= container.fields().size()
             || container.fields().size() != as.typeInfo().typeParameters().size()) return null;
-        FieldInfo part = container.fields().get(ofContent.getIndex());
+        FieldInfo part = container.fields().get(index);
         return new Held(runtime.newFieldReference(part, runtime.newVariableExpression(target), part.type()),
                 LinkNatureImpl.IS_ASSIGNED_FROM);
     }

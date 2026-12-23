@@ -139,4 +139,19 @@ public class TestContentOfFields extends CommonTest {
                 element [-, -] --> -
                 """, links("a.d", ONE, false) + links("a.e", TWO, false));
     }
+
+    private String unknownImplementations(String pkg, String source) {
+        ContentOfFields.enabled = true;
+        TypeInfo X = javaInspector.parse(pkg + ".X", source.replace("PACKAGE", pkg));
+        new PrepAnalyzer(runtime).doPrimaryType(X);
+        return new LinkComputerImpl(javaInspector).doMethod(X.findSubType("Strength").findUniqueMethod("make", 2))
+                .ofReturnValue().toString();
+    }
+
+    @DisplayName("before the implementations are known, the argument may be kept: a caller's first verdict stays")
+    @Test
+    public void firstIteration() {
+        assertEquals("make.§m≡this.§m,make.§v←1:value", unknownImplementations("a.f", ONE));
+        assertEquals("make.§m≡this.§m,make.§<$$>.§$~2←1:value", unknownImplementations("a.g", TWO));
+    }
 }
