@@ -47,7 +47,8 @@ import java.util.stream.Stream;
  *     <li>{@code create}, the options, the table's switches ({@link CoreTable#switches}), the method's name, then the engine's work ceiling and the
  *     two switches tests set ({@code DEGRADE_ON_ALT_SOURCES_FOR_TESTING}, {@code CONST_NO_FACES}), then
  *     {@code ordered}: its sets are in their order (a log without it, from before the seam, wrote them sorted),
- *     then {@code ownFieldFaces=true|false} (#297; a log without it ran with false, unless it was asked for);</li>
+ *     then {@code ownFieldFaces=true|false} (#297; a log without it ran with false, unless it was asked for) and
+ *     {@code outerIndexFaces=true|false} (#299, the same);</li>
  *     <li>a call: its name and arguments, then what it makes Java answer (below), then {@code =} and its result,
  *     or {@code !} and the exception it throws;</li>
  *     <li>inside a call, {@code maker} and the question of the table's field maker or type order, the table calls
@@ -150,7 +151,8 @@ public final class GraphLog {
             log.line("create", objectGraphLinks, nullTerminal, altSourcesOff, t.inner.switches(),
                     esc(t.inner.methodName()), IncrementalFixpointEngine.workCeiling(),
                     IdGraph.DEGRADE_ON_ALT_SOURCES_FOR_TESTING, IdGraph.CONST_NO_FACES, "ordered",
-                    "ownFieldFaces=" + IdSharedVariables.FIELD_FACES_FROM);
+                    "ownFieldFaces=" + IdSharedVariables.FIELD_FACES_FROM,
+                    "outerIndexFaces=" + IdSharedVariables.OUTER_INDEX_FACES);
             if (t.typeOrder != null) {
                 IntBinaryOperator order = t.typeOrder;
                 t.inner.setTypeOrder((a, b) -> log.answer("typeOrder", a, b, () -> order.applyAsInt(a, b)));
