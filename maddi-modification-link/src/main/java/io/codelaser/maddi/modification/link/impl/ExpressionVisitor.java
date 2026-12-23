@@ -306,9 +306,19 @@ public record ExpressionVisitor(Runtime runtime,
                 .setParameterizedType(bo.parameterizedType()).setPrecedence(bo.precedence())
                 .setSource(bo.source())
                 .build();
-        return rLhs.merge(rRhs)
+        // '(y = t) != null': y has its value whatever becomes of the comparison's; merge keeps the right operand's links
+        Result left = ASSIGNED_OPERAND && isAssignment(bo.lhs()) ? rLhs.moveLinksToExtra() : rLhs;
+        return left.merge(rRhs)
                 .with(LinksImpl.EMPTY)
                 .setEvaluated(evaluated);
+    }
+
+    // CodeLaser/maddi-mod#298, opt-in gate ASSIGNEDOPERAND: 'while ((y = next()) != null)' links y. Settable for tests
+    public static boolean ASSIGNED_OPERAND = Gate.isSet("ASSIGNEDOPERAND");
+
+    private static boolean isAssignment(Expression e) {
+        return e instanceof Assignment || e instanceof EnclosedExpression ee && isAssignment(ee.inner())
+               || e instanceof Cast c && isAssignment(c.expression());
     }
 
     private static final boolean NO_INITIALIZER_ELEMENT = Gate.isSet("NOINITIALIZERELEMENT");
@@ -746,7 +756,9 @@ public record ExpressionVisitor(Runtime runtime,
             // had the bug — it re-adds `d.modified` explicitly.
             // `evaluated` back to null as the two-arg constructor left it: switchExpression's merge keeps the
             // SELECTOR's evaluated expression, and an arm's must not displace it.
-            return new ResultVd(r.with(linksBuilder.build()).merge(rc).setEvaluated(null), null);
+            // 'case 1 -> y = t': y's own link stays, beside the arm's value (#298)
+            Result arm = ASSIGNED_OPERAND && isAssignment(eas.expression()) ? r.copyLinksToExtra() : r;
+            return new ResultVd(arm.with(linksBuilder.build()).merge(rc).setEvaluated(null), null);
         }
         // The block is linked now, during the evaluation, so before the statement's links are in the graph: the
         // binding of this arm goes in first, as a switch statement's is there before its blocks. Without it the

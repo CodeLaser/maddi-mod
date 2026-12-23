@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -21,9 +22,11 @@ import io.codelaser.maddi.cst.api.expression.TypeExpression;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
+import io.codelaser.maddi.cst.api.info.TypeParameter;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.translate.TranslationMap;
+import io.codelaser.maddi.modification.common.FunctionTypes;
 import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
@@ -351,6 +354,18 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             modified.addWithScopes(objectPrimary, false);
             for (Variable holder : structuralHolders(objectPrimary, handedElementTypes(objectPrimary))) {
                 modified.add(holder, true);
+            }
+        }
+        if (!receiverDisclaimed && !NO_ELEMENT_FUNCTION) {
+            for (int i : argumentsWithModifiedElements(mc)) {
+                Variable container = i < params.size() && params.get(i) != null && params.get(i).links() != null
+                        ? params.get(i).links().primary() : null;
+                if (container == null || container.isIgnoreModifications()) continue;
+                LOGGER.debug("Elements of {} modified by the function passed to {}", container, methodInfo);
+                modified.addWithScopes(container, false);
+                for (Variable holder : structuralHolders(container, handedElementTypes(container))) {
+                    modified.add(holder, true);
+                }
             }
         }
         // the same reasoning for the callee's OWN propagated modifications: if none of this call's effects are
@@ -773,6 +788,109 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         return out;
     }
 
+    /*
+     CodeLaser/maddi-mod#304: the same for a static library method, a Kotlin extension function on the JVM:
+     'parts.filter { p -> p.bump() > 1 }' is 'CollectionsKt.filter(Iterable<T> parts, Function1<T, Boolean> predicate)'.
+     The elements are those of an argument whose type has the method's type parameter T among its own ('Iterable<T>',
+     'T[]'), and the function is handed a T; 'zip' hands it the elements of two of them. An argument that is a plain T
+     ('fold's initial value, 'let's receiver) is no container. The result type of the function does not matter here:
+     the container is an argument, not a stream whose links a mark would reshape (#115). Gate NOSTATICELEMENTFUNCTION.
+     Returns the indices of the arguments whose elements the function passed modifies.
+     */
+    private static final boolean NO_STATIC_ELEMENT_FUNCTION = Gate.isSet("NOSTATICELEMENTFUNCTION");
+
+    public static Set<Integer> argumentsWithModifiedElements(MethodCall mc) {
+        MethodInfo methodInfo = mc.methodInfo();
+        if (NO_STATIC_ELEMENT_FUNCTION || !methodInfo.isStatic() || methodInfo.typeParameters().isEmpty()
+            || !methodInfo.typeInfo().compilationUnit().externalLibrary()) return Set.of();
+        List<Expression> arguments = mc.parameterExpressions();
+        Set<Integer> result = new TreeSet<>();
+        for (ParameterInfo pi : methodInfo.parameters()) {
+            if (pi.isVarArgs() || pi.index() >= arguments.size() || !PassedFunction.functional(pi)) continue;
+            ParameterizedType functionalType = pi.parameterizedType();
+            MethodInfo sam = functionalType.typeInfo() == null ? null : functionalType.typeInfo().singleAbstractMethod();
+            if (sam == null) continue;
+            for (int j = 0; j < sam.parameters().size(); j++) {
+                TypeParameter element = handedTypeParameter(functionalType, sam, j);
+                if (element == null || !structurallyModifiesArgument(arguments.get(pi.index()), j)) continue;
+                for (ParameterInfo container : methodInfo.parameters()) {
+                    if (container != pi && container.index() < arguments.size()
+                        && holdsElementsOf(container.parameterizedType(), element)) {
+                        result.add(container.index());
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    /*
+     CodeLaser/maddi-mod#304, cause 2: the parameter of a static library method whose elements the function is applied
+     to, 'boxes' of 'boxes.map { it.part }'; null unless there is exactly one, and it provides all that the function is
+     handed, numbers apart ('mapIndexed'). 'zip' hands over the elements of two arguments, 'fold' its own accumulator.
+     */
+    static ParameterInfo elementSource(ParameterInfo function) {
+        MethodInfo methodInfo = function.methodInfo();
+        if (!methodInfo.isStatic() || methodInfo.typeParameters().isEmpty()
+            || !methodInfo.typeInfo().compilationUnit().externalLibrary()) return null;
+        ParameterizedType functionalType = function.parameterizedType();
+        MethodInfo sam = functionalType.typeInfo() == null ? null : functionalType.typeInfo().singleAbstractMethod();
+        if (sam == null) return null;
+        ParameterInfo source = null;
+        for (int j = 0; j < sam.parameters().size(); j++) {
+            TypeParameter element = handedTypeParameter(functionalType, sam, j);
+            if (element == null) {
+                if (handsNumber(functionalType, sam, j)) continue;
+                return null;
+            }
+            int found = 0;
+            for (ParameterInfo container : methodInfo.parameters()) {
+                if (container == function || !holdsElementsOf(container.parameterizedType(), element)) continue;
+                if (container.isVarArgs() || source != null && source != container) return null;
+                source = container;
+                found++;
+            }
+            if (found == 0) return null;
+        }
+        return source;
+    }
+
+    // the index of 'mapIndexed', an Integer in the function's type
+    private static boolean handsNumber(ParameterizedType functionalType, MethodInfo sam, int j) {
+        ParameterizedType formal = sam.parameters().get(j).parameterizedType();
+        TypeParameter tp = formal.typeParameter();
+        if (tp != null && !tp.isMethodTypeParameter() && tp.getIndex() < functionalType.parameters().size()) {
+            formal = functionalType.parameters().get(tp.getIndex());
+        }
+        return formal.arrays() == 0 && (formal.isPrimitiveExcludingVoid() || formal.isBoxedExcludingVoid());
+    }
+
+    // the method type parameter that is the type of the SAM's parameter j ('T' for 'Function1<? super T, Boolean>')
+    private static TypeParameter handedTypeParameter(ParameterizedType functionalType, MethodInfo sam, int j) {
+        TypeParameter formal = sam.parameters().get(j).parameterizedType().typeParameter();
+        if (formal == null || formal.isMethodTypeParameter()
+            || formal.getOwner().getLeft() != functionalType.typeInfo()
+            || formal.getIndex() >= functionalType.parameters().size()) return null;
+        ParameterizedType argument = functionalType.parameters().get(formal.getIndex());
+        TypeParameter tp = argument.typeParameter();
+        return tp != null && tp.isMethodTypeParameter() && argument.arrays() == 0 ? tp : null;
+    }
+
+    // 'Iterable<T>', 'T[]', 'C extends Iterable<T>' ('onEach'); not a function taking a T ('associate's two selectors).
+    // Iterable has a single abstract method too: a function's has parameters
+    private static boolean holdsElementsOf(ParameterizedType type, TypeParameter element) {
+        if (type.arrays() > 0) return element.equals(type.typeParameter());
+        if (type.typeParameter() != null) {
+            return !element.equals(type.typeParameter()) && type.typeParameter().typeBounds().stream()
+                    .anyMatch(b -> b.typeParameter() == null && holdsElementsOf(b, element));
+        }
+        MethodInfo sam = type.typeInfo() == null ? null : type.typeInfo().singleAbstractMethod();
+        if (sam != null && !sam.parameters().isEmpty()) return false;
+        // 'Collector.of(Supplier<R>, BiConsumer<R, T>, ..)': a supplier makes the R, it does not hold it
+        if (FunctionTypes.isLibraryFunctionType(type)) return false;
+        return type.parameters().stream().anyMatch(p -> element.equals(p.typeParameter()));
+    }
+
     public static boolean handsElementsToModifyingFunction(MethodCall mc) {
         MethodInfo methodInfo = mc.methodInfo();
         if (!methodInfo.typeInfo().compilationUnit().externalLibrary() || methodInfo.isStatic()) return false;
@@ -850,8 +968,17 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             return false;
         }
         if (index >= target.parameters().size() || target.parameters().get(index).isVarArgs()) return false;
-        Value.Bool unmodified = target.parameters().get(index).analysis()
+        ParameterInfo parameter = target.parameters().get(index);
+        Value.Bool unmodified = parameter.analysis()
                 .getOrNull(PropertyImpl.STRUCTURALLY_UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
-        return unmodified != null && unmodified.isFalse();
+        if (unmodified == null || unmodified.isTrue()) return false;
+        if (target.isConstructor()) {
+            // 'parts.map(::Holder)' (#304): as at a 'new' (#218), what the constructor's body does, not its parameter's
+            // verdict, which counts what the new object may do later with the argument it keeps
+            MethodLinkedVariables summary = target.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                    MethodLinkedVariablesImpl.class);
+            return summary == null || bodyModifies(summary).test(parameter);
+        }
+        return true;
     }
 }
