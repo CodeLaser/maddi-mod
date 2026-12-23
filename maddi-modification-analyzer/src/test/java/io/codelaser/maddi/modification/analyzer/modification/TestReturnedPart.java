@@ -24,7 +24,6 @@ import java.util.TreeMap;
 
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -37,7 +36,6 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * #306: a method that returns a part of its parameter says so in the parameter's independence, and an abstract method
  * takes it over from its implementations. The other half, which field the part is, is in the link engine.
  */
-@EnabledIfEnvironmentVariable(named = "RETURNEDPART", matches = ".*")
 public class TestReturnedPart extends CommonTest {
 
     @Language("java")
@@ -51,6 +49,7 @@ public class TestReturnedPart extends CommonTest {
                     abstract String immutablePart(Node f);
                     abstract Node unrelated(Node f);
                     abstract Node oneOfTwo(Node f);
+                    abstract int number(int f);
                 }
                 static final class A extends Helper {
                     Node itself(Node f) { return f; }
@@ -58,6 +57,7 @@ public class TestReturnedPart extends CommonTest {
                     String immutablePart(Node f) { return f.name; }
                     Node unrelated(Node f) { return new Node(); }
                     Node oneOfTwo(Node f) { return new Node(); }
+                    int number(int f) { return f; }
                 }
                 static final class B extends Helper {
                     Node itself(Node f) { return f; }
@@ -65,6 +65,7 @@ public class TestReturnedPart extends CommonTest {
                     String immutablePart(Node f) { return f.name; }
                     Node unrelated(Node f) { return new Node(); }
                     Node oneOfTwo(Node f) { return f.next; }
+                    int number(int f) { return f; }
                 }
             }
             """;
@@ -75,11 +76,14 @@ public class TestReturnedPart extends CommonTest {
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
                 .setMaxIterations(30).setModificationViaReachability(true).build()).analyze(ao);
-        assertEquals(Map.of("itself", true, "part", true, "immutablePart", false, "unrelated", false, "oneOfTwo", true),
+        assertEquals(Map.of("itself", true, "part", true, "immutablePart", false, "unrelated", false, "oneOfTwo", true,
+                "number", false),
                 returned(X, "Helper"));
-        assertEquals(Map.of("itself", true, "part", true, "immutablePart", false, "unrelated", false, "oneOfTwo", false),
+        assertEquals(Map.of("itself", true, "part", true, "immutablePart", false, "unrelated", false, "oneOfTwo", false,
+                "number", false),
                 returned(X, "A"));
-        assertEquals(Map.of("itself", true, "part", true, "immutablePart", false, "unrelated", false, "oneOfTwo", true),
+        assertEquals(Map.of("itself", true, "part", true, "immutablePart", false, "unrelated", false, "oneOfTwo", true,
+                "number", false),
                 returned(X, "B"));
     }
 

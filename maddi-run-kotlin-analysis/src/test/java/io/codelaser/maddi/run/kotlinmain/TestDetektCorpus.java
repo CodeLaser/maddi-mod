@@ -203,7 +203,7 @@ public class TestDetektCorpus {
         // 1 at maddi 74b3f8f11, with the configuration recording build-logic's kotlinc plugin options (kotlin-dsl's
         // sam-with-receiver and assignment, applied to that module only): a configuration invoked as a function
         // (maddi#221).
-        CensusRatchet.noWorseThan("detekt placeholders", summary.placeholders(), 1);
+        CensusRatchet.noWorseThan("detekt placeholders", summary.placeholders(), 0);
         CensusRatchet.noWorseThan("detekt elements isolated by prep", summary.prepErrors(), 0);
         // Re-baselined deliberately, twice, each time because more code was READ, never because a lowering was
         // found wrong (gap doc §7.26, §7.27): 668 -> 667 (three transitive moves), 667 -> 665 (OutputReport and

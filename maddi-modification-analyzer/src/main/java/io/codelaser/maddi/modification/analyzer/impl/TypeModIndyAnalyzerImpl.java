@@ -945,6 +945,8 @@ normal methods: does a modification to the return value imply any modification i
     private Independent withReturned(ParameterInfo pi, MethodLinkedVariables mlv, Independent independent) {
         if (independent == null || NO_SOURCE_RETURNED_PARAMETER || mlv.ofReturnValue() == null
             || !pi.methodInfo().hasReturnValue() || independent.linkToParametersReturnValue().containsKey(-1)
+            // a primitive or a String cannot be modified through the result (#306)
+            || RETURNED_PART && pi.parameterizedType().isPrimitiveStringClass()
             // a DEPENDENT value whose only entry is the return value reads, as a hint does, "dependent ONLY on the
             // return value" (ShallowMethodLinkComputer: no link into this). A parameter dependent on the fields as
             // well keeps its plain DEPENDENT: an abstract filler whose overrides add the receiver's parts to the
@@ -970,10 +972,10 @@ normal methods: does a modification to the return value imply any modification i
     }
 
     /*
-     #306, opt-in gate RETURNEDPART: 'return f.next' returns a part of f, and what modifies the result modifies f, as
+     #306, on by default, opt-out NORETURNEDPART: 'return f.next' returns a part of f, and what modifies the result modifies f, as
      with 'return f'. Not a virtual field (content, which the level describes), nor a part that cannot be modified.
      */
-    static final boolean RETURNED_PART = Gate.isSet("RETURNEDPART");
+    static final boolean RETURNED_PART = !Gate.isSet("NORETURNEDPART");
 
     private boolean isMutablePartOf(ParameterInfo pi, Variable part) {
         return !pi.equals(part) && pi.equals(Util.primary(part)) && !Util.virtual(part)

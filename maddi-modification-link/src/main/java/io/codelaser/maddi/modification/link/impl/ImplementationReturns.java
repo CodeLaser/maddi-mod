@@ -23,8 +23,8 @@ import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
 import io.codelaser.maddi.modification.prepwork.variable.impl.ReturnVariableImpl;
 
 /*
- CodeLaser/maddi-mod#306, opt-in gate IMPLEMENTATIONRETURNS: an abstract source method returns what its implementations
- return. The shallow summary is computed from verdicts, and those cannot say WHICH part of an argument is returned:
+ CodeLaser/maddi-mod#306, on by default, opt-out NOIMPLEMENTATIONRETURNS: an abstract source method returns what its
+ implementations return. The shallow summary is computed from verdicts, and those cannot say WHICH part of an argument is returned:
  with 'Node get(X f) { return f.field; }' as an implementation, a caller of the abstract 'get' that modified the result
  did not modify 'field'. Only a parameter or a real field of one, returned as is ('get ← 0:f.field'); the rest is as before.
  */
@@ -33,7 +33,7 @@ class ImplementationReturns {
     }
 
     // settable for tests
-    static boolean enabled = Gate.isSet("IMPLEMENTATIONRETURNS");
+    static boolean enabled = !Gate.isSet("NOIMPLEMENTATIONRETURNS");
 
     // more than this says little and multiplies in every caller
     private static final int CAP = 8;
