@@ -59,6 +59,13 @@ public interface LinkComputer {
     }
 
     /**
+     * CodeLaser/maddi-mod#285, gate TRIPMEMORY: forget which methods ran into the work ceiling. To be called at the start of
+     * a restart of the call cycles, whose outcome must not depend on the passes before it.
+     */
+    default void forgetTrips() {
+    }
+
+    /**
      * CodeLaser/maddi-mod#158: from now on, this method's links are the shallow ones, as after a work-ceiling trip.
      * For a method whose summary keeps alternating between a few states instead of settling.
      */

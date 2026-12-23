@@ -279,6 +279,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     private static final int TRIPS_BEFORE_GIVING_UP = 2;
     private final Map<MethodInfo, Integer> tripsInARow = new ConcurrentHashMap<>();
 
+    @Override
+    public void forgetTrips() {
+        tripsInARow.clear();
+    }
+
     private volatile Map<MethodInfo, Integer> callCycles = Map.of();
 
     @Override

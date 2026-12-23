@@ -38,7 +38,7 @@ public class TestTripMemory extends CommonTest {
         LinkComputerImpl.tripMemory = before;
     }
 
-    // 'T': the computation is made to trip, '.': it is left alone; the summary after the last one
+    // 'T': the computation is made to trip, '.': it is left alone, 'F': the trips are forgotten first; the summary after the last one
     private String after(String attempts) {
         // a type can be parsed once only
         String pkg = "a.b" + ++count;
@@ -48,6 +48,7 @@ public class TestTripMemory extends CommonTest {
         LinkComputer linkComputer = new LinkComputerImpl(javaInspector);
         String last = null;
         for (char c : attempts.toCharArray()) {
+            if (c == 'F') linkComputer.forgetTrips();
             LinkComputerImpl.DEGRADE_FOR_TESTING = c == 'T' ? store::equals : null;
             last = String.valueOf(linkComputer.doMethod(store)).replace(pkg, "a.b");
         }
@@ -64,6 +65,7 @@ public class TestTripMemory extends CommonTest {
         assertEquals(computed, after("T."));
         assertEquals(shallow, after("TT."));
         assertEquals(computed, after("T.T."));
+        assertEquals(computed, after("TTF"));
     }
 
     @DisplayName("without it, computed again every time")
