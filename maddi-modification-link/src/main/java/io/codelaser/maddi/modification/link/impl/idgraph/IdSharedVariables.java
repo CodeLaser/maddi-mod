@@ -1443,13 +1443,13 @@ public class IdSharedVariables {
     }
 
     /*
-     Opt-in gate ONEREPOBJECT: one object stands for a rep in every copy of the state (see IdSharedVariable), also when a
+     On by default since 2026-12-23, opt-out NOONEREPOBJECT: one object stands for a rep in every copy of the state (see IdSharedVariable), also when a
      name is used again and the table returns the vertex of an earlier rep. With a second object for that vertex, a join
      kept one Data for the two, and installed it in one of them: a detached record that pointed at the other one was
      dropped from a group nobody reads, and stayed in the live one (guava's PreconditionsTest.allSignatures; found by
      the rust workspace, whose core knows a group by its vertex).
      */
-    private static final boolean ONE_REP_OBJECT = Gate.isSet("ONEREPOBJECT");
+    private static final boolean ONE_REP_OBJECT = !Gate.isSet("NOONEREPOBJECT");
 
     private IdSharedVariable repObject(int vertex) {
         IdSharedVariable known = ONE_REP_OBJECT ? reps.get(vertex) : null;
