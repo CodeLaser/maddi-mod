@@ -33,6 +33,7 @@ public class TestMaybeAssigned extends CommonTest {
                 static void rightOperand(N s) { N y; if (null != (y = s.next)) { y.set(); } }
                 static void andModifies(N s, boolean c) { N y = null; if (c && (y = s) != null) { y.set(); } }
                 static N nested(N s, N t, boolean b) { N y; N z; if (b) { if ((y = s.next) != null && (z = t.next) != null) { s.next = null; N r = y; return r; } } return null; }
+                static void poll(java.util.PriorityQueue<N> q, java.util.Collection<N> c, int max) { N e; while (max > 0 && (e = q.poll()) != null) { c.add(e); } }
                 static N switchValue(N s, N t, int c) { N y = s; N z = switch (c) { case 1 -> y = t; default -> null; }; return y; }
                 static N tryNew(N s) { N y = s; try { y = new N(); } catch (RuntimeException e) { } return y; }
                 static N tryValue(N s, N t) { N y = s; try { y = t; } catch (RuntimeException e) { } return y; }
@@ -66,6 +67,7 @@ public class TestMaybeAssigned extends CommonTest {
                 rightOperand [-] --> - modified 0:s, s.next
                 andModifies [-, -] --> - modified 0:s
                 nested [-, -, -] --> nested←$_ce3,nested←0:s*.next modified 0:s
+                poll [0:q*.§es~1:c*.§es, 1:c*.§es~0:q*.§es, -] --> - modified 0:q, 1:c
                 switchValue [-, -, -] --> switchValue←$_ce2,switchValue←0:s,switchValue←1:t modified\s
                 tryNew [-] --> tryNew←0:s modified\s
                 tryValue [-, -] --> tryValue←0:s,tryValue←1:t modified\s
@@ -118,6 +120,7 @@ public class TestMaybeAssigned extends CommonTest {
                 rightOperand [-] --> - modified\s
                 andModifies [-, -] --> - modified\s
                 nested [0:s*.next←$_ce2, -, -] --> - modified 0:s
+                poll [-, -, -] --> - modified 0:q, 1:c
                 switchValue [-, -, -] --> switchValue←$_ce2,switchValue←0:s modified\s
                 tryNew [-] --> - modified\s
                 tryValue [-, -] --> tryValue←1:t modified\s

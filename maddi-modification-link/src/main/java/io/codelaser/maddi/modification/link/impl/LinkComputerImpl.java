@@ -3020,8 +3020,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             linkGraph.compute(statementIndex, certainLinks, certainErase, certain, replaceConstants, linked.modified());
             Graph graph = linkGraph.graph();
             Graph.State skipped = graph.snapshot();
+            // with the links of the temporaries, which are gone after a computation: 'e ← $__rv', '$__rv ∈ q.§es' for
+            // 'e = q.poll()'
             Map<Variable, Links> maybeLinks = new LinkedHashMap<>(newLinks);
-            maybeLinks.keySet().retainAll(maybe);
+            maybeLinks.keySet().removeAll(certainErase);
             linkGraph.compute(statementIndex, maybeLinks, maybe, certain, replaceConstants, linked.modified());
             graph.join(new ArrayList<>(List.of(graph.detach(), skipped)), statementIndex);
         }
