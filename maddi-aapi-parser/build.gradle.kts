@@ -67,6 +67,9 @@ dependencies {
     testImplementation("org.eclipse.collections:eclipse-collections:13.0.0")
     // and for the Guava hints (libs/guava, in libs.jar since 2026-10-12)
     testImplementation("com.google.guava:guava:33.6.0-jre")
+    // TestGuavaViews analyses client code of the Guava hints (maddi#265)
+    testImplementation(project(":maddi-modification-analyzer"))
+    testImplementation("io.codelaser:maddi-callgraph:$maddiVersion")
     // and for the AssertJ hints (libs/assertj, in libs.jar), through their own inspector factory only
     testImplementation("org.assertj:assertj-core:3.27.7")
     // and for the hamcrest and JUnit parameterized-test hints (libs/hamcrest, libs/junitparams, in libs.jar)
