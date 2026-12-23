@@ -393,6 +393,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                 }
                 LOGGER.info("TYPESFIRST round {}: {} pass(es), {} value(s) differ from the round before", round,
                         passes + 1, before == null ? "-" : differences(before, now));
+                if (before != null) logDifferences(analysisOrder, before, now);
                 before = now;
                 sia.setPassScope(SingleIterationAnalyzerImpl.PassScope.LINKS);
                 sia.go(analysisOrder, false, false);
@@ -428,6 +429,21 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         int n = 0;
         for (int i = 0; i < a.size(); i++) if (!a.get(i).equals(b.get(i))) n++;
         return n;
+    }
+
+    // the first 20 elements whose values moved between two rounds, in the order of derivedValues
+    private static void logDifferences(List<Info> analysisOrder, List<Object> before, List<Object> now) {
+        List<Info> elements = new ArrayList<>();
+        for (Info info : analysisOrder) {
+            elements.add(info);
+            if (info instanceof MethodInfo mi) elements.addAll(mi.parameters());
+        }
+        int logged = 0;
+        for (int i = 0; i < before.size() && logged < 20; i++) {
+            if (before.get(i).equals(now.get(i))) continue;
+            LOGGER.info("TYPESFIRST moved: {} {} -> {}", elements.get(i).fullyQualifiedName(), before.get(i), now.get(i));
+            ++logged;
+        }
     }
 
     private static Set<String> derivedFamilyKeys() {
