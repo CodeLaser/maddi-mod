@@ -59,7 +59,7 @@ public interface LinkComputer {
     }
 
     /**
-     * CodeLaser/maddi-mod#285, gate TRIPMEMORY: forget which methods ran into the work ceiling. To be called at the start of
+     * CodeLaser/maddi-mod#285, opt-out NOTRIPMEMORY: forget which methods ran into the work ceiling. To be called at the start of
      * a restart of the call cycles, whose outcome must not depend on the passes before it.
      */
     default void forgetTrips() {
