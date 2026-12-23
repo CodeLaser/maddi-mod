@@ -698,7 +698,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         return certifiedWithoutFrozenValues;
     }
 
-    private Map<String, String> priorSummaries;
+    private Map<Info, String> priorSummaries;
     private boolean cutoffFellBack;
 
     // the feed of the last iterate() (the ownership round's, docs/roadmap/ownership.md): stored after the analysis
@@ -718,14 +718,14 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
 
     /**
      * The early cutoff of a seeded analysis: the previous generation's {@link ElementSummary} of the seed's elements,
-     * by fully qualified name (null: none). The worklist then stays inside the seed until the seed is certified. When
+     * by element (null: none). The worklist then stays inside the seed until the seed is certified. When
      * no seed element with dependents outside the seed differs from its prior summary, the dependents' carried values
      * still hold and the run ends there. Otherwise (a seed element without a prior counts as different) the run falls
      * back to the cold analysis, every derived value cleared ({@link #cutoffFellBack()}): re-deriving only what the
      * change reaches, from carried values, settles elsewhere than a cold run does. Read by the next {@link #analyze}.
      */
     @Override
-    public void setPriorSummaries(Map<String, String> priorSummaries) {
+    public void setPriorSummaries(Map<Info, String> priorSummaries) {
         this.priorSummaries = priorSummaries;
     }
 
@@ -902,7 +902,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         this.lastScope = incremental ? Collections.unmodifiableSet(everAnalyzed) : null;
         // the early cutoff (setPriorSummaries): the worklist stays inside the seed, and a seed element whose change
         // would reach outside it waits in 'pending' until the seed is certified; see the cutoff block below
-        Map<String, String> priors = priorSummaries;
+        Map<Info, String> priors = priorSummaries;
         priorSummaries = null;
         boolean cutoff = incremental && priors != null;
         Set<Info> cutoffScope = cutoff ? Set.copyOf(initialDirty) : Set.of();
@@ -1271,7 +1271,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                 for (Info c : pending) {
                     Info mc = mapToOrderElement(c, orderSet);
                     Info element = mc == null ? c : mc;
-                    String prior = priors.get(element.fullyQualifiedName());
+                    String prior = priors.get(element);
                     String now = ElementSummary.of(element);
                     if (prior != null && prior.equals(now)) continue;
                     if (moved++ < 10) {

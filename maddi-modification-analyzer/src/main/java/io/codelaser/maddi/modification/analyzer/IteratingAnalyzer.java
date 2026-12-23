@@ -235,9 +235,9 @@ public interface IteratingAnalyzer {
 
     /**
      * The early cutoff of the next seeded {@link #analyze}: the previous generation's summaries of the seed's
-     * elements, by fully qualified name; see {@code IteratingAnalyzerImpl.setPriorSummaries}. Default: ignored.
+     * elements, by element; see {@code IteratingAnalyzerImpl.setPriorSummaries}. Default: ignored.
      */
-    default void setPriorSummaries(Map<String, String> priorSummaries) {
+    default void setPriorSummaries(Map<Info, String> priorSummaries) {
         // no-op
     }
 
