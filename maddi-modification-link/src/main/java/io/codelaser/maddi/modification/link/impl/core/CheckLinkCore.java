@@ -37,7 +37,7 @@ import io.codelaser.maddi.modification.link.impl.idgraph.IdVirtualModificationId
  * answer makes are recorded and made on the other core when that asks the same question.
  * <p>
  * Not compared: the diagnostics ({@link #JAVA_ONLY}). A graph in which the other core does not serve a call
- * ({@link UnsupportedOperationException}) is compared up to there: a line {@code LINKCHECK not served} names the call, once
+ * ({@link UnsupportedOperationException}, but not {@link DegradedAnalysisException}) is compared up to there: a line {@code LINKCHECK not served} names the call, once
  * per method of the seam, and the total counts such graphs. Going on would blame a later call for what was left out.
  */
 public final class CheckLinkCore implements LinkCore {
@@ -377,6 +377,9 @@ public final class CheckLinkCore implements LinkCore {
                     && otherResult instanceof OnceMore o) {
                     pair.checkGroups(j.list, o.list);
                 }
+            } catch (DegradedAnalysisException e) {
+                // an UnsupportedOperationException too, but an answer: the work ceiling, which Java's core reaches as well
+                otherText = text(e);
             } catch (UnsupportedOperationException e) {
                 if (!stopped) pair.notServed(method.getName(), call);
                 return null;

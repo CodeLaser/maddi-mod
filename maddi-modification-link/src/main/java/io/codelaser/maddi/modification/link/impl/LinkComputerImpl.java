@@ -1934,17 +1934,24 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return builder.build();
         }
 
+        private static boolean isConstantMarker(Variable v) {
+            return v instanceof MarkerVariable mv && mv.isConstant();
+        }
+
         // the link itself when neither end is locally indexed; null when the lift composes to nothing
         private static Link liftOne(Link link, Variable primary, Set<Variable> inClosure) {
             Variable from = link.from();
             Variable to = link.to();
             LinkNature nature = link.linkNature();
+            // not for a constant: 'ms[u].i = 3' says nothing about ms
+            boolean liftAssigned = LinkGraph.LIFT_ASSIGNED && !isConstantMarker(from) && !isConstantMarker(to);
             while (nature.valid() && locallyIndexed(to) && !isInClosure(to, inClosure)) {
-                nature = nature.combine(upNature(to));
+                nature = liftAssigned && nature == LinkNatureImpl.IS_ASSIGNED_TO ? upNature(to) : nature.combine(upNature(to));
                 to = upVariable(to);
             }
             while (nature.valid() && locallyIndexed(from) && !isInClosure(from, inClosure) && !from.equals(primary)) {
-                nature = upNature(from).reverse().combine(nature);
+                nature = liftAssigned && nature.isAssignedFrom() ? upNature(from).reverse()
+                        : upNature(from).reverse().combine(nature);
                 from = upVariable(from);
             }
             if (from == link.from() && to == link.to()) return link;
@@ -2402,8 +2409,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // the iterator().next() path produces no link, so link the loop variable to an array element
                 // instead. For an array of a type that carries hidden content (e.g. a varargs Collection<X>...),
                 // the iterable path already links correctly (via §iss), so keep using it.
+                // Nor for an array of arrays, 'for (M[] row : value)': the row had no link to value at all, and what the
+                // loop did to it was missed (CodeLaser/maddi-mod#302, opt-in gate ARRAYROWLOOP).
                 boolean arrayOfTypeParameter = e.parameterizedType().arrays() > 0
-                        && forEachLv.parameterizedType().typeParameter() != null;
+                        && forEachLv.parameterizedType().typeParameter() != null
+                                               || ARRAY_ROW_LOOP && e.parameterizedType().arrays() > 1;
                 Result u = arrayOfTypeParameter
                         ? forEach.linkIntoArray(e, previousVd, stageOfPrevious)
                         : forEach.linkIntoIterable(forEachLv.parameterizedType(), e, previousVd, stageOfPrevious);
@@ -3391,6 +3401,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 }
             });
         }
+
+        // settable for tests
+        public static boolean ARRAY_ROW_LOOP = Gate.isSet("ARRAYROWLOOP");
 
         public Result handleLvc(LocalVariableCreation lvc,
                                 VariableData previousVd,
