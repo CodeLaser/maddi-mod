@@ -32,6 +32,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.codelaser.maddi.cst.api.analysis.Value;
+import io.codelaser.maddi.cst.api.element.SourceSet;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
@@ -216,7 +217,9 @@ public class EventualCluster {
     }
 
     private static boolean compiled(TypeInfo t) {
-        return !t.compilationUnit().sourceSet().parsedFromSource();
+        // a stub, for a class that is missing from the class path, has no source set
+        SourceSet sourceSet = t.compilationUnit().sourceSet();
+        return sourceSet == null || !sourceSet.parsedFromSource();
     }
 
     private boolean searchMark(TypeInfo start, List<TypeInfo> seenOut) {
