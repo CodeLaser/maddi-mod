@@ -270,6 +270,7 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
         }
         Value.Independent fromImplementations = INDEPENDENT;
         boolean anyCounted = false;
+        boolean returned = false; // #306: an implementation returns the parameter, or a part of it
         boolean undecided = false; // see methodIndependent
         for (MethodInfo implementation : concreteImplementations) {
             if (handsOnWithinFamily(implementation, pi)) continue;
@@ -285,6 +286,7 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 undecided = true;
                 continue;
             }
+            returned |= independentImpl.linkToParametersReturnValue().getOrDefault(-1, -1) == 0;
             fromImplementations = fromImplementations.min(independentImpl);
             if (fromImplementations.isDependent()) break; // no need to try others
         }
@@ -303,6 +305,14 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
         if (undecided && !fromImplementations.isDependent()) return;
         // every implementation only hands the parameter on into the union: nothing ever keeps it
         if (!anyCounted) fromImplementations = INDEPENDENT;
+        if (returned && TypeModIndyAnalyzerImpl.RETURNED_PART && !fromImplementations.isDependent()
+            && !fromImplementations.linkToParametersReturnValue().containsKey(-1)) {
+            // 'min' keeps one side's entries only. A dependent value stays plain: see TypeModIndyAnalyzerImpl.withReturned
+            Map<Integer, Integer> map = new HashMap<>(fromImplementations.linkToParametersReturnValue());
+            map.put(-1, 0);
+            fromImplementations = new ValueImpl.IndependentImpl(fromImplementations.isIndependent() ? 2 : 1,
+                    Map.copyOf(map), fromImplementations.dependentMethods());
+        }
         if (TolerantWrite.setAllowControlledOverwrite(pi.analysis(), INDEPENDENT_PARAMETER, fromImplementations, pi)) {
             DECIDE.debug("AMA: Decide independent of param {} = {}", pi, fromImplementations);
         }
