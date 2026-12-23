@@ -75,12 +75,16 @@ public class TestKotlinCollectionReadsVsJava {
             "RangeContains", "MatchValues", "KClassName", "FileExt", "DequeFirst", "DelegateRead", "SumInt", "SumLong",
             "JavaClass",
             "MapIndexed", "MaxBy", "ZipArr", "FilterValues", "ToMapPairs", "ArrTakeWhile", "ArrIsEmpty", "CharsString", "SeqFlatMapIterable", "SeqWithIndex", "IndexedVal", "MatchDestructured", "ProgressionFirst", "LazyMode", "FileWrite", "PathWrite", "ToRegexOpt", "SeqBuilder", "MapIndex", "OnEach", "ArrAsList", "ArrBinarySearch", "FirstNotNull", "FindLast", "SumOfSel", "MinOfSel", "ArrOrEmpty", "MinDouble", "MinFloat", "MaxComparable",
-            "ToTypedArr", "Unzip", "MapPlusMap", "MapGetValue", "MapAll", "MapMapNotNull", "SetMinus", "ArrDistinct", "ArrPartition", "ArrAssociateWith", "WithIndex", "JoinTo", "FlatMapTo", "StackTrace", "CtxPlus", "CtxGet", "CharRangeIn", "UuidJava", "Control");
+            "ToTypedArr", "Unzip", "MapPlusMap", "MapGetValue", "MapAll", "MapMapNotNull", "SetMinus", "ArrDistinct", "ArrPartition", "ArrAssociateWith", "WithIndex", "JoinTo", "FlatMapTo", "StackTrace", "CtxPlus", "CtxGet", "CharRangeIn", "UuidJava",
+            // the last census batch (2026-12-23, maddi#268)
+            "FilterIndexed", "MapIndexedNotNull", "AssociateBy2", "GroupBy2", "AssociateTo", "FilterTo", "ArrGroupBy", "ArrFilterIndexed", "ArrForEachIndexed", "ArrJoinTo", "MapFilterNot", "MapNone", "MapFlatMapTo", "PutAllArg", "AppendArr", "ArrInputStream", "ArrOrEmptyCall", "MapGetOrElseCall", "SeqFirstNotNull", "ResultFold", "ResultMap", "DurUnit", "UuidBits", "InstantJava", "Base64Dec", "Suppressed", "Control");
 
     private static final String KOTLIN = """
             package a
             import kotlin.io.path.writeText
             import kotlin.uuid.toJavaUuid
+            import kotlin.time.toDuration
+            import kotlin.time.toJavaInstant
             class JoinToString(private val s: List<String>) { fun f(): String = s.joinToString() }
             class IsNotEmpty(private val s: Collection<String>) { fun f(): Boolean = s.isNotEmpty() }
             class SingleOrNull(private val s: List<String>) { fun f(): String? = s.singleOrNull() }
@@ -181,6 +185,34 @@ public class TestKotlinCollectionReadsVsJava {
             class MinDouble(private val s: List<Double>) { fun f(): Double = s.min() }
             class MinFloat(private val s: List<Float>) { fun f(): Float = s.min() }
             class MaxComparable(private val s: List<String>) { fun f(): String = s.max() }
+            class FilterIndexed(private val s: List<String>) { fun f(): List<String> = s.filterIndexed { i, _ -> i > 0 } }
+            class MapIndexedNotNull(private val s: List<String>) { fun f(): List<String> = s.mapIndexedNotNull { i, x -> if (i > 0) x else null } }
+            class AssociateBy2(private val s: List<String>) { fun f(): Map<Int, String> = s.associateBy({ it.length }, { it }) }
+            class GroupBy2(private val s: List<String>) { fun f(): Map<Int, List<String>> = s.groupBy({ it.length }, { it }) }
+            class AssociateTo(private val s: List<String>) { fun f(): Map<String, Int> = s.associateTo(HashMap()) { it to it.length } }
+            class FilterTo(private val s: List<String>) { fun f(): MutableList<String> = s.filterTo(ArrayList()) { it.isEmpty() } }
+            class ArrGroupBy(private val s: Array<String>) { fun f(): Map<Int, List<String>> = s.groupBy { it.length } }
+            class ArrFilterIndexed(private val s: Array<String>) { fun f(): List<String> = s.filterIndexed { i, _ -> i > 0 } }
+            class ArrForEachIndexed(private val s: Array<String>) { fun f(b: StringBuilder) { s.forEachIndexed { i, x -> b.append(i).append(x) } } }
+            class ArrJoinTo(private val s: Array<String>) { fun f(): String = s.joinTo(StringBuilder()).toString() }
+            class MapFilterNot(private val s: Map<String, Int>) { fun f(): Map<String, Int> = s.filterNot { it.value > 0 } }
+            class MapNone(private val s: Map<String, Int>) { fun f(): Boolean = s.none { it.value > 0 } }
+            class MapFlatMapTo(private val s: Map<String, Int>) { fun f(): MutableList<String> = s.flatMapTo(ArrayList()) { listOf(it.key) } }
+            class PutAllArg(private val s: List<Pair<String, Int>>) { fun f(m: MutableMap<String, Int>) { m.putAll(s) } }
+            class AppendArr(private val s: Array<String>) { fun f(b: StringBuilder) { b.append(*s) } }
+            class ArrInputStream(private val s: ByteArray) { fun f(): Int = s.inputStream().available() }
+            class ArrOrEmptyCall(private val s: Array<String>?) { fun g(): Array<String>? = s; fun f(): Array<String> = g().orEmpty() }
+            class MapGetOrElseCall(private val s: Map<String, Int>) { fun g(): Map<String, Int> = s; fun f(k: String): Int = g().getOrElse(k) { 0 } }
+            class SeqFirstNotNull(private val s: Sequence<String>) { fun f(): Int? = s.firstNotNullOfOrNull { it.toIntOrNull() } }
+            class ResultFold(private val s: Result<StringBuilder>) { fun f(): Int = s.fold(onFailure = { 0 }, onSuccess = { it.length }) }
+            class ResultMap(private val s: Result<StringBuilder>) { fun f(): Result<Int> = s.map { it.length } }
+            class DurUnit(private val s: kotlin.time.DurationUnit) { fun f(): kotlin.time.Duration = 3L.toDuration(s) }
+            @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+            class UuidBits(private val s: kotlin.uuid.Uuid) { fun f(): Long = s.toLongs { a, b -> a + b } }
+            class InstantJava(private val s: kotlin.time.Instant) { fun f(): java.time.Instant = s.toJavaInstant() }
+            @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+            class Base64Dec(private val s: kotlin.io.encoding.Base64) { fun f(x: String): ByteArray = s.decode(x) }
+            class Suppressed(private val s: Throwable) { fun f(t: Throwable) { t.addSuppressed(s) } }
             class Control(private val s: MutableList<String>) { fun f() { s.clear() } }
             """;
 
@@ -369,6 +401,32 @@ public class TestKotlinCollectionReadsVsJava {
                 a.CtxGet true
                 a.CharRangeIn true
                 a.UuidJava true
+                a.FilterIndexed true
+                a.MapIndexedNotNull true
+                a.AssociateBy2 true
+                a.GroupBy2 true
+                a.AssociateTo true
+                a.FilterTo true
+                a.ArrGroupBy true
+                a.ArrFilterIndexed true
+                a.ArrForEachIndexed true
+                a.ArrJoinTo true
+                a.MapFilterNot true
+                a.MapNone true
+                a.MapFlatMapTo true
+                a.PutAllArg true
+                a.AppendArr true
+                a.ArrInputStream true
+                a.ArrOrEmptyCall true
+                a.MapGetOrElseCall true
+                a.SeqFirstNotNull true
+                a.ResultFold true
+                a.ResultMap true
+                a.DurUnit true
+                a.UuidBits true
+                a.InstantJava true
+                a.Base64Dec true
+                a.Suppressed true
                 a.Control false""", verdicts);
     }
 
