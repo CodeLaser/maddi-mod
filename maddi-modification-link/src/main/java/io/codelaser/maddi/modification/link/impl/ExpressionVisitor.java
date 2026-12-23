@@ -30,6 +30,7 @@ import io.codelaser.maddi.cst.api.statement.SwitchEntry;
 import io.codelaser.maddi.cst.api.translate.TranslationMap;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.*;
+import io.codelaser.maddi.cst.impl.analysis.AnalysisAccessRecorder;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
@@ -1323,10 +1324,21 @@ public record ExpressionVisitor(Runtime runtime,
         writeArgumentLinks(analysis, LinkComputerImpl.LINKED_VARIABLES_ARGUMENTS, list);
     }
 
+    /*
+     CodeLaser/maddi-mod#285, opt-in gate ARGUMENTLINKSUNRECORDED: whether there is a value already only decides between
+     'set' and 'overwrite', it is no input of the computation. Asked through haveAnalyzedValueFor, the link cache (#76)
+     recorded it as a read; when the list differed from that of the pass before, the recording had 'read a slot, then
+     written another value', and was not kept: the next pass computed the method again whatever its inputs. As for the
+     causes, see LinkComputerImpl.CausesSnapshot.
+     */
+    private static final boolean ARGUMENT_LINKS_UNRECORDED = Gate.isSet("ARGUMENTLINKSUNRECORDED");
+
     static void writeArgumentLinks(PropertyValueMap analysis, io.codelaser.maddi.cst.api.analysis.Property property,
                                    LinkComputer.ListOfLinks list) {
         synchronized (analysis) {
-            if (analysis.haveAnalyzedValueFor(property)) {
+            boolean present = ARGUMENT_LINKS_UNRECORDED && analysis instanceof AnalysisAccessRecorder.Owner owner
+                    ? owner.peek(property) != null : analysis.haveAnalyzedValueFor(property);
+            if (present) {
                 analysis.overwrite(property, list);
             } else {
                 analysis.set(property, list);

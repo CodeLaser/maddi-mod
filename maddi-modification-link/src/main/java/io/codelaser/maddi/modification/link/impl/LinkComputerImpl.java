@@ -268,6 +268,22 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         return settledShallow.contains(methodInfo);
     }
 
+    /*
+     CodeLaser/maddi-mod#285, opt-in gate TRIPMEMORY: a method that ran into the work ceiling twice in a row goes straight
+     to its shallow summary from then on. Each pass that finds one of its inputs changed computed it again up to the
+     ceiling, for a result that is thrown away: on fernflower 8 methods, 6 to 11 times each, a third of all link work, and
+     none ever came through. Twice, because the first computation may stand on the defaults of callees not yet computed.
+     Settable for tests.
+     */
+    static volatile boolean tripMemory = Gate.isSet("TRIPMEMORY");
+    private static final int TRIPS_BEFORE_GIVING_UP = 2;
+    private final Map<MethodInfo, Integer> tripsInARow = new ConcurrentHashMap<>();
+
+    @Override
+    public void forgetTrips() {
+        tripsInARow.clear();
+    }
+
     private volatile Map<MethodInfo, Integer> callCycles = Map.of();
 
     @Override
@@ -732,6 +748,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     if (settledShallow.contains(methodInfo)) {
                         throw new DegradedAnalysisException(DegradedAnalysisException.Reason.OSCILLATION);
                     }
+                    if (tripMemory && tripsInARow.getOrDefault(methodInfo, 0) >= TRIPS_BEFORE_GIVING_UP) {
+                        throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
+                    }
                     try {
                         tlv = computer.go();
                     } catch (DegradedAnalysisException dae) {
@@ -747,6 +766,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     }
                     reportWork(methodInfo, computer, false);
                     tlv = secondRound(methodInfo, tlv, altSourcesOff);
+                    tripsInARow.remove(methodInfo);
                     causesChanged(methodInfo, causesBefore);
                     printStatementLinks(methodInfo);
                     boolean changed = false;
@@ -768,6 +788,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     }
                 } catch (UnsupportedOperationException uoe) {
                     if (!(uoe instanceof DegradedAnalysisException dae)) throw uoe;
+                    if (dae.reason() == DegradedAnalysisException.Reason.WORK_CEILING) {
+                        tripsInARow.merge(methodInfo, 1, Integer::sum);
+                    }
                     abandoned(methodInfo);
                     // a statement's link graph refused to settle (generated bulk-converter loaders,
                     // camel-base): a SHALLOW summary beats both a dead element (the old behaviour) and the
