@@ -244,7 +244,8 @@ public class ComposeAnalysisHints {
          * {@code type#method} or {@code type#*}: a member row; its expected cell is {@code @Modified} or
          * {@code @NotModified}, for the method itself (a static method only when the row names it), and/or
          * {@code @StaticSideEffects} or {@code no @StaticSideEffects}, and/or {@code @Dependent} (a view of the object,
-         * which is then not {@code @Fluent}); the first row stating each decides it. The type
+         * which is then not {@code @Fluent}) or {@code @Independent(hc = true, except = "remove")} (an iterator over
+         * the object, not {@code @Fluent} either); the first row stating each decides it. The type
          * part may end in {@code *}, a prefix, as a type row's pattern may.
          */
         boolean isMemberRow() {
@@ -296,6 +297,18 @@ public class ComposeAnalysisHints {
         /** A member row whose expected cell says {@code @Dependent}: the result is a view of the object. */
         boolean statesDependent() {
             return expected.contains("@Dependent");
+        }
+
+        private static final Pattern EXCEPT = Pattern
+                .compile("@Independent\\(hc = true, except = \\{?(\"\\w+\"(?:, \"\\w+\")*)}?\\)");
+
+        /**
+         * A member row that says {@code @Independent(hc = true, except = "remove")}: only these methods of the result
+         * reach the object, as an iterator's {@code remove()} does. Empty when the row does not state it.
+         */
+        List<String> dependentMethodsOfResult() {
+            Matcher m = EXCEPT.matcher(expected);
+            return m.find() ? List.of(m.group(1).replace("\"", "").split(", ")) : List.of();
         }
 
         /** A parameter row that says {@code @Independent(dependentReturnValue = true)}: the result is a view of it. */
@@ -422,6 +435,22 @@ public class ComposeAnalysisHints {
                     methodInfo.analysis().overwrite(PropertyImpl.INDEPENDENT_METHOD, ValueImpl.IndependentImpl.DEPENDENT);
                     methodInfo.analysis().removeIf(p -> p == PropertyImpl.FLUENT_METHOD);
                 }
+                rows.stream().filter(r -> !methodInfo.isConstructor() && !methodInfo.isStatic() && r.isMemberRow()
+                                          && !r.dependentMethodsOfResult().isEmpty()
+                                          && r.matchesMember(fqn, methodInfo.name()))
+                        .findFirst()
+                        .ifPresent(r -> {
+                            List<String> names = r.dependentMethodsOfResult();
+                            List<MethodInfo> methods = ValueImpl.IndependentImpl.makeDependentExceptions(
+                                    names.toArray(String[]::new), methodInfo);
+                            if (methods.size() != names.size()) {
+                                throw new IllegalArgumentException(r.pattern() + ": " + methodInfo.returnType()
+                                                                   + " does not declare all of " + names);
+                            }
+                            methodInfo.analysis().overwrite(PropertyImpl.INDEPENDENT_METHOD,
+                                    new ValueImpl.IndependentImpl(1, Map.of(), methods));
+                            methodInfo.analysis().removeIf(p -> p == PropertyImpl.FLUENT_METHOD);
+                        });
                 for (ParameterInfo pi : methodInfo.parameters()) {
                     String parameterType = declaredType(pi);
                     rows.stream().filter(r -> r.isParameterRow() && r.parameterType().equals(parameterType)
