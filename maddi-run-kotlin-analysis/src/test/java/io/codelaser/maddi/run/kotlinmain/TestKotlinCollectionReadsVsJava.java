@@ -21,8 +21,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -77,7 +80,7 @@ public class TestKotlinCollectionReadsVsJava {
             "MapIndexed", "MaxBy", "ZipArr", "FilterValues", "ToMapPairs", "ArrTakeWhile", "ArrIsEmpty", "CharsString", "SeqFlatMapIterable", "SeqWithIndex", "IndexedVal", "MatchDestructured", "ProgressionFirst", "LazyMode", "FileWrite", "PathWrite", "ToRegexOpt", "SeqBuilder", "MapIndex", "OnEach", "ArrAsList", "ArrBinarySearch", "BytesJoin", "IntsMap", "FirstNotNull", "FindLast", "SumOfSel", "MinOfSel", "ArrOrEmpty", "MinDouble", "MinFloat", "MaxComparable",
             "ToTypedArr", "Unzip", "MapPlusMap", "MapGetValue", "MapAll", "MapMapNotNull", "SetMinus", "ArrDistinct", "ArrPartition", "ArrAssociateWith", "WithIndex", "JoinTo", "FlatMapTo", "StackTrace", "CtxPlus", "CtxGet", "CharRangeIn", "UuidJava",
             // the last census batch (2026-12-23, maddi#268)
-            "FilterIndexed", "MapIndexedNotNull", "AssociateBy2", "GroupBy2", "AssociateTo", "FilterTo", "ArrGroupBy", "ArrFilterIndexed", "ArrForEachIndexed", "ArrJoinTo", "MapFilterNot", "MapNone", "MapFlatMapTo", "PutAllArg", "AppendArr", "ArrInputStream", "ArrOrEmptyCall", "MapGetOrElseCall", "SeqFirstNotNull", "ResultFold", "ResultMap", "DurUnit", "UuidBits", "InstantJava", "Base64Dec", "Suppressed", "Control");
+            "FilterIndexed", "MapIndexedNotNull", "AssociateBy2", "GroupBy2", "AssociateTo", "FilterTo", "ArrGroupBy", "ArrFilterIndexed", "ArrFindLast", "ArrForEachIndexed", "ArrJoinTo", "MapFilterNot", "MapNone", "MapFlatMapTo", "PutAllArg", "AppendArr", "ArrInputStream", "ArrOrEmptyCall", "MapGetOrElseCall", "SeqFirstNotNull", "ResultFold", "ResultMap", "DurUnit", "UuidBits", "InstantJava", "Base64Dec", "Suppressed", "Control");
 
     private static final String KOTLIN = """
             package a
@@ -195,6 +198,7 @@ public class TestKotlinCollectionReadsVsJava {
             class FilterTo(private val s: List<String>) { fun f(): MutableList<String> = s.filterTo(ArrayList()) { it.isEmpty() } }
             class ArrGroupBy(private val s: Array<String>) { fun f(): Map<Int, List<String>> = s.groupBy { it.length } }
             class ArrFilterIndexed(private val s: Array<String>) { fun f(): List<String> = s.filterIndexed { i, _ -> i > 0 } }
+            class ArrFindLast(private val s: Array<String>) { fun f(): String? = s.findLast { it.isEmpty() } }
             class ArrForEachIndexed(private val s: Array<String>) { fun f(b: StringBuilder) { s.forEachIndexed { i, x -> b.append(i).append(x) } } }
             class ArrJoinTo(private val s: Array<String>) { fun f(): String = s.joinTo(StringBuilder()).toString() }
             class MapFilterNot(private val s: Map<String, Int>) { fun f(): Map<String, Int> = s.filterNot { it.value > 0 } }
@@ -230,43 +234,7 @@ public class TestKotlinCollectionReadsVsJava {
 
     @Test
     public void aReadOnlyExtensionLeavesTheFieldUnmodified(@TempDir Path tmp) throws Exception {
-        Path kDir = tmp.resolve("src/main/kotlin");
-        Path jDir = tmp.resolve("src/main/java");
-        Files.createDirectories(kDir.resolve("a"));
-        Files.createDirectories(jDir.resolve("b"));
-        Files.writeString(kDir.resolve("a/K.kt"), KOTLIN);
-        Files.writeString(jDir.resolve("b/J.java"), JAVA);
-        // the stdlib as a build tool hands it over: a library source set that each source set DEPENDS on, and a class
-        // path part (detekt's inputConfiguration.json lists it both ways). On the class path alone, a field read in
-        // `sequence { yieldAll(s) }` came out modified (SeqBuilder) where every real configuration has it unmodified.
-        Path stdlibJar = Path.of(kotlinStdlibJar());
-        SourceSet stdlib = new SourceSetImpl.Builder().setName(stdlibJar.getFileName().toString())
-                .setExternalLibrary(true).setLibrary(true).setUri(stdlibJar.toUri()).build();
-        SourceSet javaSet = new SourceSetImpl.Builder().setName("java/main")
-                .setSourceDirectories(List.of(jDir)).setUri(jDir.toUri()).setDependencies(List.of(stdlib)).build();
-        SourceSet kotlinSet = new SourceSetImpl.Builder().setName("kotlin/main")
-                .setSourceDirectories(List.of(kDir)).setUri(kDir.toUri())
-                .setDependencies(List.of(javaSet, stdlib)).build();
-        InputConfiguration config = new InputConfigurationImpl.Builder()
-                .addSourceSets(javaSet).addSourceSets(kotlinSet).addClassPathParts(stdlib).build();
-        MixedProjectInspector.Result parsed = new MixedProjectInspector().parse(config);
-        Runtime runtime = parsed.getRuntime();
-        Set<TypeInfo> primaryTypes = Stream.concat(parsed.getKotlinTypes().stream(), parsed.getJavaTypes().stream())
-                .map(TypeInfo::primaryType).collect(Collectors.toUnmodifiableSet());
-        PlaceholderCensus census = PlaceholderCensus.of(parsed.getKotlinTypes());
-        assertEquals(0, census.getTotal(), "unread Kotlin would make this vacuous: " + census.dumpLines());
-
-        new LoadAnalysisResults(runtime, kotlinSet).go(LoadAnalysisResults.ANALYZED_RESULTS);
-        PrepAnalyzer prepAnalyzer = new PrepAnalyzer(runtime,
-                new PrepAnalyzer.Options.Builder().setFaultTolerant(true).build());
-        G<Info> callGraph = prepAnalyzer.doPrimaryTypesReturnGraph(primaryTypes);
-        assertEquals(List.of(), prepAnalyzer.exceptions().stream().map(String::valueOf).toList(),
-                "prep must isolate nothing");
-        List<Info> order = new ComputeAnalysisOrder().go(callGraph);
-        new IteratingAnalyzerImpl(parsed.getJavaInspector(), new IteratingAnalyzerImpl.ConfigurationBuilder()
-                .setMaxIterations(30).setStopWhenCycleDetectedAndNoImprovements(true).setFaultTolerant(true)
-                .build()).analyze(order, callGraph);
-
+        Set<TypeInfo> primaryTypes = analyze(tmp, KOTLIN);
         String verdicts = Stream.concat(Stream.of("b.J"), ROWS.stream().map(r -> "a." + r))
                 .map(fqn -> fqn + " " + unmodified(type(primaryTypes, fqn)))
                 .collect(Collectors.joining("\n"));
@@ -413,6 +381,7 @@ public class TestKotlinCollectionReadsVsJava {
                 a.FilterTo true
                 a.ArrGroupBy true
                 a.ArrFilterIndexed true
+                a.ArrFindLast true
                 a.ArrForEachIndexed true
                 a.ArrJoinTo true
                 a.MapFilterNot true
@@ -432,6 +401,112 @@ public class TestKotlinCollectionReadsVsJava {
                 a.Base64Dec true
                 a.Suppressed true
                 a.Control false""", verdicts);
+    }
+
+    /** the element type of a primitive array, and a literal of it */
+    private static final Map<String, String> ELEMENTS = new TreeMap<>(Map.of("Boolean", "true", "Byte", "1.toByte()",
+            "Char", "'a'", "Short", "1.toShort()", "Int", "1", "Long", "1L", "Float", "1f", "Double", "1.0"));
+
+    /** name, the return type of f, its body; E is the element type, V a literal of it */
+    private static final List<String[]> PRIMITIVE_ARRAY_READS = Stream.of(
+            "Map|List<String>|s.map { it.toString() }", "JoinToString|String|s.joinToString()",
+            "Filter|List<E>|s.filter { it == V }", "FilterNot|List<E>|s.filterNot { it == V }",
+            "FilterIndexed|List<E>|s.filterIndexed { i, _ -> i > 0 }",
+            "TakeWhile|List<E>|s.takeWhile { it == V }", "TakeLastWhile|List<E>|s.takeLastWhile { it == V }",
+            "Drop|List<E>|s.drop(1)", "DropLast|List<E>|s.dropLast(1)", "Distinct|List<E>|s.distinct()",
+            "ToList|List<E>|s.toList()", "ToMutableList|MutableList<E>|s.toMutableList()", "ToSet|Set<E>|s.toSet()",
+            "ToHashSet|HashSet<E>|s.toHashSet()", "Partition|Pair<List<E>, List<E>>|s.partition { it == V }",
+            "FlatMap|List<String>|s.flatMap { listOf(it.toString()) }",
+            "GroupBy|Map<String, List<E>>|s.groupBy { it.toString() }",
+            "GroupBy2|Map<String, List<String>>|s.groupBy({ it.toString() }, { it.toString() })",
+            "ZipArray|List<Pair<E, String>>|s.zip(arrayOf(\"x\"))", "ZipSame|List<Pair<E, E>>|s.zip(s)",
+            "First|E|s.first()", "FirstPredicate|E|s.first { it == V }", "Last|E|s.last()",
+            "FirstOrNull|E?|s.firstOrNull()", "Find|E?|s.find { it == V }", "LastOrNull|E?|s.lastOrNull()",
+            "FindLast|E?|s.findLast { it == V }", "LastOrNullPredicate|E?|s.lastOrNull { it == V }",
+            "SingleOrNull|E?|s.singleOrNull()", "SingleOrNullPredicate|E?|s.singleOrNull { it == V }",
+            "GetOrNull|E?|s.getOrNull(1)", "Contains|Boolean|s.contains(V)", "IndexOf|Int|s.indexOf(V)",
+            "Any|Boolean|s.any()", "AnyPredicate|Boolean|s.any { it == V }", "All|Boolean|s.all { it == V }",
+            "None|Boolean|s.none()", "NonePredicate|Boolean|s.none { it == V }",
+            "ForEach|Unit|s.forEach { println(it) }", "ForEachIndexed|Unit|s.forEachIndexed { i, _ -> println(i) }",
+            "Reduce|E|s.reduce { x, _ -> x }", "Indices|IntRange|s.indices", "AsSequence|Sequence<E>|s.asSequence()",
+            "ToCollection|MutableList<E>|s.toCollection(ArrayList<E>())",
+            "JoinTo|String|s.joinTo(StringBuilder()).toString()", "AsList|List<E>|s.asList()",
+            "BinarySearch|Int|s.binarySearch(V)", "Plus|EArray|s.plus(V)", "ToTypedArray|Array<E>|s.toTypedArray()",
+            "Control|Unit|s.fill(V)").map(r -> r.split("\\|")).toList();
+
+    /** Kotlin has no binarySearch on a BooleanArray, and refuses contains and indexOf on floating-point arrays. */
+    private static boolean inKotlin(String element, String read) {
+        return switch (element) {
+            case "Boolean" -> !"BinarySearch".equals(read);
+            case "Float", "Double" -> !"Contains".equals(read) && !"IndexOf".equals(read);
+            default -> true;
+        };
+    }
+
+    /**
+     * A primitive array has its own overload of each function on {@code Array<T>}, and each needs its own contract:
+     * every function, on every one of the eight. The control writes.
+     */
+    @Test
+    public void everyPrimitiveArrayHasTheContractsOfAnArrayOfObjects(@TempDir Path tmp) throws Exception {
+        StringBuilder kotlin = new StringBuilder("package a\n");
+        List<String> reads = new ArrayList<>();
+        List<String> controls = new ArrayList<>();
+        ELEMENTS.forEach((element, literal) -> PRIMITIVE_ARRAY_READS.forEach(r -> {
+            if (inKotlin(element, r[0])) {
+                String name = element + r[0];
+                kotlin.append("class %s(private val s: %sArray) { fun f(): %s { %s%s } }\n".formatted(name, element,
+                        r[1].replaceAll("\\bE(?=\\b|Array)", element), "Unit".equals(r[1]) ? "" : "return ",
+                        r[2].replaceAll("\\bE\\b", element).replaceAll("\\bV\\b", literal)));
+                ("Control".equals(r[0]) ? controls : reads).add(name);
+            }
+        }));
+        Set<TypeInfo> primaryTypes = analyze(tmp, kotlin.toString());
+        assertEquals(List.of(), reads.stream().filter(r -> !unmodified(type(primaryTypes, "a." + r))).toList(),
+                "these only read the array");
+        assertEquals(List.of(), controls.stream().filter(r -> unmodified(type(primaryTypes, "a." + r))).toList(),
+                "these write to it");
+    }
+
+    /** Parses the Kotlin source with the Java one beside it, and analyzes both; returns the primary types. */
+    private static Set<TypeInfo> analyze(Path tmp, String kotlin) throws Exception {
+        Path kDir = tmp.resolve("src/main/kotlin");
+        Path jDir = tmp.resolve("src/main/java");
+        Files.createDirectories(kDir.resolve("a"));
+        Files.createDirectories(jDir.resolve("b"));
+        Files.writeString(kDir.resolve("a/K.kt"), kotlin);
+        Files.writeString(jDir.resolve("b/J.java"), JAVA);
+        // the stdlib as a build tool hands it over: a library source set that each source set DEPENDS on, and a class
+        // path part (detekt's inputConfiguration.json lists it both ways). On the class path alone, a field read in
+        // `sequence { yieldAll(s) }` came out modified (SeqBuilder) where every real configuration has it unmodified.
+        Path stdlibJar = Path.of(kotlinStdlibJar());
+        SourceSet stdlib = new SourceSetImpl.Builder().setName(stdlibJar.getFileName().toString())
+                .setExternalLibrary(true).setLibrary(true).setUri(stdlibJar.toUri()).build();
+        SourceSet javaSet = new SourceSetImpl.Builder().setName("java/main")
+                .setSourceDirectories(List.of(jDir)).setUri(jDir.toUri()).setDependencies(List.of(stdlib)).build();
+        SourceSet kotlinSet = new SourceSetImpl.Builder().setName("kotlin/main")
+                .setSourceDirectories(List.of(kDir)).setUri(kDir.toUri())
+                .setDependencies(List.of(javaSet, stdlib)).build();
+        InputConfiguration config = new InputConfigurationImpl.Builder()
+                .addSourceSets(javaSet).addSourceSets(kotlinSet).addClassPathParts(stdlib).build();
+        MixedProjectInspector.Result parsed = new MixedProjectInspector().parse(config);
+        Runtime runtime = parsed.getRuntime();
+        Set<TypeInfo> primaryTypes = Stream.concat(parsed.getKotlinTypes().stream(), parsed.getJavaTypes().stream())
+                .map(TypeInfo::primaryType).collect(Collectors.toUnmodifiableSet());
+        PlaceholderCensus census = PlaceholderCensus.of(parsed.getKotlinTypes());
+        assertEquals(0, census.getTotal(), "unread Kotlin would make this vacuous: " + census.dumpLines());
+
+        new LoadAnalysisResults(runtime, kotlinSet).go(LoadAnalysisResults.ANALYZED_RESULTS);
+        PrepAnalyzer prepAnalyzer = new PrepAnalyzer(runtime,
+                new PrepAnalyzer.Options.Builder().setFaultTolerant(true).build());
+        G<Info> callGraph = prepAnalyzer.doPrimaryTypesReturnGraph(primaryTypes);
+        assertEquals(List.of(), prepAnalyzer.exceptions().stream().map(String::valueOf).toList(),
+                "prep must isolate nothing");
+        List<Info> order = new ComputeAnalysisOrder().go(callGraph);
+        new IteratingAnalyzerImpl(parsed.getJavaInspector(), new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(30).setStopWhenCycleDetectedAndNoImprovements(true).setFaultTolerant(true)
+                .build()).analyze(order, callGraph);
+        return primaryTypes;
     }
 
     private static boolean unmodified(TypeInfo type) {
