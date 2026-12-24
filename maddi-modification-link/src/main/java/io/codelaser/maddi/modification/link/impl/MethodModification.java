@@ -916,13 +916,13 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         return false;
     }
     /*
-     CodeLaser/maddi-mod#26, opt-in SOURCEELEMENTFUNCTION: 'list.visit(sb -> sb.append("\n"))' of the road to immutability,
+     CodeLaser/maddi-mod#26, on by default, opt-out NOSOURCEELEMENTFUNCTION: 'list.visit(sb -> sb.append("\n"))' of the road to immutability,
      where visit is a method in the sources. A library method is taken by its signature; of a source method the body, or
      those of its implementations, must apply the function to something of the object's own, or pass it on to a parameter that
      is applied so. Not when it only keeps the function (a listener's subscribe), nor when it applies it to an argument of the
      same call. Without a body or an implementation, by its signature. Settable for tests.
      */
-    public static boolean SOURCE_ELEMENT_FUNCTION = Gate.isSet("SOURCEELEMENTFUNCTION");
+    public static boolean SOURCE_ELEMENT_FUNCTION = !Gate.isSet("NOSOURCEELEMENTFUNCTION");
 
     private static boolean appliesToOwn(ParameterInfo function, Set<MethodInfo> visited) {
         MethodInfo methodInfo = function.methodInfo();
