@@ -1930,7 +1930,7 @@ class WriteLinksAndModification {
         return scopeRespellings(variable, false);
     }
 
-    // allOwners: OWNERNAMES=all, also what the scope is assigned to, 'make().value = v'
+    // allOwners: also what the scope is assigned to, 'make().value = v'
     private List<Variable> scopeRespellings(Variable variable, boolean allOwners) {
         if (!(variable instanceof FieldReference fr) || Util.virtual(fr.fieldInfo())) return List.of();
         List<Variable> scopes = new ArrayList<>();
@@ -1970,14 +1970,14 @@ class WriteLinksAndModification {
     }
 
     /*
-     #118, opt-in OWNERNAMES: 'Node n = new Node(k); n.value = v; root = n;'. Object creations are tracked in a full analysis,
+     #118, on by default, opt-out NOOWNERNAMES: 'Node n = new Node(k); n.value = v; root = n;'. Object creations are tracked in a full analysis,
      so n is in one group with the created object and with this.root: two names that outlive n, so none was chosen, and k and
      v left no trace in the summary. The created object is no name to a caller and does not count.
-     OWNERNAMES=all: nor do two fields that hold the object ('root = n; other = n') cancel each other out. For a parameter
+     'all': nor do two fields that hold the object ('root = n; other = n') cancel each other out. For a parameter
      only: where it went is said nowhere else. For a return value the links of the node itself say it, and on gson's
      LinkedTreeMap the names of its fields made the summaries six times as long.
      */
-    static volatile String ownerNames = Gate.get("OWNERNAMES");
+    static volatile String ownerNames = Gate.isSet("NOOWNERNAMES") ? null : "all";
     private static final int MAX_OWNER_NAMES = 8;
 
     private static boolean allOwners(Variable variable) {
@@ -1985,7 +1985,7 @@ class WriteLinksAndModification {
     }
 
     /*
-     OWNERNAMES=all: 'Node n = make(); n.value = v', where make puts its new node in root: 'n → this.root' is an edge, not a
+     ownerNames 'all': 'Node n = make(); n.value = v', where make puts its new node in root: 'n → this.root' is an edge, not a
      group; so are the alternatives of 'n = c ? a : b'. The object may be the one these hold. The shortest names only: a tree
      has many for one node (gson's LinkedTreeMap, 'root.left.parent').
      */
@@ -2039,7 +2039,7 @@ class WriteLinksAndModification {
         return shortest.size() > MAX_OWNER_NAMES ? List.of() : shortest;
     }
 
-    // OWNERNAMES=all: a group at the other end is its members: 'n → $__sv[n.next, this.root]' in 'new Node(root)', put in root
+    // ownerNames 'all': a group at the other end is its members: 'n → $__sv[n.next, this.root]' in 'new Node(root)', put in root
     private List<Map.Entry<Variable, LinkNature>> closure(Variable v, boolean members) {
         List<Map.Entry<Variable, LinkNature>> result = new ArrayList<>();
         for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(v)) {
@@ -2070,7 +2070,7 @@ class WriteLinksAndModification {
     }
 
     /*
-     #205, opt-in CONTENTOFFIELDS: 'N n = new N(); n.value = v; ref.set(n);' with an AtomicReference: 'n → this.ref.§v' is an
+     #205, opt-out NOCONTENTOFFIELDS: 'N n = new N(); n.value = v; ref.set(n);' with an AtomicReference: 'n → this.ref.§v' is an
      edge to a content, no group and no owner by name, and v left no trace. It is in 'this.ref.§v.value'. The same for the
      content of n, 'v → n.§v', when n is made by a factory.
      And when n was read from there, 'n = ref.get()', but only for what is stored in n later on: after

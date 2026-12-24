@@ -12,7 +12,7 @@ import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 
 /*
- CodeLaser/maddi-mod#205, opt-in CONTENTOFFIELDS: 'interface Ref<V>' speaks of its content, '§v'; its implementation
+ CodeLaser/maddi-mod#205, on by default, opt-out NOCONTENTOFFIELDS: 'interface Ref<V>' speaks of its content, '§v'; its implementation
  'Strong<V> { final V referent; }' of a field. Where a Strong meets a summary in terms of Ref (an abstract setter that keeps its
  argument, an abstract factory that returns a new Strong), the field is what the content is.
  */
@@ -21,7 +21,7 @@ class ContentOfFields {
     }
 
     // settable for tests
-    static boolean enabled = Gate.isSet("CONTENTOFFIELDS");
+    static boolean enabled = !Gate.isSet("NOCONTENTOFFIELDS");
 
     record Held(Variable content, LinkNature nature) {
     }
