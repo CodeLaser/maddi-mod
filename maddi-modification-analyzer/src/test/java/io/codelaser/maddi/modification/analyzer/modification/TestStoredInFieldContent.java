@@ -202,4 +202,37 @@ public class TestStoredInFieldContent extends CommonTest {
                 loadCount=@Independent
                 """, sb.toString());
     }
+
+    @Language("java")
+    private static final String SHARED_EMPTY = """
+            package a.b;
+            import java.util.Arrays;
+            class W {
+                static final class Arr<T> {
+                    private static final Arr<?> EMPTY = new Arr<>(new Object[0]);
+                    private final Object[] delegate;
+                    private Arr(Object[] delegate) { this.delegate = delegate; }
+                    @SuppressWarnings("unchecked")
+                    static <T> Arr<T> empty() { return (Arr<T>) EMPTY; }
+                    private static <T> Arr<T> wrap(Object[] array) { return array.length == 0 ? empty() : new Arr<>(array); }
+                    Arr<T> append(T element) {
+                        final Object[] copy = Arrays.copyOf(delegate, delegate.length + 1);
+                        copy[delegate.length] = element;
+                        return wrap(copy);
+                    }
+                }
+            }
+            """;
+
+    @DisplayName("an argument that goes into a new object, returned in place of a shared constant, is not kept")
+    @Test
+    public void sharedEmpty() {
+        TypeInfo W = javaInspector.parse("a.b.W", SHARED_EMPTY);
+        List<Info> ao = prepWork(W);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(30)
+                .setModificationViaReachability(true).build()).analyze(ao);
+        MethodInfo append = W.findSubType("Arr").findUniqueMethod("append", 1);
+        assertEquals("@Independent", append.parameters().getFirst().analysis().getOrDefault(
+                PropertyImpl.INDEPENDENT_PARAMETER, ValueImpl.IndependentImpl.DEPENDENT).toString());
+    }
 }

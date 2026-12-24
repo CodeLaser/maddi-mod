@@ -330,11 +330,15 @@ class LinkToField {
             return link.from().parameterizedType().copyWithoutArrays();
         }
         if (!NO_INSIDE_FIELD && link.linkNature().equals(LinkNatureImpl.IS_IN_OBJECT_GRAPH)
-            && primaryTo == link.to() && !Util.virtual(link.to()) && !Util.virtual(link.from())) {
+            && primaryTo == link.to() && !Util.virtual(link.to()) && !Util.virtual(link.from())
+            && !(OwnStaticState.staticRoot(primaryTo) instanceof FieldReference)) {
             // '1:a ≤ this.segs': 'int h = hash(k); segs[h].set(a)' stores the argument in an element of the field's
             // array, at an index the summary cannot name; with a nameable one there is also the exact
             // '1:a → this.segs[0:i].held'. Both are judged by the value's type (CodeLaser/maddi-mod#309).
-            // Only between two real variables. Gate NOINSIDEFIELD
+            // Only between two real variables, and not for a static field: a method that returns either a shared
+            // constant or a new object (vavr's 'append', by 'wrap(copy)', returns Array.EMPTY or a new Array) has
+            // '0:element ≤ Array.EMPTY', what is inside the one alternative told of the other. The price: an argument
+            // stored in an element of a static array, at such an index, is still missed. Gate NOINSIDEFIELD
             return link.from().parameterizedType().copyWithoutArrays();
         }
         if (link.linkNature().equals(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS)) {
