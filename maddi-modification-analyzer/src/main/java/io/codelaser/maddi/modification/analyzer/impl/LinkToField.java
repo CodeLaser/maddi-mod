@@ -18,6 +18,7 @@
 package io.codelaser.maddi.modification.analyzer.impl;
 
 import io.codelaser.maddi.cst.api.analysis.Value;
+import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
@@ -248,6 +249,20 @@ class LinkToField {
         return wholeField ? DynamicImmutability.ofField(fr.fieldInfo()) : null;
     }
 
+    /**
+     * The field of the instance that {@code link} reaches as a whole object ({@code ←}, {@code →}, {@code ∋}, {@code ≥}, or a
+     * shared modification), or {@code null}: what the field holds then says more than its declared type.
+     */
+    static FieldInfo wholeFieldOfThis(Link link) {
+        if (!(Util.firstRealVariable(link.to()) instanceof FieldReference fr) || !fr.scopeIsRecursivelyThis()) return null;
+        boolean whole = fr == link.to() && (link.linkNature().equals(LinkNatureImpl.IS_ASSIGNED_TO)
+                                            || link.linkNature().equals(LinkNatureImpl.IS_ASSIGNED_FROM)
+                                            || link.linkNature().equals(LinkNatureImpl.CONTAINS_AS_MEMBER)
+                                            || link.linkNature().equals(LinkNatureImpl.OBJECT_GRAPH_CONTAINS))
+                        || sharesModification(link);
+        return whole ? fr.fieldInfo() : null;
+    }
+
     /** {@code view.§m ≡ this.list.§m}: the two share the field's modification, a plain ≡ (no pass set) */
     static boolean sharesModification(Link link) {
         return link.linkNature().isIdenticalTo() && link.linkNature().pass().isEmpty()
@@ -321,7 +336,8 @@ class LinkToField {
             return link.from().parameterizedType();
         }
         if (!NO_OBJECT_GRAPH_INDEP && link.linkNature().equals(LinkNatureImpl.IS_IN_OBJECT_GRAPH)
-            && Util.virtual(link.to()) && !Util.isVirtualModification(link.to())) {
+            && Util.virtual(link.to()) && !Util.isVirtualModification(link.to())
+            && (NO_WHOLE_CONTENT || !contentOfWholeObject(link.from()))) {
             // 'copy.§$s ≤ this.map.§$$s[-2]': 'new ArrayList<>(map.get(k))' holds objects from inside the field's hidden
             // content, the elements of one of its values. Judged by what is shared, the FROM side's type without its
             // arrays (Edge), the same type the ⊆/~ variant judges for a copy of the field's own list, so the two
@@ -346,7 +362,8 @@ class LinkToField {
             if (hidden != null) return hidden;
         }
         if (!NO_OBJECT_GRAPH_INDEP && link.linkNature().equals(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS)
-            && elementSet(link.from()) && elementSet(link.to())) {
+            && elementSet(link.from()) && elementSet(link.to())
+            && (NO_WHOLE_CONTENT || !contentOfWholeObject(link.from()))) {
             // 'res.§$s ∩ this.map.§$$s[-2]': 'res.addAll(map.get(k))', or 'res.add(e)' for each e of it, fills a new
             // list with the elements of one of the field's values, as the copy constructor's '≤' above does. Only
             // between two element sets: there the shared objects are elements, of the FROM side's element type.
@@ -398,6 +415,23 @@ class LinkToField {
             return scope.parameters().get(tp.getIndex()).copyWithoutArrays();
         }
         return own;
+    }
+
+    // gate: judge the content of a whole object by that object's type, for '≤' and '∩'
+    private static final boolean NO_WHOLE_CONTENT = Gate.isSet("NOWHOLECONTENT");
+
+    /*
+     'print.§$', what an OutputBuilder holds, written with the type of the OutputBuilder itself: the type of what is
+     shared is not known. Block.translate, 'translationMap.§$ ≤ this.statements.§es', judged TranslationMap, which is
+     not in the statements; IfElseStatement.print, 'print.§$s ∩ this.block.statements.§es', judged OutputBuilder. A
+     content with a type of its own ('box.§t', 'list.§$s'), and the elements of an array ('Node[] a', 'a.§$s'), are
+     judged.
+     */
+    private static boolean contentOfWholeObject(Variable v) {
+        return v instanceof FieldReference fr && Util.virtual(fr) && !Util.isVirtualModification(fr)
+               && fr.scopeVariable() != null && fr.scopeVariable().parameterizedType().arrays() == 0
+               && fr.parameterizedType().typeInfo() != null
+               && fr.parameterizedType().typeInfo() == fr.scopeVariable().parameterizedType().typeInfo();
     }
 
     // a hidden content that is a set of elements ('l.§$s', 'm.§$$s[-2]'), not a single object ('h.§$') nor '§m'
