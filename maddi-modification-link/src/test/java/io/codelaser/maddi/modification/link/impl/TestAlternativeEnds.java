@@ -42,6 +42,14 @@ public class TestAlternativeEnds extends CommonTest {
                 static void inCallee(Object[] e, boolean c) { Reg r = stored(e, c); r.array[0] = null; }
                 static void twice(Object[] e, boolean c) { Reg r = EMPTY; if (c) { r.next = new Reg(e); } r.array[0] = null; }
                 static void loop(Object[] e, int n) { Reg p = null; for (int i = 0; i < n; i++) { Reg r = pick(e, i > 1); r.next = p; p = r; } }
+                static final ThreadLocal<Ctx> current = new ThreadLocal<>();
+                static class Ctx { java.util.Map<String, Object> map; Object last; Ctx with(Object o) { last = o; return this; } }
+                static Ctx getCurrent() { return current.get(); }
+                static void chainedPut(Object v) { getCurrent().map.put("a", v); }
+                static void chainedDirect(Object v) { current.get().map.put("a", v); }
+                static void chainedWith(Object v) { Ctx c = getCurrent().with(v); c.last = null; }
+                static void chainedElement(Object v, Object[] e, boolean c) { pick(e, c).array[0] = v; }
+                static void inTry(Object[] e, boolean c) { try { if (c) { Reg r = pick(e, c); r.array[0] = null; } } finally { EMPTY.next = null; } }
                 static void through(Object[] e) { Reg r = self(EMPTY, e); r.array[0] = null; }
             }
             """;

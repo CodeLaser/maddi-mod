@@ -12,13 +12,16 @@ import java.util.Set;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.statement.LoopStatement;
 import io.codelaser.maddi.cst.api.statement.Statement;
+import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.LocalVariable;
 import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.api.variable.Variable;
+import io.codelaser.maddi.modification.link.impl.localvar.IntermediateVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.MarkerVariable;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
+import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
 import io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable;
 import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
@@ -47,8 +50,48 @@ class AlternativeEnds {
     private final Map<Variable, List<List<Set<Edge>>>> assignments = new LinkedHashMap<>();
     private final Set<Variable> inLoop = new HashSet<>();
 
+    // a part of what a call returns, or a constructor makes, as its summary says: '.array ← e'
+    private record Part(Variable result, List<String> path, LinkNature nature, Variable to) {
+    }
+
+    private final Set<Part> parts = new HashSet<>(); // by the temporary for the result
+    private final Set<Part> partsOfStatement = new HashSet<>(); // the same without it, for the local it is assigned to
+
     AlternativeEnds(MethodInfo methodInfo) {
         this.methodInfo = methodInfo;
+    }
+
+    /** The links of the result of a call or a constructor, before anything is done with that result. */
+    void result(Links links) {
+        if (links == null || links.primary() == null) return;
+        for (Link link : links) {
+            if (!links.primary().equals(Util.primary(link.from()))) continue;
+            Part part = part(links.primary(), link);
+            parts.add(part);
+            partsOfStatement.add(new Part(null, part.path, part.nature, part.to));
+        }
+    }
+
+    private static Part part(Variable result, Link link) {
+        List<String> path = new ArrayList<>();
+        for (Variable v = link.from(); ; ) {
+            if (v instanceof FieldReference fr && fr.scopeVariable() != null && !v.equals(Util.primary(v))) {
+                path.add(fr.fieldInfo().name());
+                v = fr.scopeVariable();
+            } else if (v instanceof DependentVariable dv && dv.arrayVariable() != null) {
+                path.add("[" + dv.indexExpression() + "]");
+                v = dv.arrayVariable();
+            } else {
+                return new Part(result, path, link.linkNature(), link.to());
+            }
+        }
+    }
+
+    // 'getCurrent().properties.put(k, v)': v is in the result of the first call because this method puts it there. It is no
+    // alternative to what that call returns
+    private boolean ofResult(Variable local, Link link) {
+        return local instanceof IntermediateVariable ? parts.contains(part(local, link))
+                : partsOfStatement.contains(part(null, link));
     }
 
     void record(String statementIndex, Iterable<Links> newLinks) {
@@ -81,13 +124,18 @@ class AlternativeEnds {
             for (Link link : links) {
                 Set<Edge> ofSource = perSource.get(Util.primary(link.to()));
                 if (ofSource != null) add(ofSource, link);
-                if (ofSource == null || !isWholeSource(local, link)) add(made, link);
+                if (isWholeSource(local, link) ? ofSource == null : ofResult(local, link)) {
+                    add(made, link);
+                } else if (ofSource == null) {
+                    add(always, link);
+                }
             }
             List<Set<Edge>> alternatives = new ArrayList<>(perSource.values());
             if (!made.isEmpty()) alternatives.add(made);
             assignments.computeIfAbsent(local, _ -> new ArrayList<>()).add(alternatives);
             if (inLoop(statementIndex)) inLoop.add(local);
         });
+        partsOfStatement.clear();
     }
 
     private static boolean isWholeSource(Variable local, Link link) {
@@ -110,12 +158,13 @@ class AlternativeEnds {
     }
 
     private boolean inLoop(String statementIndex) {
-        int dot = statementIndex.indexOf('.');
         try {
-            while (dot > 0) {
+            // '2.0.1': statement 1 in block 0 of statement 2
+            for (int dot = statementIndex.indexOf('.'); dot > 0; ) {
                 Statement enclosing = methodInfo.methodBody().findStatementByIndex(statementIndex.substring(0, dot));
                 if (enclosing instanceof LoopStatement) return true;
-                dot = statementIndex.indexOf('.', statementIndex.indexOf('.', dot + 1) + 1);
+                int block = statementIndex.indexOf('.', dot + 1);
+                dot = block < 0 ? -1 : statementIndex.indexOf('.', block + 1);
             }
             return methodInfo.methodBody().findStatementByIndex(statementIndex) instanceof LoopStatement;
         } catch (RuntimeException e) {

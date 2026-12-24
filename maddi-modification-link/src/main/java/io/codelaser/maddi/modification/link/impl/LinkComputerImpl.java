@@ -2066,6 +2066,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return result;
         }
 
+        void resultOfCall(Links links) {
+            if (alternativeEnds != null) alternativeEnds.result(links);
+        }
+
         private Links withoutExclusive(Links links) {
             if (links.stream().noneMatch(alternativeEnds::exclusive)) return links;
             Links.Builder builder = new LinksImpl.Builder(links.primary());
