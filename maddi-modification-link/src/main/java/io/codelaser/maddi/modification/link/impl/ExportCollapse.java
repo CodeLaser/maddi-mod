@@ -108,6 +108,53 @@ final class ExportCollapse {
         return new LinksImpl(links.primary(), List.copyOf(kept));
     }
 
+    /*
+     CodeLaser/maddi-mod#285, opt-in FEWCREATED: a summary that names many objects created in the method, one per arm of trino's
+     50-armed TranslationMap.translate, names two: the first, and one that stands for all the others. The caller cannot reach
+     them but through the names they are linked to, and each was one more vertex through which all of those were linked again:
+     805 of the 1,260 links of translateExpression were to 47 such objects, and its callers went over the work ceiling.
+     Collapsed, not deleted (see above). Two, because one says that the method returns one created object. Settable for tests.
+     */
+    static boolean FEW_CREATED = Gate.isSet("FEWCREATED");
+    private static final int MAX_CREATED = 8;
+
+    static Map<Variable, Variable> fewerCreated(List<Links> places) {
+        List<Variable> created = places.stream().filter(l -> l != null && l.primary() != null).flatMap(Links::stream)
+                .flatMap(l -> Stream.of(l.from(), l.to())).filter(v -> v instanceof ObjectCreationVariable)
+                .distinct().sorted().toList();
+        if (created.size() <= MAX_CREATED) return Map.of();
+        Map<Variable, Variable> map = new HashMap<>();
+        for (int i = 2; i < created.size(); i++) map.put(created.get(i), created.get(1));
+        return map;
+    }
+
+    static Links replaceCreated(Links links, Map<Variable, Variable> map) {
+        if (map.isEmpty() || links.primary() == null || links.isEmpty()) return links;
+        List<Link> result = new ArrayList<>(links.size());
+        Map<List<Variable>, LinkNature> merged = new java.util.LinkedHashMap<>();
+        for (Link l : links) {
+            if (!(l.from() instanceof ObjectCreationVariable) && !(l.to() instanceof ObjectCreationVariable)) {
+                result.add(l);
+                continue;
+            }
+            merged.merge(List.of(map.getOrDefault(l.from(), l.from()), map.getOrDefault(l.to(), l.to())), l.linkNature(),
+                    ExportCollapse::ofEither);
+        }
+        merged.forEach((pair, nature) -> {
+            if (!pair.get(0).equals(pair.get(1))) result.add(new LinksImpl.LinkImpl(pair.get(0), nature, pair.get(1)));
+        });
+        return new LinksImpl(links.primary(), List.copyOf(result));
+    }
+
+    // 'r ← oc1, r ≈ oc2': r may be the object. Otherwise the two natures say no more than that the graphs meet, or that one
+    // is in the other
+    private static LinkNature ofEither(LinkNature a, LinkNature b) {
+        if (a.equals(b)) return a;
+        if (a.isAssignedFrom() || b.isAssignedFrom()) return LinkNatureImpl.IS_ASSIGNED_FROM;
+        LinkNature ca = nature(a, false, true);
+        return ca.equals(nature(b, false, true)) ? ca : LinkNatureImpl.OBJECT_GRAPH_OVERLAPS;
+    }
+
     private static Predicate<Variable> offending(boolean ocFaces, boolean fieldCycle) {
         return v -> ocFaces && LinkComputerImpl.isFaceOfObjectCreation(v)
                     || fieldCycle && LinkComputerImpl.goesRoundAFieldCycle(v);
