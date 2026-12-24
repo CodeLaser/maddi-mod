@@ -555,14 +555,26 @@ public class ShadowModificationPass {
      in a field as the constructor's 'this.it = it' does, but the link is one of the return value ('of.it <- 0:it'),
      not of the parameter. Whoever modifies Cell.it modifies the argument (vavr's ConcatIterator, which advances the
      iterators it was given; TestParameterInReturnedField). Only a real field that is assigned the parameter itself:
-     sharing of content is left to the parameter's own links.
+     sharing of content is left to the parameter's own links. And only a field this body assigns: 'return new Cell(it)'
+     has the same link, but a 'new' does not modify what the new object merely holds (#218, #263: constructorBodyOnly).
+     With those included, vavr had 799 changed verdict lines and guava 439.
      */
     private void returnedFieldEdges(MethodInfo mi, Links ofReturnValue) {
-        if (NO_RETURNED_FIELD || ofReturnValue == null) return;
+        if (NO_RETURNED_FIELD || ofReturnValue == null || ofReturnValue.isEmpty() || mi.methodBody() == null) return;
+        Set<FieldInfo> assigned = new HashSet<>();
+        mi.methodBody().visit(e -> {
+            if (e instanceof Assignment a && a.variableTarget() instanceof FieldReference fr
+                && !fr.scopeIsRecursivelyThis()) {
+                assigned.add(fr.fieldInfo());
+            }
+            return true;
+        });
+        if (assigned.isEmpty()) return;
         for (Link link : ofReturnValue) {
             if (LinkNatureImpl.IS_ASSIGNED_FROM.equals(link.linkNature())
                 && link.from() instanceof FieldReference fr && !Util.virtual(fr)
                 && link.to() instanceof ParameterInfo pi && pi.methodInfo() == mi
+                && assigned.contains(fr.fieldInfo())
                 && !belowDisclaimer(fr) && isFieldNode(fr.fieldInfo())) {
                 addEdge(fr.fieldInfo(), pi);
             }
