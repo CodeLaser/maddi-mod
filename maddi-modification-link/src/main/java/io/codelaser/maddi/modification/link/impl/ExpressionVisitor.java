@@ -744,6 +744,28 @@ public record ExpressionVisitor(Runtime runtime,
     // an arm that is an expression keeps its own links; opt-out gate NOSWITCHARMLINKS. Settable for tests
     static boolean switchArmLinks = !Gate.isSet("NOSWITCHARMLINKS");
 
+    /*
+     CodeLaser/maddi-mod#285, opt-in SWITCHARMOUTSIDE: what an arm's value says of its own parts ('$rv.args.§es ∋ $rv.left')
+     stays out. The value of the switch would say it of all arms at once, and through the created objects ('$rv.left ≤ oc:..')
+     the parts of one arm's object were linked to those of every other's: n arms, n*n links, for callers n*n*n work. trino's
+     TranslationMap.translate has 50 arms, and 56 methods around it went over the work ceiling. Settable for tests.
+     */
+    static boolean switchArmOutside = Gate.isSet("SWITCHARMOUTSIDE");
+
+    private static Links outsideOnly(Links links) {
+        Variable primary = links.primary();
+        Links.Builder builder = new LinksImpl.Builder(primary);
+        for (Link link : links) {
+            Variable to = Util.primary(link.to());
+            // that the value is a new object is said of all of it
+            if (to instanceof ObjectCreationVariable ? link.from().equals(primary) && link.linkNature().isAssignedFrom()
+                    : !primary.equals(to)) {
+                builder.add(link.from(), link.linkNature(), link.to(), link.mediated());
+            }
+        }
+        return builder.build();
+    }
+
     // this part of the switchExpression code copies from instanceof and ...
     private ResultVd evaluateSwitchEntry(SwitchEntry entry, VariableData variableData, Stage stage, Variable primary,
                                          Variable selector) {
@@ -765,7 +787,8 @@ public record ExpressionVisitor(Runtime runtime,
             Result arm = ASSIGNED_OPERAND && isAssignment(eas.expression()) ? r.copyLinksToExtra() : r;
             // 'default -> f(l)': what f's summary says of its result holds for the value of the switch, as in inlineConditional
             Links armLinks = switchArmLinks && r.links().primary() != null
-                    ? new AssignLinksToLocal(runtime).go(primary, r.links()).merge(linksBuilder.build())
+                    ? new AssignLinksToLocal(runtime).go(primary, switchArmOutside ? outsideOnly(r.links()) : r.links())
+                    .merge(linksBuilder.build())
                     : linksBuilder.build();
             return new ResultVd(arm.with(armLinks).merge(rc).setEvaluated(null), null);
         }
