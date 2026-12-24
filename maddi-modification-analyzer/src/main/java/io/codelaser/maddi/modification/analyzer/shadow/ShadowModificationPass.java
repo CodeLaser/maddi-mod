@@ -1965,6 +1965,7 @@ public class ShadowModificationPass {
                 Content content = new Content(pi);
                 List<Variable> elements = new ArrayList<>();
                 coElementsOfOwner(vd, links.primary(), "", elements);
+                if (!NO_CONTENT_MEMBERS) contentMembers(vd, links, elements);
                 for (Variable element : elements) {
                     if (immutableVariable(element)) continue;
                     for (Object node : project(mi, vd, element)) addEdge(content, node);
@@ -3205,6 +3206,39 @@ public class ShadowModificationPass {
                                    && suffix.equals(faceSlice(l.from()))
                                    && !Util.virtual(l.to()) && !l.to().equals(owner) && !out.contains(l.to()))
                 .forEach(l -> out.add(l.to()));
+    }
+
+    /*
+     #26: what the caller put into the argument, wherever its content sits: a map's keys or values ('m.§<$$>s[-2] ∋ in',
+     after 'm.put("a", in)'), the single object a holder has ('list.§t ← in', or 'list.t ← in' when the implementation
+     is known, t being a field of a type parameter's type), and what a call result was given ('addToAll(List.of(in))',
+     whose links are the argument's own, '$__rv0.§es ∋ in'). coElementsOfOwner has the plain 'l.§es ∋ in' only.
+     Gate NOCONTENTMEMBERS.
+     */
+    private static final boolean NO_CONTENT_MEMBERS = Gate.isSet("NOCONTENTMEMBERS");
+
+    private static void contentMembers(VariableData vd, Links argument, List<Variable> out) {
+        Variable owner = argument.primary();
+        contentMembers(owner, argument, out);
+        VariableInfoContainer vic = vd.variableInfoContainerOrNull(owner.fullyQualifiedName());
+        Links links = vic == null ? null : vic.best().linkedVariables();
+        if (links != null) contentMembers(owner, links, out);
+    }
+
+    private static void contentMembers(Variable owner, Links links, List<Variable> out) {
+        for (Link l : links) {
+            if (Util.virtual(l.to()) || l.to().equals(owner) || out.contains(l.to())
+                || !(l.from() instanceof FieldReference || l.from() instanceof DependentVariable)
+                || !owner.equals(Util.firstRealVariable(l.from()))
+                   && !(l.from() instanceof FieldReference held && owner.equals(held.scopeVariable()))) continue;
+            boolean content = Util.virtual(l.from()) && !Util.isVirtualModification(l.from());
+            boolean heldObject = l.from() instanceof FieldReference fr
+                                 && Util.isHiddenContentFieldDeclaration(fr.fieldInfo());
+            if (content && l.linkNature() == LinkNatureImpl.CONTAINS_AS_MEMBER
+                || (content || heldObject) && l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM) {
+                out.add(l.to());
+            }
+        }
     }
 
     private void overlappingOwners(VariableData vd, Variable owner, String suffix, ParameterizedType element,
