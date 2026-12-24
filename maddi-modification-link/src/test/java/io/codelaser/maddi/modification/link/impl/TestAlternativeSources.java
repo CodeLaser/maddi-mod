@@ -135,7 +135,7 @@ public class TestAlternativeSources extends CommonTest {
     public void modifyEither() {
         // the modification travels over the plain edges; the §m equivalence and the ≈ between the alternatives
         // remain (the §m groups are transitive): a modification of one still counts for the other, conservatively
-        assertEquals("[0:a*≈1:b*,0:a*.§es∋$_ce1,0:a*.§m≡1:b*.§m, 1:b*≈0:a*,1:b*.§es∋$_ce1,1:b*.§m≡0:a*.§m," +
+        assertEquals("[0:a*.§es∋$_ce1, 1:b*.§es∋$_ce1," +
                      " -] --> -  MOD[a.b.C.modifyEither(java.util.List,java.util.List,boolean):0:a," +
                      " a.b.C.modifyEither(java.util.List,java.util.List,boolean):1:b]", mlv("modifyEither"));
     }
@@ -143,7 +143,7 @@ public class TestAlternativeSources extends CommonTest {
     @DisplayName("a conditional's recipient modified and returned")
     @Test
     public void modifyEitherThenReturn() {
-        assertEquals("[0:a*≈1:b*,0:a*.§es∋$_ce1,0:a*.§m≡1:b*.§m, 1:b*≈0:a*,1:b*.§es∋$_ce1,1:b*.§m≡0:a*.§m," +
+        assertEquals("[0:a*.§es∋$_ce1, 1:b*.§es∋$_ce1," +
                      " -] --> modifyEitherThenReturn←0:a*,modifyEitherThenReturn←1:b*," +
                      "modifyEitherThenReturn.§es∋$_ce1,modifyEitherThenReturn.§es←0:a*.§es," +
                      "modifyEitherThenReturn.§es←1:b*.§es,modifyEitherThenReturn.§m≡0:a*.§m," +

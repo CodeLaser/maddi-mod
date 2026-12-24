@@ -27,7 +27,7 @@ import io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable;
 import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
 
 /*
- CodeLaser/maddi-mod#246, opt-in ALTERNATIVEENDS. 'r = pick(e)' where pick returns EMPTY, or a new object that holds e: the
+ CodeLaser/maddi-mod#246, on by default, opt-out NOALTERNATIVEENDS. 'r = pick(e)' where pick returns EMPTY, or a new object that holds e: the
  facts 'r ← EMPTY' and 'r.array ← e' are about two executions. Composed through r they link e to EMPTY, which none makes.
 
  The method's own facts, statement by statement, as edges between the primaries of their two ends. A local that is assigned
@@ -37,7 +37,7 @@ import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
  */
 class AlternativeEnds {
     // settable for tests
-    static boolean enabled = Gate.isSet("ALTERNATIVEENDS");
+    static boolean enabled = !Gate.isSet("NOALTERNATIVEENDS");
     private static final boolean TRACE = Gate.isSet("ALTERNATIVEENDSTRACE");
     private static final int MAX_CHOICES = 256;
 

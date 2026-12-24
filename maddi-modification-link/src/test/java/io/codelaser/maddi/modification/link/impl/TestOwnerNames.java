@@ -83,11 +83,11 @@ public class TestOwnerNames extends CommonTest {
                 after [-] --> -
                 twoLocals [-] --> -
                 twoFields [-] --> -
-                alternatives [-, 1:a*≈2:b*, 2:b*≈1:a*, -] --> -
+                alternatives [-, -, -, -] --> -
                 altFields [-, -] --> -
                 oneOf [-, -] --> -
                 maybe [-, -] --> -
-                readAlt [0:a≈1:b, 1:b≈0:a, -] --> readAlt≺0:a,readAlt≺1:b
+                readAlt [-, -, -] --> readAlt≺0:a,readAlt≺1:b
                 param [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
                 paramTwo [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
                 otherOrder [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
@@ -115,11 +115,11 @@ public class TestOwnerNames extends CommonTest {
                 after [0:k→this.root*.key] --> -
                 twoLocals [0:k→this*.root.key] --> -
                 twoFields [-] --> -
-                alternatives [-, 1:a*≈2:b*, 2:b*≈1:a*, -] --> -
+                alternatives [-, -, -, -] --> -
                 altFields [-, -] --> -
                 oneOf [0:k→this*.root.key,0:k→this*.other.key, -] --> -
                 maybe [0:k→this*.root.key, -] --> -
-                readAlt [0:a≈1:b, 1:b≈0:a, -] --> readAlt≺0:a,readAlt≺1:b
+                readAlt [-, -, -] --> readAlt≺0:a,readAlt≺1:b
                 param [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
                 paramTwo [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
                 otherOrder [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
@@ -147,11 +147,11 @@ public class TestOwnerNames extends CommonTest {
                 after [0:k→this.root*.key] --> -
                 twoLocals [0:k→this*.root.key] --> -
                 twoFields [0:k→this*.other.key,0:k→this*.root.key] --> -
-                alternatives [0:k→1:a*.key,0:k→2:b*.key, 1:a*≈2:b*, 2:b*≈1:a*, -] --> -
+                alternatives [0:k→1:a*.key,0:k→2:b*.key, -, -, -] --> -
                 altFields [0:k→this.other*.key,0:k→this.root*.key, -] --> -
                 oneOf [0:k→this*.root.key,0:k→this*.other.key, -] --> -
                 maybe [0:k→this*.root.key, -] --> -
-                readAlt [0:a≈1:b, 1:b≈0:a, -] --> readAlt≺0:a,readAlt≺1:b
+                readAlt [-, -, -] --> readAlt≺0:a,readAlt≺1:b
                 param [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
                 paramTwo [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
                 otherOrder [0:n*.key←1:k,0:n*→this*.root, 1:k→0:n*.key] --> -
@@ -191,7 +191,7 @@ public class TestOwnerNames extends CommonTest {
         String orElse = linkComputer.doMethod(X.findUniqueMethod("orElse", 1)).toString();
         assertEquals("[-]", orElse.substring(0, orElse.indexOf(" --> ")));
         String store = linkComputer.doMethod(X.findUniqueMethod("store", 3)).toString();
-        assertEquals("[-, 1:a*≈this*,1:a*.§m≡this*.§m, 2:v→this*.tree,2:v→1:a*.tree]", store.substring(0, store.indexOf(" --> ")));
+        assertEquals("[-, -, 2:v→this*.tree,2:v→1:a*.tree]", store.substring(0, store.indexOf(" --> ")));
     }
 
     @Language("java")

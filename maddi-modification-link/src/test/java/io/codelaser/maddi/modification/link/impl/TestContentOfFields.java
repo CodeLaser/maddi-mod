@@ -207,8 +207,8 @@ public class TestContentOfFields extends CommonTest {
         }
     }
 
-    // either, eitherStored: 'o.orElseGet(() -> new N(a))' is the content of o or holds a, not both; a does not go into o. That
-    // either says so all the same is not from CONTENTOFFIELDS, and only too cautious. b, stored afterwards, may well be in o.
+    // either, eitherStored: 'o.orElseGet(() -> new N(a))' is the content of o or holds a, not both; a does not go into o
+    // (#246). b, stored afterwards, may well be in o.
     @DisplayName("the object goes into an AtomicReference: its field is a field of the content")
     @Test
     public void container() {
@@ -217,7 +217,7 @@ public class TestContentOfFields extends CommonTest {
                 freshElement [-, -] --> -
                 read [0:a→this.ref*.§v.m] --> -
                 local [-] --> -
-                either [-, 1:a→0:o.§t.m] --> either.m←0:o.§t.m,either.m←1:a,either←0:o.§t
+                either [-, -] --> either.m←0:o.§t.m,either.m←1:a,either←0:o.§t
                 eitherStored [-, -, 2:b→0:o*.§t.m] --> -
                 loop [0:a→this.ref*.§v.m] --> -
                 """, containerLinks("a.j", false));
@@ -226,7 +226,7 @@ public class TestContentOfFields extends CommonTest {
                 freshElement [-, 1:a→this.array*.§e.m] --> -
                 read [0:a→this.ref*.§v.m] --> -
                 local [-] --> -
-                either [-, 1:a→0:o.§t.m] --> either.m←0:o.§t.m,either.m←1:a,either←0:o.§t
+                either [-, -] --> either.m←0:o.§t.m,either.m←1:a,either←0:o.§t
                 eitherStored [-, -, 2:b→0:o*.§t.m] --> -
                 loop [0:a→this.ref*.§v.m] --> -
                 """, containerLinks("a.i", true));
