@@ -111,20 +111,65 @@ final class ExportCollapse {
     /*
      CodeLaser/maddi-mod#285, opt-in CREATEDASSIGNEDONLY: of the links of a summary to an object created in the method, only
      those that say that a name is that object stay ('r ← oc:..'). The others ('expression.elements ∩ oc:..') say something
-     of an object that the caller has under no other name; two names that are linked through it have their own link, as a
-     summary is written from the closure. In the caller each such object was one more vertex through which all these names
+     of an object that the caller has under no other name. But they stay where the object is all that connects a parameter and the
+     result, or two parameters: Guava's 'headSetImpl(toElement)', a Cut of toElement in a Range in the result, has
+     'toElement ≤ oc:Cut' and 'result.range.upper ← oc:Cut' only. (A direct link in their place made a copy of an existing object
+     of a new one: TestLinkFacts, TestOwnershipFeed.) Not looked at: two parts of one parameter, or of the result. In the caller each such object was one more vertex through which all these names
      were linked again: 805 of the 1,260 links of trino's TranslationMap.translateExpression, a switch with 50 arms behind it.
      A fixed rule, not a maximum: with a maximum, a richer input gives another selection, and summaries do not settle.
      Settable for tests.
      */
     static boolean CREATED_ASSIGNED_ONLY = Gate.isSet("CREATEDASSIGNEDONLY");
 
-    static Links createdAssignedOnly(Links links) {
+    /**
+     * @param places the links of the parameters, in order, and those of the return value last; as is the result
+     */
+    static List<Links> createdAssignedOnly(List<Links> places) {
+        Set<List<Variable>> direct = new HashSet<>();
+        for (Links links : places) {
+            if (links.primary() == null) continue;
+            for (Link l : links) {
+                direct.add(List.of(l.from(), l.to()));
+                direct.add(List.of(l.to(), l.from()));
+            }
+        }
+        List<Map<Variable, List<Link>>> toCreated = places.stream().map(ExportCollapse::toCreated).toList();
+        Set<Link> only = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (int i = 1; i < places.size(); i++) {
+            for (int k = 0; k < i; k++) {
+                Map<Variable, List<Link>> others = toCreated.get(k);
+                toCreated.get(i).forEach((created, mine) -> {
+                    for (Link m : mine) {
+                        for (Link o : others.getOrDefault(created, List.of())) {
+                            // what the caller would find through the object
+                            if (!direct.contains(List.of(m.from(), o.from()))
+                                && m.linkNature().combine(o.linkNature().reverse()).valid()) {
+                                only.add(m);
+                                only.add(o);
+                            }
+                        }
+                    }
+                });
+            }
+        }
+        return places.stream().map(links -> withoutCreated(links, only)).toList();
+    }
+
+    private static Links withoutCreated(Links links, Set<Link> only) {
         if (links.primary() == null || links.isEmpty()) return links;
         List<Link> kept = links.stream()
                 .filter(l -> !(l.from() instanceof ObjectCreationVariable) && !(l.to() instanceof ObjectCreationVariable)
-                             || l.linkNature().isIdenticalToOrAssignedFromTo()).toList();
+                             || l.linkNature().isIdenticalToOrAssignedFromTo() || only.contains(l)).toList();
         return kept.size() == links.size() ? links : new LinksImpl(links.primary(), kept);
+    }
+
+    private static Map<Variable, List<Link>> toCreated(Links links) {
+        if (links.primary() == null || links.isEmpty()) return Map.of();
+        Map<Variable, List<Link>> map = new HashMap<>();
+        for (Link l : links) {
+            if (l.to() instanceof ObjectCreationVariable) map.computeIfAbsent(l.to(), _ -> new ArrayList<>()).add(l);
+        }
+        return map;
     }
 
     private static Predicate<Variable> offending(boolean ocFaces, boolean fieldCycle) {
