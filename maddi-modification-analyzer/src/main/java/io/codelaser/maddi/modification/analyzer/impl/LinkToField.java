@@ -336,8 +336,7 @@ class LinkToField {
             return link.from().parameterizedType();
         }
         if (!NO_OBJECT_GRAPH_INDEP && link.linkNature().equals(LinkNatureImpl.IS_IN_OBJECT_GRAPH)
-            && Util.virtual(link.to()) && !Util.isVirtualModification(link.to())
-            && (NO_WHOLE_CONTENT || !contentOfWholeObject(link.from()))) {
+            && Util.virtual(link.to()) && !Util.isVirtualModification(link.to())) {
             // 'copy.§$s ≤ this.map.§$$s[-2]': 'new ArrayList<>(map.get(k))' holds objects from inside the field's hidden
             // content, the elements of one of its values. Judged by what is shared, the FROM side's type without its
             // arrays (Edge), the same type the ⊆/~ variant judges for a copy of the field's own list, so the two
@@ -362,8 +361,7 @@ class LinkToField {
             if (hidden != null) return hidden;
         }
         if (!NO_OBJECT_GRAPH_INDEP && link.linkNature().equals(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS)
-            && elementSet(link.from()) && elementSet(link.to())
-            && (NO_WHOLE_CONTENT || !contentOfWholeObject(link.from()))) {
+            && elementSet(link.from()) && elementSet(link.to())) {
             // 'res.§$s ∩ this.map.§$$s[-2]': 'res.addAll(map.get(k))', or 'res.add(e)' for each e of it, fills a new
             // list with the elements of one of the field's values, as the copy constructor's '≤' above does. Only
             // between two element sets: there the shared objects are elements, of the FROM side's element type.
@@ -417,16 +415,28 @@ class LinkToField {
         return own;
     }
 
-    // gate: judge the content of a whole object by that object's type, for '≤' and '∩'
+    // gate: after the mark, judge the content of a whole object by that object's type
     private static final boolean NO_WHOLE_CONTENT = Gate.isSet("NOWHOLECONTENT");
 
-    /*
-     'print.§$', what an OutputBuilder holds, written with the type of the OutputBuilder itself: the type of what is
-     shared is not known. Block.translate, 'translationMap.§$ ≤ this.statements.§es', judged TranslationMap, which is
-     not in the statements; IfElseStatement.print, 'print.§$s ∩ this.block.statements.§es', judged OutputBuilder. A
-     content with a type of its own ('box.§t', 'list.§$s'), and the elements of an array ('Node[] a', 'a.§$s'), are
-     judged.
+    /**
+     * For a link whose FROM side does not say what is shared: the type of the content on the instance's side, else
+     * {@code null}. {@code print.§$s ∩ this.block.statements.§es} is judged by the type of its from() (linkedType),
+     * which is the OutputBuilder itself: a hidden content of a whole object carries that object's type. What is shared
+     * is in the instance as well, among the statements. Only good for the question whether the shared content commits:
+     * before the mark, linkedType's answer stands ({@code this.queryRouter = new DefaultQueryRouter(retriever)} in
+     * langchain4j's DefaultRetrievalAugmentorBuilder is dependent by it, and rightly).
      */
+    static ParameterizedType contentOnInstanceSide(Link link) {
+        if (NO_WHOLE_CONTENT || !contentOfWholeObject(link.from())
+            || !Util.virtual(link.to()) || Util.isVirtualModification(link.to())
+            || !link.linkNature().equals(LinkNatureImpl.IS_IN_OBJECT_GRAPH)
+               && !link.linkNature().equals(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS)) {
+            return null;
+        }
+        return declaredContentType(link.to());
+    }
+
+    // 'print.§$', 'print.§$s', typed as 'print'; not 'box.§t' or 'list.§$s', nor the elements of an array 'Node[] a'
     private static boolean contentOfWholeObject(Variable v) {
         return v instanceof FieldReference fr && Util.virtual(fr) && !Util.isVirtualModification(fr)
                && fr.scopeVariable() != null && fr.scopeVariable().parameterizedType().arrays() == 0

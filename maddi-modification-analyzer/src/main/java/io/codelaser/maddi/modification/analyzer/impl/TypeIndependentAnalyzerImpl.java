@@ -659,17 +659,19 @@ public class TypeIndependentAnalyzerImpl extends CommonAnalyzerImpl implements T
 
     private boolean argumentsCommit(TypeInfo member, ParameterizedType type) {
         for (ParameterizedType arg : type.parameters()) {
-            if (arg.arrays() > 0) return false;
-            TypeInfo best = arg.bestTypeInfo();
-            if (best == null) continue; // hidden content
-            Value.EventuallyImmutable ev = eventuallyImmutable(best);
-            if (!ev.isEventual() && !immutableOf(best).isAtLeastImmutableHC()
-                && !eventualCluster.treatAsEventuallyImmutable(member, best, ev)) {
-                return false;
-            }
-            if (!argumentsCommit(member, arg)) return false;
+            if (arg.arrays() == 0 && arg.bestTypeInfo() == null) continue; // hidden content
+            if (!commits(member, arg)) return false;
         }
         return true;
+    }
+
+    // immutable already, or after the mark, its type arguments too
+    private boolean commits(TypeInfo member, ParameterizedType type) {
+        if (type == null || type.arrays() > 0 || type.bestTypeInfo() == null) return false;
+        TypeInfo best = type.bestTypeInfo();
+        Value.EventuallyImmutable ev = eventuallyImmutable(best);
+        return (ev.isEventual() || immutableOf(best).isAtLeastImmutableHC()
+                || eventualCluster.treatAsEventuallyImmutable(member, best, ev)) && argumentsCommit(member, type);
     }
 
     /** @param parameterIndex -1 for the return value */
@@ -713,7 +715,8 @@ public class TypeIndependentAnalyzerImpl extends CommonAnalyzerImpl implements T
                 Value.EventuallyImmutable ev = eventuallyImmutable(reachedTypeInfo);
                 if (!ev.isEventual() && !immutableOf(reachedTypeInfo).isAtLeastImmutableHC()
                     && !eventualCluster.treatAsEventuallyImmutable(member, reachedTypeInfo, ev)
-                    && !copyOfCommittingContent(member, link)) {
+                    && !copyOfCommittingContent(member, link)
+                    && !commits(member, LinkToField.contentOnInstanceSide(link))) {
                     if (ecTypeDebug(member)) {
                         System.out.println("ECTYPE " + member.fullyQualifiedName() + " " + what
                                            + " shares non-committing "
