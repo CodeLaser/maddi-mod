@@ -50,6 +50,7 @@ public class TestAlternativeEnds extends CommonTest {
                 static void chainedWith(Object v) { Ctx c = getCurrent().with(v); c.last = null; }
                 static void chainedElement(Object v, Object[] e, boolean c) { pick(e, c).array[0] = v; }
                 static void inTry(Object[] e, boolean c) { try { if (c) { Reg r = pick(e, c); r.array[0] = null; } } finally { EMPTY.next = null; } }
+                static void inArrow(Object[] e, int k) { switch (k) { case 1 -> { Reg r = pick(e, true); r.array[0] = null; } default -> { } } }
                 static void through(Object[] e) { Reg r = self(EMPTY, e); r.array[0] = null; }
             }
             """;
@@ -85,6 +86,7 @@ public class TestAlternativeEnds extends CommonTest {
                 chainedWith [0:v→X.current.§t.last]
                 chainedElement [0:v≤X.EMPTY,0:v∈X.EMPTY.array,0:v∈1:e,0:v→1:e[0], 1:e→X.EMPTY.array,1:e∋0:v,1:e[0]≤X.EMPTY,1:e[0]←0:v, -]
                 inTry [0:e∋$_ce1,0:e→X.EMPTY.array,0:e[0]←$_ce1,0:e[0]≤X.EMPTY,0:e[0]∈X.EMPTY.array,0:e∋X.EMPTY.array[0],0:e.§m≡X.EMPTY.array.§m, -]
+                inArrow [0:e∋$_ce2,0:e→X.EMPTY.array,0:e[0]←$_ce2,0:e[0]≤X.EMPTY,0:e[0]∈X.EMPTY.array, -]
                 through [0:e∋$_ce1,0:e→X.EMPTY.array,0:e[0]←$_ce1,0:e[0]≤X.EMPTY,0:e[0]→X.EMPTY.array[0],0:e.§m≡X.EMPTY.array.§m]
                 """, links("a.b", false));
     }
@@ -115,6 +117,7 @@ public class TestAlternativeEnds extends CommonTest {
                 chainedWith [0:v→X.current.§t.last]
                 chainedElement [0:v≤X.EMPTY,0:v∈X.EMPTY.array,0:v∈1:e,0:v→1:e[0], 1:e∋0:v,1:e[0]←0:v, -]
                 inTry [0:e∋$_ce1,0:e[0]←$_ce1, -]
+                inArrow [0:e∋$_ce2,0:e[0]←$_ce2, -]
                 through [0:e∋$_ce1,0:e→X.EMPTY.array,0:e[0]←$_ce1,0:e[0]≤X.EMPTY,0:e[0]→X.EMPTY.array[0],0:e.§m≡X.EMPTY.array.§m]
                 """, links("a.c", true));
     }
