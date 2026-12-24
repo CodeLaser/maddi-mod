@@ -544,13 +544,23 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
 
     public static boolean ownEventualLabels = System.getenv("OWNEVENTUALLABELS") != null; // not final: TestEventualForeignLabels
 
-    // #184: the names of the instance fields of the type and of its superclasses
+    /*
+     #184: the names of the instance fields of the type and of its superclasses, and, for an inner, local or anonymous
+     class, those of the object it was made in ('new Comparator<>() { .. runtime .. }' in EvalBoolean reaches
+     EvalBoolean's 'runtime').
+     */
     private static Set<String> instanceFieldNames(TypeInfo typeInfo) {
         Set<String> names = new HashSet<>();
-        for (TypeInfo t = typeInfo; t != null && !t.isJavaLangObject(); ) {
-            t.fields().stream().filter(f -> !f.isStatic()).forEach(f -> names.add(f.name()));
-            ParameterizedType parent = t.parentClass();
-            t = parent == null ? null : parent.typeInfo();
+        TypeInfo type = typeInfo;
+        while (type != null) {
+            for (TypeInfo t = type; t != null && !t.isJavaLangObject(); ) {
+                t.fields().stream().filter(f -> !f.isStatic()).forEach(f -> names.add(f.name()));
+                ParameterizedType parent = t.parentClass();
+                t = parent == null ? null : parent.typeInfo();
+            }
+            boolean hasOuterObject = type.compilationUnitOrEnclosingType().isRight() && !type.isStatic()
+                                     && (type.enclosingMethod() == null || !type.enclosingMethod().isStatic());
+            type = hasOuterObject ? type.compilationUnitOrEnclosingType().getRight() : null;
         }
         return names;
     }

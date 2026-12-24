@@ -39,6 +39,13 @@ public class TestEventualForeignLabels extends CommonTest {
                 public void commitOther(String s) { other.setFinal(s); }
                 @Override int size() { return other.get().length(); }
               }
+              // an inner class reaches the field of the object it is made in, a static nested one does not
+              static class Outer {
+                private final EventuallyFinalOnDemand<String> inspection = new EventuallyFinalOnDemand<>();
+                public void commit(String s) { inspection.setFinal(s); }
+                final class Inner extends E { @Override int size() { return 5; } }
+                static final class Nested extends E { @Override int size() { return 4; } }
+              }
               // a sibling: E's label 'inspection' names no field of it
               static final class Plain extends E {
                 @Override int size() { return 3; }
@@ -59,6 +66,11 @@ public class TestEventualForeignLabels extends CommonTest {
             for (String n : java.util.List.of("E", "T", "TLeaf", "U", "Plain")) {
                 sb.append(n).append(' ').append(eventual(P, n).isEventual() ? eventual(P, n).markLabel() : "-").append('\n');
             }
+            for (String n : java.util.List.of("Inner", "Nested")) {
+                var ev = (ValueImpl.EventuallyImmutableImpl) P.findSubType("Outer").findSubType(n).analysis().getOrDefault(
+                        PropertyImpl.EVENTUALLY_IMMUTABLE_TYPE, ValueImpl.EventuallyImmutableImpl.NOT_EVENTUAL);
+                sb.append(n).append(' ').append(ev.isEventual() ? ev.markLabel() : "-").append('\n');
+            }
             // the abstract type carries its implementations' labels, a concrete class its own or its superclasses'
             assertEquals("""
                     E inspection,other
@@ -66,6 +78,8 @@ public class TestEventualForeignLabels extends CommonTest {
                     TLeaf inspection
                     U other
                     Plain -
+                    Inner inspection
+                    Nested -
                     """, sb.toString());
         } finally {
             EventualCluster.ENABLED = saved;
