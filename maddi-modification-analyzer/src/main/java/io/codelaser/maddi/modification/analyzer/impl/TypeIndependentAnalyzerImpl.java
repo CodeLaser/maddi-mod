@@ -633,6 +633,47 @@ public class TypeIndependentAnalyzerImpl extends CommonAnalyzerImpl implements T
         return sharedContentCommits(member, abstractMethod, -1, abstractMethod.fullyQualifiedName());
     }
 
+    private static final boolean NO_DISCLAIMED_ARGUMENT = Gate.isSet("NODISCLAIMEDARGUMENT");
+
+    private static boolean linksToDisclaimedField(Link link) {
+        return Util.firstRealVariable(link.to()) instanceof FieldReference fr && fr.scopeIsRecursivelyThis()
+               && fr.isIgnoreModifications();
+    }
+
+    // gate: a field holding an immutable copy is judged by its declared type here
+    private static final boolean NO_COPY_COMMITS = Gate.isSet("NOCOPYCOMMITS");
+
+    /*
+     The link reaches a field of the instance as a whole, and the object in it is immutable whatever the declared type
+     says ('this.alternatives = List.copyOf(alternatives)', DynamicImmutabilityInference): only its elements are
+     shared, and those commit. ParameterizedTypeImpl.applyTranslation(.., translate), 'translate.§<$$>s ≥
+     this.alternatives', made ParameterizedType dependent after its mark. DynamicImmutability.ofField does not cover
+     it: it asks for elements that are immutable already, not after the mark.
+     */
+    private boolean copyOfCommittingContent(TypeInfo member, Link link) {
+        if (NO_COPY_COMMITS) return false;
+        FieldInfo field = LinkToField.wholeFieldOfThis(link);
+        return field != null && DynamicImmutability.ofFieldObject(field) != null
+               && argumentsCommit(member, field.type());
+    }
+
+    private boolean argumentsCommit(TypeInfo member, ParameterizedType type) {
+        for (ParameterizedType arg : type.parameters()) {
+            if (arg.arrays() == 0 && arg.bestTypeInfo() == null) continue; // hidden content
+            if (!commits(member, arg)) return false;
+        }
+        return true;
+    }
+
+    // immutable already, or after the mark, its type arguments too
+    private boolean commits(TypeInfo member, ParameterizedType type) {
+        if (type == null || type.arrays() > 0 || type.bestTypeInfo() == null) return false;
+        TypeInfo best = type.bestTypeInfo();
+        Value.EventuallyImmutable ev = eventuallyImmutable(best);
+        return (ev.isEventual() || immutableOf(best).isAtLeastImmutableHC()
+                || eventualCluster.treatAsEventuallyImmutable(member, best, ev)) && argumentsCommit(member, type);
+    }
+
     /** @param parameterIndex -1 for the return value */
     private boolean sharedContentCommits(TypeInfo member, MethodInfo abstractMethod, int parameterIndex,
                                          String what) {
@@ -665,12 +706,17 @@ public class TypeIndependentAnalyzerImpl extends CommonAnalyzerImpl implements T
                     continue;
                 }
                 if (!reached.isMutable()) continue;
+                // MethodInfoImpl.rewirePhase3(infoMap), 'infoMap.§m ≡ this.propertyValueMap.§m': disclaimed content, as
+                // for a return value above
+                if (parameterIndex >= 0 && !NO_DISCLAIMED_ARGUMENT && linksToDisclaimedField(link)) continue;
                 ParameterizedType reachedType = LinkToField.reachedFieldType(link, implementation);
                 TypeInfo reachedTypeInfo = reachedType == null ? null : reachedType.bestTypeInfo();
                 if (reachedTypeInfo == null) return false;
                 Value.EventuallyImmutable ev = eventuallyImmutable(reachedTypeInfo);
                 if (!ev.isEventual() && !immutableOf(reachedTypeInfo).isAtLeastImmutableHC()
-                    && !eventualCluster.treatAsEventuallyImmutable(member, reachedTypeInfo, ev)) {
+                    && !eventualCluster.treatAsEventuallyImmutable(member, reachedTypeInfo, ev)
+                    && !copyOfCommittingContent(member, link)
+                    && !commits(member, LinkToField.contentOnInstanceSide(link))) {
                     if (ecTypeDebug(member)) {
                         System.out.println("ECTYPE " + member.fullyQualifiedName() + " " + what
                                            + " shares non-committing "

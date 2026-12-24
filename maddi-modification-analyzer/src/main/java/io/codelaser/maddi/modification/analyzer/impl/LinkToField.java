@@ -18,6 +18,7 @@
 package io.codelaser.maddi.modification.analyzer.impl;
 
 import io.codelaser.maddi.cst.api.analysis.Value;
+import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
@@ -248,6 +249,20 @@ class LinkToField {
         return wholeField ? DynamicImmutability.ofField(fr.fieldInfo()) : null;
     }
 
+    /**
+     * The field of the instance that {@code link} reaches as a whole object ({@code ←}, {@code →}, {@code ∋}, {@code ≥}, or a
+     * shared modification), or {@code null}: what the field holds then says more than its declared type.
+     */
+    static FieldInfo wholeFieldOfThis(Link link) {
+        if (!(Util.firstRealVariable(link.to()) instanceof FieldReference fr) || !fr.scopeIsRecursivelyThis()) return null;
+        boolean whole = fr == link.to() && (link.linkNature().equals(LinkNatureImpl.IS_ASSIGNED_TO)
+                                            || link.linkNature().equals(LinkNatureImpl.IS_ASSIGNED_FROM)
+                                            || link.linkNature().equals(LinkNatureImpl.CONTAINS_AS_MEMBER)
+                                            || link.linkNature().equals(LinkNatureImpl.OBJECT_GRAPH_CONTAINS))
+                        || sharesModification(link);
+        return whole ? fr.fieldInfo() : null;
+    }
+
     /** {@code view.§m ≡ this.list.§m}: the two share the field's modification, a plain ≡ (no pass set) */
     static boolean sharesModification(Link link) {
         return link.linkNature().isIdenticalTo() && link.linkNature().pass().isEmpty()
@@ -398,6 +413,35 @@ class LinkToField {
             return scope.parameters().get(tp.getIndex()).copyWithoutArrays();
         }
         return own;
+    }
+
+    // gate: after the mark, judge the content of a whole object by that object's type
+    private static final boolean NO_WHOLE_CONTENT = Gate.isSet("NOWHOLECONTENT");
+
+    /**
+     * For a link whose FROM side does not say what is shared: the type of the content on the instance's side, else
+     * {@code null}. {@code print.§$s ∩ this.block.statements.§es} is judged by the type of its from() (linkedType),
+     * which is the OutputBuilder itself: a hidden content of a whole object carries that object's type. What is shared
+     * is in the instance as well, among the statements. Only good for the question whether the shared content commits:
+     * before the mark, linkedType's answer stands ({@code this.queryRouter = new DefaultQueryRouter(retriever)} in
+     * langchain4j's DefaultRetrievalAugmentorBuilder is dependent by it, and rightly).
+     */
+    static ParameterizedType contentOnInstanceSide(Link link) {
+        if (NO_WHOLE_CONTENT || !contentOfWholeObject(link.from())
+            || !Util.virtual(link.to()) || Util.isVirtualModification(link.to())
+            || !link.linkNature().equals(LinkNatureImpl.IS_IN_OBJECT_GRAPH)
+               && !link.linkNature().equals(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS)) {
+            return null;
+        }
+        return declaredContentType(link.to());
+    }
+
+    // 'print.§$', 'print.§$s', typed as 'print'; not 'box.§t' or 'list.§$s', nor the elements of an array 'Node[] a'
+    private static boolean contentOfWholeObject(Variable v) {
+        return v instanceof FieldReference fr && Util.virtual(fr) && !Util.isVirtualModification(fr)
+               && fr.scopeVariable() != null && fr.scopeVariable().parameterizedType().arrays() == 0
+               && fr.parameterizedType().typeInfo() != null
+               && fr.parameterizedType().typeInfo() == fr.scopeVariable().parameterizedType().typeInfo();
     }
 
     // a hidden content that is a set of elements ('l.§$s', 'm.§$$s[-2]'), not a single object ('h.§$') nor '§m'
