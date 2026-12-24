@@ -111,20 +111,76 @@ final class ExportCollapse {
     /*
      CodeLaser/maddi-mod#285, opt-in CREATEDASSIGNEDONLY: of the links of a summary to an object created in the method, only
      those that say that a name is that object stay ('r ← oc:..'). The others ('expression.elements ∩ oc:..') say something
-     of an object that the caller has under no other name; two names that are linked through it have their own link, as a
-     summary is written from the closure. In the caller each such object was one more vertex through which all these names
+     of an object that the caller has under no other name. What it connects, a parameter and the result or two parameters, gets a
+     link of its own when it has none: Guava's 'headSetImpl(toElement)', a Cut of toElement in a Range in the result, had
+     'toElement ≤ oc:Cut' and 'result.range.upper ← oc:Cut' only. Not done: two parts of one parameter, or of the result. In the caller each such object was one more vertex through which all these names
      were linked again: 805 of the 1,260 links of trino's TranslationMap.translateExpression, a switch with 50 arms behind it.
      A fixed rule, not a maximum: with a maximum, a richer input gives another selection, and summaries do not settle.
      Settable for tests.
      */
     static boolean CREATED_ASSIGNED_ONLY = Gate.isSet("CREATEDASSIGNEDONLY");
 
-    static Links createdAssignedOnly(Links links) {
+    /**
+     * @param places the links of the parameters, in order, and those of the return value last; as is the result
+     */
+    static List<Links> createdAssignedOnly(List<Links> places) {
+        List<Links> result = new ArrayList<>(places.size());
+        for (Links links : places) result.add(withoutCreated(links));
+        Set<List<Variable>> direct = new HashSet<>();
+        for (Links links : result) {
+            if (links.primary() == null) continue;
+            for (Link l : links) {
+                direct.add(List.of(l.from(), l.to()));
+                direct.add(List.of(l.to(), l.from()));
+            }
+        }
+        // the return value first: a link between a parameter and the return value is written there
+        for (int i = places.size() - 1; i > 0; i--) {
+            Map<Variable, List<Link>> mine = toCreated(places.get(i));
+            if (mine.isEmpty()) continue;
+            Map<List<Variable>, LinkNature> through = new HashMap<>();
+            for (int k = 0; k < i; k++) {
+                toCreated(places.get(k)).forEach((created, others) -> {
+                    for (Link m : mine.getOrDefault(created, List.of())) {
+                        for (Link o : others) {
+                            List<Variable> pair = List.of(m.from(), o.from());
+                            if (direct.contains(pair)
+                                || Util.isVirtualModification(m.from()) != Util.isVirtualModification(o.from())) continue;
+                            // what the caller would find through the object
+                            LinkNature nature = m.linkNature().combine(o.linkNature().reverse());
+                            if (!nature.valid()) continue;
+                            through.merge(pair, nature,
+                                    (a, b) -> a.equals(b) ? a : LinkNatureImpl.OBJECT_GRAPH_OVERLAPS);
+                        }
+                    }
+                });
+            }
+            if (through.isEmpty()) continue;
+            List<Link> added = new ArrayList<>(through.size());
+            through.forEach((pair, nature) -> added.add(new LinksImpl.LinkImpl(pair.get(0), nature, pair.get(1))));
+            added.sort(null);
+            List<Link> all = new ArrayList<>(result.get(i).stream().toList());
+            all.addAll(added);
+            result.set(i, new LinksImpl(places.get(i).primary(), List.copyOf(all)));
+        }
+        return result;
+    }
+
+    private static Links withoutCreated(Links links) {
         if (links.primary() == null || links.isEmpty()) return links;
         List<Link> kept = links.stream()
                 .filter(l -> !(l.from() instanceof ObjectCreationVariable) && !(l.to() instanceof ObjectCreationVariable)
                              || l.linkNature().isIdenticalToOrAssignedFromTo()).toList();
         return kept.size() == links.size() ? links : new LinksImpl(links.primary(), kept);
+    }
+
+    private static Map<Variable, List<Link>> toCreated(Links links) {
+        if (links.primary() == null || links.isEmpty()) return Map.of();
+        Map<Variable, List<Link>> map = new HashMap<>();
+        for (Link l : links) {
+            if (l.to() instanceof ObjectCreationVariable) map.computeIfAbsent(l.to(), _ -> new ArrayList<>()).add(l);
+        }
+        return map;
     }
 
     private static Predicate<Variable> offending(boolean ocFaces, boolean fieldCycle) {

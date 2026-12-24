@@ -1485,8 +1485,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                 vd, inClosure, KEEP_OC_FACES)))).toList();
             }
             if (ExportCollapse.CREATED_ASSIGNED_ONLY) {
-                ofReturnValue = ExportCollapse.createdAssignedOnly(ofReturnValue);
-                ofParameters = ofParameters.stream().map(ExportCollapse::createdAssignedOnly).toList();
+                List<Links> places = ExportCollapse.createdAssignedOnly(
+                        Stream.concat(ofParameters.stream(), Stream.of(ofReturnValue)).toList());
+                ofParameters = List.copyOf(places.subList(0, places.size() - 1));
+                ofReturnValue = places.getLast();
             }
             if (!KEEP_CALL_RESULT_FACES) {
                 ofReturnValue = ofReturnValue.primary() == null ? ofReturnValue
