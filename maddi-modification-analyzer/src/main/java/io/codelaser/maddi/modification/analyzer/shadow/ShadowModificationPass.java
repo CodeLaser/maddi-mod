@@ -1283,6 +1283,7 @@ public class ShadowModificationPass {
                     currentSiteMethod = mi;
                 }
                 if (e instanceof Assignment a && a.variableTarget() != null) {
+                    if (!NO_BEFORE_REASSIGNMENT) markReplaced(a);
                     seedAssignmentTarget(mi, vd, a.variableTarget());
                     // engine mirror (ExpressionVisitor.assignment): 'x = v' to a ref local writes what it aliases
                     if (a.variableTarget() instanceof LocalVariable lv
@@ -2231,6 +2232,20 @@ public class ShadowModificationPass {
         project(mi, vd, start, false, done, out, containers, written);
         LocalVariable reassigned = reassignedParameter(mi, vd, start);
         if (reassigned != null) project(mi, vd, reassigned, false, done, out, containers, written);
+        if (start != null && currentSite != null && replacedAt.containsKey(currentSite)) {
+            // 'b = clearIt(b)': the call works on the object b held before the statement
+            String replaced = replacedAt.get(currentSite).stream()
+                    .filter(name -> name.equals(start.simpleName())).findFirst().orElse(null);
+            VariableInfoContainer vic = replaced == null || vd == null ? null : vd.variableInfoContainerOrNull(replaced);
+            if (vic != null && vic.variable() instanceof LocalVariable) {
+                readBefore = replaced;
+                try {
+                    project(mi, vd, vic.variable(), false, new HashSet<>(), out, containers, written);
+                } finally {
+                    readBefore = null;
+                }
+            }
+        }
         // #232: inside 'if (x == l)', what modifies x modifies l
         if (start != null) {
             for (IdentityGuards.Guard guard : activeIdentityGuards) {
@@ -2243,6 +2258,28 @@ public class ShadowModificationPass {
             project(mi, vd, containers.get(i), true, done, out, containers, written);
         }
         return out;
+    }
+
+    /*
+     A statement's links are those after it. In 'b = clearIt(b)', b's are then the new object's, and the object that
+     clearIt modifies, the one b held before, was not reached: 'List b = a; b = clearIt(b);' left a unmodified, as did
+     'a = clearIt(a)' for a parameter a (fernflower's ExprProcessor.getTypeName, CodeLaser/maddi-mod#130). For a call
+     inside the value assigned to a local or a parameter, the walk also starts from that variable's links before the
+     statement. Gate NOBEFOREREASSIGNMENT.
+     */
+    private static final boolean NO_BEFORE_REASSIGNMENT = Gate.isSet("NOBEFOREREASSIGNMENT");
+    private final Map<Element, Set<String>> replacedAt = new IdentityHashMap<>();
+    private String readBefore; // the variable whose links before the statement are read, during such a walk
+
+    private void markReplaced(Assignment a) {
+        Variable target = a.variableTarget();
+        if (!(target instanceof LocalVariable) && !(target instanceof ParameterInfo)) return;
+        a.value().visit(e -> {
+            if (e instanceof MethodCall || e instanceof ConstructorCall) {
+                replacedAt.computeIfAbsent(e, k -> new HashSet<>()).add(target.simpleName());
+            }
+            return !(e instanceof Lambda);
+        });
     }
 
     private static final boolean NO_REASSIGNED_PARAMETER = Gate.isSet("NOREASSIGNEDPARAMETERREACH");
@@ -2427,7 +2464,14 @@ public class ShadowModificationPass {
                     hiddenContentHolders(vd, v, containers);
                     VariableInfoContainer vic = vd.variableInfoContainerOrNull(v.fullyQualifiedName());
                     if (vic != null) {
-                        Links links = vic.best().linkedVariables();
+                        boolean before = readBefore != null && readBefore.equals(v.simpleName());
+                        VariableInfo state = before ? vic.getPreviousOrInitial() : vic.best();
+                        Links links = state.linkedVariables();
+                        if (before && state.assignments().size() == 0) {
+                            // not assigned yet: a reassigned parameter's local, still the caller's object
+                            mi.parameters().stream().filter(pi -> pi.name().equals(v.simpleName()))
+                                    .forEach(pi -> pushT(todo, v, parents, pi));
+                        }
                         if (links != null) {
                             if (links.isEmpty() && links.primary() != null) {
                                 pushT(todo, v, parents, links.primary());
