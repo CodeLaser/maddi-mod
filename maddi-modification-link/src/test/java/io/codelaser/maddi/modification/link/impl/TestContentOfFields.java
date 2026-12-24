@@ -169,4 +169,54 @@ public class TestContentOfFields extends CommonTest {
         assertEquals("make.§m≡this.§m,make.§v←1:value", unknownImplementations("a.f", ONE));
         assertEquals("make.§m≡this.§m,make.§<$$>.§$~2←1:value", unknownImplementations("a.g", TWO));
     }
+
+    @Language("java")
+    private static final String CONTAINER = """
+            package PACKAGE;
+            import java.util.concurrent.atomic.AtomicReference;
+            import java.util.concurrent.atomic.AtomicReferenceArray;
+            class X {
+                static class M { int i; }
+                static class N { M m; }
+                static class S {
+                    AtomicReference<N> ref; AtomicReferenceArray<N> array;
+                    void fresh(M a) { N n = new N(); n.m = a; ref.set(n); }
+                    void freshElement(int i, M a) { N n = new N(); n.m = a; array.set(i, n); }
+                    void read(M a) { N n = ref.get(); n.m = a; }
+                    void local(M a) { N n = new N(); n.m = a; }
+                }
+            }
+            """;
+
+    private String containerLinks(String pkg, boolean on) {
+        ContentOfFields.enabled = on;
+        String before = WriteLinksAndModification.ownerNames;
+        try {
+            WriteLinksAndModification.ownerNames = "all";
+            TypeInfo X = javaInspector.parse(pkg + ".X", CONTAINER.replace("PACKAGE", pkg));
+            new PrepAnalyzer(runtime).doPrimaryType(X);
+            LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector);
+            return X.findSubType("S").methods().stream()
+                    .map(m -> m.name() + " " + linkComputer.doMethod(m) + "\n").collect(Collectors.joining());
+        } finally {
+            WriteLinksAndModification.ownerNames = before;
+        }
+    }
+
+    @DisplayName("the object goes into an AtomicReference: its field is a field of the content")
+    @Test
+    public void container() {
+        assertEquals("""
+                fresh [0:a→this.ref*.§v.m] --> -
+                freshElement [-, 1:a→this.array*.§e.m] --> -
+                read [0:a→this.ref*.§v.m] --> -
+                local [-] --> -
+                """, containerLinks("a.i", true));
+        assertEquals("""
+                fresh [-] --> -
+                freshElement [-, -] --> -
+                read [0:a→this.ref*.§v.m] --> -
+                local [-] --> -
+                """, containerLinks("a.j", false));
+    }
 }

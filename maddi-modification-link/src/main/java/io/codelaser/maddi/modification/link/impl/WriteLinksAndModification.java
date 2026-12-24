@@ -1989,6 +1989,11 @@ class WriteLinksAndModification {
      has many for one node (gson's LinkedTreeMap, 'root.left.parent').
      */
     private List<Variable> ownersOf(Variable scope) {
+        return ownersOf(scope, false);
+    }
+
+    // content: rather the content that the object is, 'this.ref.§v' after 'ref.set(n)'
+    private List<Variable> ownersOf(Variable scope, boolean content) {
         List<Map.Entry<Variable, LinkNature>> closure = closure(scope, true);
         // 'r = pick(e)', EMPTY or 'new Regular(e)' (#246): the field may be the new object's, and that EMPTY holds e no execution
         // makes true. What the object is assigned to holds it in either case
@@ -1999,7 +2004,8 @@ class WriteLinksAndModification {
         return shortestNames(closure.stream()
                 .filter(e -> !created && e.getValue() == IS_ASSIGNED_FROM || e.getValue() == IS_ASSIGNED_TO)
                 .map(Map.Entry::getKey)
-                .filter(v -> !Util.virtual(v) && !rootedInLocal(v) && LinkVariable.acceptForLinkedVariables(v)
+                .filter(v -> Util.virtual(v) == content && !rootedInLocal(v)
+                             && (content || LinkVariable.acceptForLinkedVariables(v))
                              && !(v instanceof ReturnVariable) && !LinkComputerImpl.isFaceOfObjectCreation(v)
                              && !(Util.primary(v) instanceof SharedVariable)
                              && !(Util.primary(v) instanceof IntermediateVariable)
@@ -2062,6 +2068,28 @@ class WriteLinksAndModification {
         return shortestNames(named);
     }
 
+    /*
+     #205, opt-in CONTENTOFFIELDS: 'N n = new N(); n.value = v; ref.set(n);' with an AtomicReference: 'n → this.ref.§v' is an
+     edge to a content, no group and no owner by name, and v left no trace. It is in 'this.ref.§v.value'. The same for the
+     content of n, 'v → n.§v', when n is made by a factory.
+     */
+    private void addThroughContent(Link link, List<Link> added) {
+        Variable root = link.to();
+        while (root instanceof FieldReference fr && fr.scopeVariable() != null) root = fr.scopeVariable();
+        if (root == link.to() || !inLocal(root)) return;
+        for (Variable owner : ownersOf(followGraph.graph().translateForward(root), true)) {
+            if (!Objects.equals(Util.primary(owner), Util.primary(link.from()))) {
+                added.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), rerooted(link.to(), owner), link.mediated()));
+            }
+        }
+    }
+
+    private Variable rerooted(Variable v, Variable root) {
+        return v instanceof FieldReference fr && fr.scopeVariable() != null
+                ? runtime.newFieldReference(fr.fieldInfo(),
+                runtime.newVariableExpression(rerooted(fr.scopeVariable(), root)), fr.parameterizedType()) : root;
+    }
+
     private void addScopeAliases(Variable variable, Links.Builder builder) {
         List<Link> added = new ArrayList<>();
         ScopeAliasWalk walk = new ScopeAliasWalk(); // the graph does not change here: one memo for all links
@@ -2078,6 +2106,10 @@ class WriteLinksAndModification {
                     }
                 }
                 continue;
+            }
+            if (ContentOfFields.enabled && allOwners(variable) && !Util.virtual(link.from())
+                && link.linkNature().isIdenticalToOrAssignedFromTo()) {
+                addThroughContent(link, added);
             }
             if (!(link.to() instanceof FieldReference fr) || !rootedInLocal(link.to()) || Util.virtual(link.to())) {
                 continue;
