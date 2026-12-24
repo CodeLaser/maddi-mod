@@ -2713,7 +2713,7 @@ C.refField(java.util.concurrent.atomic.AtomicReference,java.util.concurrent.atom
 C.refField(java.util.concurrent.atomic.AtomicReference,java.util.concurrent.atomic.AtomicReference):1:c unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 C.refFieldDeep(java.util.concurrent.atomic.AtomicReference,java.util.concurrent.atomic.AtomicReference) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 C.refFieldDeep(java.util.concurrent.atomic.AtomicReference,java.util.concurrent.atomic.AtomicReference):0:d unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(Q)
-C.refFieldDeep(java.util.concurrent.atomic.AtomicReference,java.util.concurrent.atomic.AtomicReference):1:c unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
+C.refFieldDeep(java.util.concurrent.atomic.AtomicReference,java.util.concurrent.atomic.AtomicReference):1:c unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
 C.refLocal(java.util.concurrent.atomic.AtomicReference,java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 C.refLocal(java.util.concurrent.atomic.AtomicReference,java.util.List):0:d unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N)
 C.refLocal(java.util.concurrent.atomic.AtomicReference,java.util.List):1:c unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
