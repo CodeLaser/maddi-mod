@@ -62,6 +62,20 @@ public class TestContentModificationToMembers extends CommonTest {
                 static void useCopy(StringBuilder in) { addToAll(List.of(new StringBuilder(in))); }
                 static void useSecond(StringBuilder in) { StringBuilder other = new StringBuilder(); addToAll(List.of(other, in)); }
                 static void useOneFirst(StringBuilder in) { One<StringBuilder> list = new One<>(); list.setFirst(in); addNewLineFirst(list); }
+                static class Vec<T> {
+                    private Object[] array = new Object[0];
+                    Vec<T> append(T element) { return appendAll(List.of(element)); }
+                    Vec<T> appendAll(Iterable<? extends T> in) { return fill(in.iterator()); }
+                    private Vec<T> fill(java.util.Iterator<? extends T> it) {
+                        Vec<T> v = new Vec<>(); int i = 0; v.array = new Object[4];
+                        while (it.hasNext() && i < 4) v.array[i++] = it.next();
+                        return v;
+                    }
+                }
+                static class Line { int n; }
+                static <L extends Line> void number(Iterable<L> in) { int i = 0; for (L l : in) l.n = i++; }
+                static void useAppend(StringBuilder in) { new Vec<StringBuilder>().appendAll(List.of(in)); }
+                static void useNumber(Line in) { number(List.of(in)); }
                 static void useOther(StringBuilder in) { List<StringBuilder> l = new ArrayList<>(); List<StringBuilder> k = new ArrayList<>(); l.add(in); addToAll(k); }
             }
             """;
@@ -101,7 +115,11 @@ public class TestContentModificationToMembers extends CommonTest {
                 useCopy=unmodified
                 useSecond=modified
                 useOneFirst=modified
+                number=modified
+                useAppend=unmodified
+                useNumber=modified
                 useOther=unmodified
                 """, sb.toString());
+        assertEquals(true, X.findSubType("Vec").findUniqueMethod("append", 1).parameters().getFirst().isUnmodified());
     }
 }

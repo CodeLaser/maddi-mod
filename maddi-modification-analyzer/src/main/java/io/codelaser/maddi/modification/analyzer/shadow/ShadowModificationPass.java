@@ -1965,7 +1965,7 @@ public class ShadowModificationPass {
                 Content content = new Content(pi);
                 List<Variable> elements = new ArrayList<>();
                 coElementsOfOwner(vd, links.primary(), "", elements);
-                if (!NO_CONTENT_MEMBERS) contentMembers(vd, links, elements);
+                if (!NO_CONTENT_MEMBERS && knowsItsContent(pi.parameterizedType())) contentMembers(vd, links, elements);
                 for (Variable element : elements) {
                     if (immutableVariable(element)) continue;
                     for (Object node : project(mi, vd, element)) addEdge(content, node);
@@ -3216,6 +3216,18 @@ public class ShadowModificationPass {
      Gate NOCONTENTMEMBERS.
      */
     private static final boolean NO_CONTENT_MEMBERS = Gate.isSet("NOCONTENTMEMBERS");
+
+    /*
+     Can a method with a parameter of this type modify the objects in it? Not when it knows them as a type parameter only:
+     vavr's 'appendAll(Iterable<? extends T>)' modifies the iterable by iterating, never a T; with it,
+     'append(T element) { return appendAll(List.of(element)); }' would modify the element. A type without type arguments
+     ('class Lines implements Iterable<Line>') may know them.
+     */
+    private static boolean knowsItsContent(ParameterizedType type) {
+        return type.parameters().isEmpty() || type.parameters().stream().anyMatch(p ->
+                p.typeParameter() == null ? p.bestTypeInfo() != null && knowsItsContent(p)
+                        : p.typeParameter().typeBounds().stream().anyMatch(b -> !b.isJavaLangObject()));
+    }
 
     private static void contentMembers(VariableData vd, Links argument, List<Variable> out) {
         Variable owner = argument.primary();
