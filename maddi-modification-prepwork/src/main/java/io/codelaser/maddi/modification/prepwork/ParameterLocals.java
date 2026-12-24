@@ -1,8 +1,11 @@
 package io.codelaser.maddi.modification.prepwork;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
+import io.codelaser.maddi.cst.api.statement.ExpressionAsStatement;
+import io.codelaser.maddi.cst.api.statement.Statement;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.element.Element;
@@ -54,6 +57,17 @@ public final class ParameterLocals {
                 return original;
             }
             return translation;
+        }
+
+        /*
+         A statement in an expression is an arm of a switch: 'case A -> { p = f(p); yield p; }', 'case B -> throw new
+         X(p)'. It is prepared and linked as a statement, translating its own expressions; a copy has no variable data,
+         and the method's analysis ended in a NullPointerException. An arm that is an expression is linked as one.
+         */
+        @Override
+        public <T extends Element> List<T> handle(T original, List<T> translation) {
+            return original instanceof Statement && !(original instanceof ExpressionAsStatement) ? List.of(original)
+                    : translation;
         }
     };
 

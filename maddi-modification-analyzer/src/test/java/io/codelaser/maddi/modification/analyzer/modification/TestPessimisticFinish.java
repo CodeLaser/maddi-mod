@@ -164,6 +164,52 @@ public class TestPessimisticFinish extends CommonTest {
         }
     }
 
+    // TestCycleThroughAbstractVisitor's: its second reachability round upgrades six verdicts and lowers none
+    @Language("java")
+    private static final String UPGRADES = """
+            package PKG;
+            public class X {
+                static abstract class Expression { abstract void to(Builder qb); }
+                static final class Builder {
+                    private final StringBuilder sb = new StringBuilder();
+                    Builder append(Expression expr) { expr.to(this); return this; }
+                    Builder append(String s) { sb.append(s); return this; }
+                }
+                static final class EqOp extends Expression {
+                    private final Expression left;
+                    private final Expression right;
+                    EqOp(Expression left, Expression right) { this.left = left; this.right = right; }
+                    @Override void to(Builder qb) { qb.append(left); qb.append("="); qb.append(right); }
+                }
+                static final class IsNull extends Expression {
+                    private final Expression e;
+                    IsNull(Expression e) { this.e = e; }
+                    @Override void to(Builder qb) { qb.append(e).append(" IS NULL"); }
+                }
+            }
+            """;
+
+    /*
+     #210: the last allowed reachability round has only upgrades. It leaves them out, and the run is not weakened: on
+     trino one element still moving in round 10 cost every verdict of the program. Gate NOLASTROUNDHOLD: the old rule.
+     */
+    @Test
+    public void lastRoundOnlyUpgrades() {
+        Map<String, Integer> full = run("c.full", 30, 0, true, UPGRADES, true);
+        for (int maxIterations : new int[]{30, 3}) { // 3: the first round is cut by the iteration cap as well
+            Map<String, Integer> two = run("c.two" + maxIterations, maxIterations, 2, true, UPGRADES, true);
+            List<String> weaker = new ArrayList<>();
+            full.forEach((k, v) -> {
+                if (v == null) return;
+                assertTrue(two.get(k) != null && two.get(k) <= v, k);
+                if (two.get(k) < v) weaker.add(k);
+            });
+            assertEquals(List.of("X.EqOp.<init>/2:0 unmodified", "X.EqOp.<init>/2:1 unmodified",
+                    "X.EqOp.left unmodified", "X.EqOp.right unmodified", "X.IsNull.<init>/1:0 unmodified",
+                    "X.IsNull.e unmodified"), weaker, "maxIterations " + maxIterations);
+        }
+    }
+
     @Test
     public void certifiedRunUnchanged() {
         assertEquals(run("a.off", 30, 0, false), run("a.on", 30, 0, true));

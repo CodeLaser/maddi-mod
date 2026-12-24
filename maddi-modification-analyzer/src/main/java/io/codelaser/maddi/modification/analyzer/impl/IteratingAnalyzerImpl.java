@@ -93,6 +93,8 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
      */
     static boolean lateCycleRestart = !Gate.isSet("NOLATECYCLERESTART");
 
+    // gate NOLASTROUNDHOLD (#210): the last allowed reachability round writes its upgrades too, and the run counts as cut
+    private static final boolean NO_LAST_ROUND_HOLD = System.getenv("NOLASTROUNDHOLD") != null;
     // gate KEEPITERATIONCUT (#300): a run once cut by the iteration cap finishes pessimistically whatever follows (A/B)
     private static final boolean KEEP_ITERATION_CUT = System.getenv("KEEPITERATIONCUT") != null;
 
@@ -1382,7 +1384,19 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
                         // holds for that method's PARAMETERS, folded over the implementations' parameter at the
                         // same index. UNMODIFIED_FIELD has no such case: see writeVerdicts' javadoc.
                         if (!NO_MODREACH_SETTLE) pass.settleFalse(modReachSettled);
-                        var counts = pass.writeVerdicts(analysisOrder, report, contracted(singleIterationAnalyzer));
+                        // #210: no round would check what the last one's upgrades lead to. When it has nothing but
+                        // upgrades it writes nothing: the state it ran over is certified, each reached element is
+                        // FALSE in it, and the few verdicts not upgraded are at most too weak
+                        boolean hold = done && modReachRounds == reachabilityRounds && !NO_LAST_ROUND_HOLD;
+                        var counts = pass.writeVerdicts(analysisOrder, report, contracted(singleIterationAnalyzer),
+                                hold);
+                        if (hold && counts.onlyUpgraded()) {
+                            LOGGER.info("MODREACH round {}, the last allowed: {} element(s) could be upgraded, left as "
+                                        + "they are", modReachRounds, counts.changed().size());
+                            counts = ShadowModificationPass.WriteCounts.NOTHING_WRITTEN;
+                        } else if (hold) {
+                            counts = pass.writeVerdicts(analysisOrder, report, contracted(singleIterationAnalyzer));
+                        }
                         TolerantWrite.freezeModificationProperties();
                         int newlySettled = 0;
                         for (Info c : counts.changed()) {

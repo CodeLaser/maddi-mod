@@ -122,10 +122,16 @@ class LinkToField {
             return reachesInstance(ve.variable(), methodInfo);
         }
         if (primaryTo instanceof This thisVar) return false;
+        if (!NO_STORED_DEEP && primaryTo instanceof DependentVariable dv && elementOfThis(dv)) return true;
         return isCaptured(primaryTo, methodInfo);
     }
 
     private static final boolean NO_THROUGH_CALL = Gate.isSet("NOTHROUGHCALL");
+    // #309: judge what goes into, or comes out of, a type parameter's field by the value's type; an element of the
+    // instance's array is part of the instance, for what is stored in the element's content
+    private static final boolean NO_STORED_DEEP = Gate.isSet("NOSTOREDDEEP");
+    private static final boolean NO_CONTENT_STORED = Gate.isSet("NOCONTENTSTORED");
+    private static final boolean NO_INSIDE_FIELD = Gate.isSet("NOINSIDEFIELD");
 
     /*
      'this.elements[0].factory': a field of an element of the instance's array field. scopeIsRecursivelyThis follows
@@ -134,6 +140,13 @@ class LinkToField {
      whose sets share their factory with the receiver's (the dynamic check's 2c). Gate NOARRAYELEMENTINDEP.
      */
     private static final boolean NO_ARRAY_ELEMENT_INDEP = Gate.isSet("NOARRAYELEMENTINDEP");
+
+    // 'this.table[0:i]', of 'a → this.table*[0:i]*.§v'
+    private static boolean elementOfThis(DependentVariable dv) {
+        Variable array = dv.arrayVariable();
+        while (array instanceof DependentVariable inner) array = inner.arrayVariable();
+        return array instanceof FieldReference fr && (fr.scopeIsRecursivelyThis() || throughArrayElementOfThis(fr));
+    }
 
     private static boolean throughArrayElementOfThis(FieldReference fr) {
         Variable scope = fr.scopeVariable();
@@ -246,6 +259,11 @@ class LinkToField {
                 link.linkNature().equals(LinkNatureImpl.IS_ASSIGNED_TO)
                 || link.linkNature().equals(LinkNatureImpl.IS_ASSIGNED_FROM))) {
             // this.set ← 0:set, TestFieldAnalyzer,1,2;
+            // 'a → this.cells[0:i].v', a field 'V v' of a Cell<Mu>: the value's own type says more than V (#309)
+            if (!NO_STORED_DEEP && primaryTo.parameterizedType().isTypeParameter() && !Util.virtual(link.from())
+                && !link.from().parameterizedType().isTypeParameter()) {
+                return link.from().parameterizedType();
+            }
             return primaryTo.parameterizedType();
         }
         if (link.linkNature().equals(LinkNatureImpl.SHARES_ELEMENTS)
@@ -296,6 +314,12 @@ class LinkToField {
             // 'instTL ← this.itl.§$': 'return itl.get()' hands out the object the field holds as its content
             return link.from().parameterizedType();
         }
+        if (!NO_CONTENT_STORED && link.linkNature().equals(LinkNatureImpl.IS_ASSIGNED_TO) && primaryTo != link.to()
+            && Util.virtual(link.to()) && !Util.isVirtualModification(link.to()) && !Util.virtual(link.from())) {
+            // '0:a → this.mu*.§v': 'mu.set(a)' makes the argument the content of the object the field holds; judged
+            // by the value's type, as the reading side just above (CodeLaser/maddi-mod#309). Gate NOCONTENTSTORED
+            return link.from().parameterizedType();
+        }
         if (!NO_OBJECT_GRAPH_INDEP && link.linkNature().equals(LinkNatureImpl.IS_IN_OBJECT_GRAPH)
             && Util.virtual(link.to()) && !Util.isVirtualModification(link.to())) {
             // 'copy.§$s ≤ this.map.§$$s[-2]': 'new ArrayList<>(map.get(k))' holds objects from inside the field's hidden
@@ -303,6 +327,18 @@ class LinkToField {
             // arrays (Edge), the same type the ⊆/~ variant judges for a copy of the field's own list, so the two
             // emissions agree (CodeLaser/maddi-mod#112). A parameter stored inside an element of the field's content
             // ('t ≤ this.events.§$s') is dependent too: it sits in accessible content (#119). Gate NOOBJECTGRAPHINDEP
+            return link.from().parameterizedType().copyWithoutArrays();
+        }
+        if (!NO_INSIDE_FIELD && link.linkNature().equals(LinkNatureImpl.IS_IN_OBJECT_GRAPH)
+            && primaryTo == link.to() && !Util.virtual(link.to()) && !Util.virtual(link.from())
+            && !(OwnStaticState.staticRoot(primaryTo) instanceof FieldReference)) {
+            // '1:a ≤ this.segs': 'int h = hash(k); segs[h].set(a)' stores the argument in an element of the field's
+            // array, at an index the summary cannot name; with a nameable one there is also the exact
+            // '1:a → this.segs[0:i].held'. Both are judged by the value's type (CodeLaser/maddi-mod#309).
+            // Only between two real variables, and not for a static field: a method that returns either a shared
+            // constant or a new object (vavr's 'append', by 'wrap(copy)', returns Array.EMPTY or a new Array) has
+            // '0:element ≤ Array.EMPTY', what is inside the one alternative told of the other. The price: an argument
+            // stored in an element of a static array, at such an index, is still missed. Gate NOINSIDEFIELD
             return link.from().parameterizedType().copyWithoutArrays();
         }
         if (link.linkNature().equals(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS)) {
@@ -333,8 +369,8 @@ class LinkToField {
             return primaryTo.parameterizedType();
         }
         // deliberately NOT judged: ≥ (object graph, the other direction) other than a whole field above, and ∩ (overlap) other than the element-set
-        // case above; ≤ only as above. ≤'s to() is the whole container,
-        // so judging it reads a DIFFERENT type than the ~/⊆ face variants judge for the same pair, which
+        // case above; ≤ only as above, by its from(). ≤'s to() is the whole container,
+        // so judging that reads a DIFFERENT type than the ~/⊆ face variants judge for the same pair, which
         // would re-open the variance fork from the other side; ∩ is a speculative overlap, present
         // identically in both measured worlds. Extend only with a concrete variance witness in hand.
         return null;

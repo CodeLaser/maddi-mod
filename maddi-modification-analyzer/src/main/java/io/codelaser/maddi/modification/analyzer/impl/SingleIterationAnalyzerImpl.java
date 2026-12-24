@@ -177,7 +177,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 summaryHistory.remove(m);
             }
             if (CYCLE_RESTART_JACOBI) {
-                RestartOutcome o = jacobiSettles(members);
+                RestartOutcome o = jacobiSettles(members, null, 1);
                 jacobiRoundCounts.merge(o.settled() ? o.rounds() : -1, 1, Integer::sum);
                 jacobiHash = 31 * jacobiHash + o.hash();
                 if (!o.settled()) unsettled++;
@@ -189,7 +189,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             for (int round = 0; changed && round < CYCLE_RESTART_ROUNDS; round++) {
                 changed = false;
                 for (MethodInfo m : members) {
-                    MethodLinkedVariables mlv = linkComputer.doMethod(m);
+                    MethodLinkedVariables mlv = restartMethod(m);
                     recomputed++;
                     if (TolerantWrite.setLatestWins(m.analysis(), METHOD_LINKS, mlv, m)) changed = true;
                     changedInfos.add(m);
@@ -256,7 +256,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 List<Future<?>> futures = new ArrayList<>(wave.size());
                 for (RestartItem item : wave) {
                     futures.add(pool.submit(() -> {
-                        outcomes[item.index()] = restartItem(item);
+                        outcomes[item.index()] = restartItem(item, sequentialCycleRounds || threads == 1 ? null : pool, threads);
                     }));
                 }
                 joinAll(futures);
@@ -296,7 +296,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         return recomputed;
     }
 
-    private RestartOutcome restartItem(RestartItem item) {
+    private RestartOutcome restartItem(RestartItem item, ExecutorService pool, int threads) {
         List<MethodInfo> members = item.members();
         if (item.cycle()) {
             for (MethodInfo m : members) {
@@ -304,12 +304,13 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 linkRecordings.remove(m);
                 summaryHistory.remove(m);
             }
-            RestartOutcome o = jacobiSettles(members);
+            RestartOutcome o = jacobiSettles(members, pool, threads);
             if (CYCLE_FREEZE != null && (o.settled() || "all".equals(CYCLE_FREEZE))) frozenByRestart.addAll(members);
             return o;
         }
         MethodInfo m = members.getFirst();
-        replaceSummary(m, linkComputer.doMethod(m));
+        if (faultTolerant && failed.contains(m)) return new RestartOutcome(1, true, 0); // as in a pass: left alone
+        replaceSummary(m, restartMethod(m));
         linkRecordings.remove(m);
         changedInfos.add(m);
         summaryChangedInfos.add(m);
@@ -332,7 +333,73 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         TolerantWrite.setAllowControlledOverwrite(m.analysis(), METHOD_LINKS, value, m);
     }
 
-    private RestartOutcome jacobiSettles(List<MethodInfo> members) {
+    /*
+     A method's summary in the restart, with the fault tolerance of a pass (analyzeInfo): a method that fails is
+     reported and keeps its shallow summary, also in the rounds that follow. One failing method in a call cycle ended
+     the whole analysis: trino, after 50 minutes.
+     */
+    private MethodLinkedVariables restartMethod(MethodInfo m) {
+        if (faultTolerant && failed.contains(m)) return linkComputer.doMethodShallow(m);
+        try {
+            return linkComputer.doMethod(m);
+        } catch (RuntimeException | AssertionError | StackOverflowError e) {
+            LOGGER.error("Caught exception restarting {}", m, e);
+            if (!faultTolerant) throw e;
+            markFailed(m, e);
+            return linkComputer.doMethodShallow(m);
+        }
+    }
+
+    private void markFailed(Info info, Throwable e) {
+        failed.add(info);
+        // degradation marker (task #36): consumers relying on per-call data must go pessimistic here
+        if (info instanceof MethodInfo mi) {
+            // atomically: a linker thread may be marking it at the same time
+            mi.analysis().getOrCreate(PropertyImpl.DEGRADED_ANALYSIS_METHOD, () -> ValueImpl.BoolImpl.TRUE);
+        }
+        messages.add(crashFinding(info, e));
+    }
+
+    /*
+     One Jacobi round: every member's next summary, read from the summaries of the round before, which stay in place
+     until all are computed. So the members run in parallel, the slowest of the round before first, with the values of
+     the sequential round. The calling thread is one of the pool's own: it computes members itself, and waits only for
+     those another thread has already started, never for one still in the queue. Opt-out SEQCYCLEROUNDS.
+     */
+    static boolean sequentialCycleRounds = Gate.isSet("SEQCYCLEROUNDS"); // package, not final: TestCycleRestartParallel
+
+    private List<MethodLinkedVariables> jacobiRound(List<MethodInfo> members, long[] nanos, ExecutorService pool,
+                                                    int threads) {
+        int n = members.size();
+        if (pool == null || n == 1) return new ArrayList<>(members.stream().map(this::restartMethod).toList());
+        Integer[] order = new Integer[n];
+        Arrays.setAll(order, i -> i);
+        Arrays.sort(order, java.util.Comparator.comparingLong((Integer i) -> -nanos[i])); // stable
+        List<java.util.concurrent.FutureTask<MethodLinkedVariables>> tasks = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            int index = i;
+            tasks.add(new java.util.concurrent.FutureTask<>(() -> {
+                long t = System.nanoTime();
+                try {
+                    return restartMethod(members.get(index));
+                } finally {
+                    nanos[index] = System.nanoTime() - t;
+                }
+            }));
+        }
+        AtomicInteger claim = new AtomicInteger();
+        Runnable work = () -> {
+            for (int k = claim.getAndIncrement(); k < n; k = claim.getAndIncrement()) tasks.get(order[k]).run();
+        };
+        for (int helper = 1; helper < Math.min(threads, n); helper++) pool.submit(work);
+        work.run();
+        joinAll(new ArrayList<>(tasks));
+        List<MethodLinkedVariables> result = new ArrayList<>(n);
+        for (var task : tasks) result.add(task.resultNow());
+        return result;
+    }
+
+    private RestartOutcome jacobiSettles(List<MethodInfo> members, ExecutorService pool, int threads) {
         boolean trace = CYCLE_TRACE != null && members.stream().anyMatch(m -> m.fullyQualifiedName().contains(CYCLE_TRACE));
         if (trace) System.out.println("CYCLETRACE cycle " + members.size() + " " + members);
         for (MethodInfo m : members) {
@@ -341,17 +408,18 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             replaceSummary(m, shallow);
         }
         int jacobiRounds = 0;
+        long[] nanos = new long[members.size()];
         boolean changed = true;
         while (changed && jacobiRounds < CYCLE_RESTART_ROUNDS) {
             jacobiRounds++;
             List<MethodLinkedVariables> next = CYCLE_RESTART_SEIDEL ? null
-                    : new java.util.ArrayList<>(members.stream().map(linkComputer::doMethod).toList());
+                    : jacobiRound(members, nanos, pool, threads);
             changed = false;
             for (int i = 0; i < members.size(); i++) {
                 MethodInfo m = members.get(i);
                 if (CYCLE_RESTART_SEIDEL) {
                     if (next == null) next = new java.util.ArrayList<>();
-                    next.add(linkComputer.doMethod(m));
+                    next.add(restartMethod(m));
                 }
                 MethodLinkedVariables before = m.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
                 boolean same = before != null && before.sameContent(next.get(i));
@@ -1276,6 +1344,12 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                 linkCacheCheckMoved.incrementAndGet();
                 LOGGER.info("LINKCACHECHECK fresh owner: {} writes onto an object it creates: {}", methodInfo,
                         difference);
+            } else if (difference != null && methodInfo.analysis()
+                    .getOrDefault(PropertyImpl.DEGRADED_ANALYSIS_METHOD, ValueImpl.BoolImpl.FALSE).isTrue()) {
+                // it ended in its shallow summary, and after LinkComputer.forgetTrips a computation runs up to the
+                // work ceiling again first: it leaves other statement data, which the readers skip for such a method
+                linkCacheCheckMoved.incrementAndGet();
+                LOGGER.info("LINKCACHECHECK degraded: {}: {}", methodInfo, difference);
             } else if (difference != null) {
                 linkCacheCheckFailures.incrementAndGet();
                 LOGGER.warn("LINKCACHECHECK: a cache hit on {} would differ from its computation: {}", methodInfo,
@@ -1442,14 +1516,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         } catch (RuntimeException | AssertionError | StackOverflowError e) {
             LOGGER.error("Caught exception processing {}", info, e);
             if (!faultTolerant) throw e;
-            failed.add(info);
-            // degradation marker (task #36): consumers relying on per-call data must go pessimistic here
-            if (info instanceof MethodInfo mi) {
-                // atomically: a linker thread may be marking it at the same time
-                mi.analysis().getOrCreate(PropertyImpl.DEGRADED_ANALYSIS_METHOD,
-                        () -> ValueImpl.BoolImpl.TRUE);
-            }
-            messages.add(crashFinding(info, e));
+            markFailed(info, e);
         } finally {
             ConsumptionEdgeRecorder.clearCurrent();
             // under PARALLEL the delta can over-attribute (another thread's change lands in the window);

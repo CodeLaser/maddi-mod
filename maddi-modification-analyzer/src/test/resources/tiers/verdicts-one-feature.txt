@@ -302,7 +302,7 @@ X.lines unmodifiedField=false independentField=@Dependent nullabilityField=N(Q)
 X.join(X.Offset[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.join(X.Offset[]):0:offsets unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=Q(N)
 X.keep(X.Holder[]) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
-X.keep(X.Holder[]):0:holders unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=Q(N)
+X.keep(X.Holder[]):0:holders unmodifiedParameter=false independentParameter=@Dependent nullabilityParameter=Q(N)
 X.split(X.Offset[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.split(X.Offset[]):0:offsets unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=Q(N)
 X.Builder immutableType=@Mutable independentType=@Independent

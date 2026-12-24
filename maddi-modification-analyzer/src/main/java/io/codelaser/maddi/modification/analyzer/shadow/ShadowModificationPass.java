@@ -794,10 +794,14 @@ public class ShadowModificationPass {
             // has it for a this-scoped face (the field node and the method)
             if (fr.scopeIsRecursivelyThis() && !mi.isConstructor() && markedBeyondTheWalk(mi, fr)
                 && inEngineSummary(mi, fr)) {
-                seedWithOrigin(structural ? mi : new DeepOnly(mi), mi, "statement-level unmodified FALSE on " + fr);
+                Object to = structural ? mi : new DeepOnly(mi);
+                if (!edgesFromCallsOnly(mi, to)) {
+                    seedWithOrigin(to, mi, "statement-level unmodified FALSE on " + fr);
+                }
             }
             if (isFieldNode(fieldInfo)) {
                 if (modifiedOnlyThroughAnalyzed(mi, fr, fieldInfo, structural)) continue;
+                if (edgesFromCallsOnly(mi, structural ? fieldInfo : new DeepOnly(fieldInfo))) continue;
                 seedWithOrigin(fieldInfo, mi, "statement-level unmodified FALSE on " + fr, structural);
             }
         }
@@ -827,6 +831,64 @@ public class ShadowModificationPass {
             for (ParameterInfo pi : c.parameters()) addEdge(pi, to);
         }
         return true;
+    }
+
+    // gate: a method that modifies nothing but through its calls seeds its statement-level marks all the same
+    private static final boolean NO_CALLS_ONLY = Gate.isSet("NOCALLSONLY");
+    private final Map<MethodInfo, Set<MethodInfo>> callsOnly = new HashMap<>();
+
+    /*
+     A method among its own causes (modifiedOnlyThroughAnalyzed, markedBeyondTheWalk) need not modify anything itself:
+     an argument marked by the callee's parameter is recorded as the caller's (MethodModification, notByVerdict). When
+     nothing in its body can modify but the calls of methods in the analysis order, its marks stand or fall with those:
+     edges, not a seed. LinkedLeaf.removeElement hands this.tail to mergeNodes, which hands it to a constructor, whose
+     parameter goes into the field tail: with a seed, a mark of the first pass kept the three modified, and nothing
+     modifies any of them.
+     */
+    private boolean edgesFromCallsOnly(MethodInfo mi, Object to) {
+        if (NO_CALLS_ONLY) return false;
+        Set<MethodInfo> callees = callsOnly.computeIfAbsent(mi, this::computeCallsOnly);
+        for (MethodInfo c : callees) {
+            if (c == mi) continue;
+            if (!c.isConstructor()) addEdge(c, to); // a constructor writes to the new object, not to one of mi's
+            for (ParameterInfo pi : c.parameters()) addEdge(pi, to);
+        }
+        return !callees.isEmpty();
+    }
+
+    /** The methods of the analysis order that the body calls; empty when something else in it may modify. */
+    private Set<MethodInfo> computeCallsOnly(MethodInfo mi) {
+        if (bodyIsOpaque(mi)) return Set.of();
+        Set<MethodInfo> callees = new HashSet<>();
+        boolean[] other = {false};
+        mi.methodBody().visit(e -> {
+            if (other[0]) return false;
+            MethodInfo callee;
+            if (e instanceof Assignment a) {
+                other[0] = !(a.variableTarget() instanceof LocalVariable || a.variableTarget() instanceof ParameterInfo);
+                return !other[0];
+            } else if (e instanceof MethodCall mc) {
+                callee = mc.methodInfo();
+            } else if (e instanceof ConstructorCall cc) {
+                callee = cc.constructor();
+                if (callee == null) return true; // a new array
+            } else if (e instanceof ExplicitConstructorInvocation eci) {
+                callee = eci.methodInfo();
+            } else {
+                other[0] = e instanceof Lambda || e instanceof MethodReference;
+                return !other[0];
+            }
+            if (callee != null && orderMethods.contains(callee)) {
+                callees.add(callee);
+            } else {
+                other[0] = callee == null || !callee.isConstructor() && callee.isModifying()
+                           || callee.parameters().stream().anyMatch(p -> p.isModified()
+                                // a function handed to a library method may modify what it gets
+                                || p.parameterizedType().isFunctionalInterface());
+            }
+            return !other[0];
+        });
+        return other[0] ? Set.of() : callees;
     }
 
     /** #25: is the structural twin of a modification property decided TRUE? Absent, it falls back to the deep one. */
@@ -3475,10 +3537,14 @@ public class ShadowModificationPass {
      * @param changed  every element a write changed, the structural twins' writes included (they are not counted)
      * @param weakened some write lowered or decided a value FALSE, structural twins included: what was derived from
      *                 the old value may now be too strong, and only a cleared re-derivation can lower it
+     * @param onlyUpgraded every change, structural twins included, is FALSE->TRUE: without these writes each verdict
+     *                 stands as it was, decided and at most too weak
      */
     public record WriteCounts(int downgraded, int decidedFalse, int decidedTrue,
                               int leftUndecided, int reverseUpgraded, int reverseKept, int contractKept,
-                              Set<Info> changed, boolean weakened) {
+                              Set<Info> changed, boolean weakened, boolean onlyUpgraded) {
+        public static final WriteCounts NOTHING_WRITTEN = new WriteCounts(0, 0, 0, 0, 0, 0, 0, Set.of(), false, false);
+
         public String summary() {
             return "modreach wrote: " + downgraded + " TRUE->FALSE downgrades, "
                    + decidedFalse + " null->FALSE, " + decidedTrue + " null->TRUE, "
@@ -3529,12 +3595,23 @@ public class ShadowModificationPass {
      */
     public WriteCounts writeVerdicts(List<Info> analysisOrder, Report report,
                                      Predicate<Info> contracted) {
+        return writeVerdicts(analysisOrder, report, contracted, false);
+    }
+
+    /**
+     * @param trial write nothing, only tell what would be written
+     */
+    public WriteCounts writeVerdicts(List<Info> analysisOrder, Report report,
+                                     Predicate<Info> contracted, boolean trial) {
+        this.trial = trial;
         AnalysisHelper analysisHelper = new AnalysisHelper();
         int[] counts = new int[8]; // indexed by the write-result constants
         Set<Info> changed = new LinkedHashSet<>();
         boolean[] weakened = {false};
+        boolean[] decidedTrue = {false};
         BiConsumer<Info, Integer> track = (element, result) -> {
             if (result == DOWNGRADED || result == DECIDED_FALSE) weakened[0] = true;
+            if (result == DECIDED_TRUE) decidedTrue[0] = true;
             if (result == DOWNGRADED || result == DECIDED_FALSE || result == DECIDED_TRUE
                 || result == REVERSE_UPGRADED) {
                 changed.add(element);
@@ -3584,7 +3661,7 @@ public class ShadowModificationPass {
         }
         return new WriteCounts(counts[DOWNGRADED], counts[DECIDED_FALSE], counts[DECIDED_TRUE],
                 counts[LEFT_UNDECIDED], counts[REVERSE_UPGRADED], counts[REVERSE_KEPT], counts[CONTRACT_KEPT],
-                changed, weakened[0]);
+                changed, weakened[0], !changed.isEmpty() && !weakened[0] && !decidedTrue[0]);
     }
 
     /*
@@ -3593,7 +3670,7 @@ public class ShadowModificationPass {
      from an earlier round, if any, which the consumers ignore (they show a why only beside its annotation).
      */
     private void writeCulprit(Info info, Property property, Report report) {
-        if (!recordSites || !report.reached().contains(info)) return;
+        if (trial || !recordSites || !report.reached().contains(info)) return;
         Value.Bool value = info.analysis().getOrNull(property, ValueImpl.BoolImpl.class);
         if (value == null || !value.isFalse()) return;
         List<Value.Culprit.Step> steps = culprit(info, report);
@@ -3709,6 +3786,16 @@ public class ShadowModificationPass {
     private static final int NO_CHANGE = 0, DOWNGRADED = 1, DECIDED_FALSE = 2, DECIDED_TRUE = 3,
             LEFT_UNDECIDED = 4, REVERSE_KEPT = 5, REVERSE_UPGRADED = 6, CONTRACT_KEPT = 7;
 
+    private boolean trial; // see writeVerdicts
+
+    private void set(PropertyValueMap analysis, Property property, Value value) {
+        if (!trial) analysis.set(property, value);
+    }
+
+    private void overwrite(PropertyValueMap analysis, Property property, Value value) {
+        if (!trial) analysis.overwrite(property, value);
+    }
+
     private int write(PropertyValueMap analysis, Property property,
                       boolean reached, boolean tainted, boolean immutableType, Object element,
                       boolean contracted) {
@@ -3726,11 +3813,11 @@ public class ShadowModificationPass {
             // the type's immutability yet (the family is re-derived between rounds). Under the freeze nothing else
             // may correct either: fernflower's VarType constants ended without unmodifiedField (maddi-mod#101).
             if (current == null) {
-                analysis.set(property, ValueImpl.BoolImpl.TRUE);
+                set(analysis, property, ValueImpl.BoolImpl.TRUE);
                 return DECIDED_TRUE;
             }
             if (current.isFalse()) {
-                analysis.overwrite(property, ValueImpl.BoolImpl.TRUE);
+                overwrite(analysis, property, ValueImpl.BoolImpl.TRUE);
                 return REVERSE_UPGRADED;
             }
             return NO_CHANGE;
@@ -3741,18 +3828,18 @@ public class ShadowModificationPass {
         }
         if (reached) {
             if (current == null) {
-                analysis.set(property, ValueImpl.BoolImpl.FALSE);
+                set(analysis, property, ValueImpl.BoolImpl.FALSE);
                 return DECIDED_FALSE;
             }
             if (current.isTrue()) {
-                analysis.overwrite(property, ValueImpl.BoolImpl.FALSE);
+                overwrite(analysis, property, ValueImpl.BoolImpl.FALSE);
                 return DOWNGRADED;
             }
             return NO_CHANGE; // already FALSE: agreement
         }
         if (current == null) {
             if (!tainted) {
-                analysis.set(property, ValueImpl.BoolImpl.TRUE);
+                set(analysis, property, ValueImpl.BoolImpl.TRUE);
                 return DECIDED_TRUE;
             }
             return LEFT_UNDECIDED;
@@ -3762,10 +3849,10 @@ public class ShadowModificationPass {
                 // P3: with primitive seeding, complete-frontier unreached is positive evidence of
                 // "unmodified" — the same trust the null->TRUE branch above has always exercised.
                 // This class is the fixpoint's undecided-callee recursion pessimism.
-                analysis.overwrite(property, ValueImpl.BoolImpl.TRUE);
+                overwrite(analysis, property, ValueImpl.BoolImpl.TRUE);
                 return REVERSE_UPGRADED;
             }
-            LOGGER.warn("modreach reverse-kept (tainted): {} {}", property.key(), element);
+            if (!trial) LOGGER.warn("modreach reverse-kept (tainted): {} {}", property.key(), element);
             return REVERSE_KEPT;
         }
         return NO_CHANGE; // TRUE and unreached: agreement
