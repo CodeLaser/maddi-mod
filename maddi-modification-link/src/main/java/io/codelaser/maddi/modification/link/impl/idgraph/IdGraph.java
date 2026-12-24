@@ -1791,13 +1791,25 @@ public class IdGraph {
         if (cached != null) return cached.stream();
         // the nested expansions are not to be answered from, nor kept in, the other cache
         boolean before = sharedVariables.setFieldFaces(true);
+        boolean outermost = !sharedVariables.isExpanding();
+        if (outermost) sharedVariables.startOwnNames();
+        List<Integer> computed;
         try {
-            List<Integer> computed = computeRepExpansion(variable).toList();
-            ownNamesCache.put(variable, computed);
-            return computed.stream();
+            computed = computeRepExpansion(variable).toList();
+        } catch (IdSharedVariables.TooManyOwnNames e) {
+            if (!outermost) throw e;
+            computed = null;
         } finally {
             sharedVariables.setFieldFaces(before);
         }
+        if (computed == null) {
+            computed = expandRepToMembers(variable).toList();
+            String name = t.name(variable);
+            org.slf4j.LoggerFactory.getLogger(IdGraph.class).info("OWNNAMES ceiling expanding {}: {} names without field faces",
+                    name.substring(0, Math.min(200, name.length())), computed.size());
+        }
+        ownNamesCache.put(variable, computed);
+        return computed.stream();
     }
 
     private boolean hasRepInChainOrIndex(int v) {

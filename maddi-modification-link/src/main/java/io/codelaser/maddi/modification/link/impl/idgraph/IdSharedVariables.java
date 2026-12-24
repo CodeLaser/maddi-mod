@@ -503,6 +503,30 @@ public class IdSharedVariables {
     }
 
     /** The members of the group of {@code rep}, with the element faces of other reps as their members' spellings. */
+    /*
+     The own names (#297) of a group whose members are faces of other groups are not cached while they are being expanded, so
+     every path to a group expands it again, and each level compares its names pairwise. With groups of groups that has no
+     bound: one analysis spent minutes in one call. Past this many steps the caller takes the names without the field faces,
+     as before #297. -Dmaddi.ownNamesCeiling, 0 for none.
+     */
+    static final int OWN_NAMES_CEILING = Integer.getInteger("maddi.ownNamesCeiling", 1_000_000);
+    private long ownNamesSteps;
+
+    static final class TooManyOwnNames extends RuntimeException {
+        TooManyOwnNames() {
+            super("own names", null, false, false);
+        }
+    }
+
+    void startOwnNames() {
+        ownNamesSteps = 0;
+    }
+
+    private void countOwnNames(long steps) {
+        ownNamesSteps += steps;
+        if (OWN_NAMES_CEILING > 0 && ownNamesSteps > OWN_NAMES_CEILING) throw new TooManyOwnNames();
+    }
+
     Stream<Integer> expandFaces(int rep, Function<Integer, Stream<Integer>> expand) {
         Set<Integer> members = groupVariables(rep);
         if (!ELEMSIB) return members.stream();
@@ -514,6 +538,7 @@ public class IdSharedVariables {
                             : expand.apply(m).filter(e -> alternatives.stream().noneMatch(a -> t.isPartOf(a, e))))
                     .distinct().toList();
             if (!fieldFaces) return spelled.stream();
+            if (fieldFacesForOwnNames()) countOwnNames(1 + (long) spelled.size() * spelled.size());
             // an object is no part of itself: 'x.delegate' next to a member 'x.delegate.delegate' is the same slot named
             // through two alternatives, and naming it so again every round has no end (TestAdapterChainGrowth)
             return spelled.stream().filter(e -> members.contains(e)
