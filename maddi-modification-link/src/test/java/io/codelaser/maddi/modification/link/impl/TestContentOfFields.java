@@ -173,6 +173,7 @@ public class TestContentOfFields extends CommonTest {
     @Language("java")
     private static final String CONTAINER = """
             package PACKAGE;
+            import java.util.Optional;
             import java.util.concurrent.atomic.AtomicReference;
             import java.util.concurrent.atomic.AtomicReferenceArray;
             class X {
@@ -184,6 +185,9 @@ public class TestContentOfFields extends CommonTest {
                     void freshElement(int i, M a) { N n = new N(); n.m = a; array.set(i, n); }
                     void read(M a) { N n = ref.get(); n.m = a; }
                     void local(M a) { N n = new N(); n.m = a; }
+                    N either(Optional<N> o, M a) { N n = o.orElseGet(() -> { N k = new N(); k.m = a; return k; }); return n; }
+                    void eitherStored(Optional<N> o, M a, M b) { N n = o.orElseGet(() -> { N k = new N(); k.m = a; return k; }); n.m = b; }
+                    void loop(M a) { for (N n = ref.get(); n != null; n = ref.get()) { if (n.m == null) { n.m = a; return; } } }
                 }
             }
             """;
@@ -203,20 +207,28 @@ public class TestContentOfFields extends CommonTest {
         }
     }
 
+    // either, eitherStored: 'o.orElseGet(() -> new N(a))' is the content of o or holds a, not both; a does not go into o. That
+    // either says so all the same is not from CONTENTOFFIELDS, and only too cautious. b, stored afterwards, may well be in o.
     @DisplayName("the object goes into an AtomicReference: its field is a field of the content")
     @Test
     public void container() {
-        assertEquals("""
-                fresh [0:a→this.ref*.§v.m] --> -
-                freshElement [-, 1:a→this.array*.§e.m] --> -
-                read [0:a→this.ref*.§v.m] --> -
-                local [-] --> -
-                """, containerLinks("a.i", true));
         assertEquals("""
                 fresh [-] --> -
                 freshElement [-, -] --> -
                 read [0:a→this.ref*.§v.m] --> -
                 local [-] --> -
+                either [-, 1:a→0:o.§t.m] --> either.m←0:o.§t.m,either.m←1:a,either←0:o.§t
+                eitherStored [-, -, 2:b→0:o*.§t.m] --> -
+                loop [0:a→this.ref*.§v.m] --> -
                 """, containerLinks("a.j", false));
+        assertEquals("""
+                fresh [0:a→this.ref*.§v.m] --> -
+                freshElement [-, 1:a→this.array*.§e.m] --> -
+                read [0:a→this.ref*.§v.m] --> -
+                local [-] --> -
+                either [-, 1:a→0:o.§t.m] --> either.m←0:o.§t.m,either.m←1:a,either←0:o.§t
+                eitherStored [-, -, 2:b→0:o*.§t.m] --> -
+                loop [0:a→this.ref*.§v.m] --> -
+                """, containerLinks("a.i", true));
     }
 }

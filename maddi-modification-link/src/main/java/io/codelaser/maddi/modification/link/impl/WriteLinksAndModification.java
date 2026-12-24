@@ -269,7 +269,7 @@ class WriteLinksAndModification {
         for (VariableInfo vi : vd.variableInfoIterable(Stage.EVALUATION)) {
             List<Link> tr = doVariableReturnRecompute(statement, lastStatement, vi, unmarkedModifications,
                     previouslyModified, previouslyStructurallyModified, expandedModifiedDuringEvaluation,
-                    expandedStructurallyModifiedDuringEvaluation, newLinkedVariables, redundantLinks, reuse);
+                    expandedStructurallyModifiedDuringEvaluation, newLinkedVariables, redundantLinks, reuse, vd);
             for (Link l : tr) flipOwner.putIfAbsent(l, vi.variable());
             toRemove.addAll(tr);
         }
@@ -858,7 +858,8 @@ class WriteLinksAndModification {
                                                  Map<Variable, Set<MethodInfo>> structurallyModifiedInThisEvaluation,
                                                  Map<Variable, Links.Builder> newLinkedVariables,
                                                  RedundantLinks redundantLinks,
-                                                 ReuseContext reuse) {
+                                                 ReuseContext reuse,
+                                                 VariableData vd) {
         Variable variable = vi.variable();
         unmarkedModifications.remove(variable);
 
@@ -960,7 +961,7 @@ class WriteLinksAndModification {
             System.out.println("RVTRACE groups " + followGraph.graph().printShared().replace("\n", " | "));
         }
         int beforeScopeAliases = builder.linkSet().size();
-        if (!NO_SCOPE_ALIAS) addScopeAliases(variable, builder);
+        if (!NO_SCOPE_ALIAS) addScopeAliases(variable, builder, vd);
         checkLinkVolume(builder, variable, "scope aliases", builder2.size());
         if (builder.linkSet().size() > LARGE_LINK_SET) {
             long intoIntermediate = builder.linkSet().stream()
@@ -2072,16 +2073,40 @@ class WriteLinksAndModification {
      #205, opt-in CONTENTOFFIELDS: 'N n = new N(); n.value = v; ref.set(n);' with an AtomicReference: 'n → this.ref.§v' is an
      edge to a content, no group and no owner by name, and v left no trace. It is in 'this.ref.§v.value'. The same for the
      content of n, 'v → n.§v', when n is made by a factory.
+     And when n was read from there, 'n = ref.get()', but only for what is stored in n later on: after
+     'n = optional.orElseGet(() -> new Entry(v))', n holds v because it is then not the content of the optional.
      */
-    private void addThroughContent(Link link, List<Link> added) {
+    private void addThroughContent(Link link, List<Link> added, VariableData vd) {
         Variable root = link.to();
         while (root instanceof FieldReference fr && fr.scopeVariable() != null) root = fr.scopeVariable();
         if (root == link.to() || !inLocal(root)) return;
-        for (Variable owner : ownersOf(followGraph.graph().translateForward(root), true)) {
+        Variable scope = followGraph.graph().translateForward(root);
+        List<Variable> owners = ownersOf(scope, true);
+        if (owners.isEmpty()) return;
+        boolean heldFromTheStart = heldWhenAssigned(root, link.from(), vd);
+        for (Variable owner : owners) {
+            if (heldFromTheStart && closure(scope, true).stream()
+                    .noneMatch(e -> e.getValue() == IS_ASSIGNED_TO && owner.equals(e.getKey()))) continue;
             if (!Objects.equals(Util.primary(owner), Util.primary(link.from()))) {
                 added.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), rerooted(link.to(), owner), link.mediated()));
             }
         }
+    }
+
+    // an assignment of this local already gave it the value
+    private boolean heldWhenAssigned(Variable local, Variable value, VariableData vd) {
+        VariableInfoContainer vic = vd == null ? null : vd.variableInfoContainerOrNull(local.fullyQualifiedName());
+        if (vic == null || methodInfo == null || methodInfo.methodBody() == null) return false;
+        for (String index : vic.best().assignments().allIndicesStripStage()) {
+            Statement statement = methodInfo.methodBody().findStatementByIndex(index);
+            VariableData then = statement == null ? null
+                    : io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl.of(statement);
+            VariableInfoContainer vicThen = then == null ? null : then.variableInfoContainerOrNull(local.fullyQualifiedName());
+            Links links = vicThen == null || !vicThen.hasEvaluation() ? null : vicThen.best(Stage.EVALUATION).linkedVariables();
+            if (links != null && links.stream().anyMatch(l -> value.equals(l.to())
+                                                              && l.linkNature().isIdenticalToOrAssignedFromTo())) return true;
+        }
+        return false;
     }
 
     private Variable rerooted(Variable v, Variable root) {
@@ -2090,7 +2115,7 @@ class WriteLinksAndModification {
                 runtime.newVariableExpression(rerooted(fr.scopeVariable(), root)), fr.parameterizedType()) : root;
     }
 
-    private void addScopeAliases(Variable variable, Links.Builder builder) {
+    private void addScopeAliases(Variable variable, Links.Builder builder, VariableData vd) {
         List<Link> added = new ArrayList<>();
         ScopeAliasWalk walk = new ScopeAliasWalk(); // the graph does not change here: one memo for all links
         int overflows = 0;
@@ -2109,7 +2134,7 @@ class WriteLinksAndModification {
             }
             if (ContentOfFields.enabled && allOwners(variable) && !Util.virtual(link.from())
                 && link.linkNature().isIdenticalToOrAssignedFromTo()) {
-                addThroughContent(link, added);
+                addThroughContent(link, added, vd);
             }
             if (!(link.to() instanceof FieldReference fr) || !rootedInLocal(link.to()) || Util.virtual(link.to())) {
                 continue;
