@@ -1972,14 +1972,16 @@ class WriteLinksAndModification {
     }
 
     /*
-     #118, on by default, opt-out NOOWNERNAMES: 'Node n = new Node(k); n.value = v; root = n;'. Object creations are tracked in a full analysis,
+     #118, opt-in OWNERNAMES=all. It was the default on 2026-12-24 for a day: where the nodes of a tree point both ways (children in
+     an array, a parent, siblings), one variable was written with hundreds of thousands of links, and the heap ran out (#209).
+     'Node n = new Node(k); n.value = v; root = n;'. Object creations are tracked in a full analysis,
      so n is in one group with the created object and with this.root: two names that outlive n, so none was chosen, and k and
      v left no trace in the summary. The created object is no name to a caller and does not count.
      'all': nor do two fields that hold the object ('root = n; other = n') cancel each other out. For a parameter
      only: where it went is said nowhere else. For a return value the links of the node itself say it, and on gson's
      LinkedTreeMap the names of its fields made the summaries six times as long.
      */
-    static volatile String ownerNames = Gate.isSet("NOOWNERNAMES") ? null : "all";
+    static volatile String ownerNames = Gate.get("OWNERNAMES");
     private static final int MAX_OWNER_NAMES = 8;
 
     private static boolean allOwners(Variable variable) {
