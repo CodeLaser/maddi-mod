@@ -3151,10 +3151,10 @@ X immutableType=@Mutable independentType=@Dependent
 X.map unmodifiedField=true independentField=@Dependent nullabilityField=N(U,U)
 X.getWithDefault(Object,Object) nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=U
 X.getWithDefault(Object,Object):0:key unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
-X.getWithDefault(Object,Object):1:defaultValue unmodifiedParameter=true independentParameter=@Independent(hc=true, dependentReturnValue=true) nullabilityParameter=U
+X.getWithDefault(Object,Object):1:defaultValue unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=U
 X.getWithDefault2(Object,Object) nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=U
 X.getWithDefault2(Object,Object):0:key unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
-X.getWithDefault2(Object,Object):1:defaultValue unmodifiedParameter=true independentParameter=@Independent(hc=true, dependentReturnValue=true) nullabilityParameter=U
+X.getWithDefault2(Object,Object):1:defaultValue unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=U
 X.keySet() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(U)
 == link TestMapManual 6a7f6cba
 X immutableType=@Mutable independentType=@Dependent
@@ -3164,7 +3164,7 @@ X.get(Object) nonModifyingMethod=true independentMethod=@Independent(hc=true) nu
 X.get(Object):0:key unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 X.getOrDefault(Object,Object) nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=U
 X.getOrDefault(Object,Object):0:key unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
-X.getOrDefault(Object,Object):1:defaultValue unmodifiedParameter=true independentParameter=@Independent(hc=true, dependentReturnValue=true) nullabilityParameter=U
+X.getOrDefault(Object,Object):1:defaultValue unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=U
 X.keySet() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(U)
 == link TestMarkerAcrossSourceSets cc9c56e0
 X immutableType=@Immutable(hc=true) independentType=@Independent
