@@ -121,7 +121,7 @@ public class TestMaybeAssigned extends CommonTest {
                 andModifies [-, -] --> - modified\s
                 nested [0:s*.next←$_ce2, -, -] --> - modified 0:s
                 poll [-, -, -] --> - modified 0:q, 1:c
-                switchValue [-, -, -] --> switchValue←$_ce2,switchValue←0:s modified\s
+                switchValue [-, -, -] --> switchValue←0:s modified\s
                 tryNew [-] --> - modified\s
                 tryValue [-, -] --> tryValue←1:t modified\s
                 catchNew [-] --> - modified\s

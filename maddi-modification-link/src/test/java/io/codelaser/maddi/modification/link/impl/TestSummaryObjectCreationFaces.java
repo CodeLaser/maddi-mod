@@ -133,7 +133,8 @@ public class TestSummaryObjectCreationFaces extends CommonTest {
                          + (ExportCollapse.ON ? ",top.size≤oc:43-20:43-42|39-16" : ""), summary(X, "top"));
         }
         // the object stored into a parameter's field keeps its path spelled on the parameter, in both modes
-        assertEquals("[-, 1:h*.selector←oc:22-22,1:h*.selector.sorter←oc:21-20,1:h*.selector.sorter.keys←0:keys,"
+        // and says so for the parameter that is stored there (CodeLaser/maddi-mod#118)
+        assertEquals("[0:keys→1:h*.selector.sorter.keys, 1:h*.selector←oc:22-22,1:h*.selector.sorter←oc:21-20,1:h*.selector.sorter.keys←0:keys,"
                      + "1:h*.selector.sorter.keys.§m≡0:keys.§m] --> -", summary(X, "storeInto"));
     }
 

@@ -269,7 +269,7 @@ class WriteLinksAndModification {
         for (VariableInfo vi : vd.variableInfoIterable(Stage.EVALUATION)) {
             List<Link> tr = doVariableReturnRecompute(statement, lastStatement, vi, unmarkedModifications,
                     previouslyModified, previouslyStructurallyModified, expandedModifiedDuringEvaluation,
-                    expandedStructurallyModifiedDuringEvaluation, newLinkedVariables, redundantLinks, reuse);
+                    expandedStructurallyModifiedDuringEvaluation, newLinkedVariables, redundantLinks, reuse, vd);
             for (Link l : tr) flipOwner.putIfAbsent(l, vi.variable());
             toRemove.addAll(tr);
         }
@@ -858,7 +858,8 @@ class WriteLinksAndModification {
                                                  Map<Variable, Set<MethodInfo>> structurallyModifiedInThisEvaluation,
                                                  Map<Variable, Links.Builder> newLinkedVariables,
                                                  RedundantLinks redundantLinks,
-                                                 ReuseContext reuse) {
+                                                 ReuseContext reuse,
+                                                 VariableData vd) {
         Variable variable = vi.variable();
         unmarkedModifications.remove(variable);
 
@@ -960,7 +961,7 @@ class WriteLinksAndModification {
             System.out.println("RVTRACE groups " + followGraph.graph().printShared().replace("\n", " | "));
         }
         int beforeScopeAliases = builder.linkSet().size();
-        if (!NO_SCOPE_ALIAS) addScopeAliases(variable, builder);
+        if (!NO_SCOPE_ALIAS) addScopeAliases(variable, builder, vd);
         checkLinkVolume(builder, variable, "scope aliases", builder2.size());
         if (builder.linkSet().size() > LARGE_LINK_SET) {
             long intoIntermediate = builder.linkSet().stream()
@@ -1926,6 +1927,11 @@ class WriteLinksAndModification {
     static final boolean RESPELL_SCOPE = !Gate.isSet("NORESPELLSCOPE");
 
     private List<Variable> scopeRespellings(Variable variable) {
+        return scopeRespellings(variable, false);
+    }
+
+    // allOwners: also what the scope is assigned to, 'make().value = v'
+    private List<Variable> scopeRespellings(Variable variable, boolean allOwners) {
         if (!(variable instanceof FieldReference fr) || Util.virtual(fr.fieldInfo())) return List.of();
         List<Variable> scopes = new ArrayList<>();
         Variable scopeVariable = fr.scopeVariable();
@@ -1937,7 +1943,7 @@ class WriteLinksAndModification {
             // the call's result holds the field: '$__rv0 ≻ c.get().sb' (ExpressionVisitor, #72)
             Variable face = followGraph.graph().translateForward(fr);
             if (face == null) return List.of();
-            for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(face)) {
+            for (Map.Entry<Variable, LinkNature> e : closure(face, allOwners)) {
                 if (e.getValue() == IS_FIELD_OF && e.getKey() instanceof IntermediateVariable) scopes.add(e.getKey());
             }
         }
@@ -1945,9 +1951,11 @@ class WriteLinksAndModification {
         for (Variable scope : scopes) {
             Variable s = followGraph.graph().translateForward(scope);
             if (s == null) continue;
-            for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(s)) {
+            for (Map.Entry<Variable, LinkNature> e : closure(s, allOwners)) {
                 Variable source = e.getKey();
-                if (e.getValue() == IS_ASSIGNED_FROM && LinkVariable.acceptForLinkedVariables(source)
+                if ((e.getValue() == IS_ASSIGNED_FROM || allOwners && e.getValue() == IS_ASSIGNED_TO
+                                                         && !(source instanceof ReturnVariable))
+                    && LinkVariable.acceptForLinkedVariables(source)
                     && !(Util.primary(source) instanceof SharedVariable)
                     && !(Util.primary(source) instanceof IntermediateVariable)
                     && !(Util.primary(source) instanceof MarkerVariable)) {
@@ -1961,7 +1969,153 @@ class WriteLinksAndModification {
         return respelled.equals(variable) ? List.of() : List.of(respelled);
     }
 
-    private void addScopeAliases(Variable variable, Links.Builder builder) {
+    /*
+     #118, on by default, opt-out NOOWNERNAMES: 'Node n = new Node(k); n.value = v; root = n;'. Object creations are tracked in a full analysis,
+     so n is in one group with the created object and with this.root: two names that outlive n, so none was chosen, and k and
+     v left no trace in the summary. The created object is no name to a caller and does not count.
+     'all': nor do two fields that hold the object ('root = n; other = n') cancel each other out. For a parameter
+     only: where it went is said nowhere else. For a return value the links of the node itself say it, and on gson's
+     LinkedTreeMap the names of its fields made the summaries six times as long.
+     */
+    static volatile String ownerNames = Gate.isSet("NOOWNERNAMES") ? null : "all";
+    private static final int MAX_OWNER_NAMES = 8;
+
+    private static boolean allOwners(Variable variable) {
+        return variable instanceof ParameterInfo && "all".equals(ownerNames);
+    }
+
+    /*
+     ownerNames 'all': 'Node n = make(); n.value = v', where make puts its new node in root: 'n → this.root' is an edge, not a
+     group; so are the alternatives of 'n = c ? a : b'. The object may be the one these hold. The shortest names only: a tree
+     has many for one node (gson's LinkedTreeMap, 'root.left.parent').
+     */
+    private List<Variable> ownersOf(Variable scope) {
+        return ownersOf(scope, false);
+    }
+
+    // content: rather the content that the object is, 'this.ref.§v' after 'ref.set(n)'
+    private List<Variable> ownersOf(Variable scope, boolean content) {
+        List<Map.Entry<Variable, LinkNature>> closure = closure(scope, true);
+        // 'r = pick(e)', EMPTY or 'new Regular(e)' (#246): the field may be the new object's, and that EMPTY holds e no execution
+        // makes true. What the object is assigned to holds it in either case
+        boolean created = scope instanceof SharedVariable
+                          && followGraph.graph().allShared(scope).stream().anyMatch(ObjectCreationVariable.class::isInstance)
+                          || closure.stream().anyMatch(e -> e.getValue() == IS_ASSIGNED_FROM
+                                                            && e.getKey() instanceof ObjectCreationVariable);
+        return shortestNames(closure.stream()
+                .filter(e -> !created && e.getValue() == IS_ASSIGNED_FROM || e.getValue() == IS_ASSIGNED_TO)
+                .map(Map.Entry::getKey)
+                .filter(v -> Util.virtual(v) == content && !rootedInLocal(v)
+                             && (content || LinkVariable.acceptForLinkedVariables(v))
+                             && !(v instanceof ReturnVariable) && !LinkComputerImpl.isFaceOfObjectCreation(v)
+                             && !(Util.primary(v) instanceof SharedVariable)
+                             && !(Util.primary(v) instanceof IntermediateVariable)
+                             && !(Util.primary(v) instanceof MarkerVariable)).toList());
+    }
+
+    // 'other.tail', read through a cast, is a field of Iterable, other's type, in one link and of the cast's type in another
+    private static boolean sameButForCasts(Variable a, Variable b) {
+        if (a instanceof FieldReference fa && b instanceof FieldReference fb && fa.scopeVariable() != null
+            && fb.scopeVariable() != null) {
+            return fa.fieldInfo().name().equals(fb.fieldInfo().name()) && sameButForCasts(fa.scopeVariable(), fb.scopeVariable());
+        }
+        return a.equals(b);
+    }
+
+    private static boolean partOf(Variable part, Variable whole) {
+        for (Variable v = part; v instanceof FieldReference fr && fr.scopeVariable() != null; ) {
+            v = fr.scopeVariable();
+            if (sameButForCasts(v, whole)) return true;
+        }
+        return false;
+    }
+
+    // per primary, the names with the fewest steps; none when that leaves too many
+    private static List<Variable> shortestNames(List<Variable> names) {
+        Map<Variable, Integer> steps = new HashMap<>();
+        for (Variable v : names) steps.merge(Util.primary(v), Util.scopeVariables(v).size(), Math::min);
+        List<Variable> shortest = names.stream().distinct()
+                .filter(v -> Util.scopeVariables(v).size() == steps.get(Util.primary(v))).toList();
+        return shortest.size() > MAX_OWNER_NAMES ? List.of() : shortest;
+    }
+
+    // ownerNames 'all': a group at the other end is its members: 'n → $__sv[n.next, this.root]' in 'new Node(root)', put in root
+    private List<Map.Entry<Variable, LinkNature>> closure(Variable v, boolean members) {
+        List<Map.Entry<Variable, LinkNature>> result = new ArrayList<>();
+        for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(v)) {
+            if (members && Util.primary(e.getKey()) instanceof SharedVariable) {
+                followGraph.graph().expandRepToMembers(e.getKey()).forEach(m -> result.add(Map.entry(m, e.getValue())));
+            } else {
+                result.add(e);
+            }
+        }
+        return result;
+    }
+
+    private static List<Variable> chosenAliases(Variable variable, Link link, List<Variable> aliases) {
+        if (aliases.size() <= 1) return aliases;
+        if (ownerNames == null) return List.of();
+        // nor is the returned object an owner: its own links say what its fields hold
+        List<Variable> named = aliases.stream().filter(a -> !LinkComputerImpl.isFaceOfObjectCreation(a)
+                                                            && !(Util.primary(a) instanceof ReturnVariable)).toList();
+        if (named.size() == 1) return named;
+        // 'isEmpty() ? ofAll(other) : this' (vavr's List.orElse): '((Cons)other).tail → r.tail' because r may be other, and is
+        // then not this
+        if (!allOwners(variable) || named.stream().anyMatch(a -> sameButForCasts(a, link.from()))) return List.of();
+        // the same for what other holds of itself: 'other.map ≥ r.map.list' (LinkedHashSet.orElse). Not for an assignment, the
+        // store 'n = c ? a : this; n.parent = a'
+        if (!link.linkNature().isIdenticalToOrAssignedFromTo()
+            && named.stream().anyMatch(a -> partOf(a, link.from()) || partOf(link.from(), a))) return List.of();
+        return shortestNames(named);
+    }
+
+    /*
+     #205, opt-out NOCONTENTOFFIELDS: 'N n = new N(); n.value = v; ref.set(n);' with an AtomicReference: 'n → this.ref.§v' is an
+     edge to a content, no group and no owner by name, and v left no trace. It is in 'this.ref.§v.value'. The same for the
+     content of n, 'v → n.§v', when n is made by a factory.
+     And when n was read from there, 'n = ref.get()', but only for what is stored in n later on: after
+     'n = optional.orElseGet(() -> new Entry(v))', n holds v because it is then not the content of the optional.
+     */
+    private void addThroughContent(Link link, List<Link> added, VariableData vd) {
+        Variable root = link.to();
+        while (root instanceof FieldReference fr && fr.scopeVariable() != null) root = fr.scopeVariable();
+        if (root == link.to() || !inLocal(root)) return;
+        Variable scope = followGraph.graph().translateForward(root);
+        List<Variable> owners = ownersOf(scope, true);
+        if (owners.isEmpty()) return;
+        boolean heldFromTheStart = heldWhenAssigned(root, link.from(), vd);
+        for (Variable owner : owners) {
+            if (heldFromTheStart && closure(scope, true).stream()
+                    .noneMatch(e -> e.getValue() == IS_ASSIGNED_TO && owner.equals(e.getKey()))) continue;
+            if (!Objects.equals(Util.primary(owner), Util.primary(link.from()))) {
+                added.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), rerooted(link.to(), owner), link.mediated()));
+            }
+        }
+    }
+
+    // an assignment of this local already gave it the value
+    private boolean heldWhenAssigned(Variable local, Variable value, VariableData vd) {
+        VariableInfoContainer vic = vd == null ? null : vd.variableInfoContainerOrNull(local.fullyQualifiedName());
+        if (vic == null || methodInfo == null || methodInfo.methodBody() == null) return false;
+        for (String index : vic.best().assignments().allIndicesStripStage()) {
+            Statement statement = methodInfo.methodBody().findStatementByIndex(index);
+            VariableData then = statement == null ? null
+                    : io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl.of(statement);
+            VariableInfoContainer vicThen = then == null ? null : then.variableInfoContainerOrNull(local.fullyQualifiedName());
+            Links links = vicThen == null || !vicThen.hasEvaluation() ? null : vicThen.best(Stage.EVALUATION).linkedVariables();
+            if (links != null && links.stream().anyMatch(l -> value.equals(l.to())
+                                                              && l.linkNature().isIdenticalToOrAssignedFromTo())) return true;
+        }
+        return false;
+    }
+
+    private Variable rerooted(Variable v, Variable root) {
+        return v instanceof FieldReference fr && fr.scopeVariable() != null
+                ? runtime.newFieldReference(fr.fieldInfo(),
+                runtime.newVariableExpression(rerooted(fr.scopeVariable(), root)), fr.parameterizedType()) : root;
+    }
+
+    private void addScopeAliases(Variable variable, Links.Builder builder, VariableData vd) {
         List<Link> added = new ArrayList<>();
         ScopeAliasWalk walk = new ScopeAliasWalk(); // the graph does not change here: one memo for all links
         int overflows = 0;
@@ -1971,12 +2125,16 @@ class WriteLinksAndModification {
                 // #212: a link into a field of a call's result, spelled through what the call returned
                 // not onto the source's own object, as for an alias below: 'c ≻ c.get().sb' is 'c ≻ c.§v.sb', a part
                 // of c saying it is a part of c
-                for (Variable r : scopeRespellings(link.to())) {
+                for (Variable r : scopeRespellings(link.to(), allOwners(variable))) {
                     if (!r.equals(link.from()) && !Objects.equals(Util.primary(r), Util.primary(link.from()))) {
                         added.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), r, link.mediated()));
                     }
                 }
                 continue;
+            }
+            if (ContentOfFields.enabled && allOwners(variable) && !Util.virtual(link.from())
+                && link.linkNature().isIdenticalToOrAssignedFromTo()) {
+                addThroughContent(link, added, vd);
             }
             if (!(link.to() instanceof FieldReference fr) || !rootedInLocal(link.to()) || Util.virtual(link.to())) {
                 continue;
@@ -1987,8 +2145,7 @@ class WriteLinksAndModification {
             if (all == null && overflows++ == 0) firstOverflow = link.to();
             List<Variable> aliases = all == null ? List.of() : all.stream()
                     .filter(alias -> !alias.equals(link.to()) && !rootedInLocal(alias)).toList();
-            if (aliases.size() == 1) {
-                Variable alias = aliases.getFirst();
+            for (Variable alias : chosenAliases(variable, link, aliases)) {
                 // an element of a call's result ('c.getSubtypes()[k]') is its own primary since #197, as 'f().x' is;
                 // when primary returned null for it, hibernate-orm's Cascade.cascadeLogicalOneToOneOrphanRemoval
                 // crashed here. The null check is defensive only
@@ -2007,6 +2164,19 @@ class WriteLinksAndModification {
             if (link.linkNature().isIdenticalToOrAssignedFromTo() && fr.scopeVariable() != null
                 && !(fr.scopeVariable() instanceof FieldReference) && !Util.virtual(link.from())) {
                 Variable scope = followGraph.graph().translateForward(fr.scopeVariable());
+                if (allOwners(variable)) {
+                    List<Variable> throughOwners = ownersOf(scope).stream().map(owner -> (Variable) runtime
+                            .newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(owner),
+                                    fr.parameterizedType())).toList();
+                    // 'Reg r = c ? a : b': a.array is r.array in one alternative, and is not stored in b's
+                    if (throughOwners.stream().noneMatch(o -> sameButForCasts(o, link.from()))) {
+                        for (Variable through : throughOwners) {
+                            if (!Objects.equals(Util.primary(through), Util.primary(link.from()))) {
+                                added.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), through, link.mediated()));
+                            }
+                        }
+                    }
+                }
                 for (Map.Entry<Variable, LinkNature> e : followGraph.graph().closure(scope)) {
                     Variable source = e.getKey();
                     if (e.getValue() == IS_ASSIGNED_FROM && Util.virtual(source) && !rootedInLocal(source)

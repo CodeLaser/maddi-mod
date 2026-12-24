@@ -177,7 +177,8 @@ public class TestAlternativeResultFields extends CommonTest {
         // statement exempts the recipient (TestNullGraph countedFillGuava reads the group), so both arms agree
         // #212 RESPELLSCOPE (default): EMPTYR's array, written through 'r.array' after 'Reg r = c ? EMPTYR : ..', is
         // modified, and its modification face is spelled through it
-        check("writeLocalNew", respell(!Gate.isSet("NOELEMSIB") ? "writeLocalNew [0:e*∋2:x,0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*,2:x∈0:e*,2:x→0:e*[0]] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]" : "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]"),
+        // #118: 'e → EMPTYR.array', r is EMPTYR or holds e: not wanted, as in read2 below
+        check("writeLocalNew", respell(!Gate.isSet("NOELEMSIB") ? "writeLocalNew [0:e*→X.EMPTYR.array*,0:e*∋2:x,0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*,2:x∈0:e*,2:x→0:e*[0]] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]" : "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]"),
                 "writeLocalNew [0:e*[0]≤X.EMPTYR*,0:e*[0]←2:x,0:e*.§m≡X.EMPTYR*.array.§m, -, 2:x≤X.EMPTYR*] --> -  MOD[a.b.X.EMPTYR, a.b.X.writeLocalNew(Object[],boolean,Object):0:e]", lines);
         // since #243 (ExpressionVisitor, NOEXPRSCOPEPART) 'pick(e, c).array' is the call result's field that pick's
         // summary links, as 'r.array' after 'Reg r = pick(e, c)': read's summary, no longer 'X.pick(e,c)@33-16.array'

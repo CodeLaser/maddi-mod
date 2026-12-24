@@ -1050,6 +1050,43 @@ public record LinkMethodCall(JavaInspector javaInspector,
         }
     }
 
+    /*
+     #205: 'entry.setRef(new Strong<>(a))', the setter abstract, with 'r.§v → this.§v': the content of a Strong is its field
+     referent, 'entry.§v ← strong.referent'.
+     */
+    private void contentOfFields(ParameterInfo pi, Link link, Variable translatedFrom, Variable translatedTo,
+                                 Links.Builder builder) {
+        if (link.linkNature() != LinkNatureImpl.IS_ASSIGNED_TO
+            || !(link.from() instanceof FieldReference content) || !pi.equals(content.scopeVariable())
+            || !Util.virtual(content.fieldInfo()) || Util.isVirtualModification(content)
+            || !(translatedFrom instanceof FieldReference fr) || fr.scopeVariable() == null) return;
+        Variable argument = fr.scopeVariable();
+        TypeInfo concrete = argument.parameterizedType().typeInfo();
+        if (concrete == null) return;
+        // 'Ref<K, V> r = strength.make(e, v); entry.setRef(r)': the content is a pair, and what is known of its V goes along
+        TypeInfo fromPair = translatedFrom.parameterizedType().typeInfo();
+        TypeInfo toPair = translatedTo.parameterizedType().typeInfo();
+        if (content.fieldInfo().type().arrays() == 0 && ContentOfFields.isPair(fromPair) && ContentOfFields.isPair(toPair)
+            && fromPair.fields().size() == toPair.fields().size()) {
+            for (int i = 0; i < fromPair.fields().size(); i++) {
+                builder.add(part(translatedTo, toPair.fields().get(i)), LinkNatureImpl.IS_ASSIGNED_FROM,
+                        part(translatedFrom, fromPair.fields().get(i)));
+            }
+        }
+        if (concrete == pi.parameterizedType().typeInfo()) return;
+        for (FieldInfo field : ContentOfFields.fields(concrete)) {
+            ContentOfFields.Held held = ContentOfFields.holds(runtime, content.fieldInfo(), translatedTo, field,
+                    pi.parameterizedType());
+            if (held != null) {
+                builder.add(held.content(), held.nature(), part(argument, field));
+            }
+        }
+    }
+
+    private Variable part(Variable whole, FieldInfo field) {
+        return runtime.newFieldReference(field, runtime.newVariableExpression(whole), field.type());
+    }
+
     private @NotNull Links parametersToObject(MethodInfo methodInfo,
                                               Result object,
                                               List<Result> params,
@@ -1098,6 +1135,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
                         // (write); for a two-field 'set(A,B)' each argument lands in its own field (putBoth -> pair.a←a,
                         // pair.b←b); 'copyFrom(dst,src){dst.set(src.get());}' -> 'dst.t←src.t'.
                         builder.add(translatedTo, link.linkNature().reverse(), translatedFrom);
+                        if (ContentOfFields.enabled) contentOfFields(pi, link, translatedFrom, translatedTo, builder);
                     } else if (Util.isPartOf(objectPrimary, translatedFrom) && isOpaqueConsumerArg(pi, r)) {
                         // LEAF — an OPAQUE consumer argument (a plain parameter/variable, not a lambda or method
                         // reference we can see into) is passed to a method that applies it to the object's hidden
