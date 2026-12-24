@@ -458,6 +458,22 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
             return;
         }
 
+        // CodeLaser/maddi-mod#184: the objects of a concrete class have its own and its superclasses' fields, and no
+        // others. A label naming another field (a sibling's, through a supertype's union: CharMatcher.JavaLetter took
+        // "first,original,predicate,second" from And, Negated and ForPredicate) is a transition these objects never
+        // make. Those labels go; a class left without any has no transition. An abstract type's labels may name its
+        // subclasses' fields (Part A). Opt-out: NOOWNEVENTUALLABELS.
+        if (OWN_EVENTUAL_LABELS && !typeInfo.isAbstract() && !typeInfo.isInterface()) {
+            Set<String> own = new HashSet<>(markLabels);
+            own.retainAll(instanceFieldNames(typeInfo));
+            if (own.size() < markLabels.size()) {
+                if (dbg) System.out.println("ECTYPE " + typeInfo.fullyQualifiedName() + " labels " + markLabels
+                                            + " own " + own);
+                if (own.isEmpty()) return;
+                markLabels.retainAll(own);
+            }
+        }
+
         // under the gate, any attempt with mark labels IS an after-mark evaluation, even when nothing
         // resolves to an own excused field or method (the inherited-marks shape: a markless sub-interface)
         TypeImmutableAnalyzer.AfterMark afterMark = new TypeImmutableAnalyzer.AfterMark(
@@ -524,6 +540,29 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
         }
         DECIDE.debug("TE: Decide eventual immutability of type {} = {}", typeInfo, value);
         propertyChanges.incrementAndGet();
+    }
+
+    private static final boolean OWN_EVENTUAL_LABELS = System.getenv("NOOWNEVENTUALLABELS") == null;
+
+    /*
+     #184: the names of the instance fields of the type and of its superclasses, and, for an inner, local or anonymous
+     class, those of the object it was made in ('new Comparator<>() { .. runtime .. }' in EvalBoolean reaches
+     EvalBoolean's 'runtime').
+     */
+    private static Set<String> instanceFieldNames(TypeInfo typeInfo) {
+        Set<String> names = new HashSet<>();
+        TypeInfo type = typeInfo;
+        while (type != null) {
+            for (TypeInfo t = type; t != null && !t.isJavaLangObject(); ) {
+                t.fields().stream().filter(f -> !f.isStatic()).forEach(f -> names.add(f.name()));
+                ParameterizedType parent = t.parentClass();
+                t = parent == null ? null : parent.typeInfo();
+            }
+            boolean hasOuterObject = type.compilationUnitOrEnclosingType().isRight() && !type.isStatic()
+                                     && (type.enclosingMethod() == null || !type.enclosingMethod().isStatic());
+            type = hasOuterObject ? type.compilationUnitOrEnclosingType().getRight() : null;
+        }
+        return names;
     }
 
     /** Add each label's field to {@code excusedFields}, when it resolves to an own field of eventually immutable

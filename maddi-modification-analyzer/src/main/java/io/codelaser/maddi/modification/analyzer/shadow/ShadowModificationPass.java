@@ -2131,6 +2131,14 @@ public class ShadowModificationPass {
                             if (fr.scopeIsRecursivelyThis()) {
                                 out.addAll(projectReceiverChain(mi, vd, mc.object(), outer));
                             }
+                            // #26: 'l.first()' is l.t, 'first ← this.t': what was assigned to it, 'l.t ← 0:in'
+                            if (!NO_ASSIGNED_TO_FIELD && fr.scopeVariable() instanceof This
+                                && link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM && fr.equals(link.to())
+                                && link.from().fullyQualifiedName().equals(resultFqn)
+                                && unwrap(mc.object()) instanceof VariableExpression ve) {
+                                assignedToField(vd, ve.variable(), fr.fieldInfo())
+                                        .forEach(w -> out.addAll(project(mi, vd, w)));
+                            }
                         }
                         case ParameterInfo pi -> {
                             if (pi.methodInfo() == callee && pi.index() < mc.parameterExpressions().size()) {
@@ -2431,6 +2439,9 @@ public class ShadowModificationPass {
                     // field node; the scope chain still projects (Util.variableAndScopes filter)
                     if (fieldNode(mi, fr)) out.add(fr.fieldInfo());
                     if (belowDisclaimer(fr)) continue;
+                    if (!NO_ASSIGNED_TO_FIELD) {
+                        assignedToField(vd, fr).forEach(w -> pushT(todo, v, parents, w));
+                    }
                     if (fr.scopeIsRecursivelyThis()) out.add(mi);
                     if (fr.scopeVariable() != null) {
                         pushT(todo, v, parents, fr.scopeVariable());
@@ -2517,6 +2528,20 @@ public class ShadowModificationPass {
                                                 pushT(todo, v, parents, l.from());
                                             }
                                         });
+                                // #26: the local is the object another variable holds ('sb ← l.§t'): what was put there
+                                if (!NO_HELD_OBJECT) {
+                                    links.stream().filter(l -> l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM
+                                                               && l.from().fullyQualifiedName()
+                                                                       .equals(v.fullyQualifiedName())
+                                                               && l.to() instanceof FieldReference held
+                                                               && holdsOneObject(held.scopeVariable() == null ? v
+                                                                       : held.scopeVariable(), held))
+                                            .forEach(l -> {
+                                                List<Variable> co = new ArrayList<>();
+                                                heldObjects(vd, ((FieldReference) l.to()).scopeVariable(), co);
+                                                co.forEach(c -> pushT(todo, v, parents, c));
+                                            });
+                                }
                                 // the local is a field of another object ('w ≺ 0:parent', a call result its callee
                                 // calls a field of the receiver): modifying it modifies that object. The engine keeps
                                 // such a containment only where it is genuine (#80, ExpressionVisitor), and lets the
@@ -3020,6 +3045,7 @@ public class ShadowModificationPass {
                 if (!NO_CALL_RESULT_CO_ELEMENT && !NO_CO_ELEMENT && container instanceof VariableExpression cve) {
                     List<Variable> co = new ArrayList<>();
                     coElementsOfOwner(vd, cve.variable(), faceSlice(link.to()), co);
+                    if (!NO_HELD_OBJECT && hiddenContentItself) heldObjects(vd, cve.variable(), co);
                     for (Variable c : co) {
                         project(mi, vd, c).forEach(node -> out.add(NO_STRUCTURAL_CO_ELEMENT ? deepOnly(node) : node));
                     }
@@ -3192,6 +3218,54 @@ public class ShadowModificationPass {
     }
 
     private static final boolean NO_CALL_RESULT_CO_ELEMENT = Gate.isSet("NOCALLRESULTCOELEMENT");
+
+    /*
+     #26: 'h.list = in; h.list.clear()' modifies in: the statement's links have 'h.list ← 0:in'. The field node alone
+     does not get there: only an assignment to a field of 'this' has an edge to what was assigned (E3). Whole objects
+     only (carriesWholeObjectModification), and only links on this very field. Gate NOASSIGNEDTOFIELD.
+     */
+    private static final boolean NO_ASSIGNED_TO_FIELD = Gate.isSet("NOASSIGNEDTOFIELD");
+
+    private static List<Variable> assignedToField(VariableData vd, FieldReference fr) {
+        return fr.scopeIsRecursivelyThis() || Util.virtual(fr) ? List.of()
+                : assignedToField(vd, fr.scopeVariable(), fr.fieldInfo());
+    }
+
+    private static List<Variable> assignedToField(VariableData vd, Variable owner, FieldInfo field) {
+        VariableInfoContainer vic = vd == null || owner == null || owner instanceof This ? null
+                : vd.variableInfoContainerOrNull(owner.fullyQualifiedName());
+        Links links = vic == null ? null : vic.best().linkedVariables();
+        if (links == null) return List.of();
+        return links.stream().filter(l -> l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM
+                                          && carriesWholeObjectModification(l)
+                                          && l.from() instanceof FieldReference fr && fr.fieldInfo().equals(field)
+                                          && owner.equals(fr.scopeVariable()) && !l.to().equals(fr))
+                .map(Link::to).distinct().toList();
+    }
+
+    /*
+     #26: an owner that holds a single object of its content, rather than elements: 'l.set(in)' gives 'l.§t ← 0:in', or
+     'l.t ← 0:in' when the implementation is known; 'l.first().append("x")' modifies in. Gate NOHELDOBJECT.
+     */
+    private static final boolean NO_HELD_OBJECT = Gate.isSet("NOHELDOBJECT");
+
+    private static void heldObjects(VariableData vd, Variable owner, List<Variable> out) {
+        VariableInfoContainer vic = vd == null || owner == null ? null
+                : vd.variableInfoContainerOrNull(owner.fullyQualifiedName());
+        Links links = vic == null ? null : vic.best().linkedVariables();
+        if (links == null) return;
+        links.stream().filter(l -> l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM && !Util.virtual(l.to())
+                                   && !l.to().equals(owner) && !out.contains(l.to())
+                                   && holdsOneObject(owner, l.from()))
+                .forEach(l -> out.add(l.to()));
+    }
+
+    // 'l.§t', or 'l.t' with t a field of a type parameter's type; not a slice, not an array or list face
+    private static boolean holdsOneObject(Variable owner, Variable face) {
+        if (!(face instanceof FieldReference fr) || !owner.equals(fr.scopeVariable())
+            || fr.parameterizedType().arrays() > 0 || Util.isVirtualModification(fr)) return false;
+        return Util.virtual(fr) || Util.isHiddenContentFieldDeclaration(fr.fieldInfo());
+    }
 
     // the real objects the owner's element faces with this slice were given as elements ('l.§$s ∋ 0:b')
     private static void coElementsOfOwner(VariableData vd, Variable owner, String suffix, List<Variable> out) {
