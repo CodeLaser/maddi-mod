@@ -159,6 +159,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     int restartCallCycles() {
         // #285: which methods go straight to their shallow summary may not depend on the passes before the restart
         linkComputer.forgetTrips();
+        restarted = true;
         if (CYCLE_ORDER && CYCLE_RESTART_JACOBI && callOrder != null) return restartInCallOrder();
         Map<Integer, List<MethodInfo>> byCycle = new java.util.TreeMap<>();
         callCycles.forEach((m, c) -> byCycle.computeIfAbsent(c, _ -> new java.util.ArrayList<>()).add(m));
@@ -341,6 +342,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
     private MethodLinkedVariables restartMethod(MethodInfo m) {
         if (faultTolerant && failed.contains(m)) return linkComputer.doMethodShallow(m);
         try {
+            freshAttempt(m);
             return linkComputer.doMethod(m);
         } catch (RuntimeException | AssertionError | StackOverflowError e) {
             LOGGER.error("Caught exception restarting {}", m, e);
@@ -348,6 +350,27 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             markFailed(m, e);
             return linkComputer.doMethodShallow(m);
         }
+    }
+
+    /*
+     #210: DEGRADED_ANALYSIS_METHOD tells the readers that the method's per-call data is missing. The link computer sets
+     it when a computation hits the work ceiling, and nothing took it away: a method that hit the ceiling once, in a
+     pass before the restart, stayed pessimistic for good, although a later computation completed (trino: 8 to 17
+     methods). From the restart on (which forgets the trips too), the mark goes before a computation, and the
+     computation sets it again when it has to stop. Not for a method that was marked before the first pass: prepwork
+     could not finish its type. Opt-out: KEEPDEGRADED.
+     */
+    private static final boolean KEEP_DEGRADED = Gate.isSet("KEEPDEGRADED");
+    private volatile boolean restarted;
+    private final Set<MethodInfo> markedBeforeFirstPass = ConcurrentHashMap.newKeySet();
+
+    private void freshAttempt(MethodInfo m) {
+        if (KEEP_DEGRADED || !restarted || failed.contains(m) || markedBeforeFirstPass.contains(m)) return;
+        if (isDegraded(m)) m.analysis().removeIf(p -> p == PropertyImpl.DEGRADED_ANALYSIS_METHOD);
+    }
+
+    private static boolean isDegraded(MethodInfo m) {
+        return m.analysis().getOrDefault(PropertyImpl.DEGRADED_ANALYSIS_METHOD, ValueImpl.BoolImpl.FALSE).isTrue();
     }
 
     private void markFailed(Info info, Throwable e) {
@@ -797,6 +820,11 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
             for (Info info : analysisOrder) {
                 if (info instanceof TypeInfo ti) {
                     io.codelaser.maddi.modification.link.vf.CanonicalVirtuals.registerFieldDeclarations(runtime, ti);
+                }
+            }
+            if (firstIteration) {
+                for (Info info : analysisOrder) {
+                    if (info instanceof MethodInfo mi && isDegraded(mi)) markedBeforeFirstPass.add(mi);
                 }
             }
             goInternal(analysisOrder, activateCycleBreaking, firstIteration, firstIterationWaves);
@@ -1405,6 +1433,7 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
                     boolean completed = false;
                     long relinkStart = RELINK_STATS ? RELINK_MX.getCurrentThreadCpuTime() : 0L;
                     try {
+                        freshAttempt(methodInfo);
                         MethodLinkedVariables mlv = linkComputer.doMethod(methodInfo);
                         long relinkTime = RELINK_STATS ? RELINK_MX.getCurrentThreadCpuTime() - relinkStart : 0L;
                         // methodLinks IS the method's summary: pass the target so the change reaches
