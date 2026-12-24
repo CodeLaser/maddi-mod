@@ -10,7 +10,6 @@ import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.EventualCluster;
-import io.codelaser.maddi.modification.analyzer.impl.TypeEventualAnalyzerImpl;
 
 /**
  * CodeLaser/maddi-mod#184 (guava's CharMatcher subclasses): the objects of a concrete class have its own and its
@@ -56,8 +55,6 @@ public class TestEventualForeignLabels extends CommonTest {
     @Test
     public void test() {
         boolean saved = EventualCluster.ENABLED;
-        boolean savedOwn = TypeEventualAnalyzerImpl.ownEventualLabels;
-        TypeEventualAnalyzerImpl.ownEventualLabels = true;
         EventualCluster.ENABLED = true;
         try {
             TypeInfo P = javaInspector.parse("P", INPUT);
@@ -83,7 +80,6 @@ public class TestEventualForeignLabels extends CommonTest {
                     """, sb.toString());
         } finally {
             EventualCluster.ENABLED = saved;
-            TypeEventualAnalyzerImpl.ownEventualLabels = savedOwn;
         }
     }
 

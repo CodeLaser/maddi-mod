@@ -462,8 +462,8 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
         // others. A label naming another field (a sibling's, through a supertype's union: CharMatcher.JavaLetter took
         // "first,original,predicate,second" from And, Negated and ForPredicate) is a transition these objects never
         // make. Those labels go; a class left without any has no transition. An abstract type's labels may name its
-        // subclasses' fields (Part A). Opt-in OWNEVENTUALLABELS while the eventual ratchet is measured.
-        if (ownEventualLabels && !typeInfo.isAbstract() && !typeInfo.isInterface()) {
+        // subclasses' fields (Part A). Opt-out: NOOWNEVENTUALLABELS.
+        if (OWN_EVENTUAL_LABELS && !typeInfo.isAbstract() && !typeInfo.isInterface()) {
             Set<String> own = new HashSet<>(markLabels);
             own.retainAll(instanceFieldNames(typeInfo));
             if (own.size() < markLabels.size()) {
@@ -542,7 +542,7 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
         propertyChanges.incrementAndGet();
     }
 
-    public static boolean ownEventualLabels = System.getenv("OWNEVENTUALLABELS") != null; // not final: TestEventualForeignLabels
+    private static final boolean OWN_EVENTUAL_LABELS = System.getenv("NOOWNEVENTUALLABELS") == null;
 
     /*
      #184: the names of the instance fields of the type and of its superclasses, and, for an inner, local or anonymous
