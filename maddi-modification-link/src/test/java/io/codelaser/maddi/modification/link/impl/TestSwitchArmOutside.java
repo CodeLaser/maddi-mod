@@ -20,12 +20,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class TestSwitchArmOutside extends CommonTest {
 
     private final boolean before = ExpressionVisitor.switchArmOutside;
-    private final boolean fewBefore = ExportCollapse.FEW_CREATED;
+    private final boolean createdBefore = ExportCollapse.CREATED_ASSIGNED_ONLY;
 
     @AfterEach
     public void reset() {
         ExpressionVisitor.switchArmOutside = before;
-        ExportCollapse.FEW_CREATED = fewBefore;
+        ExportCollapse.CREATED_ASSIGNED_ONLY = createdBefore;
     }
 
     private static String source(String pkg, int arms) {
@@ -105,24 +105,13 @@ public class TestSwitchArmOutside extends CommonTest {
         assertTrue(eight > work, "without it, 8 arms take " + eight + ", 50 with it " + work);
     }
 
-    private static java.util.Set<String> created(String links) {
-        return java.util.regex.Pattern.compile("oc:[^,\\]*]+").matcher(links).results()
-                .map(java.util.regex.MatchResult::group).collect(java.util.stream.Collectors.toSet());
-    }
-
-    @DisplayName("a summary with many created objects names two")
+    @DisplayName("of the links to created objects, only that the result is one of them")
     @Test
-    public void fewCreated() {
-        ExportCollapse.FEW_CREATED = false;
-        String all = compute("a.e", source("a.e", 12), true).links;
-        assertEquals(12, created(all).size());
-        ExportCollapse.FEW_CREATED = true;
-        String few = compute("a.f", source("a.f", 12), true).links;
-        assertEquals(2, created(few).size());
-        // the result is still a new object, and has what was given
-        assertTrue(few.contains("tr←oc:"), few);
-        assertTrue(few.contains("tr.given11←Λ1:given"), few);
-        // eight or fewer: as they are
-        assertEquals(8, created(compute("a.g", source("a.g", 8), true).links).size());
+    public void createdAssignedOnly() {
+        ExportCollapse.CREATED_ASSIGNED_ONLY = true;
+        assertEquals("""
+                [-, -] --> tr.given0→Λtr.given1,tr.given0←Λ1:given,tr.given1→Λtr.given0,tr.given1←Λ1:given,\
+                tr←oc:10-14:10-25|13-32,tr←oc:11-14:11-25|14-32\
+                """, compute("a.e", source("a.e", 2), true).links);
     }
 }
