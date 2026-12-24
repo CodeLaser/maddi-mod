@@ -131,6 +131,7 @@ class LinkToField {
     // instance's array is part of the instance, for what is stored in the element's content
     private static final boolean NO_STORED_DEEP = Gate.isSet("NOSTOREDDEEP");
     private static final boolean NO_CONTENT_STORED = Gate.isSet("NOCONTENTSTORED");
+    private static final boolean NO_INSIDE_FIELD = Gate.isSet("NOINSIDEFIELD");
 
     /*
      'this.elements[0].factory': a field of an element of the instance's array field. scopeIsRecursivelyThis follows
@@ -328,6 +329,14 @@ class LinkToField {
             // ('t ≤ this.events.§$s') is dependent too: it sits in accessible content (#119). Gate NOOBJECTGRAPHINDEP
             return link.from().parameterizedType().copyWithoutArrays();
         }
+        if (!NO_INSIDE_FIELD && link.linkNature().equals(LinkNatureImpl.IS_IN_OBJECT_GRAPH)
+            && primaryTo == link.to() && !Util.virtual(link.to()) && !Util.virtual(link.from())) {
+            // '1:a ≤ this.segs': 'int h = hash(k); segs[h].set(a)' stores the argument in an element of the field's
+            // array, at an index the summary cannot name; with a nameable one there is also the exact
+            // '1:a → this.segs[0:i].held'. Both are judged by the value's type (CodeLaser/maddi-mod#309).
+            // Only between two real variables. Gate NOINSIDEFIELD
+            return link.from().parameterizedType().copyWithoutArrays();
+        }
         if (link.linkNature().equals(LinkNatureImpl.OBJECT_GRAPH_OVERLAPS)) {
             ParameterizedType hidden = hiddenArrayComponent(link.from(), link.to());
             if (hidden != null) return hidden;
@@ -356,8 +365,8 @@ class LinkToField {
             return primaryTo.parameterizedType();
         }
         // deliberately NOT judged: ≥ (object graph, the other direction) other than a whole field above, and ∩ (overlap) other than the element-set
-        // case above; ≤ only as above. ≤'s to() is the whole container,
-        // so judging it reads a DIFFERENT type than the ~/⊆ face variants judge for the same pair, which
+        // case above; ≤ only as above, by its from(). ≤'s to() is the whole container,
+        // so judging that reads a DIFFERENT type than the ~/⊆ face variants judge for the same pair, which
         // would re-open the variance fork from the other side; ∩ is a speculative overlap, present
         // identically in both measured worlds. Extend only with a concrete variance witness in hand.
         return null;

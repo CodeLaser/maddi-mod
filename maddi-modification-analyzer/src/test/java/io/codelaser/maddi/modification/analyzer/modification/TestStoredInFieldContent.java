@@ -137,4 +137,69 @@ public class TestStoredInFieldContent extends CommonTest {
                 loadCount=@Independent
                 """, sb.toString());
     }
+
+    @Language("java")
+    private static final String LOCAL_INDEX = """
+            package a.b;
+            class Z {
+                static final class Mu { int i; void inc() { i++; } }
+                static final class Seg<T> {
+                    private Mu held;
+                    private String string;
+                    private T t;
+                    private int count;
+                    void set(Mu a) { held = a; }
+                    void setString(String a) { string = a; }
+                    void setT(T a) { t = a; }
+                    void add(Mu a) { count += a.i; }
+                    Mu get() { return held; }
+                    int count() { return count; }
+                }
+                static final class Table<T> {
+                    private final Seg<T>[] segs;
+                    Table(int n) { segs = new Seg[n]; }
+                    private Seg<T> segFor(int i) { return segs[i & 3]; }
+                    static int hash(Object o) { return o.hashCode(); }
+                    void parameterIndex(int i, Mu a) { segFor(i).set(a); }
+                    void viaMethod(Object k, Mu a) { int h = hash(k); segFor(h).set(a); }
+                    void direct(Object k, Mu a) { int h = hash(k); segs[h].set(a); }
+                    void string(Object k, String a) { int h = hash(k); segs[h].setString(a); }
+                    void generic(Object k, T a) { int h = hash(k); segs[h].setT(a); }
+                    void onlyRead(Object k, Mu a) { int h = hash(k); segs[h].add(a); }
+                    void copied(Object k, Mu a) { int h = hash(k); Mu m = new Mu(); m.i = a.i; segs[h].set(m); }
+                    Mu load(Object k) { int h = hash(k); return segs[h].get(); }
+                    int loadCount(Object k) { int h = hash(k); return segs[h].count(); }
+                }
+            }
+            """;
+
+    @DisplayName("an element at an index the summary cannot name: 'a ≤ this.segs'")
+    @Test
+    public void localIndex() {
+        TypeInfo Z = javaInspector.parse("a.b.Z", LOCAL_INDEX);
+        List<Info> ao = prepWork(Z);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(30)
+                .setModificationViaReachability(true).build()).analyze(ao);
+        TypeInfo table = Z.findSubType("Table");
+        StringBuilder sb = new StringBuilder();
+        for (String name : List.of("parameterIndex", "viaMethod", "direct", "string", "generic", "onlyRead", "copied",
+                "load", "loadCount")) {
+            MethodInfo m = table.methods().stream().filter(mi -> name.equals(mi.name())).findFirst().orElseThrow();
+            sb.append(name).append('=').append(name.startsWith("load")
+                    ? m.analysis().getOrDefault(PropertyImpl.INDEPENDENT_METHOD, ValueImpl.IndependentImpl.DEPENDENT)
+                    : m.parameters().getLast().analysis().getOrDefault(PropertyImpl.INDEPENDENT_PARAMETER,
+                    ValueImpl.IndependentImpl.DEPENDENT)).append('\n');
+        }
+        assertEquals("""
+                parameterIndex=@Dependent
+                viaMethod=@Dependent
+                direct=@Dependent
+                string=@Independent
+                generic=@Independent(hc=true)
+                onlyRead=@Independent
+                copied=@Independent
+                load=@Dependent
+                loadCount=@Independent
+                """, sb.toString());
+    }
 }
