@@ -2968,6 +2968,12 @@ public class ShadowModificationPass {
             }
         }
         if (fromReceiver && call.object() != null) out.addAll(elementSources(mi, vd, call.object(), depth + 1));
+        // the call below 'stream()' returns the container itself, or an element that is one ('c.items().stream()',
+        // 'm.get(k).stream()'): no content link, the result is projected as when it is the receiver itself
+        // (at depth 0 the caller has done so). TestElementsOfGetterResult
+        if (!NO_CALL_RESULT_ELEMENT_SOURCE && depth > 0 && !fromReceiver && fromParameters.isEmpty()) {
+            out.addAll(projectReceiverChain(mi, vd, call, null));
+        }
         // CodeLaser/maddi-mod#138: or a parameter's ('extract(parts)': 'extract.§$s ⊆ 0:parts.§$s')
         for (ParameterInfo pi : fromParameters) {
             if (pi.index() < call.parameterExpressions().size()) {
@@ -2985,6 +2991,8 @@ public class ShadowModificationPass {
     private static final boolean NO_ELEMENT_SOURCES = Gate.isSet("NOELEMENTSOURCES");
     // #263: a source's field ('0:box.items.§$s') counts as its holder's; gate NOFIELDELEMENTSOURCES
     private static final boolean NO_FIELD_ELEMENT_SOURCES = Gate.isSet("NOFIELDELEMENTSOURCES");
+    // gate: the elements of a call's result, below another call, have no source
+    private static final boolean NO_CALL_RESULT_ELEMENT_SOURCE = Gate.isSet("NOCALLRESULTELEMENTSOURCE");
     // #233, the two halves: a call result as an argument, and an element of a view of another container
     private static final boolean NO_CALL_RESULT_ARGUMENT = Gate.isSet("NOCALLRESULTARGUMENT");
     private static final boolean NO_ELEMENT_OWNER_REACH = Gate.isSet("NOELEMENTOWNERREACH");
