@@ -1661,6 +1661,10 @@ public class IdGraph {
             if (!toInGraphAfter.isEmpty()) {
                 transformToSharedVariable(to, toInGraphAfter, sv.rep(), statementIndex);
             }
+            if (SLOT_NAMES) {
+                linkNamesOfSlot(from, sv.rep(), statementIndex);
+                linkNamesOfSlot(to, sv.rep(), statementIndex);
+            }
             return true;
         }
         int tFrom = sharedVariables.translateForward(from);
@@ -1670,6 +1674,32 @@ public class IdGraph {
             return engine.addSelfEdge(tFrom, linkNature);
         }
         return engine.addSymmetricEdge(tFrom, tTo, linkNature, statementIndex) > 0;
+    }
+
+    /*
+     CodeLaser/maddi-mod#285, opt-in SLOTNAMES: 'r.upper' joins a group while 'r' is in one already. What was said of
+     'r.upper.§c' before is in the graph at the name of r's group, '$__sv_r.upper.§c'; from now on 'r.upper.§c' is
+     '$__sv_cut.§c'. One slot, two vertices, and nothing went from one to the other: Guava's 'headSetImpl(toElement)' lost
+     that toElement is in the range of the result. The other members of r's group still find the slot at the first name, so
+     the vertices do not move: what they have flows to the new name (an identity would turn other links round). Settable for tests.
+     */
+    public static boolean SLOT_NAMES = Gate.isSet("SLOTNAMES");
+
+    private void linkNamesOfSlot(int member, int rep, String statementIndex) {
+        if (t.kind(member) != Kind.FIELD || t.parent(member) == VertexTable.NONE) return;
+        int owner = sharedVariables.translateForward(t.parent(member));
+        if (owner == t.parent(member) || owner == rep) return;
+        int name = t.rehome(member, t.parent(member), owner);
+        if (name == VertexTable.NONE || name == rep) return;
+        for (int v : isKnownInGraph(name).stream().sorted(t::compare).toList()) {
+            // the slot itself has its links through the group; what is left behind are the parts
+            if (v == name || t.isVirtualModification(v)) continue;
+            int atRep = t.rehome(v, name, rep);
+            if (atRep == VertexTable.NONE || atRep == v) continue;
+            touchVariable(v);
+            touchVariable(atRep);
+            engine.addSymmetricEdge(v, atRep, LinkNatureImpl.IS_ASSIGNED_TO, statementIndex);
+        }
     }
 
     // see IdSharedVariables.consumeFacesToRekey
