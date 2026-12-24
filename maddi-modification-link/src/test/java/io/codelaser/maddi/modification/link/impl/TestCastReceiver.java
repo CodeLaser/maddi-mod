@@ -1,6 +1,7 @@
 package io.codelaser.maddi.modification.link.impl;
 
 import static io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl.METHOD_LINKS;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.intellij.lang.annotations.Language;
@@ -107,13 +108,14 @@ public class TestCastReceiver extends CommonTest {
                 "eq5: [-, -] --> -", "eq6: [-, -] --> -", "eq7: [-, -] --> -", "eq8: [-, -] --> -"}) {
             assertTrue(out.contains(clean + "\n"), clean + " in\n" + out);
         }
-        // ⛔ the alternatives of getVt conflated through T.UNKNOWN; the boolean result itself is clean
+        // the alternatives of getVt were conflated through T.UNKNOWN, until #246: nothing of o is in this.processor
         // F's fields through 'Object o' print with a cast since REALFIELDONOBJECT ('((F)0:o).inferred', not a copy
         // 'java.lang.Object.inferred' printed '0:o.inferred'): the same links, sorted by their new names
         String viaCast = out.lines().filter(l -> l.startsWith("viaCast: ")).findFirst().orElseThrow();
         String o = io.codelaser.maddi.modification.link.impl.Gate.isSet("NOREALFIELDONOBJECT") ? "0:o" : "((F)0:o)";
-        assertTrue(viaCast.contains(o + ".inferred∈this.processor.types.§<$$>s[-2],"), out);
-        assertTrue(viaCast.contains("0:o≻T.UNKNOWN,"), out);
+        assertFalse(viaCast.contains("∈this.processor"), out);
+        assertTrue(viaCast.contains(o + ".processor.types.§<$$>s[-2]∋" + o + ".inferred"), out);
+        assertFalse(viaCast.contains("T.UNKNOWN"), out);
         assertTrue(out.contains("] --> -\ngetVt: "), out);
     }
 }

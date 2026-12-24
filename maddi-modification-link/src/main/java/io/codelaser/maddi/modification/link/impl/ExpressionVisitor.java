@@ -1166,6 +1166,7 @@ public record ExpressionVisitor(Runtime runtime,
         Result created = new LinkMethodCall(javaInspector, runtime, linkComputerOptions, virtualFieldComputer,
                 variableCounter, currentMethod, variableData, stage)
                 .constructorCall(cc, object, params, mlvTranslated1);
+        sourceMethodComputer.resultOfCall(created.links());
         if (!NO_CONSTRUCTOR_ARGUMENTS) created = constructorArgumentsModified(cc, lv, created, params, mlvTranslated1,
                 variableData, stage);
         created = carried(created, extraModified, deepOnlyAmong(params, extraModified), params)
@@ -1772,6 +1773,7 @@ public record ExpressionVisitor(Runtime runtime,
         Result r = new LinkMethodCall(javaInspector, runtime, linkComputerOptions, virtualFieldComputer, variableCounter,
                 currentMethod, variableData, stage)
                 .methodCall(mc.methodInfo(), mc.concreteReturnType(), object, params, mlvTranslated2, mc.source());
+        sourceMethodComputer.resultOfCall(r.links());
         // the callee's summary says its result is a field of its receiver, or of an object reachable from it
         // ('getWrapper ≺ this.parent' when it walks a parent chain): genuine containment, which the containment
         // filter must keep for the local holding the result, as it does for a pattern binding. Unlike an accessor
