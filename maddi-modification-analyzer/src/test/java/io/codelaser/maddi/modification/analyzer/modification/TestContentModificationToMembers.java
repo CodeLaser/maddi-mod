@@ -22,8 +22,8 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * and some function of that type modifies its argument (useCountAll; 'countAll=modified' and 'count=modified' are
  * overcautious for that reason).
  * <p>
- * Still missed: addNewLine, and with it useAddNewLine and useOne, the book's own example. A function handed to the visit
- * method of an interface in the sources does not modify the container it visits (TestBook080HiddenContent, DEVIATION).
+ * addNewLine, and with it useAddNewLine and useOne, is the book's own example: a function handed to the visit method of
+ * an interface in the sources modifies the content of the container it visits (TestFunctionToSourceMethod).
  */
 public class TestContentModificationToMembers extends CommonTest {
 
@@ -112,15 +112,15 @@ public class TestContentModificationToMembers extends CommonTest {
         X.methods().forEach(m -> sb.append(m.name()).append('=')
                 .append(m.parameters().getFirst().isUnmodified() ? "unmodified" : "modified").append('\n'));
         assertEquals("""
-                addNewLine=unmodified
+                addNewLine=modified
                 addNewLineFirst=modified
                 addToAll=modified
                 addToAllLambda=modified
                 clear=modified
                 length=unmodified
                 addToValues=modified
-                useAddNewLine=unmodified
-                useOne=unmodified
+                useAddNewLine=modified
+                useOne=modified
                 useFirst=modified
                 useAll=modified
                 useAllLambda=modified

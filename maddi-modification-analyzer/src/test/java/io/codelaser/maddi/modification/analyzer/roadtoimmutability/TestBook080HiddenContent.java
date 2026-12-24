@@ -149,11 +149,10 @@ public class TestBook080HiddenContent extends BookTest {
                 "Lists.forEach() = @Modified",
                 "Lists.forEach(consumer) = @Modified @Independent",
                 "X.print(list) = @NotModified",
-                // DEVIATION: the book says @Modified, and @Modified(hc=true) on a NonEmptyList: the lambda's modification
-                // of its parameter is not propagated through the visit method of a source interface
-                "X.addNewLine(list) = @NotModified",
+                // DEVIATION: the book says @Modified; on a NonEmptyList it says @Modified(hc=true), as computed
+                "X.addNewLine(list) = @Modified(hc=true)",
                 // addNewLine2 is the addNewLine of the contrast with replace, on a NonEmptyList
-                "X.addNewLine2(list) = @NotModified",
+                "X.addNewLine2(list) = @Modified(hc=true)",
                 "X.replace(list) = @Modified",
                 // DEVIATION: the book says @Modified, the step back to the elements through a call
                 "X.useAddNewLine(input) = @NotModified",
