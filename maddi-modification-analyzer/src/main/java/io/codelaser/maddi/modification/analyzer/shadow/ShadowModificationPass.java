@@ -1893,6 +1893,10 @@ public class ShadowModificationPass {
                         .filter(l -> carriesWholeObjectModification(l)
                                      && l.from().fullyQualifiedName().equals(primaryFqn))
                         .forEach(l -> targets.addAll(project(mi, vd, l.to())));
+                if (!NO_FIELD_OF_CALL_RESULT_ARGUMENT && !pi.isVarArgs() && pi.index() < argumentExpressions.size()) {
+                    targets.addAll(ownerOfCallResultField(mi, vd, callee, links.primary(),
+                            argumentExpressions.get(pi.index())));
+                }
                 // #233: the argument is a call result ('touchIt(es.get(0))'): its primary is the call's temporary,
                 // which the statement's links do not tie to the call's receiver. The result's own links do
                 // ('get ∈ this.§es'): the containers it is an element of, as the receiver chain takes them. Only those:
@@ -2050,6 +2054,30 @@ public class ShadowModificationPass {
         }
         receiverChainLowestReentry = Math.min(enclosingLowest, lowest);
         return result;
+    }
+
+    /*
+     'remove(a.head().getBlock())': the argument is a field of a call result, '$__rv0.block', and nothing ties the call's
+     temporary $__rv0 to a, so a was unmodified; with 'l = a.head(); remove(l.getBlock())' it was right. What holds the
+     field is what the inner call hands out, which the receiver chain resolves, as it does for
+     'a.head().getBlock().clear()'. Only for a temporary: a variable the statement knows is projected already.
+     fernflower's FinallyProcessor.verifyFinallyEx (CodeLaser/maddi-mod#130). Gate NOFIELDOFCALLRESULTARGUMENT.
+     */
+    private static final boolean NO_FIELD_OF_CALL_RESULT_ARGUMENT = Gate.isSet("NOFIELDOFCALLRESULTARGUMENT");
+
+    private Set<Object> ownerOfCallResultField(MethodInfo mi, VariableData vd, MethodInfo callee, Variable primary,
+                                               Expression argument) {
+        if (!(primary instanceof FieldReference fr) || immutableVariable(primary)) return Set.of();
+        Variable root = Util.primary(fr);
+        if (!(root instanceof LocalVariable) || vd.variableInfoContainerOrNull(root.fullyQualifiedName()) != null) {
+            return Set.of();
+        }
+        Expression e = unwrap(argument);
+        // a getter on the result, or a field of it
+        Expression owner = e instanceof MethodCall mc ? mc.object()
+                : e instanceof VariableExpression ve && ve.variable() instanceof FieldReference f ? f.scope() : null;
+        return owner == null || !(unwrap(owner) instanceof MethodCall) ? Set.of()
+                : projectReceiverChain(mi, vd, owner, callee);
     }
 
     private Set<Object> computeReceiverChain(MethodInfo mi, VariableData vd,
