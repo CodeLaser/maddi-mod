@@ -537,6 +537,7 @@ public class ShadowModificationPass {
                 if (fr != null && !fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo())) addEdge(fr.fieldInfo(), pi);
             }
         }
+        returnedFieldEdges(mi, mlv.ofReturnValue());
         // E1/E2: call sites
         if (mi.methodBody() != null) {
             if (vdDumpMatches(mi.fullyQualifiedName())) dumpVariableData(mi.methodBody(), mi.fullyQualifiedName());
@@ -544,6 +545,28 @@ public class ShadowModificationPass {
         }
         seedStatementLevelFieldModifications(mi, skipReceiverRooted ? fieldsOnlyCallReceivers(mi) : Set.of());
         if (constructorBodyOnlyActive()) seedStatementLevelParameterModifications(mi);
+    }
+
+    // gate: a parameter stored in a field of the returned object is not reached by that field's modification
+    private static final boolean NO_RETURNED_FIELD = Gate.isSet("NORETURNEDFIELD");
+
+    /*
+     E3 for the object a method returns: 'Cell<T> cell = new Cell<>(); cell.it = it; return cell;' stores the parameter
+     in a field as the constructor's 'this.it = it' does, but the link is one of the return value ('of.it <- 0:it'),
+     not of the parameter. Whoever modifies Cell.it modifies the argument (vavr's ConcatIterator, which advances the
+     iterators it was given; TestParameterInReturnedField). Only a real field that is assigned the parameter itself:
+     sharing of content is left to the parameter's own links.
+     */
+    private void returnedFieldEdges(MethodInfo mi, Links ofReturnValue) {
+        if (NO_RETURNED_FIELD || ofReturnValue == null) return;
+        for (Link link : ofReturnValue) {
+            if (LinkNatureImpl.IS_ASSIGNED_FROM.equals(link.linkNature())
+                && link.from() instanceof FieldReference fr && !Util.virtual(fr)
+                && link.to() instanceof ParameterInfo pi && pi.methodInfo() == mi
+                && !belowDisclaimer(fr) && isFieldNode(fr.fieldInfo())) {
+                addEdge(fr.fieldInfo(), pi);
+            }
+        }
     }
 
     // #263: the statement-level seeds for every parameter, not only for what a 'new' holds (heldByNew)
