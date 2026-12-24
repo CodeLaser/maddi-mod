@@ -1484,6 +1484,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         .map(pi -> withoutImpossibleFields(withoutFieldCycles(filteredPi(pi, paramsInOfReturnValue,
                                 vd, inClosure, KEEP_OC_FACES)))).toList();
             }
+            if (ExportCollapse.FEW_CREATED) {
+                Map<Variable, Variable> fewer = ExportCollapse.fewerCreated(Stream.concat(ofParameters.stream(),
+                        Stream.of(ofReturnValue)).toList());
+                ofReturnValue = ExportCollapse.replaceCreated(ofReturnValue, fewer);
+                ofParameters = ofParameters.stream().map(l -> ExportCollapse.replaceCreated(l, fewer)).toList();
+            }
             if (!KEEP_CALL_RESULT_FACES) {
                 ofReturnValue = ofReturnValue.primary() == null ? ofReturnValue
                         : ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfCallResult);

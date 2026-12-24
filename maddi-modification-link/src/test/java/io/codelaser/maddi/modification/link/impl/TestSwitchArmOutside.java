@@ -20,10 +20,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class TestSwitchArmOutside extends CommonTest {
 
     private final boolean before = ExpressionVisitor.switchArmOutside;
+    private final boolean fewBefore = ExportCollapse.FEW_CREATED;
 
     @AfterEach
     public void reset() {
         ExpressionVisitor.switchArmOutside = before;
+        ExportCollapse.FEW_CREATED = fewBefore;
     }
 
     private static String source(String pkg, int arms) {
@@ -101,5 +103,26 @@ public class TestSwitchArmOutside extends CommonTest {
         assertTrue(work < 100_000, "work " + work);
         long eight = compute("a.d", recursive("a.d", 8), false).work;
         assertTrue(eight > work, "without it, 8 arms take " + eight + ", 50 with it " + work);
+    }
+
+    private static java.util.Set<String> created(String links) {
+        return java.util.regex.Pattern.compile("oc:[^,\\]*]+").matcher(links).results()
+                .map(java.util.regex.MatchResult::group).collect(java.util.stream.Collectors.toSet());
+    }
+
+    @DisplayName("a summary with many created objects names two")
+    @Test
+    public void fewCreated() {
+        ExportCollapse.FEW_CREATED = false;
+        String all = compute("a.e", source("a.e", 12), true).links;
+        assertEquals(12, created(all).size());
+        ExportCollapse.FEW_CREATED = true;
+        String few = compute("a.f", source("a.f", 12), true).links;
+        assertEquals(2, created(few).size());
+        // the result is still a new object, and has what was given
+        assertTrue(few.contains("tr←oc:"), few);
+        assertTrue(few.contains("tr.given11←Λ1:given"), few);
+        // eight or fewer: as they are
+        assertEquals(8, created(compute("a.g", source("a.g", 8), true).links).size());
     }
 }
