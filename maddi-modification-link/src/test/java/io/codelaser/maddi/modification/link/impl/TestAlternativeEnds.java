@@ -63,7 +63,7 @@ public class TestAlternativeEnds extends CommonTest {
                 .collect(Collectors.joining());
     }
 
-    @DisplayName("without it, e is linked to EMPTY in read, read2, write and local too")
+    @DisplayName("without it, e is linked to EMPTY in read, read2, write and inTry too")
     @Test
     public void off() {
         assertEquals("""
@@ -79,11 +79,20 @@ public class TestAlternativeEnds extends CommonTest {
                 inCallee [0:e∋$_ce1,0:e→X.EMPTY.array,0:e[0]←$_ce1,0:e[0]≤X.EMPTY,0:e.§m≡X.EMPTY.array.§m, -]
                 twice [0:e→X.EMPTY.next.array, -]
                 loop [0:e→X.EMPTY.array, -]
+                getCurrent []
+                chainedPut [0:v≤X.current.§t]
+                chainedDirect [0:v≤X.current.§t]
+                chainedWith [0:v→X.current.§t.last]
+                chainedElement [0:v≤X.EMPTY,0:v∈X.EMPTY.array,0:v∈1:e,0:v→1:e[0], 1:e→X.EMPTY.array,1:e∋0:v,1:e[0]≤X.EMPTY,1:e[0]←0:v, -]
+                inTry [0:e∋$_ce1,0:e→X.EMPTY.array,0:e[0]←$_ce1,0:e[0]≤X.EMPTY,0:e[0]∈X.EMPTY.array,0:e∋X.EMPTY.array[0],0:e.§m≡X.EMPTY.array.§m, -]
                 through [0:e∋$_ce1,0:e→X.EMPTY.array,0:e[0]←$_ce1,0:e[0]≤X.EMPTY,0:e[0]→X.EMPTY.array[0],0:e.§m≡X.EMPTY.array.§m]
                 """, links("a.b", false));
     }
 
-    // from next on, an execution makes the link: r new and q EMPTY; EMPTY itself gets e; the object of an earlier round
+    // local: a value made in the method itself is no result of a call, not covered.
+    // next to loop, later, inCallee, through: an execution makes the link: r new and q EMPTY; EMPTY itself gets e; the object
+    // of an earlier round. chained..: v is stored in what the first call returns, no alternative to it (fernflower's
+    // DecompilerContext.setProperty)
     @DisplayName("e is linked to EMPTY only where an execution stores it there")
     @Test
     public void on() {
@@ -94,12 +103,18 @@ public class TestAlternativeEnds extends CommonTest {
                 read [-, -]
                 read2 [-, -]
                 write [0:e∋2:x,0:e[0]←2:x, -, 2:x≤X.EMPTY,2:x∈X.EMPTY.array,2:x∈0:e,2:x→0:e[0]]
-                local [0:e∋2:x,0:e[0]←2:x, -, 2:x≤X.EMPTY,2:x∈0:e,2:x→0:e[0]]
+                local [0:e→X.EMPTY.array,0:e∋2:x,0:e[0]≤X.EMPTY,0:e[0]←2:x,0:e.§m≡X.EMPTY.array.§m, -, 2:x≤X.EMPTY,2:x∈0:e,2:x→0:e[0]]
                 next [0:e→X.EMPTY.array, -, -]
                 later [0:e→X.EMPTY.array,0:e.§m≡X.EMPTY.array.§m, -]
                 inCallee [0:e∋$_ce1,0:e→X.EMPTY.array,0:e[0]←$_ce1,0:e[0]≤X.EMPTY,0:e.§m≡X.EMPTY.array.§m, -]
                 twice [0:e→X.EMPTY.next.array, -]
                 loop [0:e→X.EMPTY.array, -]
+                getCurrent []
+                chainedPut [0:v≤X.current.§t]
+                chainedDirect [0:v≤X.current.§t]
+                chainedWith [0:v→X.current.§t.last]
+                chainedElement [0:v≤X.EMPTY,0:v∈X.EMPTY.array,0:v∈1:e,0:v→1:e[0], 1:e∋0:v,1:e[0]←0:v, -]
+                inTry [0:e∋$_ce1,0:e[0]←$_ce1, -]
                 through [0:e∋$_ce1,0:e→X.EMPTY.array,0:e[0]←$_ce1,0:e[0]≤X.EMPTY,0:e[0]→X.EMPTY.array[0],0:e.§m≡X.EMPTY.array.§m]
                 """, links("a.c", true));
     }
