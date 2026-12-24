@@ -1,7 +1,5 @@
 package io.codelaser.maddi.modification.link.impl;
 
-import java.util.List;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.intellij.lang.annotations.Language;
@@ -19,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * CodeLaser/maddi-mod#285, CREATEDASSIGNEDONLY: a summary leaves out the links to created objects that do not say who is one.
- * What ran through such an object only gets its own link: Guava's RegularContiguousSet.headSetImpl(toElement).
+ * They stay where such an object is all that connects two: Guava's RegularContiguousSet.headSetImpl(toElement).
  */
 public class TestCreatedAssignedOnly extends CommonTest {
 
@@ -66,9 +64,11 @@ public class TestCreatedAssignedOnly extends CommonTest {
         String off = head("a.off", false);
         assertTrue(off.startsWith("[0:to≤oc:"), off);
         String on = head("a.on", true);
-        assertTrue(on.contains("head.r.upper≥0:to"), on);
-        List<String> loose = Stream.of(on.split(",")).filter(l -> l.matches(".*[∩≤≥≈≺≻]oc:.*")).collect(Collectors.toList());
-        assertTrue(loose.isEmpty(), loose.toString());
-        assertFalse(on.equals(off));
+        // through the Cut only: stays, on both sides
+        assertTrue(on.startsWith("[0:to≤oc:"), on);
+        assertTrue(on.contains("head.r.upper←oc:"), on);
+        // the lower bound has nothing to do with the argument
+        assertTrue(off.contains("head.r.lower≤oc:"), off);
+        assertFalse(on.contains("head.r.lower≤oc:"), on);
     }
 }
