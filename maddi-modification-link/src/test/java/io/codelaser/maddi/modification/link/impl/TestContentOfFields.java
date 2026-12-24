@@ -187,6 +187,7 @@ public class TestContentOfFields extends CommonTest {
                     void local(M a) { N n = new N(); n.m = a; }
                     N either(Optional<N> o, M a) { N n = o.orElseGet(() -> { N k = new N(); k.m = a; return k; }); return n; }
                     void eitherStored(Optional<N> o, M a, M b) { N n = o.orElseGet(() -> { N k = new N(); k.m = a; return k; }); n.m = b; }
+                    void arrow(int k, M a) { N n; switch (k) { case 1 -> n = ref.get(); default -> { n = new N(); } } n.m = a; ref.set(n); }
                     void loop(M a) { for (N n = ref.get(); n != null; n = ref.get()) { if (n.m == null) { n.m = a; return; } } }
                 }
             }
@@ -219,6 +220,7 @@ public class TestContentOfFields extends CommonTest {
                 local [-] --> -
                 either [-, -] --> either.m←0:o.§t.m,either.m←1:a,either←0:o.§t
                 eitherStored [-, -, 2:b→0:o*.§t.m] --> -
+                arrow [-, -] --> -
                 loop [0:a→this.ref*.§v.m] --> -
                 """, containerLinks("a.j", false));
         assertEquals("""
@@ -228,6 +230,7 @@ public class TestContentOfFields extends CommonTest {
                 local [-] --> -
                 either [-, -] --> either.m←0:o.§t.m,either.m←1:a,either←0:o.§t
                 eitherStored [-, -, 2:b→0:o*.§t.m] --> -
+                arrow [-, 1:a→this.ref*.§v.m] --> -
                 loop [0:a→this.ref*.§v.m] --> -
                 """, containerLinks("a.i", true));
     }

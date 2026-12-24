@@ -51,6 +51,7 @@ class WriteLinksAndModification {
     private final MethodInfo methodInfo; // for the log, and NOPARAMFACE's constructor test
     private final VirtualFieldComputer virtualFieldComputer;
     private final FollowGraph followGraph;
+    private final StatementLookup statements;
 
     WriteLinksAndModification(JavaInspector javaInspector,
                               VirtualFieldComputer virtualFieldComputer,
@@ -58,6 +59,7 @@ class WriteLinksAndModification {
                               MethodInfo methodInfo,
                               java.util.function.Consumer<String> reuseMismatchSink) {
         this.methodInfo = methodInfo;
+        this.statements = new StatementLookup(methodInfo);
         this.reuseMismatchSink = reuseMismatchSink;
         this.checkReuse = REUSE_CHECK || reuseMismatchSink != null;
         this.runtime = javaInspector.runtime();
@@ -2096,9 +2098,9 @@ class WriteLinksAndModification {
     // an assignment of this local already gave it the value
     private boolean heldWhenAssigned(Variable local, Variable value, VariableData vd) {
         VariableInfoContainer vic = vd == null ? null : vd.variableInfoContainerOrNull(local.fullyQualifiedName());
-        if (vic == null || methodInfo == null || methodInfo.methodBody() == null) return false;
+        if (vic == null) return false;
         for (String index : vic.best().assignments().allIndicesStripStage()) {
-            Statement statement = methodInfo.methodBody().findStatementByIndex(index);
+            Statement statement = statements.get(index);
             VariableData then = statement == null ? null
                     : io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl.of(statement);
             VariableInfoContainer vicThen = then == null ? null : then.variableInfoContainerOrNull(local.fullyQualifiedName());

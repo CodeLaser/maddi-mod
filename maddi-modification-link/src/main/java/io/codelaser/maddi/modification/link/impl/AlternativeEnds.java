@@ -45,6 +45,7 @@ class AlternativeEnds {
     }
 
     private final MethodInfo methodInfo;
+    private final StatementLookup statements;
     private final Set<Edge> always = new LinkedHashSet<>();
     // per local, for each statement that assigns it: its alternatives, each with its edges
     private final Map<Variable, List<List<Set<Edge>>>> assignments = new LinkedHashMap<>();
@@ -59,6 +60,7 @@ class AlternativeEnds {
 
     AlternativeEnds(MethodInfo methodInfo) {
         this.methodInfo = methodInfo;
+        this.statements = new StatementLookup(methodInfo);
     }
 
     /** The links of the result of a call or a constructor, before anything is done with that result. */
@@ -158,18 +160,16 @@ class AlternativeEnds {
     }
 
     private boolean inLoop(String statementIndex) {
-        try {
-            // '2.0.1': statement 1 in block 0 of statement 2
-            for (int dot = statementIndex.indexOf('.'); dot > 0; ) {
-                Statement enclosing = methodInfo.methodBody().findStatementByIndex(statementIndex.substring(0, dot));
-                if (enclosing instanceof LoopStatement) return true;
-                int block = statementIndex.indexOf('.', dot + 1);
-                dot = block < 0 ? -1 : statementIndex.indexOf('.', block + 1);
-            }
-            return methodInfo.methodBody().findStatementByIndex(statementIndex) instanceof LoopStatement;
-        } catch (RuntimeException e) {
-            return true; // not an index of this body: no choices
+        // '2.0.1': statement 1 in block 0 of statement 2
+        for (int dot = statementIndex.indexOf('.'); dot > 0; ) {
+            Statement enclosing = statements.get(statementIndex.substring(0, dot));
+            // not an index of this body: no choices
+            if (enclosing == null || enclosing instanceof LoopStatement) return true;
+            int block = statementIndex.indexOf('.', dot + 1);
+            dot = block < 0 ? -1 : statementIndex.indexOf('.', block + 1);
         }
+        Statement statement = statements.get(statementIndex);
+        return statement == null || statement instanceof LoopStatement;
     }
 
     private static final class Groups {
