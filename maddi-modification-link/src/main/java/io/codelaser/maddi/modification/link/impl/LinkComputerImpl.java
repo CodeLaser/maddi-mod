@@ -1311,9 +1311,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         final LinkGraph linkGraph;
         final WriteLinksAndModification writeLinksAndModification;
         final FollowGraph followGraph;
+        private final AlternativeEnds alternativeEnds; // null when off (#246)
 
         public SourceMethodComputer(MethodInfo methodInfo, boolean altSourcesOff) {
             this.methodInfo = methodInfo;
+            this.alternativeEnds = AlternativeEnds.enabled ? new AlternativeEnds(methodInfo) : null;
             // PER-METHOD synthetic numbering ($__rvN, $__cN, $_ceN...): a fresh counter per method makes the
             // names a deterministic function of the method's own structure — identical across iterations,
             // worklist subsets and processing orders. The previous LinkComputer-global counter shifted every
@@ -1407,8 +1409,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // stamped before the method: the join at a first statement that forks must not take it for a link
                 // made in its alternatives
                 String first = io.codelaser.maddi.modification.prepwork.StatementIndex.BEFORE_METHOD;
-                parameterLocals.forEach((pi, lv) -> linkGraph.addBeforeBlock(first,
-                        new LinksImpl.Builder(lv).add(LinkNatureImpl.IS_ASSIGNED_FROM, pi).build()));
+                parameterLocals.forEach((pi, lv) -> {
+                    Links asLocal = new LinksImpl.Builder(lv).add(LinkNatureImpl.IS_ASSIGNED_FROM, pi).build();
+                    linkGraph.addBeforeBlock(first, asLocal);
+                    if (alternativeEnds != null) alternativeEnds.record("0", List.of(asLocal));
+                });
             }
             oldInBlocks.clear();
             VariableData vd = doBlock(methodInfo.methodBody(), null, true);
@@ -2061,6 +2066,17 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return result;
         }
 
+        private Links withoutExclusive(Links links) {
+            if (links.stream().noneMatch(alternativeEnds::exclusive)) return links;
+            Links.Builder builder = new LinksImpl.Builder(links.primary());
+            for (Link link : links) {
+                if (!alternativeEnds.exclusive(link)) {
+                    builder.add(link.from(), link.linkNature(), link.to(), link.mediated());
+                }
+            }
+            return builder.build();
+        }
+
         private Links withOldFieldValues(ParameterInfo pi, Links links) {
             return withOld(pi, links, inOldValues(links, oldFieldValues));
         }
@@ -2099,6 +2115,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             if (viLinks == null || viLinks.primary() == null) return LinksImpl.EMPTY;
             viLinks = withOldFieldValues(pi, viLinks);
+            if (alternativeEnds != null) viLinks = withoutExclusive(viLinks);
             viLinks = liftLocallyIndexed(viLinks, inClosure);
             // a local of the ENCLOSING method (a lambda's, a local or anonymous class's closure) is not this method's
             // local: a parameter's link to it -- `x -> r.element = x`, the Ref holder of a Kotlin var the lambda
@@ -3214,6 +3231,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         private void computeLinks(Statement statement, Result linked, Map<Variable, Links> newLinks,
                                   TranslationMap replaceConstants) {
             String statementIndex = statement.source().index();
+            if (alternativeEnds != null) alternativeEnds.record(statementIndex, newLinks.values());
             Set<Variable> certain = certainlyAssigned(statement);
             Set<Variable> maybe = MAYBE_ASSIGNED && !NO_FORK ? maybeSkipped(statement, linked.erase()) : Set.of();
             if (maybe.isEmpty()) {
@@ -3575,6 +3593,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             if (updaters == null) return;
             this.erase.addAll(updaters.result().erase());
             // its own index: the updaters' assignments are not part of the initializers' (multi-valued) assignment
+            if (alternativeEnds != null) {
+                alternativeEnds.record(statement.source().index(), updaters.result().extra().map().values());
+            }
             linkGraph.compute(statement.source().index() + ".u", updaters.result().extra().map(),
                     updaters.result().erase(),
                     indicesAssignedBy(updaters), updaters.replaceConstants(), updaters.result().modified());
