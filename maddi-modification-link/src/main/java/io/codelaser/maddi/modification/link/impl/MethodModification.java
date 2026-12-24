@@ -893,7 +893,9 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
 
     public static boolean handsElementsToModifyingFunction(MethodCall mc) {
         MethodInfo methodInfo = mc.methodInfo();
-        if (!methodInfo.typeInfo().compilationUnit().externalLibrary() || methodInfo.isStatic()) return false;
+        if (methodInfo.isStatic()) return false;
+        boolean library = methodInfo.typeInfo().compilationUnit().externalLibrary();
+        if (!library && !SOURCE_ELEMENT_FUNCTION) return false;
         List<Expression> arguments = mc.parameterExpressions();
         for (ParameterInfo pi : methodInfo.parameters()) {
             if (pi.isVarArgs() || pi.index() >= arguments.size() || !PassedFunction.functional(pi)) continue;
@@ -908,11 +910,66 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             Expression function = arguments.get(pi.index());
             for (int j = 0; j < sam.parameters().size(); j++) {
                 if (!receivesElement(pi.parameterizedType(), sam, j)) continue;
-                if (structurallyModifiesArgument(function, j)) return true;
+                if (structurallyModifiesArgument(function, j) && (library || appliesToOwn(pi, new HashSet<>()))) return true;
             }
         }
         return false;
     }
+    /*
+     CodeLaser/maddi-mod#26, opt-in SOURCEELEMENTFUNCTION: 'list.visit(sb -> sb.append("\n"))' of the road to immutability,
+     where visit is a method in the sources. A library method is taken by its signature; of a source method the body, or
+     those of its implementations, must apply the function to something of the object's own, or pass it on to a parameter that
+     is applied so. Not when it only keeps the function (a listener's subscribe), nor when it applies it to an argument of the
+     same call. Without a body or an implementation, by its signature. Settable for tests.
+     */
+    public static boolean SOURCE_ELEMENT_FUNCTION = Gate.isSet("SOURCEELEMENTFUNCTION");
+
+    private static boolean appliesToOwn(ParameterInfo function, Set<MethodInfo> visited) {
+        MethodInfo methodInfo = function.methodInfo();
+        if (!visited.add(methodInfo)) return false;
+        if (methodInfo.isAbstract()) {
+            Value.SetOfMethodInfo implementations = methodInfo.analysis().getOrDefault(PropertyImpl.IMPLEMENTATIONS,
+                    ValueImpl.SetOfMethodInfoImpl.EMPTY);
+            if (implementations.isEmpty()) return true;
+            for (MethodInfo implementation : implementations.methodInfoSet()) {
+                if (appliesToOwn(implementation.parameters().get(function.index()), visited)) return true;
+            }
+            return false;
+        }
+        if (methodInfo.methodBody() == null) return false;
+        boolean[] applied = {false};
+        methodInfo.methodBody().visit(e -> {
+            if (applied[0]) return false;
+            if (e instanceof MethodReference mr && isVariable(mr.scope(), function)) {
+                applied[0] = true; // 'items.forEach(c::accept)'
+            } else if (e instanceof MethodCall call) {
+                List<Expression> arguments = call.parameterExpressions();
+                if (isVariable(call.object(), function)) {
+                    applied[0] |= PassedFunction.sam(call.methodInfo())
+                                  && arguments.stream().anyMatch(a -> !givenByCaller(a, methodInfo));
+                }
+                for (ParameterInfo pi : call.methodInfo().parameters()) {
+                    if (pi.index() < arguments.size() && isVariable(arguments.get(pi.index()), function)
+                        && PassedFunction.functional(pi)) {
+                        applied[0] |= call.methodInfo().typeInfo().compilationUnit().externalLibrary()
+                                      || appliesToOwn(pi, visited);
+                    }
+                }
+            }
+            return !applied[0];
+        });
+        return applied[0];
+    }
+
+    private static boolean isVariable(Expression expression, Variable variable) {
+        return expression instanceof VariableExpression ve && variable.equals(ve.variable());
+    }
+
+    private static boolean givenByCaller(Expression argument, MethodInfo methodInfo) {
+        return argument instanceof VariableExpression ve && ve.variable() instanceof ParameterInfo pi
+               && pi.methodInfo() == methodInfo;
+    }
+
     /*
      CodeLaser/maddi-mod#115: a lazy stream stage's function ('list.stream().filter(h -> { h.touch(); return true; })',
      map, anyMatch) is handed the stream's elements as #99's Consumer is, but the stream must not be starred (#99,

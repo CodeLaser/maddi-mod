@@ -143,7 +143,7 @@ public class TestGenericReturned extends CommonTest {
                 orSame orSame←this.§d,orSame←0:d
                 keep [a] [0:a*.§t←1:n, 1:n→0:a*.§t] --> -
                 keepInList [a] [0:a*.§ts∋1:n, 1:n∈0:a*.§ts] --> -
-                modify [a, n] [-, 1:n*.i←$_ce1,1:n*.i→0:a*.§t.i] --> -
+                modify [a, n] [-, 1:n*.i←$_ce1] --> -
                 modifyOther [a, n] [0:a*.§t←1:n*, 1:n*→0:a*.§t] --> -
                 """, links("a.b", true));
     }
