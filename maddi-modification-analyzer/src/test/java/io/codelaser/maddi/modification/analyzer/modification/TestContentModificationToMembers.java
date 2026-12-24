@@ -17,6 +17,11 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * CodeLaser/maddi-mod#26, the road-to-immutability's useAddNewLine: a callee modifies the content of the container it
  * is handed; what this method put into the container is modified.
  * <p>
+ * A callee that knows the content as a type parameter only does not modify it: vavr's Vector.append(element) hands
+ * List.of(element) to an appendAll(Iterable<? extends T>) that counts with 'foldLeft(0, (acc, ignored) -> acc + 1)',
+ * and some function of that type modifies its argument (useCountAll; 'countAll=modified' and 'count=modified' are
+ * overcautious for that reason).
+ * <p>
  * Still missed: addNewLine, and with it useAddNewLine and useOne, the book's own example. A function handed to the visit
  * method of an interface in the sources does not modify the container it visits (TestBook080HiddenContent, DEVIATION).
  */
@@ -72,6 +77,22 @@ public class TestContentModificationToMembers extends CommonTest {
                         return v;
                     }
                 }
+                interface Fold<A> { int apply(int acc, A a); }
+                static abstract class Tr<T> {
+                    abstract T at(int i);
+                    int foldLeft(Fold<? super T> f) { int r = 0; for (int i = 0; i < 3; i++) r = f.apply(r, at(i)); return r; }
+                    int length() { return foldLeft((acc, ignored) -> acc + 1); }
+                }
+                static class Single<T> extends Tr<T> {
+                    private T t;
+                    void put(T t) { this.t = t; }
+                    @Override T at(int i) { return t; }
+                }
+                static class Appender implements Fold<StringBuilder> { @Override public int apply(int acc, StringBuilder a) { a.append(acc); return acc; } }
+                static <T> int count(Tr<? extends T> tr) { return tr.length(); }
+                static <T> int countAll(Iterable<? extends T> in) { Single<T> s = new Single<>(); for (T t : in) s.put(t); return s.length(); }
+                static <T> int useCountAll(T in) { return countAll(List.of(in)); }
+                static <T> int useCount(T in) { Single<T> s = new Single<>(); s.put(in); return count(s); }
                 static class Line { int n; }
                 static <L extends Line> void number(Iterable<L> in) { int i = 0; for (L l : in) l.n = i++; }
                 static void useAppend(StringBuilder in) { new Vec<StringBuilder>().appendAll(List.of(in)); }
@@ -115,6 +136,10 @@ public class TestContentModificationToMembers extends CommonTest {
                 useCopy=unmodified
                 useSecond=modified
                 useOneFirst=modified
+                count=modified
+                countAll=modified
+                useCountAll=unmodified
+                useCount=unmodified
                 number=modified
                 useAppend=unmodified
                 useNumber=modified
