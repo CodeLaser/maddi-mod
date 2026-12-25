@@ -509,7 +509,9 @@ public class ShadowModificationPass {
         // seeds: everything the converged analysis believes modified, projected onto nodes
         for (Variable v : mlv.modified()) {
             int before = seeds.size();
+            seedInstead = deepFunctionsBehind(mi, v);
             seedVariable(mi, v, skipReceiverRooted, !mlv.deepOnlyModified().contains(v));
+            seedInstead = null;
             if (seeds.size() > before) {
                 seeds.stream().filter(sd -> !seedOrigin.containsKey(sd))
                         .forEach(sd -> {
@@ -635,6 +637,11 @@ public class ShadowModificationPass {
             Set<MethodInfo> causes = Util.NO_VARIABLE_CAUSES ? null
                     : mi.analysis().getOrDefault(Util.VARIABLE_CAUSES,
                     io.codelaser.maddi.modification.prepwork.VariableCauses.EMPTY).get(pi);
+            List<Object> functions = deepFunctionsBehind(mi, pi);
+            if (functions != null) {
+                functions.forEach(from -> addEdge(from, to));
+                continue;
+            }
             boolean allInOrder = causes != null && causes.stream().allMatch(c -> c == mi || orderMethods.contains(c));
             // the method's own mark in a recursive method may be the cycle's pessimism: left to the walk
             if (recursiveMethod(mi) && (causes == null || causes.isEmpty() || allInOrder && causes.contains(mi))) {
@@ -825,6 +832,14 @@ public class ShadowModificationPass {
             if (writesAreNoModification(fieldInfo.owner(), mi)) continue; // construction, or never called (#83)
             // #25: deep-only when the statement-level structural verdict is TRUE (absent: it falls back to the deep one)
             boolean structural = !twinTrue(vi.analysis(), VariableInfoImpl.STRUCTURALLY_UNMODIFIED_VARIABLE);
+            List<Object> functions = deepFunctionsBehind(mi, fr);
+            if (functions != null) {
+                for (Object from : functions) {
+                    if (fr.scopeIsRecursivelyThis() && !mi.isConstructor()) addEdge(from, structural ? mi : new DeepOnly(mi));
+                    if (isFieldNode(fieldInfo)) addEdge(from, structural ? fieldInfo : new DeepOnly(fieldInfo));
+                }
+                continue;
+            }
             // a field of the receiver marked beyond the walk: the method's own object is modified too, as project()
             // has it for a this-scoped face (the field node and the method)
             if (fr.scopeIsRecursivelyThis() && !mi.isConstructor() && markedBeyondTheWalk(mi, fr)
@@ -933,9 +948,83 @@ public class ShadowModificationPass {
     }
 
     private void seed(Object node, boolean structural) {
+        if (seedInstead != null) {
+            seedInstead.forEach(from -> addEdge(from, structural ? node : deepOnly(node)));
+            return;
+        }
         seeds.add(node);
         if (structural) structuralSeeds.add(node);
         else contentSeed(node);
+    }
+
+    /*
+     CodeLaser/maddi-mod#310: a function that modifies something in the elements it is handed ('forEach(s ->
+     l.add(toMap(s)))'). That it does is the verdict of its parameter, which may follow from this very call, when toMap is
+     the method that makes it: a seed would keep itself alive. So an edge, from the function's parameter to the holder of
+     the elements. A function that modifies its argument structurally stays a seed.
+     */
+    private void elementsModified(MethodInfo mi, MethodCall mc, List<MethodModification.ElementFunction> functions,
+                                  List<Written> elements, Object node) {
+        String why = "elements handed to a modifying function by " + mc.methodInfo().fullyQualifiedName();
+        if (functions.isEmpty() || functions.stream().anyMatch(f -> !f.deepOnly())) {
+            seedWithOrigin(elementNode(elements, node), mi, why);
+        }
+        for (MethodModification.ElementFunction f : functions) {
+            if (!f.deepOnly()) continue;
+            Object from = functionArgument(f);
+            if (from == null) seedWithOrigin(deepOnly(node), mi, why);
+            else addEdge(from, deepOnly(node));
+        }
+    }
+
+    /** The node of what the function is handed; null when its verdict is not decided here (a library method). */
+    private Object functionArgument(MethodModification.ElementFunction f) {
+        MethodInfo target = f.method();
+        int index = f.argumentIndex();
+        if (f.function() instanceof MethodReference mr) {
+            if (!orderMethods.contains(target)) return null;
+            if (!target.isStatic() && !target.isConstructor() && mr.scope() instanceof TypeExpression) {
+                if (index == 0) return target;
+                index--;
+            }
+        }
+        return index < target.parameters().size() ? target.parameters().get(index) : null;
+    }
+
+    // not null: what seed() finds follows from these nodes
+    private List<Object> seedInstead;
+    private final Map<MethodInfo, Map<MethodInfo, List<Object>>> deepFunctions = new HashMap<>();
+
+    /** When the engine marked v in mi because of deeply modifying functions only: the nodes of what those are handed. */
+    private List<Object> deepFunctionsBehind(MethodInfo mi, Variable v) {
+        if (Util.NO_VARIABLE_CAUSES || mi.methodBody() == null) return null;
+        Set<MethodInfo> causes = mi.analysis().getOrDefault(Util.VARIABLE_CAUSES,
+                io.codelaser.maddi.modification.prepwork.VariableCauses.EMPTY).get(v);
+        if (causes == null || causes.isEmpty()) return null;
+        Map<MethodInfo, List<Object>> functions = deepFunctions.computeIfAbsent(mi, this::computeDeepFunctions);
+        List<Object> out = new ArrayList<>();
+        for (MethodInfo cause : causes) {
+            List<Object> nodes = functions.get(cause);
+            if (nodes == null || nodes.contains(null)) return null;
+            out.addAll(nodes);
+        }
+        return out;
+    }
+
+    private Map<MethodInfo, List<Object>> computeDeepFunctions(MethodInfo mi) {
+        Map<MethodInfo, List<Object>> out = new HashMap<>();
+        mi.methodBody().visit(e -> {
+            if (e instanceof MethodCall mc) {
+                for (List<MethodModification.ElementFunction> list : List.of(MethodModification.elementFunctions(mc),
+                        MethodModification.lazyStageElementFunctions(mc), MethodModification.staticElementFunctions(mc))) {
+                    for (MethodModification.ElementFunction f : list) {
+                        if (f.deepOnly()) out.computeIfAbsent(f.method(), _ -> new ArrayList<>()).add(functionArgument(f));
+                    }
+                }
+            }
+            return true;
+        });
+        return out;
     }
 
     /** A seed without a statement: from a summary, or the method as a whole. */
@@ -1367,43 +1456,43 @@ public class ShadowModificationPass {
                         // NOELEMENTFUNCTIONREACH.
                         List<Written> elements = NO_ELEMENT_FUNCTION_REACH ? List.of()
                                 : handedElements(mc.object().parameterizedType());
+                        List<MethodModification.ElementFunction> functions = MethodModification.elementFunctions(mc);
                         for (Object node : projectReceiverChain(mi, vd, mc.object(), null)) {
-                            seedWithOrigin(elementNode(elements, node), mi, "elements handed to a modifying function by "
-                                                  + mc.methodInfo().fullyQualifiedName());
+                            elementsModified(mi, mc, functions, elements, node);
                         }
                         // ... and the variables those elements come from (#138: 'extract(parts).forEach(p -> p.bump())',
                         // a fresh list of parts' elements)
                         if (!NO_ELEMENT_SOURCES) {
                             for (Object node : elementSources(mi, vd, mc.object(), 0)) {
-                                seedWithOrigin(elementNode(elements, node), mi, "elements handed to a modifying function by "
-                                                                   + mc.methodInfo().fullyQualifiedName());
+                                elementsModified(mi, mc, functions, elements, node);
                             }
                         }
                     }
                     // ... and a static library callee's, a Kotlin extension function: 'parts.filter { it.bump() > 1 }',
                     // whose first argument holds the elements (CodeLaser/maddi-mod#304)
                     if (!disclaimed && !MethodModification.NO_ELEMENT_FUNCTION) {
+                        List<MethodModification.ElementFunction> functions = MethodModification.staticElementFunctions(mc);
                         for (int i : MethodModification.argumentsWithModifiedElements(mc)) {
                             Expression container = mc.parameterExpressions().get(i);
+                            List<MethodModification.ElementFunction> ofContainer = functions.stream()
+                                    .filter(f -> f.container() == container).toList();
                             if (receiverDisclaimed(container)) continue;
                             List<Written> elements = NO_ELEMENT_FUNCTION_REACH ? List.of()
                                     : handedElements(container.parameterizedType());
                             Set<Object> nodes = new LinkedHashSet<>(projectReceiverChain(mi, vd, container, null));
                             if (!NO_ELEMENT_SOURCES) nodes.addAll(elementSources(mi, vd, container, 0));
-                            for (Object node : nodes) {
-                                seedWithOrigin(elementNode(elements, node), mi, "elements handed to a modifying function by "
-                                                                   + mc.methodInfo().fullyQualifiedName());
-                            }
+                            for (Object node : nodes) elementsModified(mi, mc, ofContainer, elements, node);
                         }
                     }
                     // ... and a lazy stream stage's ('helpers.stream().filter(h -> ..)', CodeLaser/maddi-mod#115)
                     if (!disclaimed && mc.object() != null
-                        && !MethodModification.lazyStageModifiedLambdaParameters(mc).isEmpty()) {
+                        && !MethodModification.lazyStageElementFunctions(mc).isEmpty()) {
+                        List<MethodModification.ElementFunction> functions =
+                                MethodModification.lazyStageElementFunctions(mc);
                         List<Written> elements = NO_ELEMENT_FUNCTION_REACH ? List.of()
                                 : handedElements(mc.object().parameterizedType());
                         for (Object node : elementSources(mi, vd, mc.object(), 0)) {
-                            seedWithOrigin(elementNode(elements, node), mi, "elements handed to a modifying function by "
-                                                               + mc.methodInfo().fullyQualifiedName());
+                            elementsModified(mi, mc, functions, elements, node);
                         }
                     }
                     // E2: callee receiver -> caller-side receiver nodes (chained receivers resolved
