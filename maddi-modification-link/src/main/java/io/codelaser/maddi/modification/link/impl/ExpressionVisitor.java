@@ -1968,7 +1968,9 @@ public record ExpressionVisitor(Runtime runtime,
     /*
      CodeLaser/maddi-mod#310: 'lists.stream().forEach(l -> l.clear())' marks the stream, whose elements are those of lists
      ('$__rv0.§$s ⊆ lists.§$s'): lists is modified in its hidden content too, deep-only. Of a stream in a local variable the
-     links are in the variable data. Settable for tests.
+     links are in the variable data. Known false alarm: 'lists.stream().map(l -> new ArrayList<>(l)).forEach(l -> l.clear())', as
+     map's result is linked to lists as if its elements were those of lists. The reachability pass has its own rule and does
+     not need this. Settable for tests.
      */
     static boolean ELEMENT_FUNCTION_SOURCE = Gate.isSet("ELEMENTFUNCTIONSOURCE");
 

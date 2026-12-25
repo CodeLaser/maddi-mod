@@ -812,7 +812,9 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             if (sam == null) continue;
             for (int j = 0; j < sam.parameters().size(); j++) {
                 TypeParameter element = handedTypeParameter(functionalType, sam, j);
-                if (element == null || !structurallyModifiesArgument(arguments.get(pi.index()), j)) continue;
+                if (element == null || !structurallyModifiesArgument(arguments.get(pi.index()), j)
+                    && !(DEEP_ELEMENT_FUNCTION && !(arguments.get(pi.index()) instanceof MethodReference mr && mr.methodInfo().isConstructor())
+                         && Boolean.TRUE.equals(PassedFunction.modifiesArgument(arguments.get(pi.index()), j)))) continue;
                 for (ParameterInfo container : methodInfo.parameters()) {
                     if (container != pi && container.index() < arguments.size()
                         && holdsElementsOf(container.parameterizedType(), element)) {
@@ -910,7 +912,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             Expression function = arguments.get(pi.index());
             for (int j = 0; j < sam.parameters().size(); j++) {
                 if (!receivesElement(pi.parameterizedType(), sam, j)) continue;
-                if (structurallyModifiesArgument(function, j) && (library || appliesToOwn(pi, new HashSet<>()))) return true;
+                if (modifiesHandedElement(mc, function, j) && (library || appliesToOwn(pi, new HashSet<>()))) return true;
             }
         }
         return false;
@@ -995,10 +997,25 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             if (!(arguments.get(pi.index()) instanceof Lambda lambda)) continue;
             for (int j = 0; j < sam.parameters().size(); j++) {
                 if (!receivesElement(pi.parameterizedType(), sam, j)) continue;
-                if (structurallyModifiesArgument(lambda, j)) result.add(lambda.methodInfo().parameters().get(j));
+                if (modifiesHandedElement(mc, lambda, j)) result.add(lambda.methodInfo().parameters().get(j));
             }
         }
         return result;
+    }
+
+    /*
+     CodeLaser/maddi-mod#310, opt-in DEEPELEMENTFUNCTION: also a function that modifies something in the object it is handed
+     ('l -> l.get(0).setLength(0)'), its parameter modified but not structurally. A parameter that is only stored ('j -> add(j)', the
+     comment below) is no longer modified by that, so that the deep verdict can be asked. Not when the receiver is a function
+     itself: 'f.andThen(r -> ..)' hands over what f returns, which f does not hold. Settable for tests.
+     */
+    static boolean DEEP_ELEMENT_FUNCTION = Gate.isSet("DEEPELEMENTFUNCTION");
+
+    private static boolean modifiesHandedElement(MethodCall mc, Expression function, int samArgumentIndex) {
+        if (structurallyModifiesArgument(function, samArgumentIndex)) return true;
+        if (!DEEP_ELEMENT_FUNCTION || mc.object() == null || Util.isFunctionType(mc.object().parameterizedType())
+            || function instanceof MethodReference mr && mr.methodInfo().isConstructor()) return false;
+        return Boolean.TRUE.equals(PassedFunction.modifiesArgument(function, samArgumentIndex));
     }
 
     /*
@@ -1006,13 +1023,6 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      STRUCTURALLY modified. The deep verdict also stars an argument that is only stored into a modified container
      ('j -> add(j)', '0:ii*∈this.set*.§$s', TestForEachLambda): the container changes, not the element.
      */
-    /*
-     CodeLaser/maddi-mod#310, opt-in DEEPELEMENTFUNCTION: also a function that modifies something in the object it is handed
-     ('l -> l.get(0).setLength(0)'), its parameter modified but not structurally. A parameter that is only stored ('j -> add(j)', the
-     comment above) is no longer modified by that, so that the deep verdict can be asked. Settable for tests.
-     */
-    static boolean DEEP_ELEMENT_FUNCTION = Gate.isSet("DEEPELEMENTFUNCTION");
-
     private static boolean structurallyModifiesArgument(Expression function, int samArgumentIndex) {
         MethodInfo target;
         int index = samArgumentIndex;
@@ -1035,11 +1045,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         ParameterInfo parameter = target.parameters().get(index);
         Value.Bool unmodified = parameter.analysis()
                 .getOrNull(PropertyImpl.STRUCTURALLY_UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
-        if (unmodified == null || unmodified.isTrue()) {
-            if (!DEEP_ELEMENT_FUNCTION || target.isConstructor()) return false;
-            Value.Bool deep = parameter.analysis().getOrNull(PropertyImpl.UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
-            return deep != null && deep.isFalse();
-        }
+        if (unmodified == null || unmodified.isTrue()) return false;
         if (target.isConstructor()) {
             // 'parts.map(::Holder)' (#304): as at a 'new' (#218), what the constructor's body does, not its parameter's
             // verdict, which counts what the new object may do later with the argument it keeps
