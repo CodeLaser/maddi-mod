@@ -33,6 +33,7 @@ import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.EventualCluster;
+import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 
 /**
  * CodeLaser/maddi-mod#133: an after-mark label carried across a call on the ELEMENTS of a final container field.
@@ -181,6 +182,59 @@ public class TestCommitLabelsThroughElements extends CommonTest {
             TypeInfo i = D.findSubType("I");
             assertEquals(Set.of("inspection"), nonModAfter(impl, "copy", 0));
             assertEquals(Set.of("inspection"), nonModAfter(i, "copy", 0));
+        } finally {
+            EventualCluster.ENABLED = saved;
+        }
+    }
+
+    // the ModuleInfoImpl.typesReferenced shape (#310): the elements of several container fields in one stream
+    @Language("java")
+    private static final String INPUT_JOINED = """
+            import java.util.List;
+            import java.util.stream.Stream;
+            import io.codelaser.maddi.support.EventuallyFinalOnDemand;
+
+            public class E {
+              static class T {
+                private final EventuallyFinalOnDemand<String> inspection = new EventuallyFinalOnDemand<>();
+                public void commit(String s) { inspection.setFinal(s); }
+                public Stream<String> names() { return Stream.of(inspection.get()); }
+              }
+              static class M {
+                private final List<T> uses;
+                private final List<T> provides;
+                M(List<T> uses, List<T> provides) { this.uses = List.copyOf(uses); this.provides = List.copyOf(provides); }
+                public Stream<String> viaReference() { return Stream.of(uses, provides).flatMap(List::stream).flatMap(t -> t.names()); }
+                public Stream<String> viaLambda() { return Stream.of(uses, provides).flatMap(l -> l.stream()).flatMap(t -> t.names()); }
+              }
+              // the containers themselves change: no label can excuse that
+              static class N {
+                private final List<T> uses;
+                private final List<T> provides;
+                N(List<T> uses, List<T> provides) { this.uses = uses; this.provides = provides; }
+                public long clear() { return Stream.of(uses, provides).map(l -> { l.clear(); return l; }).count(); }
+                public void clearAll() { Stream.of(uses, provides).forEach(l -> l.clear()); }
+              }
+            }
+            """;
+
+    @DisplayName("the elements of several containers in one stream commit with the containers")
+    @Test
+    public void testJoinedContainers() {
+        boolean saved = EventualCluster.ENABLED;
+        EventualCluster.ENABLED = true;
+        try {
+            TypeInfo E = javaInspector.parse("E", INPUT_JOINED);
+            new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                    .setMaxIterations(20).setModificationViaReachability(true).build()).analyze(prepWork(E));
+            assertEquals(Set.of("inspection"), nonModAfter(E.findSubType("T"), "names", 0));
+            TypeInfo M = E.findSubType("M");
+            for (String m : List.of("viaReference", "viaLambda")) {
+                assertEquals(Boolean.FALSE, M.findUniqueMethod(m, 0).isNonModifying(), m);
+                assertEquals(Set.of("uses", "provides"), nonModAfter(M, m, 0), m);
+            }
+            assertEquals(Set.of(), nonModAfter(E.findSubType("N"), "clear", 0));
+            assertEquals(Set.of(), nonModAfter(E.findSubType("N"), "clearAll", 0));
         } finally {
             EventualCluster.ENABLED = saved;
         }

@@ -65,6 +65,7 @@ import io.codelaser.maddi.modification.prepwork.ByReference;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.*;
 import io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable;
+import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
 import io.codelaser.maddi.modification.prepwork.variable.Stage;
 import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
 import io.codelaser.maddi.modification.prepwork.variable.impl.VariableInfoImpl;
@@ -509,7 +510,9 @@ public class ShadowModificationPass {
         // seeds: everything the converged analysis believes modified, projected onto nodes
         for (Variable v : mlv.modified()) {
             int before = seeds.size();
+            seedInstead = deepFunctionsBehind(mi, v);
             seedVariable(mi, v, skipReceiverRooted, !mlv.deepOnlyModified().contains(v));
+            seedInstead = null;
             if (seeds.size() > before) {
                 seeds.stream().filter(sd -> !seedOrigin.containsKey(sd))
                         .forEach(sd -> {
@@ -635,6 +638,11 @@ public class ShadowModificationPass {
             Set<MethodInfo> causes = Util.NO_VARIABLE_CAUSES ? null
                     : mi.analysis().getOrDefault(Util.VARIABLE_CAUSES,
                     io.codelaser.maddi.modification.prepwork.VariableCauses.EMPTY).get(pi);
+            List<Object> functions = deepFunctionsBehind(mi, pi);
+            if (functions != null) {
+                functions.forEach(from -> addEdge(from, to));
+                continue;
+            }
             boolean allInOrder = causes != null && causes.stream().allMatch(c -> c == mi || orderMethods.contains(c));
             // the method's own mark in a recursive method may be the cycle's pessimism: left to the walk
             if (recursiveMethod(mi) && (causes == null || causes.isEmpty() || allInOrder && causes.contains(mi))) {
@@ -825,6 +833,14 @@ public class ShadowModificationPass {
             if (writesAreNoModification(fieldInfo.owner(), mi)) continue; // construction, or never called (#83)
             // #25: deep-only when the statement-level structural verdict is TRUE (absent: it falls back to the deep one)
             boolean structural = !twinTrue(vi.analysis(), VariableInfoImpl.STRUCTURALLY_UNMODIFIED_VARIABLE);
+            List<Object> functions = deepFunctionsBehind(mi, fr);
+            if (functions != null) {
+                for (Object from : functions) {
+                    if (fr.scopeIsRecursivelyThis() && !mi.isConstructor()) addEdge(from, structural ? mi : new DeepOnly(mi));
+                    if (isFieldNode(fieldInfo)) addEdge(from, structural ? fieldInfo : new DeepOnly(fieldInfo));
+                }
+                continue;
+            }
             // a field of the receiver marked beyond the walk: the method's own object is modified too, as project()
             // has it for a this-scoped face (the field node and the method)
             if (fr.scopeIsRecursivelyThis() && !mi.isConstructor() && markedBeyondTheWalk(mi, fr)
@@ -933,9 +949,115 @@ public class ShadowModificationPass {
     }
 
     private void seed(Object node, boolean structural) {
+        if (seedInstead != null) {
+            seedInstead.forEach(from -> addEdge(from, structural ? node : deepOnly(node)));
+            return;
+        }
         seeds.add(node);
         if (structural) structuralSeeds.add(node);
         else contentSeed(node);
+    }
+
+    /*
+     CodeLaser/maddi-mod#310: a function that modifies something in the elements it is handed ('forEach(s ->
+     l.add(toMap(s)))'). That it does is the verdict of its parameter, which may follow from this very call, when toMap is
+     the method that makes it: a seed would keep itself alive. So an edge, from the function's parameter to the holder of
+     the elements. The same for a function that modifies its argument structurally: 'flatMap(e -> e.typesReferenced(p))'
+     in an implementation of typesReferenced (maddi's ModuleInfoImpl). Gate NOELEMENTFUNCTIONEDGE, for the latter.
+     */
+    private static final boolean NO_ELEMENT_FUNCTION_EDGE = Gate.isSet("NOELEMENTFUNCTIONEDGE");
+
+    // the walk of mi re-derives what a lambda does to its parameter, unless its body hides something from the walk
+    private boolean edgeForFunction(MethodModification.ElementFunction f) {
+        return !NO_ELEMENT_FUNCTION_EDGE
+               && (f.function() instanceof MethodReference || !bodyIsOpaque(f.method()));
+    }
+
+    private void elementsModified(MethodInfo mi, MethodCall mc, List<MethodModification.ElementFunction> functions,
+                                  List<Written> elements, Object node) {
+        String why = "elements handed to a modifying function by " + mc.methodInfo().fullyQualifiedName();
+        if (functions.isEmpty()) seedWithOrigin(elementNode(elements, node), mi, why);
+        for (MethodModification.ElementFunction f : functions) {
+            Object to = f.deepOnly() ? deepOnly(node) : elementNode(elements, node);
+            Object from = f.deepOnly() || edgeForFunction(f) ? functionArgument(f) : null;
+            if (from == null) seedWithOrigin(to, mi, why);
+            else addEdge(from, to);
+        }
+    }
+
+    /** The node of what the function is handed; null when its verdict is not decided here (a library method). */
+    private Object functionArgument(MethodModification.ElementFunction f) {
+        MethodInfo target = f.method();
+        int index = f.argumentIndex();
+        if (f.function() instanceof MethodReference mr) {
+            if (!orderMethods.contains(target)) return null;
+            if (!target.isStatic() && !target.isConstructor() && mr.scope() instanceof TypeExpression) {
+                if (index == 0) return target;
+                index--;
+            }
+        }
+        return index < target.parameters().size() ? target.parameters().get(index) : null;
+    }
+
+    // not null: what seed() finds follows from these nodes
+    private List<Object> seedInstead;
+    private final Map<MethodInfo, Map<MethodInfo, List<Object>>> deepFunctions = new HashMap<>();
+
+    /** When the engine marked v in mi because of deeply modifying functions only: the nodes of what those are handed. */
+    private List<Object> deepFunctionsBehind(MethodInfo mi, Variable v) {
+        if (Util.NO_VARIABLE_CAUSES || mi.methodBody() == null) return null;
+        Set<MethodInfo> causes = mi.analysis().getOrDefault(Util.VARIABLE_CAUSES,
+                io.codelaser.maddi.modification.prepwork.VariableCauses.EMPTY).get(v);
+        if (causes == null || causes.isEmpty()) return null;
+        Map<MethodInfo, List<Object>> functions = deepFunctions.computeIfAbsent(mi, this::computeDeepFunctions);
+        List<Object> out = new ArrayList<>();
+        for (MethodInfo cause : causes) {
+            List<Object> nodes = functions.get(cause);
+            if (nodes == null || nodes.contains(null)) return null;
+            out.addAll(nodes);
+        }
+        return out;
+    }
+
+    // what a lambda modifies apart from its own parameters is local to mi: 'schemas' in 's -> schemas.add(toMap(s))'
+    private boolean modifiesNothingOfCaller(MethodInfo mi, VariableData vd, MethodInfo lambda) {
+        MethodLinkedVariables mlv = lambda.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        if (mlv == null || vd == null) return false;
+        for (Variable v : mlv.modified()) {
+            Variable primary = Util.primary(v);
+            if (primary instanceof ReturnVariable || primary instanceof ParameterInfo pi && pi.methodInfo() == lambda) {
+                continue;
+            }
+            if (!(primary instanceof LocalVariable) || !vd.isKnown(primary.fullyQualifiedName())
+                || !project(mi, vd, primary).isEmpty()) return false;
+        }
+        return true;
+    }
+
+    private Map<MethodInfo, List<Object>> computeDeepFunctions(MethodInfo mi) {
+        Map<MethodInfo, List<Object>> out = new HashMap<>();
+        VariableData[] at = {null}; // of the statement the call is in, which knows the block's locals
+        mi.methodBody().visit(e -> {
+            if (e instanceof Statement statement && !(e instanceof Block)) at[0] = VariableDataImpl.of(statement);
+            if (e instanceof MethodCall mc) {
+                for (List<MethodModification.ElementFunction> list : List.of(MethodModification.elementFunctions(mc),
+                        MethodModification.lazyStageElementFunctions(mc), MethodModification.staticElementFunctions(mc))) {
+                    for (MethodModification.ElementFunction f : list) {
+                        if (f.deepOnly()) out.computeIfAbsent(f.method(), _ -> new ArrayList<>()).add(functionArgument(f));
+                    }
+                }
+                // the engine's mark may be older than the verdict it rests on: a round of this pass has found that toMap
+                // modifies nothing, so the lambda is no longer among the functions above, and the mark is still there
+                for (Expression argument : mc.parameterExpressions()) {
+                    if (argument instanceof Lambda lambda && modifiesNothingOfCaller(mi, at[0], lambda.methodInfo())) {
+                        out.computeIfAbsent(lambda.methodInfo(), m -> new ArrayList<>(m.parameters()));
+                    }
+                }
+            }
+            return true;
+        });
+        return out;
     }
 
     /** A seed without a statement: from a summary, or the method as a whole. */
@@ -1296,8 +1418,13 @@ public class ShadowModificationPass {
                 currentSite = eci;
                 currentSiteMethod = mi;
                 seedBoundaryCalleeParameters(mi, eci.methodInfo());
-                handleCallSite(mi, vd, eci.methodInfo(), eci.analysis(),
-                        LinkComputerImpl.LINKED_VARIABLES_SUPER_ARGUMENTS, eci.parameterExpressions(), null, null);
+                constructorInvocation = !NO_WHILE_CONSTRUCTING;
+                try {
+                    handleCallSite(mi, vd, eci.methodInfo(), eci.analysis(),
+                            LinkComputerImpl.LINKED_VARIABLES_SUPER_ARGUMENTS, eci.parameterExpressions(), null, null);
+                } finally {
+                    constructorInvocation = false;
+                }
             }
             statement.visit(e -> {
                 if (e instanceof Lambda lambda) {
@@ -1355,6 +1482,7 @@ public class ShadowModificationPass {
                     if (!disclaimed) {
                         handleCallSite(mi, vd, mc.methodInfo(), mc.analysis(), mc.parameterExpressions(), receiverType,
                                 mc.object() instanceof VariableExpression rve ? rve.variable() : null);
+                        calledOnArguments(mi, vd, mc.methodInfo(), mc.parameterExpressions());
                     }
                     // engine mirror (MethodModification.handsElementsToModifyingFunction, CodeLaser/maddi-mod#99): a
                     // library callee hands the receiver's elements to a lambda that modifies its argument
@@ -1367,43 +1495,43 @@ public class ShadowModificationPass {
                         // NOELEMENTFUNCTIONREACH.
                         List<Written> elements = NO_ELEMENT_FUNCTION_REACH ? List.of()
                                 : handedElements(mc.object().parameterizedType());
+                        List<MethodModification.ElementFunction> functions = MethodModification.elementFunctions(mc);
                         for (Object node : projectReceiverChain(mi, vd, mc.object(), null)) {
-                            seedWithOrigin(elementNode(elements, node), mi, "elements handed to a modifying function by "
-                                                  + mc.methodInfo().fullyQualifiedName());
+                            elementsModified(mi, mc, functions, elements, node);
                         }
                         // ... and the variables those elements come from (#138: 'extract(parts).forEach(p -> p.bump())',
                         // a fresh list of parts' elements)
                         if (!NO_ELEMENT_SOURCES) {
                             for (Object node : elementSources(mi, vd, mc.object(), 0)) {
-                                seedWithOrigin(elementNode(elements, node), mi, "elements handed to a modifying function by "
-                                                                   + mc.methodInfo().fullyQualifiedName());
+                                elementsModified(mi, mc, functions, elements, node);
                             }
                         }
                     }
                     // ... and a static library callee's, a Kotlin extension function: 'parts.filter { it.bump() > 1 }',
                     // whose first argument holds the elements (CodeLaser/maddi-mod#304)
                     if (!disclaimed && !MethodModification.NO_ELEMENT_FUNCTION) {
+                        List<MethodModification.ElementFunction> functions = MethodModification.staticElementFunctions(mc);
                         for (int i : MethodModification.argumentsWithModifiedElements(mc)) {
                             Expression container = mc.parameterExpressions().get(i);
+                            List<MethodModification.ElementFunction> ofContainer = functions.stream()
+                                    .filter(f -> f.container() == container).toList();
                             if (receiverDisclaimed(container)) continue;
                             List<Written> elements = NO_ELEMENT_FUNCTION_REACH ? List.of()
                                     : handedElements(container.parameterizedType());
                             Set<Object> nodes = new LinkedHashSet<>(projectReceiverChain(mi, vd, container, null));
                             if (!NO_ELEMENT_SOURCES) nodes.addAll(elementSources(mi, vd, container, 0));
-                            for (Object node : nodes) {
-                                seedWithOrigin(elementNode(elements, node), mi, "elements handed to a modifying function by "
-                                                                   + mc.methodInfo().fullyQualifiedName());
-                            }
+                            for (Object node : nodes) elementsModified(mi, mc, ofContainer, elements, node);
                         }
                     }
                     // ... and a lazy stream stage's ('helpers.stream().filter(h -> ..)', CodeLaser/maddi-mod#115)
                     if (!disclaimed && mc.object() != null
-                        && !MethodModification.lazyStageModifiedLambdaParameters(mc).isEmpty()) {
+                        && !MethodModification.lazyStageElementFunctions(mc).isEmpty()) {
+                        List<MethodModification.ElementFunction> functions =
+                                MethodModification.lazyStageElementFunctions(mc);
                         List<Written> elements = NO_ELEMENT_FUNCTION_REACH ? List.of()
                                 : handedElements(mc.object().parameterizedType());
                         for (Object node : elementSources(mi, vd, mc.object(), 0)) {
-                            seedWithOrigin(elementNode(elements, node), mi, "elements handed to a modifying function by "
-                                                               + mc.methodInfo().fullyQualifiedName());
+                            elementsModified(mi, mc, functions, elements, node);
                         }
                     }
                     // E2: callee receiver -> caller-side receiver nodes (chained receivers resolved
@@ -1462,6 +1590,7 @@ public class ShadowModificationPass {
                     } finally {
                         constructorBodyOnly = null;
                     }
+                    calledOnArguments(mi, vd, cc.constructor(), cc.parameterExpressions());
                 }
                 return true;
             });
@@ -1889,7 +2018,9 @@ public class ShadowModificationPass {
             // engine mirror (#218, MethodModification.bodyModifies): a 'new' marks an argument only where the
             // constructor's body modifies the parameter; what the object does later reaches the argument through the
             // links (the per-object route)
-            if (constructorBodyOnly != null && !constructorBodyOnly.test(pi)) continue;
+            // ... or where the constructor it invokes with super(..) or this(..) does (WhileConstructing)
+            boolean invokedOnly = constructorBodyOnly != null && !constructorBodyOnly.test(pi);
+            if (invokedOnly && (NO_WHILE_CONSTRUCTING || !invokesConstructor(callee))) continue;
             Links links = list.list().get(pi.index());
             Set<Object> targets = new LinkedHashSet<>();
             // engine mirror (MethodModification.handleModifiedParameter): a hidden-content field handed to a
@@ -1905,7 +2036,7 @@ public class ShadowModificationPass {
             if (links.primary() != null && downcastCut(pi, links.primary())) continue;
             // engine mirror: the callee modifies this parameter only through a function, and ours leaves it alone
             PassedFunction.Effect effect = PassedFunction.effectAtCallSite(pi, argumentExpressions);
-            if (effect == PassedFunction.Effect.UNMODIFIED) continue;
+            if (effect == PassedFunction.Effect.UNMODIFIED || invokedOnly && effect != null) continue;
             // engine mirror: our parameter, or an element of it, is the argument of our own function's SAM; the
             // engine records an entry for our callers, the parameter is not modified here (#67, #69)
             if (ownFunctionalReceiver && effect == null
@@ -1970,7 +2101,7 @@ public class ShadowModificationPass {
             // 'for (Conn c : cs) c.set()') or the content of another callee's array it hands a to: the edge goes from
             // Content(pi), which only those reach, so 'fillNull(cs) { cs[0] = null; }' leaves what was put in alone.
             // Gate NOARRAYCONTENTONLY: from pi itself, as before.
-            if (!NO_CONTAINED_ELEMENT_MOD && links.primary() != null
+            if (!NO_CONTAINED_ELEMENT_MOD && !invokedOnly && links.primary() != null
                 && links.primary().parameterizedType().arrays() > 0
                 && (callee.methodBody() != null && !callee.methodBody().isEmpty() || pi.isVarArgs())) {
                 boolean viaContent = !NO_ARRAY_CONTENT_ONLY && callee.methodBody() != null
@@ -1979,7 +2110,10 @@ public class ShadowModificationPass {
                 for (Variable element : arrayElements(vd, links)) {
                     if (immutableVariable(element)) continue;
                     if (viaContent) {
-                        for (Object node : project(mi, vd, element)) addEdge(content, node);
+                        for (Object node : project(mi, vd, element)) {
+                            addEdge(content, node);
+                            whileConstructing(mi, content, node);
+                        }
                     } else {
                         targets.addAll(project(mi, vd, element));
                     }
@@ -1995,7 +2129,7 @@ public class ShadowModificationPass {
             }
             // #234, the same for a container with hidden content: the callee modifies the parameter's content, and
             // that is what the caller put into the argument, or the content of the caller's own parameter
-            if (!NO_CONTAINED_ELEMENT_MOD && links.primary() != null
+            if (!NO_CONTAINED_ELEMENT_MOD && !invokedOnly && links.primary() != null
                 && links.primary().parameterizedType().arrays() == 0) {
                 Content content = new Content(pi);
                 List<Variable> elements = new ArrayList<>();
@@ -2003,7 +2137,10 @@ public class ShadowModificationPass {
                 if (!NO_CONTENT_MEMBERS && knowsItsContent(pi.parameterizedType())) contentMembers(vd, links, elements);
                 for (Variable element : elements) {
                     if (immutableVariable(element)) continue;
-                    for (Object node : project(mi, vd, element)) addEdge(content, node);
+                    for (Object node : project(mi, vd, element)) {
+                        addEdge(content, node);
+                        whileConstructing(mi, content, node);
+                    }
                 }
                 for (Object node : targets) {
                     if (unwrap(node) instanceof ParameterInfo own && own != pi) {
@@ -2015,7 +2152,12 @@ public class ShadowModificationPass {
             List<MethodInfo> cone = ReceiverLevel.coneImplementationsForParameter(pi, receiverType);
             for (Object node : targets) {
                 if (cone == null) {
-                    addEdge(pi, node); // E1: callee parameter modified => argument's nodes modified
+                    // E1: callee parameter modified => argument's nodes modified
+                    addEdge(invokedOnly ? new WhileConstructing(pi) : pi, node);
+                    if (constructorInvocation) {
+                        java.util.function.Predicate<ParameterInfo> body = constructorBodyOnly(callee);
+                        whileConstructing(mi, body == null || body.test(pi) ? pi : new WhileConstructing(pi), node);
+                    }
                 } else {
                     for (MethodInfo implementation : cone) addEdge(implementation.parameters().get(pi.index()), node);
                 }
@@ -2923,6 +3065,12 @@ public class ShadowModificationPass {
      object's own modification, which these do not.
      */
     private Set<Object> elementSources(MethodInfo mi, VariableData vd, Expression receiver, int depth) {
+        return elementSources(mi, vd, receiver, depth, null);
+    }
+
+    // half not null: the elements are one half of a map's content, '[-2]' for 'm.values().iterator()': on to where the
+    // map's values came from, not its keys (TestContentSharers.keysShared)
+    private Set<Object> elementSources(MethodInfo mi, VariableData vd, Expression receiver, int depth, String half) {
         Expression e = receiver;
         while (e instanceof EnclosedExpression ee) e = ee.inner();
         if (e instanceof VariableExpression ve) {
@@ -2934,7 +3082,8 @@ public class ShadowModificationPass {
             while (!todo.isEmpty() && seen.size() <= 16) {
                 Variable v = todo.removeFirst();
                 out.addAll(project(mi, vd, v));
-                for (Variable owner : elementOwners(vd, v)) if (seen.add(owner)) todo.add(owner);
+                for (Variable owner : elementOwners(vd, v, half)) if (seen.add(owner)) todo.add(owner);
+                half = null; // the owner's own faces are its own
             }
             return out;
         }
@@ -2946,6 +3095,7 @@ public class ShadowModificationPass {
         if (mlv == null) return Set.of();
         Set<Object> out = new LinkedHashSet<>();
         boolean fromReceiver = false;
+        Set<String> halves = new HashSet<>();
         Set<ParameterInfo> fromParameters = new LinkedHashSet<>();
         for (Link l : mlv.ofReturnValue()) {
             if (!Util.virtual(l.from()) || Util.isVirtualModification(l.from())
@@ -2962,17 +3112,25 @@ public class ShadowModificationPass {
             Variable to = Util.firstRealVariable(l.to());
             // #263: or a field of the receiver, of a parameter ('pending(box)': 'pending.§$s ⊆ 0:box.items.§$s')
             Variable root = to == null || NO_FIELD_ELEMENT_SOURCES ? to : Util.primary(to);
-            if (root instanceof This) fromReceiver = true;
-            else if (!NO_ELEMENT_SOURCES && root instanceof ParameterInfo pi && pi.methodInfo() == call.methodInfo()) {
+            if (root instanceof This) {
+                fromReceiver = true;
+                halves.add(faceSlice(l.to()));
+            } else if (!NO_ELEMENT_SOURCES && root instanceof ParameterInfo pi && pi.methodInfo() == call.methodInfo()) {
                 fromParameters.add(pi);
             }
         }
-        if (fromReceiver && call.object() != null) out.addAll(elementSources(mi, vd, call.object(), depth + 1));
+        if (fromReceiver && call.object() != null) {
+            String only = halves.size() == 1 ? halves.iterator().next() : null;
+            out.addAll(elementSources(mi, vd, call.object(), depth + 1, only == null || only.isEmpty() ? null : only));
+        }
         // the call below 'stream()' returns the container itself, or an element that is one ('c.items().stream()',
         // 'm.get(k).stream()'): no content link, the result is projected as when it is the receiver itself
         // (at depth 0 the caller has done so). TestElementsOfGetterResult
         if (!NO_CALL_RESULT_ELEMENT_SOURCE && depth > 0 && !fromReceiver && fromParameters.isEmpty()) {
             out.addAll(projectReceiverChain(mi, vd, call, null));
+        }
+        if (!NO_FUNCTION_ELEMENT_SOURCE && call.object() != null && functionHandsOutPart(call)) {
+            out.addAll(elementSources(mi, vd, call.object(), depth + 1));
         }
         // CodeLaser/maddi-mod#138: or a parameter's ('extract(parts)': 'extract.§$s ⊆ 0:parts.§$s')
         for (ParameterInfo pi : fromParameters) {
@@ -2981,6 +3139,91 @@ public class ShadowModificationPass {
             }
         }
         return out;
+    }
+
+    /*
+     CodeLaser/maddi-mod#310: 'lists.stream().map(l -> l.get(0))', 'lists.stream().flatMap(l -> l.stream())': the
+     result's elements are what the function makes of the receiver's elements. They are parts of those when the
+     function's own summary says so: the object it returns is (an element or a field of) its argument, or, when the
+     function returns the container ('flatMap'), that container's content is its argument's. Not a new object that
+     shares or holds something of the argument ('map(l -> new ArrayList<>(l))'): see #218. Gate NOFUNCTIONELEMENTSOURCE.
+     */
+    private static final boolean NO_FUNCTION_ELEMENT_SOURCE = Gate.isSet("NOFUNCTIONELEMENTSOURCE");
+    // #310: 'lists.stream().findFirst().get().touch()', the container of the element is itself a call's result
+    private static final boolean NO_CALL_CONTAINER_SOURCE = Gate.isSet("NOCALLCONTAINERSOURCE");
+
+    private static boolean functionHandsOutPart(MethodCall call) {
+        MethodInfo callee = call.methodInfo();
+        if (callee.isStatic() || !callee.typeInfo().compilationUnit().externalLibrary()) return false;
+        for (ParameterInfo pi : callee.parameters()) {
+            if (pi.isVarArgs() || pi.index() >= call.parameterExpressions().size() || !PassedFunction.functional(pi)) {
+                continue;
+            }
+            ParameterizedType functional = pi.parameterizedType();
+            MethodInfo sam = functional.typeInfo() == null ? null : functional.typeInfo().singleAbstractMethod();
+            if (sam == null || sam.parameters().size() != 1) continue;
+            ParameterizedType in = argumentFor(functional, sam.parameters().getFirst().parameterizedType());
+            if (in == null || in.typeParameter() == null || in.typeParameter().isMethodTypeParameter()) continue;
+            // the type parameter the method introduces for its result: 'R', or 'Stream<R>' (flatMap)
+            ParameterizedType made = argumentFor(functional, sam.returnType());
+            if (made == null) continue;
+            boolean resultItself = made.typeParameter() != null;
+            if (made.extractTypeParameters().stream().noneMatch(tp -> tp.isMethodTypeParameter()
+                    && callee.returnType().extractTypeParameters().contains(tp))) continue;
+            if (handsOutPart(unwrap(call.parameterExpressions().get(pi.index())), resultItself)) return true;
+        }
+        return false;
+    }
+
+    // Function<T, R>, 'T' -> the type argument written for it; null when the type is not one of its parameters
+    private static ParameterizedType argumentFor(ParameterizedType functional, ParameterizedType formal) {
+        TypeParameter tp = formal.typeParameter();
+        if (tp == null || formal.arrays() > 0 || tp.isMethodTypeParameter()
+            || tp.getOwner().getLeft() != functional.typeInfo()
+            || tp.getIndex() >= functional.parameters().size()) return null;
+        return functional.parameters().get(tp.getIndex());
+    }
+
+    private static boolean handsOutPart(Expression function, boolean resultItself) {
+        MethodInfo target;
+        boolean unbound = false;
+        if (function instanceof Lambda lambda) {
+            target = lambda.methodInfo();
+        } else if (function instanceof MethodReference mr && !mr.methodInfo().isConstructor()) {
+            target = mr.methodInfo();
+            unbound = !target.isStatic() && mr.scope() instanceof TypeExpression;
+        } else {
+            return false;
+        }
+        MethodLinkedVariables mlv = target.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        if (mlv == null || mlv.ofReturnValue().primary() == null) return false;
+        String resultFqn = mlv.ofReturnValue().primary().fullyQualifiedName();
+        // 'new ArrayList<>(l)' has 'apply.§m ← 0:l.§m' as well, and is no view of l
+        boolean created = mlv.ofReturnValue().stream().anyMatch(l -> l.linkNature().isIdenticalToOrAssignedFromTo()
+                && resultFqn.equals(l.from().fullyQualifiedName()) && l.to() instanceof ObjectCreationVariable);
+        for (Link l : mlv.ofReturnValue()) {
+            Variable root = Util.primary(l.to());
+            boolean ofArgument = unbound
+                    ? root instanceof This || root instanceof FieldReference fr && fr.scopeIsRecursivelyThis()
+                    : root instanceof ParameterInfo pi && pi.methodInfo() == target && pi.index() == 0;
+            if (!ofArgument) continue;
+            LinkNature nature = l.linkNature();
+            // the result shares its argument's modification: it is the argument, a part of it, or a view of it
+            if (resultItself && !created && Util.isVirtualModification(l.from()) && nature.isIdenticalToOrAssignedFromTo()) {
+                return true;
+            }
+            if (Util.isVirtualModification(l.from()) || Util.isVirtualModification(l.to())) continue;
+            boolean itself = resultFqn.equals(l.from().fullyQualifiedName());
+            if (resultItself ? itself && (nature == LinkNatureImpl.IS_ELEMENT_OF || nature.isIdenticalToOrAssignedFromTo())
+                    : itself && nature.isIdenticalToOrAssignedFromTo()
+                      || Util.virtual(l.from())
+                         && (nature == LinkNatureImpl.IS_SUBSET_OF || nature == LinkNatureImpl.SHARES_ELEMENTS
+                             || nature == LinkNatureImpl.CONTAINS_AS_MEMBER || nature.isIdenticalToOrAssignedFromTo())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /*
@@ -3059,6 +3302,11 @@ public class ShadowModificationPass {
                                 out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
                     }
                 }
+                // #310: the container is a call's result, its elements those of a variable further down the chain
+                if (!NO_CALL_CONTAINER_SOURCE && unwrap(container) instanceof MethodCall inner) {
+                    elementSources(mi, vd, inner, 0).forEach(node ->
+                            out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
+                }
                 // a fresh copy's elements are its argument's ('new ArrayList<>(b).get(0).touch()'), see capture
                 if (unwrap(container) instanceof ConstructorCall cc && cc.callsConstructorOfCreatedType()) {
                     MethodLinkedVariables ctorLinks = cc.constructor().analysis().getOrNull(
@@ -3128,6 +3376,109 @@ public class ShadowModificationPass {
                 && mi.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo()));
     }
 
+    private static final boolean NO_CALLED_ON_ARGUMENT = Gate.isSet("NOCALLEDONARGUMENT");
+    private final Map<ParameterInfo, Set<MethodInfo>> calledOn = new HashMap<>();
+
+    /*
+     'Iterators.clear(new ValueForKeyIterator(key))': the callee calls remove() on its argument, and the remove() of
+     this inner class modifies its outer instance, the caller's object. What a method does to the object it is called
+     on (modifiesCallersOuterInstance, the receiver's ☷ links), it does as well when our callee makes the call on its
+     parameter. Only for the methods the callee calls: one that reads an iterator, moving its cursor, modifies the
+     iterator but not what it iterates over. Guava's LinkedListMultimap.removeAllNodes, and pollLast of
+     AbstractMapBasedMultimap.NavigableKeySet, which a run of its tests contradicted. Gate NOCALLEDONARGUMENT.
+     */
+    private void calledOnArguments(MethodInfo mi, VariableData vd, MethodInfo callee, List<Expression> arguments) {
+        if (NO_CALLED_ON_ARGUMENT || callee == null) return;
+        for (ParameterInfo pi : callee.parameters()) {
+            if (pi.index() >= arguments.size() || pi.isVarArgs()) break;
+            if (pi.isIgnoreModifications() || immutableForModification(pi.parameterizedType())) continue;
+            Expression argument = unwrap(arguments.get(pi.index()));
+            boolean variable = argument instanceof VariableExpression;
+            if (!variable && !(argument instanceof MethodCall) && !(argument instanceof ConstructorCall)) continue;
+            ParameterizedType type = argument.parameterizedType();
+            TypeInfo typeInfo = type == null ? null : type.bestTypeInfo();
+            for (MethodInfo called : calledOn(pi)) {
+                if (called.isIgnoreModification() || called.isFinalizer()) continue;
+                MethodInfo own = typeInfo == null ? null : implementationIn(typeInfo, called);
+                if (own != null && modifiesCallersOuterInstance(mi, own)) addEdge(own, mi);
+                Set<Object> nodes = variable ? projectModificationIdenticals(mi, vd, argument, called)
+                        // only what the ☷ link names: the parameter's own edges (handleCallSite) have the rest
+                        : argument instanceof MethodCall call ? passThroughCall(mi, vd, call, called) : Set.of();
+                if (nodes.isEmpty()) continue;
+                List<MethodInfo> cone = ReceiverLevel.coneImplementations(called, type);
+                for (Object node : nodes) {
+                    if (cone == null) {
+                        addEdge(called, node);
+                    } else {
+                        for (MethodInfo implementation : cone) addEdge(implementation, node);
+                    }
+                }
+            }
+        }
+    }
+
+    // the method that runs for a call to 'called' on an object of the type
+    private static MethodInfo implementationIn(TypeInfo type, MethodInfo called) {
+        for (TypeInfo t = type; t != null; t = t.parentClass() == null ? null : t.parentClass().typeInfo()) {
+            for (MethodInfo m : t.methods()) {
+                if (m == called || m.overrides().contains(called)) return m;
+            }
+        }
+        return null;
+    }
+
+    /*
+     The methods called on the object a parameter holds: by its own method, and by those it hands the parameter to.
+     Syntactic, so no verdict can follow from itself here.
+     */
+    private Set<MethodInfo> calledOn(ParameterInfo parameter) {
+        Set<MethodInfo> known = calledOn.get(parameter);
+        if (known != null) return known;
+        Set<MethodInfo> result = new LinkedHashSet<>();
+        Set<ParameterInfo> seen = new HashSet<>();
+        Deque<ParameterInfo> todo = new ArrayDeque<>();
+        todo.add(parameter);
+        while (!todo.isEmpty()) {
+            ParameterInfo pi = todo.poll();
+            if (!seen.add(pi)) continue;
+            for (MethodInfo implementation : implementationsOf(pi.methodInfo())) {
+                if (pi.index() < implementation.parameters().size()) todo.add(implementation.parameters().get(pi.index()));
+            }
+            Block body = pi.methodInfo().methodBody();
+            if (body == null || body.isEmpty()) continue;
+            body.visit(e -> {
+                if (e instanceof MethodCall mc) {
+                    if (holds(mc.object(), pi)) result.add(mc.methodInfo());
+                    handedOn(mc.methodInfo(), mc.parameterExpressions(), pi, todo);
+                } else if (e instanceof ConstructorCall cc) {
+                    handedOn(cc.constructor(), cc.parameterExpressions(), pi, todo);
+                }
+                return true;
+            });
+        }
+        calledOn.put(parameter, result);
+        return result;
+    }
+
+    private static void handedOn(MethodInfo callee, List<Expression> arguments, ParameterInfo pi,
+                                 Deque<ParameterInfo> todo) {
+        if (callee == null) return;
+        for (ParameterInfo target : callee.parameters()) {
+            if (target.index() < arguments.size() && !target.isVarArgs() && holds(arguments.get(target.index()), pi)) {
+                todo.add(target);
+            }
+        }
+    }
+
+    // the parameter, or a local that starts as the parameter
+    private static boolean holds(Expression expression, ParameterInfo pi) {
+        return expression != null && unwrap(expression) instanceof VariableExpression ve
+               && (ve.variable().equals(pi) || ve.variable() instanceof LocalVariable lv
+                                               && lv.assignmentExpression() != null
+                                               && unwrap(lv.assignmentExpression()) instanceof VariableExpression init
+                                               && init.variable().equals(pi));
+    }
+
     /*
      #236: the objects a call's result holds as elements, by the callee's summary ('query.§es ∋ 0:root.child'), on the
      caller's side: a member that is (a field of) the receiver or a parameter projects that receiver or argument, its
@@ -3184,6 +3535,9 @@ public class ShadowModificationPass {
         return out;
     }
 
+    // #310: 's = lists.stream().map(l -> l.get(0))' gives 's.§$s ∈ 0:lists.§$ss': elements of the elements
+    private static final boolean NO_NESTED_ELEMENT_OWNER = Gate.isSet("NONESTEDELEMENTOWNER");
+
     private static List<Variable> elementOwners(VariableData vd, Variable v) {
         return elementOwners(vd, v, null);
     }
@@ -3206,11 +3560,13 @@ public class ShadowModificationPass {
                 }
                 if (v.equals(Util.firstRealVariable(l.from()))
                     && (n == LinkNatureImpl.IS_SUBSET_OF || n == LinkNatureImpl.IS_IN_OBJECT_GRAPH
-                        || n == LinkNatureImpl.SHARES_ELEMENTS || n.isIdenticalToOrAssignedFromTo())) {
+                        || n == LinkNatureImpl.SHARES_ELEMENTS || n.isIdenticalToOrAssignedFromTo()
+                        || !NO_NESTED_ELEMENT_OWNER && n == LinkNatureImpl.IS_ELEMENT_OF)) {
                     other = Util.firstRealVariable(l.to());
                 } else if (v.equals(Util.firstRealVariable(l.to()))
                            && (n == LinkNatureImpl.IS_SUPERSET_OF || n == LinkNatureImpl.OBJECT_GRAPH_CONTAINS
-                               || n == LinkNatureImpl.SHARES_ELEMENTS || n.isIdenticalToOrAssignedFromTo())) {
+                               || n == LinkNatureImpl.SHARES_ELEMENTS || n.isIdenticalToOrAssignedFromTo()
+                               || !NO_NESTED_ELEMENT_OWNER && n == LinkNatureImpl.CONTAINS_AS_MEMBER)) {
                     other = Util.firstRealVariable(l.from());
                 }
                 if (other != null && !other.equals(v) && !out.contains(other)) out.add(other);
@@ -3333,6 +3689,8 @@ public class ShadowModificationPass {
      Gate NOCONTENTMEMBERS.
      */
     private static final boolean NO_CONTENT_MEMBERS = Gate.isSet("NOCONTENTMEMBERS");
+    // guava's ImmutableList.of(e1, e2), whose elements ClosingFuture.Combiner's constructor modifies
+    private static final boolean NO_ARRAY_FIELD_CONTENT = Gate.isSet("NOARRAYFIELDCONTENT");
 
     /*
      Can a method with a parameter of this type modify the objects in it? Not when it knows them as a type parameter only:
@@ -3363,7 +3721,10 @@ public class ShadowModificationPass {
             boolean content = Util.virtual(l.from()) && !Util.isVirtualModification(l.from());
             boolean heldObject = l.from() instanceof FieldReference fr
                                  && Util.isHiddenContentFieldDeclaration(fr.fieldInfo());
-            if (content && l.linkNature() == LinkNatureImpl.CONTAINS_AS_MEMBER
+            // a container that keeps its content in an array of its own: 'one.array ∋ 0:e1', after 'IL.one(e1, e2)'
+            boolean arrayField = !NO_ARRAY_FIELD_CONTENT && !Util.virtual(l.from())
+                                 && l.from() instanceof FieldReference fr && fr.parameterizedType().arrays() > 0;
+            if ((content || arrayField) && l.linkNature() == LinkNatureImpl.CONTAINS_AS_MEMBER
                 || (content || heldObject) && l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM) {
                 out.add(l.to());
             }
@@ -3542,6 +3903,32 @@ public class ShadowModificationPass {
     private record Content(ParameterInfo parameter) {
     }
 
+    private static final boolean NO_WHILE_CONSTRUCTING = Gate.isSet("NOWHILECONSTRUCTING");
+    private boolean constructorInvocation; // the call site at hand is a super(..) or this(..)
+
+    /*
+     A constructor's parameter, modified by the constructor that this one invokes: 'Combiner2(f1, f2) {
+     super(true, ImmutableList.of(f1, f2)); }', where Combiner's constructor modifies each element of its list. At a
+     'new' the parameter's verdict does not count, as it holds what the object does later too, and the constructor's
+     summary does not say what super(..) did to a list's elements: 'new Combiner2<>(f1, f2)' left f1 unmodified
+     (guava's ClosingFuture.whenAllSucceed, which a run of its tests contradicted). Never written, as Content.
+     Gate NOWHILECONSTRUCTING.
+     */
+    private record WhileConstructing(ParameterInfo parameter) {
+    }
+
+    private void whileConstructing(MethodInfo mi, Object from, Object node) {
+        if (constructorInvocation && unwrap(node) instanceof ParameterInfo own && own.methodInfo() == mi) {
+            successors.computeIfAbsent(from, k -> new HashSet<>()).add(new WhileConstructing(own));
+        }
+    }
+
+    private static boolean invokesConstructor(MethodInfo constructor) {
+        return constructor.methodBody() != null && !constructor.methodBody().isEmpty()
+               && constructor.methodBody().statements().stream().anyMatch(st ->
+                st instanceof ExplicitConstructorInvocation eci && !eci.isSynthetic());
+    }
+
     private void contentSeed(Object node) {
         if (!NO_CONTAINED_ELEMENT_MOD && node instanceof ParameterInfo pi) {
             Content content = new Content(pi);
@@ -3655,10 +4042,12 @@ public class ShadowModificationPass {
      follows 'keySet.§m ≡ this.§m' on to map). The chained 'map.keySet().iterator().remove()' needs no such rule.
      */
     private Set<Object> passThroughInitializer(MethodInfo mi, VariableData vd, LocalVariable lv, MethodInfo callee) {
-        if (!(lv.assignmentExpression() instanceof MethodCall inner) || inner.methodInfo() == null
-            || inner.object() == null) {
-            return Set.of();
-        }
+        return lv.assignmentExpression() instanceof MethodCall inner ? passThroughCall(mi, vd, inner, callee) : Set.of();
+    }
+
+    // what 'callee', called on the result of 'inner', modifies on the caller's side by the result's ☷ links
+    private Set<Object> passThroughCall(MethodInfo mi, VariableData vd, MethodCall inner, MethodInfo callee) {
+        if (inner.methodInfo() == null || inner.object() == null) return Set.of();
         MethodInfo innerCallee = inner.methodInfo();
         MethodLinkedVariables mlv = innerCallee.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                 MethodLinkedVariablesImpl.class);
