@@ -12,6 +12,7 @@ import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
+import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
@@ -52,6 +53,17 @@ public record ForEach(Runtime runtime, ExpressionVisitor expressionVisitor) {
         }
         Variable primary = Util.primary(array); // of 'this.elements[i]' it is 'this.elements'
         return reached.stream().anyMatch(v -> primary.equals(Util.primary(v)));
+    }
+
+    // the array's content by the name that the link of iterator() gives it: '$__rv0.§es ⊆ this.segments.§ts'
+    static Variable contentOfArray(Result result, Variable array) {
+        return result.extra().map().values().stream().flatMap(Links::stream)
+                .filter(link -> link.linkNature() == LinkNatureImpl.IS_SUBSET_OF && isContentOf(link.to(), array))
+                .map(Link::to).findFirst().orElse(null);
+    }
+
+    private static boolean isContentOf(Variable variable, Variable array) {
+        return variable instanceof FieldReference fr && array.equals(fr.scopeVariable()) && Util.virtual(variable);
     }
 
     public Result linkIntoIterable(ParameterizedType elementType,

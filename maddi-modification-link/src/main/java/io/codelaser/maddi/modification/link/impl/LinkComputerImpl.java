@@ -2680,14 +2680,19 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // the iterable path, whose faces its stores use ('this.elements.§$s'). Gate NOARRAYLOOPELEMENT.
                 if (!NO_ARRAY_LOOP_ELEMENT && !arrayOfTypeParameter && e.parameterizedType().arrays() > 0
                     && e instanceof VariableExpression ave
-                    && (ave.variable() instanceof LocalVariable
-                        || ARRAY_FIELD_LOOP && !ForEach.connected(u, ave.variable()))) {
+                    && ave.variable() instanceof LocalVariable) {
                     u = forEach.linkIntoArray(e, previousVd, stageOfPrevious);
                 }
                 if (u.links().primary() != null) {
-                    Links newLinks = new LinksImpl.Builder(forEachLv)
-                            .add(LinkNatureImpl.IS_ASSIGNED_FROM, u.links().primary())
-                            .build();
+                    Links.Builder builder = new LinksImpl.Builder(forEachLv)
+                            .add(LinkNatureImpl.IS_ASSIGNED_FROM, u.links().primary());
+                    if (ARRAY_FIELD_LOOP && !arrayOfTypeParameter && e.parameterizedType().arrays() > 0
+                        && e instanceof VariableExpression ave && !(ave.variable() instanceof LocalVariable)
+                        && !ForEach.connected(u, ave.variable())) {
+                        Variable content = ForEach.contentOfArray(u, ave.variable());
+                        if (content != null) builder.add(LinkNatureImpl.IS_ELEMENT_OF, content);
+                    }
+                    Links newLinks = builder.build();
                     r = u.addExtra(Map.of(forEachLv, newLinks));
                 } // else: most often: a recursive method, which has an empty result
             }
@@ -3843,8 +3848,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         // settable for tests
-        // opt-in ARRAYFIELDLOOP: the loop variable is an element of the array for a field or a parameter as well, when
-        // the iterable path does not connect the two
+        // opt-in ARRAYFIELDLOOP: over an array in a field or a parameter, when the iterable path does not connect the loop
+        // variable to it, the loop variable is an element of the array's content as iterator() names it. As an element
+        // of the array itself (arr[0]) 'f.put(e.getKey(), e.getValue())' made the array dependent.
         static boolean ARRAY_FIELD_LOOP = Gate.isSet("ARRAYFIELDLOOP");
         public static boolean ARRAY_ROW_LOOP = !Gate.isSet("NOARRAYROWLOOP");
 

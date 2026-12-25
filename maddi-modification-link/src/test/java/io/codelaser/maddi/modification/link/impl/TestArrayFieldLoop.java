@@ -50,11 +50,45 @@ public class TestArrayFieldLoop extends CommonTest {
         }
     }
 
-    @DisplayName("the loop variable is an element of the array")
+    @DisplayName("the loop variable is an element of the array's content")
     @Test
     public void test() {
-        assertEquals("s∈this.segments,s←this.segments[0]", loopVariable("on1", "field", true));
-        assertEquals("s∈0:array,s←0:array[0]", loopVariable("on2", "parameter", true));
+        assertEquals("s∈this.segments.§t‹java.lang.Iterable›s", loopVariable("on1", "field", true));
+        assertEquals("s∈0:array.§t‹java.lang.Iterable›s", loopVariable("on2", "parameter", true));
+    }
+
+    @Language("java")
+    private static final String STORE = """
+            package a.store;
+            import java.util.HashMap;
+            import java.util.Map;
+            class X {
+                final Map<String, String> map = new HashMap<>();
+                void store(Map.Entry<String, String>[] a) {
+                    for (Map.Entry<String, String> e : a) { map.put(e.getKey(), e.getValue()); }
+                }
+            }
+            """;
+
+    // as an element 'a[0]' of the array itself, the entry was in the map, and the parameter dependent
+    @DisplayName("what is taken out of the elements and stored does not store the elements")
+    @Test
+    public void store() {
+        boolean before = LinkComputerImpl.SourceMethodComputer.ARRAY_FIELD_LOOP;
+        LinkComputerImpl.SourceMethodComputer.ARRAY_FIELD_LOOP = true;
+        try {
+            TypeInfo X = javaInspector.parse("a.store.X", STORE);
+            new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(X);
+            new LinkComputerImpl(javaInspector).doPrimaryType(X);
+            String links = X.findUniqueMethod("store", 1).analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                    MethodLinkedVariablesImpl.class).toString();
+            assertEquals("""
+                    [0:a.§t‹java.lang.Iterable›s~this.map*.§<$$>s,0:a.§t‹java.lang.Iterable›s∩this.map*.§<$$>s[-1],\
+                    0:a.§t‹java.lang.Iterable›s∩this.map*.§<$$>s[-2]] --> -\
+                    """, links);
+        } finally {
+            LinkComputerImpl.SourceMethodComputer.ARRAY_FIELD_LOOP = before;
+        }
     }
 
     @DisplayName("without it, no link at all")
