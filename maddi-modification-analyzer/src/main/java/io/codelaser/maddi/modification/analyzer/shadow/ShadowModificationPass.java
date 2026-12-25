@@ -1742,6 +1742,7 @@ public class ShadowModificationPass {
     // the content of the method's own array parameter, reached by a modification of an object in it (see the #234
     // call-site edge)
     private void arrayContent(MethodInfo mi, Variable array, Set<Object> out) {
+        fieldContent(mi, array, out);
         if (!NO_CONTAINED_ELEMENT_MOD && !NO_ARRAY_CONTENT_ONLY && array instanceof ParameterInfo own
             && ownParameter(mi, own) && own.parameterizedType().arrays() > 0) {
             out.add(new Content(own));
@@ -2147,6 +2148,9 @@ public class ShadowModificationPass {
                         successors.computeIfAbsent(content, k -> new HashSet<>()).add(new Content(own));
                     }
                 }
+            }
+            if (!invokedOnly && pi.index() < argumentExpressions.size()) {
+                fieldContentAtCall(mi, vd, pi, argumentExpressions.get(pi.index()), links, targets);
             }
             // engine mirror (MethodModification.parameterExcusedByCone): the cone's implementations' parameters
             List<MethodInfo> cone = ReceiverLevel.coneImplementationsForParameter(pi, receiverType);
@@ -3261,6 +3265,12 @@ public class ShadowModificationPass {
                                               && !Util.isVirtualModification(link.to());
                 if (link.linkNature() != LinkNatureImpl.IS_ELEMENT_OF && !hiddenContentItself
                     || !resultFqn.equals(link.from().fullyQualifiedName())) continue;
+                if (!NO_FIELD_CONTENT && mc.object() != null
+                    && Util.firstRealVariable(link.to()) instanceof FieldReference held && held.scopeIsRecursivelyThis()
+                    && callee.typeInfo().isEqualToOrInnerClassOf(held.fieldInfo().owner())) {
+                    elementOfField(mi, vd, mc, held, out);
+                    continue;
+                }
                 Expression container = switch (Util.firstRealVariable(link.to())) {
                     case This thisVar when callee.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo()) ->
                             mc.object();
@@ -3269,6 +3279,10 @@ public class ShadowModificationPass {
                             mc.parameterExpressions().get(pi.index());
                     case null, default -> null;
                 };
+                // 'x.fs.get(0)': an object in a field of a parameter
+                if (container != null && unwrap(container) instanceof VariableExpression ve) {
+                    fieldContent(mi, ve.variable(), out);
+                }
                 // #130: unless the result may be the container's accessible content too
                 Written written = new Written(mc.parameterizedType(), false);
                 // (a node the container's projection reached deep-only is judged on what it wraps: #147, the
@@ -3351,6 +3365,212 @@ public class ShadowModificationPass {
                     for (Object node : callResultMembers(mi, vd, inner)) {
                         out.add(NO_STRUCTURAL_CO_ELEMENT ? deepOnly(node) : node);
                     }
+                }
+            }
+        }
+    }
+
+    /*
+     CodeLaser/maddi-mod#311: a class that keeps a list or an array in a field, and hands out an element of it:
+     'E get(int i) { return fs.get(i); }', 'get ∈ this.fs.§es'. 'x.get(0).touch()' modifies what 'x.fs.get(0).touch()'
+     does: x and its field fs, in their content, and the objects that were put there. Those are found where the
+     container was made: 'x = new LF(List.of(a, b))' in the same method ('x.fs.§es ∋ 0:a'), or, when x is a parameter,
+     at the call sites, through FieldContent(x, fs). By field: a modified element of one list says nothing about
+     what is in another. Gate NOFIELDCONTENT.
+     */
+    private static final boolean NO_FIELD_CONTENT = Gate.isSet("NOFIELDCONTENT");
+
+    /** the objects in a field of a parameter; as {@link Content}, never written */
+    private record FieldContent(ParameterInfo parameter, FieldInfo field) {
+    }
+
+    private void fieldContent(MethodInfo mi, Variable container, Set<Object> out) {
+        if (!NO_FIELD_CONTENT && container instanceof FieldReference fr && fr.scopeVariable() instanceof ParameterInfo own
+            && ownParameter(mi, own) && !belowDisclaimer(fr)) {
+            out.add(new FieldContent(own, fr.fieldInfo()));
+        }
+    }
+
+    private void elementOfField(MethodInfo mi, VariableData vd, MethodCall mc, FieldReference held, Set<Object> out) {
+        if (belowDisclaimer(held)) return;
+        Written written = new Written(mc.parameterizedType(), false);
+        Variable v = held;
+        while (v instanceof FieldReference fr) {
+            if (fieldNode(mi, fr)) out.add(accessibleReach(written, fr.fieldInfo()) ? fr.fieldInfo()
+                    : deepOnly(fr.fieldInfo()));
+            v = fr.scopeVariable();
+        }
+        projectReceiverChain(mi, vd, mc.object(), null).forEach(node ->
+                out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
+        if (!(held.scopeVariable() instanceof This)) return;
+        if (unwrap(mc.object()) instanceof VariableExpression ve && ve.variable() instanceof ParameterInfo own
+            && ownParameter(mi, own) && !own.isIgnoreModifications()) {
+            out.add(new FieldContent(own, held.fieldInfo()));
+        }
+        out.addAll(objectsInField(mi, vd, mc.object(), null, held.fieldInfo()));
+    }
+
+    // the fields of a parameter's type that may hold objects
+    private final Map<TypeInfo, List<FieldInfo>> contentFields = new HashMap<>();
+
+    private List<FieldInfo> contentFields(ParameterizedType type) {
+        TypeInfo typeInfo = type.arrays() > 0 ? null : type.bestTypeInfo();
+        if (typeInfo == null) return List.of();
+        List<FieldInfo> known = contentFields.get(typeInfo);
+        if (known != null) return known;
+        List<FieldInfo> fields = new ArrayList<>();
+        for (TypeInfo t = typeInfo; t != null; t = t.parentClass() == null ? null : t.parentClass().typeInfo()) {
+            t.fields().stream().filter(f -> !f.isStatic() && !f.isIgnoreModifications()
+                                            && (f.type().arrays() > 0 || !immutableForModification(f.type())))
+                    .forEach(fields::add);
+        }
+        contentFields.put(typeInfo, fields);
+        return fields;
+    }
+
+    /** the caller's nodes of the objects that the value of an expression holds in a field; links: the argument's */
+    private Set<Object> objectsInField(MethodInfo mi, VariableData vd, Expression holder, Links links, FieldInfo field) {
+        Set<Object> out = new LinkedHashSet<>();
+        Expression e = holder == null ? null : unwrap(holder);
+        if (links != null && links.primary() != null) putInField(mi, vd, links.primary(), links, field, out);
+        if (e instanceof VariableExpression ve) {
+            VariableInfoContainer vic = vd.variableInfoContainerOrNull(ve.variable().fullyQualifiedName());
+            Links own = vic == null ? null : vic.best().linkedVariables();
+            if (own != null) putInField(mi, vd, ve.variable(), own, field, out);
+        } else if (e instanceof ConstructorCall cc && cc.callsConstructorOfCreatedType()) {
+            constructedField(mi, vd, cc, field, out);
+        } else if (e instanceof MethodCall mc && links == null) {
+            resultField(mi, vd, mc, field, out);
+        }
+        return out;
+    }
+
+    // 'x.fs.§es', 'x.fs' or, the field being of a type with x's type parameter, 'x.§es': the objects in x.fs
+    private static boolean faceOfField(Variable face, Variable owner, FieldInfo field) {
+        if (Util.isVirtualModification(face)) return false;
+        Variable real = Util.firstRealVariable(face);
+        if (real instanceof FieldReference fr && fr.fieldInfo() == field) {
+            return owner.equals(fr.scopeVariable()) && sliceOf(face).isEmpty();
+        }
+        return owner.equals(real) && Util.virtual(face) && sliceOf(face).isEmpty()
+               && (field.type().isTypeParameter() || field.type().parameters().stream()
+                .anyMatch(ParameterizedType::isTypeParameter));
+    }
+
+    private static boolean inField(Link l, Variable owner, FieldInfo field) {
+        return l.linkNature() == LinkNatureImpl.CONTAINS_AS_MEMBER && faceOfField(l.from(), owner, field)
+               || l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM && l.from() instanceof DependentVariable dv
+                  && dv.arrayVariable() instanceof FieldReference fr && fr.fieldInfo() == field
+                  && owner.equals(fr.scopeVariable());
+    }
+
+    private void putInField(MethodInfo mi, VariableData vd, Variable owner, Links links, FieldInfo field,
+                            Set<Object> out) {
+        for (Link l : links) {
+            Variable to = l.to();
+            if (Util.virtual(to) || to instanceof DependentVariable || immutableVariable(to)) continue;
+            if (inField(l, owner, field)) {
+                out.addAll(project(mi, vd, to));
+            } else if (l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM && l.from() instanceof FieldReference fr
+                       && fr.fieldInfo() == field && owner.equals(fr.scopeVariable())) {
+                if (field.type().arrays() > 0 && to.parameterizedType().arrays() == 0) {
+                    out.addAll(project(mi, vd, to)); // one of a variable number of arguments
+                } else {
+                    VariableInfoContainer vic = vd.variableInfoContainerOrNull(to.fullyQualifiedName());
+                    objectsIn(mi, vd, project(mi, vd, to), vic == null ? null : vic.best().linkedVariables(), out);
+                }
+            }
+        }
+    }
+
+    // a list or an array: the nodes of the container itself, in their content, and of the objects put into it
+    private void objectsIn(MethodInfo mi, VariableData vd, Set<Object> container, Links links, Set<Object> out) {
+        for (Object node : container) {
+            out.add(deepOnly(node));
+            if (unwrap(node) instanceof ParameterInfo own && ownParameter(mi, own)) out.add(new Content(own));
+        }
+        if (links == null || links.primary() == null) return;
+        List<Variable> elements = new ArrayList<>();
+        if (links.primary().parameterizedType().arrays() > 0) {
+            elements.addAll(arrayElements(vd, links));
+        } else {
+            coElementsOfOwner(vd, links.primary(), "", elements);
+            contentMembers(vd, links, elements);
+        }
+        for (Variable element : elements) {
+            if (!immutableVariable(element)) out.addAll(project(mi, vd, element));
+        }
+    }
+
+    // 'new LF(List.of(a, b))', 'new AF(a, b)': through the constructor's summary, '0:fs → this.fs'
+    private void constructedField(MethodInfo mi, VariableData vd, ConstructorCall cc, FieldInfo field,
+                                  Set<Object> out) {
+        MethodInfo constructor = cc.constructor();
+        MethodLinkedVariables mlv = constructor == null ? null : constructor.analysis()
+                .getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class);
+        if (mlv == null) return;
+        LinkComputer.ListOfLinks list = cc.analysis().getOrNull(LinkComputerImpl.LINKED_VARIABLES_ARGUMENTS,
+                LinkComputerImpl.ListOfLinksImpl.class);
+        List<Expression> arguments = cc.parameterExpressions();
+        for (ParameterInfo pi : constructor.parameters()) {
+            if (pi.index() >= mlv.ofParameters().size() || pi.index() >= arguments.size()) break;
+            boolean element = false;
+            boolean container = false;
+            for (Link l : mlv.ofParameters().get(pi.index())) {
+                if (!pi.equals(Util.firstRealVariable(l.from())) || Util.isVirtualModification(l.from())
+                    || !(Util.firstRealVariable(l.to()) instanceof FieldReference fr) || fr.fieldInfo() != field
+                    || !(fr.scopeVariable() instanceof This) || Util.isVirtualModification(l.to())) continue;
+                if (l.linkNature() == LinkNatureImpl.IS_ELEMENT_OF && pi.equals(l.from())) element = true;
+                else if (l.linkNature() == LinkNatureImpl.IS_ASSIGNED_TO
+                         || Util.virtual(l.from()) && sharesContent(l.linkNature())) container = true;
+            }
+            if (!element && !container) continue;
+            Expression argument = arguments.get(pi.index());
+            boolean separate = pi.isVarArgs() && (arguments.size() != pi.index() + 1
+                                                  || argument.parameterizedType().arrays() < pi.parameterizedType().arrays());
+            if (element || separate) {
+                int end = separate ? arguments.size() : pi.index() + 1;
+                for (int i = pi.index(); i < end; i++) {
+                    if (immutableForModification(arguments.get(i).parameterizedType())) continue;
+                    out.addAll(projectReceiverChain(mi, vd, arguments.get(i), null));
+                }
+            } else {
+                Links links = list == null || pi.index() >= list.list().size() ? null : list.list().get(pi.index());
+                objectsIn(mi, vd, projectReceiverChain(mi, vd, argument, null), links, out);
+            }
+        }
+    }
+
+    // 'IL.one(a, b).get(0)': through the factory's summary, 'one.array ∋ 0:e1'
+    private void resultField(MethodInfo mi, VariableData vd, MethodCall call, FieldInfo field, Set<Object> out) {
+        MethodInfo callee = call.methodInfo();
+        MethodLinkedVariables mlv = callee == null ? null
+                : callee.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class);
+        if (mlv == null || mlv.ofReturnValue().primary() == null) return;
+        for (Link l : mlv.ofReturnValue()) {
+            if (inField(l, mlv.ofReturnValue().primary(), field) && l.to() instanceof ParameterInfo pi
+                && pi.methodInfo() == callee && !pi.isVarArgs() && pi.index() < call.parameterExpressions().size()
+                && !immutableForModification(call.parameterExpressions().get(pi.index()).parameterizedType())) {
+                out.addAll(projectReceiverChain(mi, vd, call.parameterExpressions().get(pi.index()), null));
+            }
+        }
+    }
+
+    // at a call site: what the callee does to the objects in a field of its parameter, it does to those the caller
+    // put there, or to those in the same field of the caller's own parameter
+    private void fieldContentAtCall(MethodInfo mi, VariableData vd, ParameterInfo pi, Expression argument, Links links,
+                                    Set<Object> targets) {
+        if (NO_FIELD_CONTENT || pi.isVarArgs()) return;
+        for (FieldInfo field : contentFields(pi.parameterizedType())) {
+            FieldContent content = new FieldContent(pi, field);
+            for (Object node : objectsInField(mi, vd, argument, links, field)) {
+                addEdge(content, node);
+                whileConstructing(mi, content, node);
+            }
+            for (Object node : targets) {
+                if (unwrap(node) instanceof ParameterInfo own && own != pi
+                    && contentFields(own.parameterizedType()).contains(field)) {
+                    successors.computeIfAbsent(content, k -> new HashSet<>()).add(new FieldContent(own, field));
                 }
             }
         }
