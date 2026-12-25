@@ -2974,6 +2974,9 @@ public class ShadowModificationPass {
         if (!NO_CALL_RESULT_ELEMENT_SOURCE && depth > 0 && !fromReceiver && fromParameters.isEmpty()) {
             out.addAll(projectReceiverChain(mi, vd, call, null));
         }
+        if (!NO_FUNCTION_ELEMENT_SOURCE && call.object() != null && functionHandsOutPart(call)) {
+            out.addAll(elementSources(mi, vd, call.object(), depth + 1));
+        }
         // CodeLaser/maddi-mod#138: or a parameter's ('extract(parts)': 'extract.§$s ⊆ 0:parts.§$s')
         for (ParameterInfo pi : fromParameters) {
             if (pi.index() < call.parameterExpressions().size()) {
@@ -2981,6 +2984,91 @@ public class ShadowModificationPass {
             }
         }
         return out;
+    }
+
+    /*
+     CodeLaser/maddi-mod#310: 'lists.stream().map(l -> l.get(0))', 'lists.stream().flatMap(l -> l.stream())': the
+     result's elements are what the function makes of the receiver's elements. They are parts of those when the
+     function's own summary says so: the object it returns is (an element or a field of) its argument, or, when the
+     function returns the container ('flatMap'), that container's content is its argument's. Not a new object that
+     shares or holds something of the argument ('map(l -> new ArrayList<>(l))'): see #218. Gate NOFUNCTIONELEMENTSOURCE.
+     */
+    private static final boolean NO_FUNCTION_ELEMENT_SOURCE = Gate.isSet("NOFUNCTIONELEMENTSOURCE");
+    // #310: 'lists.stream().findFirst().get().touch()', the container of the element is itself a call's result
+    private static final boolean NO_CALL_CONTAINER_SOURCE = Gate.isSet("NOCALLCONTAINERSOURCE");
+
+    private static boolean functionHandsOutPart(MethodCall call) {
+        MethodInfo callee = call.methodInfo();
+        if (callee.isStatic() || !callee.typeInfo().compilationUnit().externalLibrary()) return false;
+        for (ParameterInfo pi : callee.parameters()) {
+            if (pi.isVarArgs() || pi.index() >= call.parameterExpressions().size() || !PassedFunction.functional(pi)) {
+                continue;
+            }
+            ParameterizedType functional = pi.parameterizedType();
+            MethodInfo sam = functional.typeInfo() == null ? null : functional.typeInfo().singleAbstractMethod();
+            if (sam == null || sam.parameters().size() != 1) continue;
+            ParameterizedType in = argumentFor(functional, sam.parameters().getFirst().parameterizedType());
+            if (in == null || in.typeParameter() == null || in.typeParameter().isMethodTypeParameter()) continue;
+            // the type parameter the method introduces for its result: 'R', or 'Stream<R>' (flatMap)
+            ParameterizedType made = argumentFor(functional, sam.returnType());
+            if (made == null) continue;
+            boolean resultItself = made.typeParameter() != null;
+            if (made.extractTypeParameters().stream().noneMatch(tp -> tp.isMethodTypeParameter()
+                    && callee.returnType().extractTypeParameters().contains(tp))) continue;
+            if (handsOutPart(unwrap(call.parameterExpressions().get(pi.index())), resultItself)) return true;
+        }
+        return false;
+    }
+
+    // Function<T, R>, 'T' -> the type argument written for it; null when the type is not one of its parameters
+    private static ParameterizedType argumentFor(ParameterizedType functional, ParameterizedType formal) {
+        TypeParameter tp = formal.typeParameter();
+        if (tp == null || formal.arrays() > 0 || tp.isMethodTypeParameter()
+            || tp.getOwner().getLeft() != functional.typeInfo()
+            || tp.getIndex() >= functional.parameters().size()) return null;
+        return functional.parameters().get(tp.getIndex());
+    }
+
+    private static boolean handsOutPart(Expression function, boolean resultItself) {
+        MethodInfo target;
+        boolean unbound = false;
+        if (function instanceof Lambda lambda) {
+            target = lambda.methodInfo();
+        } else if (function instanceof MethodReference mr && !mr.methodInfo().isConstructor()) {
+            target = mr.methodInfo();
+            unbound = !target.isStatic() && mr.scope() instanceof TypeExpression;
+        } else {
+            return false;
+        }
+        MethodLinkedVariables mlv = target.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        if (mlv == null || mlv.ofReturnValue().primary() == null) return false;
+        String resultFqn = mlv.ofReturnValue().primary().fullyQualifiedName();
+        // 'new ArrayList<>(l)' has 'apply.§m ← 0:l.§m' as well, and is no view of l
+        boolean created = mlv.ofReturnValue().stream().anyMatch(l -> l.linkNature().isIdenticalToOrAssignedFromTo()
+                && resultFqn.equals(l.from().fullyQualifiedName()) && l.to() instanceof ObjectCreationVariable);
+        for (Link l : mlv.ofReturnValue()) {
+            Variable root = Util.primary(l.to());
+            boolean ofArgument = unbound
+                    ? root instanceof This || root instanceof FieldReference fr && fr.scopeIsRecursivelyThis()
+                    : root instanceof ParameterInfo pi && pi.methodInfo() == target && pi.index() == 0;
+            if (!ofArgument) continue;
+            LinkNature nature = l.linkNature();
+            // the result shares its argument's modification: it is the argument, a part of it, or a view of it
+            if (resultItself && !created && Util.isVirtualModification(l.from()) && nature.isIdenticalToOrAssignedFromTo()) {
+                return true;
+            }
+            if (Util.isVirtualModification(l.from()) || Util.isVirtualModification(l.to())) continue;
+            boolean itself = resultFqn.equals(l.from().fullyQualifiedName());
+            if (resultItself ? itself && (nature == LinkNatureImpl.IS_ELEMENT_OF || nature.isIdenticalToOrAssignedFromTo())
+                    : itself && nature.isIdenticalToOrAssignedFromTo()
+                      || Util.virtual(l.from())
+                         && (nature == LinkNatureImpl.IS_SUBSET_OF || nature == LinkNatureImpl.SHARES_ELEMENTS
+                             || nature == LinkNatureImpl.CONTAINS_AS_MEMBER || nature.isIdenticalToOrAssignedFromTo())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /*
@@ -3058,6 +3146,11 @@ public class ShadowModificationPass {
                         project(mi, vd, owner).forEach(node ->
                                 out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
                     }
+                }
+                // #310: the container is a call's result, its elements those of a variable further down the chain
+                if (!NO_CALL_CONTAINER_SOURCE && unwrap(container) instanceof MethodCall inner) {
+                    elementSources(mi, vd, inner, 0).forEach(node ->
+                            out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
                 }
                 // a fresh copy's elements are its argument's ('new ArrayList<>(b).get(0).touch()'), see capture
                 if (unwrap(container) instanceof ConstructorCall cc && cc.callsConstructorOfCreatedType()) {
@@ -3184,6 +3277,9 @@ public class ShadowModificationPass {
         return out;
     }
 
+    // #310: 's = lists.stream().map(l -> l.get(0))' gives 's.§$s ∈ 0:lists.§$ss': elements of the elements
+    private static final boolean NO_NESTED_ELEMENT_OWNER = Gate.isSet("NONESTEDELEMENTOWNER");
+
     private static List<Variable> elementOwners(VariableData vd, Variable v) {
         return elementOwners(vd, v, null);
     }
@@ -3206,11 +3302,13 @@ public class ShadowModificationPass {
                 }
                 if (v.equals(Util.firstRealVariable(l.from()))
                     && (n == LinkNatureImpl.IS_SUBSET_OF || n == LinkNatureImpl.IS_IN_OBJECT_GRAPH
-                        || n == LinkNatureImpl.SHARES_ELEMENTS || n.isIdenticalToOrAssignedFromTo())) {
+                        || n == LinkNatureImpl.SHARES_ELEMENTS || n.isIdenticalToOrAssignedFromTo()
+                        || !NO_NESTED_ELEMENT_OWNER && n == LinkNatureImpl.IS_ELEMENT_OF)) {
                     other = Util.firstRealVariable(l.to());
                 } else if (v.equals(Util.firstRealVariable(l.to()))
                            && (n == LinkNatureImpl.IS_SUPERSET_OF || n == LinkNatureImpl.OBJECT_GRAPH_CONTAINS
-                               || n == LinkNatureImpl.SHARES_ELEMENTS || n.isIdenticalToOrAssignedFromTo())) {
+                               || n == LinkNatureImpl.SHARES_ELEMENTS || n.isIdenticalToOrAssignedFromTo()
+                               || !NO_NESTED_ELEMENT_OWNER && n == LinkNatureImpl.CONTAINS_AS_MEMBER)) {
                     other = Util.firstRealVariable(l.from());
                 }
                 if (other != null && !other.equals(v) && !out.contains(other)) out.add(other);
