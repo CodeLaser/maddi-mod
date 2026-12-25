@@ -13,7 +13,7 @@ import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
 
 /**
- * ARRAYFIELDLOOP: 'for (S<K, V> s : segments) s.clear()' over an array in a field or a parameter. As soon as a method of
+ * Opt-out NOARRAYFIELDLOOP: 'for (S<K, V> s : segments) s.clear()' over an array in a field or a parameter. As soon as a method of
  * S returns one of its type parameters, iterator() and next() named the array's content differently, and the loop variable
  * had no link to the array: guava's LocalCache.clear() came out non-modifying.
  */

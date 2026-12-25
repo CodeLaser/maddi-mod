@@ -107,6 +107,7 @@ public class TestFunctionToSourceMethod extends CommonTest {
                 """, parameters(true));
     }
 
+    // viaReference: found by the deep verdict of c::accept, CodeLaser/maddi-mod#310
     @DisplayName("without it, the modification is missed")
     @Test
     public void off() {
@@ -117,7 +118,7 @@ public class TestFunctionToSourceMethod extends CommonTest {
                 viaLoop modified
                 viaLibrary unmodified
                 viaLambda modified
-                viaReference unmodified
+                viaReference modified
                 viaUnknown modified
                 reads unmodified
                 other unmodified modified

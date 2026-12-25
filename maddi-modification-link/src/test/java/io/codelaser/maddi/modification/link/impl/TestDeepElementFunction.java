@@ -18,7 +18,7 @@ import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.link.CommonTest;
 
 /**
- * CodeLaser/maddi-mod#310, DEEPELEMENTFUNCTION: the functions that a call hands the elements of a container to, and that
+ * CodeLaser/maddi-mod#310, opt-out NODEEPELEMENTFUNCTION: the functions that a call hands the elements of a container to, and that
  * modify something in them without changing their structure ('l -> l.get(0).setLength(0)').
  */
 public class TestDeepElementFunction extends CommonTest {

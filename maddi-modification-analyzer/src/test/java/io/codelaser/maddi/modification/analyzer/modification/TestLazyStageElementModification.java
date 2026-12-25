@@ -102,9 +102,9 @@ public class TestLazyStageElementModification extends CommonTest {
         assertEquals("false/true", p(x, "map", 0));
         assertEquals("true/true", p(x, "readOnly", 0));
         assertEquals("true/true", p(x, "mapFresh", 0));
-        // an abstract method without implementation in the lambda is read as non-modifying by the analyzer (the
-        // link-only harness of TestConsumers reads it as modifying)
-        assertEquals("true/true", p(x, "viaInterface", 0));
+        // CodeLaser/maddi-mod#310: the lambda calls variableInfo(), an abstract method without implementation, which
+        // counts as modifying; so does the element it is called on, and the map that holds the element
+        assertEquals("false/true", p(x, "viaInterface", 0));
     }
 
     private static String p(TypeInfo typeInfo, String name, int index) {

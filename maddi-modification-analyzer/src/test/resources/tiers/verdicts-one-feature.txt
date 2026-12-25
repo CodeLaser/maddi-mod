@@ -1432,7 +1432,7 @@ X.mapFresh(java.util.List):0:helpers unmodifiedParameter=true independentParamet
 X.readOnly(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
 X.readOnly(java.util.List):0:helpers unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 X.viaInterface(java.util.Map) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-X.viaInterface(java.util.Map):0:map unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N,N)
+X.viaInterface(java.util.Map):0:map unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N,N)
 X.Container immutableType=@FinalFields independentType=@Independent
 X.Container.variableInfo() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 X.H immutableType=@FinalFields independentType=@Dependent
@@ -1797,11 +1797,11 @@ C.toUnmod(java.util.List):0:in unmodifiedParameter=true independentParameter=@In
 C immutableType=@Mutable independentType=@Dependent
 C.list unmodifiedField=false independentField=@Dependent nullabilityField=Q(N)
 C.method(C.VariableData) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
-C.method(C.VariableData):0:vd unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
+C.method(C.VariableData):0:vd unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
 C.VariableData immutableType=@Mutable independentType=@Dependent
-C.VariableData.map unmodifiedField=true independentField=@Dependent nullabilityField=Q(N,N)
-C.VariableData.variableInfoStream() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
-C.VariableData.variableInfoStream2() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
+C.VariableData.map unmodifiedField=false independentField=@Dependent nullabilityField=Q(N,N)
+C.VariableData.variableInfoStream() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N(N)
+C.VariableData.variableInfoStream2() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N(N)
 C.VariableInfo immutableType=@FinalFields independentType=@Independent
 C.VariableInfo.links() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 C.VariableInfo.variableName() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
