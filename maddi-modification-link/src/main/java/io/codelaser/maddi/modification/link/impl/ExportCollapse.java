@@ -34,6 +34,7 @@ import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
 import io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable;
+import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
 import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 
 /**
@@ -240,10 +241,31 @@ final class ExportCollapse {
         return false;
     }
 
+    /*
+     CodeLaser/maddi-mod#285, opt-in COLLAPSERESULTFIELDS=k: a summary names at most k fields deep into the object it returns;
+     what it says of a deeper part it says of the k-th field: 'r.a.b.c ← p' becomes 'r.a.b ≥ p' for k=2. Virtual fields do not
+     count ('r.a.b.§es' stays), nor do names that start at a parameter or 'this'. The parts of a recursive structure are mostly each
+     other's parts too, so that a result has a name per path and a link per pair of names, which every caller gets: vavr's
+     Stream.extend has 319 names, up to eight fields deep. A fixed rule, not a maximum number of links: with that, a richer
+     input gives another selection, and summaries do not settle. Settable for tests; 0 is off.
+     */
+    static int RESULT_FIELDS = Gate.isSet("COLLAPSERESULTFIELDS") ? Integer.parseInt(Gate.get("COLLAPSERESULTFIELDS")) : 0;
+
+    private static boolean tooDeepInResult(Variable v) {
+        int fields = 0;
+        Variable w = v;
+        while (w instanceof FieldReference fr && fr.scopeVariable() != null) {
+            if (!Util.virtual(fr.fieldInfo())) ++fields;
+            w = fr.scopeVariable();
+        }
+        return fields > RESULT_FIELDS && w instanceof ReturnVariable;
+    }
+
     private static Predicate<Variable> offending(boolean ocFaces, boolean fieldCycle) {
         return v -> ocFaces && LinkComputerImpl.isFaceOfObjectCreation(v)
                     || fieldCycle && LinkComputerImpl.goesRoundAFieldCycle(v)
-                    || TYPE_PARAMETER_FIELDS && readsFieldOfTypeParameter(v);
+                    || TYPE_PARAMETER_FIELDS && readsFieldOfTypeParameter(v)
+                    || RESULT_FIELDS > 0 && tooDeepInResult(v);
     }
 
     /**
@@ -278,6 +300,9 @@ final class ExportCollapse {
         }
         if (TYPE_PARAMETER_FIELDS) {
             while (w instanceof FieldReference fr && readsFieldOfTypeParameter(w)) w = fr.scopeVariable();
+        }
+        if (RESULT_FIELDS > 0) {
+            while (w instanceof FieldReference fr && tooDeepInResult(w)) w = fr.scopeVariable();
         }
         if (w == null || w.variableStreamDescend().anyMatch(offending)) return null;
         return w;
