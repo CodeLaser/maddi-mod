@@ -89,6 +89,7 @@ public class TestSwitchArmOutside extends CommonTest {
     @DisplayName("what comes from outside stays, the parts of different arms are not linked")
     @Test
     public void links() {
+        ExportCollapse.CREATED_ASSIGNED_ONLY = false; // the other way round: createdAssignedOnly()
         assertEquals("""
                 [-, -] --> tr.given0→Λtr.given1,tr.given0←Λ1:given,tr.given0≺oc:10-14:10-25|13-32,\
                 tr.given0≺oc:11-14:11-25|14-32,tr.given1→Λtr.given0,tr.given1←Λ1:given,tr.given1≺oc:10-14:10-25|13-32,\
