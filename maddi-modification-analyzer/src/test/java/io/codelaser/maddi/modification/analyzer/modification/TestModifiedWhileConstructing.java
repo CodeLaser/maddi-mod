@@ -26,6 +26,7 @@ public class TestModifiedWhileConstructing extends CommonTest {
     private static final String INPUT = """
             package a.b;
             import java.util.Arrays;
+            import java.util.Iterator;
             import java.util.List;
             public class X {
                 static class F { int n; void touch() { n++; } }
@@ -41,6 +42,29 @@ public class TestModifiedWhileConstructing extends CommonTest {
                 static void plain(F a, F b) { new Plain(a, b); }
                 static void twoLevels(F a, F b) { new TwoLevels(a, b); }
                 static void thisInvocation(F a, F b) { new This(a, b); }
+
+                // a list of our own, which keeps its elements in an array, as guava's ImmutableList does
+                static class Own<E> implements Iterable<E> {
+                    final Object[] array;
+                    Own(Object[] array) { this.array = array; }
+                    @SuppressWarnings("unchecked")
+                    public Iterator<E> iterator() { return (Iterator<E>) Arrays.asList(array).iterator(); }
+                    static <E> Own<E> of(E e1, E e2) { return construct(e1, e2); }
+                    static <E> Own<E> construct(Object... elements) { return new Own<E>(elements); }
+                }
+                static class Each {
+                    int n;
+                    Each(Iterable<F> in) { for (F f : in) f.touch(); }
+                    Each(int start, Iterable<F> in) { n = start; for (F f : in) n += f.n; }
+                }
+                static class SubEach extends Each { SubEach(F a, F b) { super(Own.of(a, b)); } }
+                static class SubRead extends Each { SubRead(F a, F b) { super(3, Own.of(a, b)); } }
+                static void loop(Iterable<F> in) { for (F f : in) f.touch(); }
+                static int read(Iterable<F> in) { int n = 0; for (F f : in) n += f.n; return n; }
+                static void ownList(F a, F b) { loop(Own.of(a, b)); }
+                static void ownListInSuper(F a, F b) { new SubEach(a, b); }
+                static int newReadOwnList(F a, F b) { return read(Own.of(a, b)); }
+                static int newReadOwnListInSuper(F a, F b) { return new SubRead(a, b).n; }
 
                 static class Later {
                     final List<F> list;
@@ -69,12 +93,12 @@ public class TestModifiedWhileConstructing extends CommonTest {
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
                 .setMaxIterations(20).setModificationViaReachability(true).build()).analyze(analysisOrder);
         Map<String, String> expected = new TreeMap<>(), actual = new TreeMap<>();
-        X.methods().forEach(m -> {
+        X.methods().stream().filter(m -> m.parameters().size() == 2).forEach(m -> {
             boolean modified = !m.name().startsWith("new");
             expected.put(m.name(), modified + " " + modified);
             actual.put(m.name(), m.parameters().get(0).isModified() + " " + m.parameters().get(1).isModified());
         });
-        assertEquals(7, actual.size());
+        assertEquals(11, actual.size());
         assertEquals(expected, actual);
     }
 }

@@ -3689,6 +3689,8 @@ public class ShadowModificationPass {
      Gate NOCONTENTMEMBERS.
      */
     private static final boolean NO_CONTENT_MEMBERS = Gate.isSet("NOCONTENTMEMBERS");
+    // guava's ImmutableList.of(e1, e2), whose elements ClosingFuture.Combiner's constructor modifies
+    private static final boolean NO_ARRAY_FIELD_CONTENT = Gate.isSet("NOARRAYFIELDCONTENT");
 
     /*
      Can a method with a parameter of this type modify the objects in it? Not when it knows them as a type parameter only:
@@ -3719,7 +3721,10 @@ public class ShadowModificationPass {
             boolean content = Util.virtual(l.from()) && !Util.isVirtualModification(l.from());
             boolean heldObject = l.from() instanceof FieldReference fr
                                  && Util.isHiddenContentFieldDeclaration(fr.fieldInfo());
-            if (content && l.linkNature() == LinkNatureImpl.CONTAINS_AS_MEMBER
+            // a container that keeps its content in an array of its own: 'one.array ∋ 0:e1', after 'IL.one(e1, e2)'
+            boolean arrayField = !NO_ARRAY_FIELD_CONTENT && !Util.virtual(l.from())
+                                 && l.from() instanceof FieldReference fr && fr.parameterizedType().arrays() > 0;
+            if ((content || arrayField) && l.linkNature() == LinkNatureImpl.CONTAINS_AS_MEMBER
                 || (content || heldObject) && l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM) {
                 out.add(l.to());
             }
