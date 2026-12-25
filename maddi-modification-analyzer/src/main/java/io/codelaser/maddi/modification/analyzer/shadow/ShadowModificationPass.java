@@ -2923,6 +2923,12 @@ public class ShadowModificationPass {
      object's own modification, which these do not.
      */
     private Set<Object> elementSources(MethodInfo mi, VariableData vd, Expression receiver, int depth) {
+        return elementSources(mi, vd, receiver, depth, null);
+    }
+
+    // half not null: the elements are one half of a map's content, '[-2]' for 'm.values().iterator()': on to where the
+    // map's values came from, not its keys (TestContentSharers.keysShared)
+    private Set<Object> elementSources(MethodInfo mi, VariableData vd, Expression receiver, int depth, String half) {
         Expression e = receiver;
         while (e instanceof EnclosedExpression ee) e = ee.inner();
         if (e instanceof VariableExpression ve) {
@@ -2934,7 +2940,8 @@ public class ShadowModificationPass {
             while (!todo.isEmpty() && seen.size() <= 16) {
                 Variable v = todo.removeFirst();
                 out.addAll(project(mi, vd, v));
-                for (Variable owner : elementOwners(vd, v)) if (seen.add(owner)) todo.add(owner);
+                for (Variable owner : elementOwners(vd, v, half)) if (seen.add(owner)) todo.add(owner);
+                half = null; // the owner's own faces are its own
             }
             return out;
         }
@@ -2946,6 +2953,7 @@ public class ShadowModificationPass {
         if (mlv == null) return Set.of();
         Set<Object> out = new LinkedHashSet<>();
         boolean fromReceiver = false;
+        Set<String> halves = new HashSet<>();
         Set<ParameterInfo> fromParameters = new LinkedHashSet<>();
         for (Link l : mlv.ofReturnValue()) {
             if (!Util.virtual(l.from()) || Util.isVirtualModification(l.from())
@@ -2962,12 +2970,17 @@ public class ShadowModificationPass {
             Variable to = Util.firstRealVariable(l.to());
             // #263: or a field of the receiver, of a parameter ('pending(box)': 'pending.§$s ⊆ 0:box.items.§$s')
             Variable root = to == null || NO_FIELD_ELEMENT_SOURCES ? to : Util.primary(to);
-            if (root instanceof This) fromReceiver = true;
-            else if (!NO_ELEMENT_SOURCES && root instanceof ParameterInfo pi && pi.methodInfo() == call.methodInfo()) {
+            if (root instanceof This) {
+                fromReceiver = true;
+                halves.add(faceSlice(l.to()));
+            } else if (!NO_ELEMENT_SOURCES && root instanceof ParameterInfo pi && pi.methodInfo() == call.methodInfo()) {
                 fromParameters.add(pi);
             }
         }
-        if (fromReceiver && call.object() != null) out.addAll(elementSources(mi, vd, call.object(), depth + 1));
+        if (fromReceiver && call.object() != null) {
+            String only = halves.size() == 1 ? halves.iterator().next() : null;
+            out.addAll(elementSources(mi, vd, call.object(), depth + 1, only == null || only.isEmpty() ? null : only));
+        }
         // the call below 'stream()' returns the container itself, or an element that is one ('c.items().stream()',
         // 'm.get(k).stream()'): no content link, the result is projected as when it is the receiver itself
         // (at depth 0 the caller has done so). TestElementsOfGetterResult
