@@ -1418,8 +1418,13 @@ public class ShadowModificationPass {
                 currentSite = eci;
                 currentSiteMethod = mi;
                 seedBoundaryCalleeParameters(mi, eci.methodInfo());
-                handleCallSite(mi, vd, eci.methodInfo(), eci.analysis(),
-                        LinkComputerImpl.LINKED_VARIABLES_SUPER_ARGUMENTS, eci.parameterExpressions(), null, null);
+                constructorInvocation = !NO_WHILE_CONSTRUCTING;
+                try {
+                    handleCallSite(mi, vd, eci.methodInfo(), eci.analysis(),
+                            LinkComputerImpl.LINKED_VARIABLES_SUPER_ARGUMENTS, eci.parameterExpressions(), null, null);
+                } finally {
+                    constructorInvocation = false;
+                }
             }
             statement.visit(e -> {
                 if (e instanceof Lambda lambda) {
@@ -2013,7 +2018,9 @@ public class ShadowModificationPass {
             // engine mirror (#218, MethodModification.bodyModifies): a 'new' marks an argument only where the
             // constructor's body modifies the parameter; what the object does later reaches the argument through the
             // links (the per-object route)
-            if (constructorBodyOnly != null && !constructorBodyOnly.test(pi)) continue;
+            // ... or where the constructor it invokes with super(..) or this(..) does (WhileConstructing)
+            boolean invokedOnly = constructorBodyOnly != null && !constructorBodyOnly.test(pi);
+            if (invokedOnly && (NO_WHILE_CONSTRUCTING || !invokesConstructor(callee))) continue;
             Links links = list.list().get(pi.index());
             Set<Object> targets = new LinkedHashSet<>();
             // engine mirror (MethodModification.handleModifiedParameter): a hidden-content field handed to a
@@ -2029,7 +2036,7 @@ public class ShadowModificationPass {
             if (links.primary() != null && downcastCut(pi, links.primary())) continue;
             // engine mirror: the callee modifies this parameter only through a function, and ours leaves it alone
             PassedFunction.Effect effect = PassedFunction.effectAtCallSite(pi, argumentExpressions);
-            if (effect == PassedFunction.Effect.UNMODIFIED) continue;
+            if (effect == PassedFunction.Effect.UNMODIFIED || invokedOnly && effect != null) continue;
             // engine mirror: our parameter, or an element of it, is the argument of our own function's SAM; the
             // engine records an entry for our callers, the parameter is not modified here (#67, #69)
             if (ownFunctionalReceiver && effect == null
@@ -2094,7 +2101,7 @@ public class ShadowModificationPass {
             // 'for (Conn c : cs) c.set()') or the content of another callee's array it hands a to: the edge goes from
             // Content(pi), which only those reach, so 'fillNull(cs) { cs[0] = null; }' leaves what was put in alone.
             // Gate NOARRAYCONTENTONLY: from pi itself, as before.
-            if (!NO_CONTAINED_ELEMENT_MOD && links.primary() != null
+            if (!NO_CONTAINED_ELEMENT_MOD && !invokedOnly && links.primary() != null
                 && links.primary().parameterizedType().arrays() > 0
                 && (callee.methodBody() != null && !callee.methodBody().isEmpty() || pi.isVarArgs())) {
                 boolean viaContent = !NO_ARRAY_CONTENT_ONLY && callee.methodBody() != null
@@ -2103,7 +2110,10 @@ public class ShadowModificationPass {
                 for (Variable element : arrayElements(vd, links)) {
                     if (immutableVariable(element)) continue;
                     if (viaContent) {
-                        for (Object node : project(mi, vd, element)) addEdge(content, node);
+                        for (Object node : project(mi, vd, element)) {
+                            addEdge(content, node);
+                            whileConstructing(mi, content, node);
+                        }
                     } else {
                         targets.addAll(project(mi, vd, element));
                     }
@@ -2119,7 +2129,7 @@ public class ShadowModificationPass {
             }
             // #234, the same for a container with hidden content: the callee modifies the parameter's content, and
             // that is what the caller put into the argument, or the content of the caller's own parameter
-            if (!NO_CONTAINED_ELEMENT_MOD && links.primary() != null
+            if (!NO_CONTAINED_ELEMENT_MOD && !invokedOnly && links.primary() != null
                 && links.primary().parameterizedType().arrays() == 0) {
                 Content content = new Content(pi);
                 List<Variable> elements = new ArrayList<>();
@@ -2127,7 +2137,10 @@ public class ShadowModificationPass {
                 if (!NO_CONTENT_MEMBERS && knowsItsContent(pi.parameterizedType())) contentMembers(vd, links, elements);
                 for (Variable element : elements) {
                     if (immutableVariable(element)) continue;
-                    for (Object node : project(mi, vd, element)) addEdge(content, node);
+                    for (Object node : project(mi, vd, element)) {
+                        addEdge(content, node);
+                        whileConstructing(mi, content, node);
+                    }
                 }
                 for (Object node : targets) {
                     if (unwrap(node) instanceof ParameterInfo own && own != pi) {
@@ -2139,7 +2152,12 @@ public class ShadowModificationPass {
             List<MethodInfo> cone = ReceiverLevel.coneImplementationsForParameter(pi, receiverType);
             for (Object node : targets) {
                 if (cone == null) {
-                    addEdge(pi, node); // E1: callee parameter modified => argument's nodes modified
+                    // E1: callee parameter modified => argument's nodes modified
+                    addEdge(invokedOnly ? new WhileConstructing(pi) : pi, node);
+                    if (constructorInvocation) {
+                        java.util.function.Predicate<ParameterInfo> body = constructorBodyOnly(callee);
+                        whileConstructing(mi, body == null || body.test(pi) ? pi : new WhileConstructing(pi), node);
+                    }
                 } else {
                     for (MethodInfo implementation : cone) addEdge(implementation.parameters().get(pi.index()), node);
                 }
@@ -3877,6 +3895,32 @@ public class ShadowModificationPass {
      the verdicts are read off the parameters, fields and methods.
      */
     private record Content(ParameterInfo parameter) {
+    }
+
+    private static final boolean NO_WHILE_CONSTRUCTING = Gate.isSet("NOWHILECONSTRUCTING");
+    private boolean constructorInvocation; // the call site at hand is a super(..) or this(..)
+
+    /*
+     A constructor's parameter, modified by the constructor that this one invokes: 'Combiner2(f1, f2) {
+     super(true, ImmutableList.of(f1, f2)); }', where Combiner's constructor modifies each element of its list. At a
+     'new' the parameter's verdict does not count, as it holds what the object does later too, and the constructor's
+     summary does not say what super(..) did to a list's elements: 'new Combiner2<>(f1, f2)' left f1 unmodified
+     (guava's ClosingFuture.whenAllSucceed, which a run of its tests contradicted). Never written, as Content.
+     Gate NOWHILECONSTRUCTING.
+     */
+    private record WhileConstructing(ParameterInfo parameter) {
+    }
+
+    private void whileConstructing(MethodInfo mi, Object from, Object node) {
+        if (constructorInvocation && unwrap(node) instanceof ParameterInfo own && own.methodInfo() == mi) {
+            successors.computeIfAbsent(from, k -> new HashSet<>()).add(new WhileConstructing(own));
+        }
+    }
+
+    private static boolean invokesConstructor(MethodInfo constructor) {
+        return constructor.methodBody() != null && !constructor.methodBody().isEmpty()
+               && constructor.methodBody().statements().stream().anyMatch(st ->
+                st instanceof ExplicitConstructorInvocation eci && !eci.isSynthetic());
     }
 
     private void contentSeed(Object node) {
