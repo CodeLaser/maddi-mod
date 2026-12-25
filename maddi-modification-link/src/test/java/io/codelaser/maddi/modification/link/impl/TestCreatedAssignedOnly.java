@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CodeLaser/maddi-mod#285, CREATEDASSIGNEDONLY: a summary leaves out the links to created objects that do not say who is one.
+ * CodeLaser/maddi-mod#285, opt-out NOCREATEDASSIGNEDONLY: a summary leaves out the links to created objects that do not say who is one.
  * They stay where such an object is all that connects two: Guava's RegularContiguousSet.headSetImpl(toElement).
  */
 public class TestCreatedAssignedOnly extends CommonTest {

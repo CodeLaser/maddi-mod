@@ -123,12 +123,16 @@ public class TestSummaryObjectCreationFaces extends CommonTest {
             assertEquals(collapsed + "fillAfter.keys←oc:15-31,fillAfter←oc:15-20,fillAfter.keys.§es~0:keys.§es"
                          + (ExportCollapse.ON ? ",fillAfter∩oc:15-31" : ""), summary(X, "fillAfter"));
             // with KEEPOCFACES: ..., withSupplier.first←Λoc:26-20.first, ...; collapse keeps it on the marker as '≤',
-            // true and redundant next to 'withSupplier←oc:26-20'
+            // true and redundant next to 'withSupplier←oc:26-20', and left out (#285, NOCREATEDASSIGNEDONLY)
             assertEquals("[-] --> withSupplier.first←Λ$_fi2,withSupplier←oc:26-20"
-                         + (ExportCollapse.ON ? ",withSupplier.first≤oc:26-20" : ""), summary(X, "withSupplier"));
+                         + (ExportCollapse.ON && !ExportCollapse.CREATED_ASSIGNED_ONLY ? ",withSupplier.first≤oc:26-20" : ""), summary(X, "withSupplier"));
             // with KEEPOCFACES: ..., top.size←oc:39-16.size, ...; collapsed: 'top.size≤oc:39-16'
             // 'oc:43-20:43-42|..': the objects of the call at 43-20 (CodeLaser/maddi-mod#260)
-            assertEquals("[-, -] --> top.selector≈oc:43-20:43-42|34-22,top.selector≈oc:43-20:43-42|36-22,top.selector←oc:43-20:43-42|38-29,top.size←$_ce2,"
+            // the other links to these objects are left out (#285, NOCREATEDASSIGNEDONLY)
+            assertEquals(ExportCollapse.ON && ExportCollapse.CREATED_ASSIGNED_ONLY
+                    ? "[-, -] --> top.selector←oc:43-20:43-42|38-29,top.size←$_ce2,top.selector.names←1:names,"
+                      + "top←oc:43-20:43-42|39-16,top.selector.names.§m≡1:names.§m"
+                    : "[-, -] --> top.selector≈oc:43-20:43-42|34-22,top.selector≈oc:43-20:43-42|36-22,top.selector←oc:43-20:43-42|38-29,top.size←$_ce2,"
                          + "top.selector.names←1:names,top≈oc:43-20:43-42|34-22,top≈oc:43-20:43-42|36-22,top←oc:43-20:43-42|39-16,top.selector.names.§m≡1:names.§m"
                          + (ExportCollapse.ON ? ",top.size≤oc:43-20:43-42|39-16" : ""), summary(X, "top"));
         }

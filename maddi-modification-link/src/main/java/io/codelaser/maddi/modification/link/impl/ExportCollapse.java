@@ -109,7 +109,7 @@ final class ExportCollapse {
     }
 
     /*
-     CodeLaser/maddi-mod#285, opt-in CREATEDASSIGNEDONLY: of the links of a summary to an object created in the method, only
+     CodeLaser/maddi-mod#285, default since 2026-12-25, opt-out NOCREATEDASSIGNEDONLY: of the links of a summary to an object created in the method, only
      those that say that a name is that object stay ('r ← oc:..'). The others ('expression.elements ∩ oc:..') say something
      of an object that the caller has under no other name. But they stay where the object is all that connects a parameter and the
      result, or two parameters: Guava's 'headSetImpl(toElement)', a Cut of toElement in a Range in the result, has
@@ -119,7 +119,7 @@ final class ExportCollapse {
      A fixed rule, not a maximum: with a maximum, a richer input gives another selection, and summaries do not settle.
      Settable for tests.
      */
-    static boolean CREATED_ASSIGNED_ONLY = Gate.isSet("CREATEDASSIGNEDONLY");
+    static boolean CREATED_ASSIGNED_ONLY = !Gate.isSet("NOCREATEDASSIGNEDONLY");
 
     /**
      * @param places the links of the parameters, in order, and those of the return value last; as is the result
@@ -156,7 +156,7 @@ final class ExportCollapse {
     }
 
     /*
-     CodeLaser/maddi-mod#285, with CREATEDASSIGNEDONLY: 'key → oc:Tuple._1' at the parameter and 'result.list ≻ oc:Tuple._1' at the
+     CodeLaser/maddi-mod#285, with CREATED_ASSIGNED_ONLY: 'key → oc:Tuple._1' at the parameter and 'result.list ≻ oc:Tuple._1' at the
      return value say together that the result contains the key. The engine does not combine '≻' and '←' (in 'x.f ← key' the name
      'x.f' says it), and in the export both links collapse onto the Tuple, to a '≤' and a '∩' from which a caller concludes
      nothing. Before, links to other created objects happened to say it: vavr's LinkedHashMap.put, and through it 23 groupBy
