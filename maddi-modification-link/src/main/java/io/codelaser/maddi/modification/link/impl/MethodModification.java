@@ -916,7 +916,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      * @param function      the lambda or method reference passed
      * @param argumentIndex the argument of the function's SAM that receives an element
      * @param deepOnly      CodeLaser/maddi-mod#310: the function modifies something in the element, not the element's own
-     *                      structure (DEEPELEMENTFUNCTION). That rests on the verdict of the function's parameter, which
+     *                      structure (DEEP_ELEMENT_FUNCTION). That rests on the verdict of the function's parameter, which
      *                      may follow from this very call ('forEach(s -> l.add(toMap(s)))' in toMap): a reachability pass
      *                      needs an edge from that parameter here, not a seed.
      */
@@ -1067,12 +1067,12 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     }
 
     /*
-     CodeLaser/maddi-mod#310, opt-in DEEPELEMENTFUNCTION: also a function that modifies something in the object it is handed
+     CodeLaser/maddi-mod#310, opt-out NODEEPELEMENTFUNCTION: also a function that modifies something in the object it is handed
      ('l -> l.get(0).setLength(0)'), its parameter modified but not structurally. A parameter that is only stored ('j -> add(j)', the
      comment below) is no longer modified by that, so that the deep verdict can be asked. Not when the receiver is a function
      itself: 'f.andThen(r -> ..)' hands over what f returns, which f does not hold. Settable for tests.
      */
-    static boolean DEEP_ELEMENT_FUNCTION = Gate.isSet("DEEPELEMENTFUNCTION");
+    static boolean DEEP_ELEMENT_FUNCTION = !Gate.isSet("NODEEPELEMENTFUNCTION");
 
     private static boolean deeplyModifiesHandedElement(Expression container, Expression function, int samArgumentIndex) {
         if (!DEEP_ELEMENT_FUNCTION || container == null || Util.isFunctionType(container.parameterizedType())

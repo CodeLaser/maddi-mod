@@ -559,7 +559,8 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
     }
 
     // CodeLaser/maddi-mod#310: 'Stream<R> flatMap(Function<T, Stream<R>>)', the function's result has the type of the method's
-    static boolean FUNCTION_RESULT_CONTAINER = Gate.isSet("FUNCTIONRESULTCONTAINER");
+    // (opt-out NOFUNCTIONRESULTCONTAINER)
+    static boolean FUNCTION_RESULT_CONTAINER = !Gate.isSet("NOFUNCTIONRESULTCONTAINER");
 
     private static LinkNature deriveLinkNature(int arrays,
                                                int arraysSource,
