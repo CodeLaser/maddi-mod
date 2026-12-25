@@ -983,6 +983,18 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         return false;
     }
 
+    /*
+     CodeLaser/maddi-mod#285, measurement only, RESULTDEPTH=k: the links of a return value lose the names with more than k fields. Not
+     sound, facts go. It answers how small a summary has to be for its callers to stay under the work ceiling.
+     */
+    private static final int RESULT_DEPTH = Gate.isSet("RESULTDEPTH") ? Integer.parseInt(Gate.get("RESULTDEPTH")) : 0;
+
+    private static boolean deeperThanMeasured(Variable v) {
+        int depth = 0;
+        for (Variable w = v; w instanceof FieldReference fr && fr.scopeVariable() != null; w = fr.scopeVariable()) depth++;
+        return depth > RESULT_DEPTH;
+    }
+
     private static Links withoutFieldCycles(Links links) {
         return EXPORT_FIELD_CYCLES || links.primary() == null ? links
                 : links.removeIfFromTo(LinkComputerImpl::goesRoundAFieldCycle);
@@ -1497,6 +1509,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         Stream.concat(ofParameters.stream(), Stream.of(ofReturnValue)).toList());
                 ofParameters = List.copyOf(places.subList(0, places.size() - 1));
                 ofReturnValue = places.getLast();
+            }
+            if (RESULT_DEPTH > 0 && ofReturnValue.primary() != null) {
+                ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::deeperThanMeasured);
             }
             if (!KEEP_CALL_RESULT_FACES) {
                 ofReturnValue = ofReturnValue.primary() == null ? ofReturnValue
