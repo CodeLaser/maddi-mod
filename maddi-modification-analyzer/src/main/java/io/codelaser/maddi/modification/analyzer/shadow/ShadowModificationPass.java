@@ -1477,6 +1477,7 @@ public class ShadowModificationPass {
                     if (!disclaimed) {
                         handleCallSite(mi, vd, mc.methodInfo(), mc.analysis(), mc.parameterExpressions(), receiverType,
                                 mc.object() instanceof VariableExpression rve ? rve.variable() : null);
+                        calledOnArguments(mi, vd, mc.methodInfo(), mc.parameterExpressions());
                     }
                     // engine mirror (MethodModification.handsElementsToModifyingFunction, CodeLaser/maddi-mod#99): a
                     // library callee hands the receiver's elements to a lambda that modifies its argument
@@ -1584,6 +1585,7 @@ public class ShadowModificationPass {
                     } finally {
                         constructorBodyOnly = null;
                     }
+                    calledOnArguments(mi, vd, cc.constructor(), cc.parameterExpressions());
                 }
                 return true;
             });
@@ -3354,6 +3356,108 @@ public class ShadowModificationPass {
         return mlv.modified().stream().map(Util::primary).anyMatch(v -> v instanceof This thisVar
                 && thisVar.typeInfo() != inner && inner.isEqualToOrInnerClassOf(thisVar.typeInfo())
                 && mi.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo()));
+    }
+
+    private static final boolean NO_CALLED_ON_ARGUMENT = Gate.isSet("NOCALLEDONARGUMENT");
+    private final Map<ParameterInfo, Set<MethodInfo>> calledOn = new HashMap<>();
+
+    /*
+     'Iterators.clear(new ValueForKeyIterator(key))': the callee calls remove() on its argument, and the remove() of
+     this inner class modifies its outer instance, the caller's object. What a method does to the object it is called
+     on (modifiesCallersOuterInstance, the receiver's ☷ links), it does as well when our callee makes the call on its
+     parameter. Only for the methods the callee calls: one that reads an iterator, moving its cursor, modifies the
+     iterator but not what it iterates over. Guava's LinkedListMultimap.removeAllNodes, and pollLast of
+     AbstractMapBasedMultimap.NavigableKeySet, which a run of its tests contradicted. Gate NOCALLEDONARGUMENT.
+     */
+    private void calledOnArguments(MethodInfo mi, VariableData vd, MethodInfo callee, List<Expression> arguments) {
+        if (NO_CALLED_ON_ARGUMENT || callee == null) return;
+        for (ParameterInfo pi : callee.parameters()) {
+            if (pi.index() >= arguments.size() || pi.isVarArgs()) break;
+            if (pi.isIgnoreModifications() || immutableForModification(pi.parameterizedType())) continue;
+            Expression argument = unwrap(arguments.get(pi.index()));
+            boolean variable = argument instanceof VariableExpression;
+            if (!variable && !(argument instanceof MethodCall) && !(argument instanceof ConstructorCall)) continue;
+            ParameterizedType type = argument.parameterizedType();
+            TypeInfo typeInfo = type == null ? null : type.bestTypeInfo();
+            for (MethodInfo called : calledOn(pi)) {
+                if (called.isIgnoreModification() || called.isFinalizer()) continue;
+                MethodInfo own = typeInfo == null ? null : implementationIn(typeInfo, called);
+                if (own != null && modifiesCallersOuterInstance(mi, own)) addEdge(own, mi);
+                Set<Object> nodes = variable ? projectModificationIdenticals(mi, vd, argument, called)
+                        : argument instanceof MethodCall ? projectReceiverChain(mi, vd, argument, called) : Set.of();
+                if (nodes.isEmpty()) continue;
+                List<MethodInfo> cone = ReceiverLevel.coneImplementations(called, type);
+                for (Object node : nodes) {
+                    if (cone == null) {
+                        addEdge(called, node);
+                    } else {
+                        for (MethodInfo implementation : cone) addEdge(implementation, node);
+                    }
+                }
+            }
+        }
+    }
+
+    // the method that runs for a call to 'called' on an object of the type
+    private static MethodInfo implementationIn(TypeInfo type, MethodInfo called) {
+        for (TypeInfo t = type; t != null; t = t.parentClass() == null ? null : t.parentClass().typeInfo()) {
+            for (MethodInfo m : t.methods()) {
+                if (m == called || m.overrides().contains(called)) return m;
+            }
+        }
+        return null;
+    }
+
+    /*
+     The methods called on the object a parameter holds: by its own method, and by those it hands the parameter to.
+     Syntactic, so no verdict can follow from itself here.
+     */
+    private Set<MethodInfo> calledOn(ParameterInfo parameter) {
+        Set<MethodInfo> known = calledOn.get(parameter);
+        if (known != null) return known;
+        Set<MethodInfo> result = new LinkedHashSet<>();
+        Set<ParameterInfo> seen = new HashSet<>();
+        Deque<ParameterInfo> todo = new ArrayDeque<>();
+        todo.add(parameter);
+        while (!todo.isEmpty()) {
+            ParameterInfo pi = todo.poll();
+            if (!seen.add(pi)) continue;
+            for (MethodInfo implementation : implementationsOf(pi.methodInfo())) {
+                if (pi.index() < implementation.parameters().size()) todo.add(implementation.parameters().get(pi.index()));
+            }
+            Block body = pi.methodInfo().methodBody();
+            if (body == null || body.isEmpty()) continue;
+            body.visit(e -> {
+                if (e instanceof MethodCall mc) {
+                    if (holds(mc.object(), pi)) result.add(mc.methodInfo());
+                    handedOn(mc.methodInfo(), mc.parameterExpressions(), pi, todo);
+                } else if (e instanceof ConstructorCall cc) {
+                    handedOn(cc.constructor(), cc.parameterExpressions(), pi, todo);
+                }
+                return true;
+            });
+        }
+        calledOn.put(parameter, result);
+        return result;
+    }
+
+    private static void handedOn(MethodInfo callee, List<Expression> arguments, ParameterInfo pi,
+                                 Deque<ParameterInfo> todo) {
+        if (callee == null) return;
+        for (ParameterInfo target : callee.parameters()) {
+            if (target.index() < arguments.size() && !target.isVarArgs() && holds(arguments.get(target.index()), pi)) {
+                todo.add(target);
+            }
+        }
+    }
+
+    // the parameter, or a local that starts as the parameter
+    private static boolean holds(Expression expression, ParameterInfo pi) {
+        return expression != null && unwrap(expression) instanceof VariableExpression ve
+               && (ve.variable().equals(pi) || ve.variable() instanceof LocalVariable lv
+                                               && lv.assignmentExpression() != null
+                                               && unwrap(lv.assignmentExpression()) instanceof VariableExpression init
+                                               && init.variable().equals(pi));
     }
 
     /*
