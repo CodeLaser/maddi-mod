@@ -1900,13 +1900,23 @@ public record ExpressionVisitor(Runtime runtime,
         r = appliedLambdaParameters(r, mc, object, params);
         r = carried(r, objectModified, object.deepOnlyAmong(objectModified), List.of(object));
         r = carried(r, innerReceiver, Set.of(), List.of(object));
+        // #310: a mark that rests on what a function does deep in the elements has that function as its only cause
+        Set<MethodInfo> lazyCauses = MethodModification.deepCauses(MethodModification.lazyStageElementFunctions(mc));
+        for (MethodInfo cause : lazyCauses == null ? Set.of(mc.methodInfo()) : lazyCauses) {
+            r.addModified(lazyStageElements, lazyStageElements, cause);
+        }
+        Set<MethodInfo> functionCauses = MethodModification.deepCauses(MethodModification.elementFunctions(mc));
+        boolean byFunctionOnly = functionCauses != null && objectPrimary != null
+                                 && !modified.notByVerdict().contains(objectPrimary)
+                                 && functionCauses.equals(modified.verdictCauses().get(objectPrimary));
+        for (MethodInfo cause : byFunctionOnly ? functionCauses : Set.of(mc.methodInfo())) {
+            r.addModified(elementOwners, elementOwners, cause);
+            r.addModified(elementSources, elementSources, cause);
+            r.addModified(ownerHolders, Set.of(), cause);
+        }
         return r
                 // a mark the callee's own verdict does not decide is the calling method's (Modified.notByVerdict)
                 .addModified(modified.notByVerdict(), modified.deepOnlyAmong(modified.notByVerdict()), currentMethod)
-                .addModified(lazyStageElements, lazyStageElements, mc.methodInfo())
-                .addModified(elementOwners, elementOwners, mc.methodInfo())
-                .addModified(elementSources, elementSources, mc.methodInfo())
-                .addModified(ownerHolders, Set.of(), mc.methodInfo())
                 .markSlotOnly(slotOnly.stream().filter(v -> !lazyStageElements.contains(v) && !elementOwners.contains(v)
                         && !ownerHolders.contains(v) && !extraModified.contains(v) && !objectModified.contains(v)
                         && !innerReceiver.contains(v)).collect(Collectors.toUnmodifiableSet()))
