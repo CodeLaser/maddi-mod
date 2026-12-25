@@ -1111,6 +1111,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 acceptForComposite, acceptComposite);
         copy.work = work;
         copy.twins = twins;
+        copy.twinJoined = twinJoined;
         copy.split = split;
         copy.implied = implied;
         copy.outward = outward;
@@ -1160,6 +1161,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     private void unionWith0(IncrementalFixpointEngine<V, L> other) {
         if (WORK_OPS) op = "union";
+        twinJoined = true;
         graph.unionWith(other.graph, best);
         // the pairs this side gets or sees raised: with both sides closed, only they can compose into anything new
         List<Fact<V, L>> raised = new ArrayList<>();
@@ -2132,13 +2134,15 @@ public final class IncrementalFixpointEngine<V, L> {
         // over all updates: updates looked at, vertices, followers at the start, taken out by an edge, wrong at the end
         public long updates, vertices, followers, takenOut, wrong;
         public long classNanos, updateNanos;
+        public final Map<String, Long> why = new java.util.TreeMap<>();
 
         @Override
         public String toString() {
             return "visits=" + visits + " kept=" + kept + " inside=" + inside + " yielding=" + yielding + " yieldingKept="
                    + yieldingKept + " updates=" + updates + " vertices=" + vertices + " followers=" + followers + " takenOut="
                    + takenOut + " wrong=" + wrong + " classMs=" + classNanos / 1_000_000 + " updateMs="
-                   + updateNanos / 1_000_000;
+                   + updateNanos / 1_000_000 + why.entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+                           .limit(12).map(e -> " WHY " + e.getValue() + " " + e.getKey()).collect(java.util.stream.Collectors.joining());
         }
     }
 
@@ -2207,6 +2211,7 @@ public final class IncrementalFixpointEngine<V, L> {
             ends.add(f.source());
             ends.add(f.target());
         }
+        twinEnds = ends;
         Map<V, List<V>> classes = new java.util.LinkedHashMap<>();
         for (V v : rows.keySet()) classes.computeIfAbsent(twinFind(parent, v), _ -> new ArrayList<>()).add(v);
         for (List<V> members : classes.values()) {
@@ -2226,9 +2231,37 @@ public final class IncrementalFixpointEngine<V, L> {
         twinLeader.forEach((v, leader) -> {
             long a = rows.computeIfAbsent(v, this::twinRow);
             long b = rows.computeIfAbsent(leader, this::twinRow);
-            if (!twinRows(v, a, leader, b)) twins.wrong++;
+            if (!twinRows(v, a, leader, b)) {
+                twins.wrong++;
+                twins.why.merge(twinWhy(v, leader), 1L, Long::sum);
+            }
         });
     }
+
+    // the first difference between two that were twins: the link between them, what each has, whether a rule about the
+    // names of the ends refuses the leader's label for the other, and whether alternatives were joined before
+    private String twinWhy(V v, V leader) {
+        String between = "between:" + closure.label(v, leader);
+        String joined = twinJoined ? " joined" : "";
+        for (V t : closure.sources()) {
+            if (t.equals(v) || t.equals(leader)) continue;
+            L a = closure.label(v, t), b = closure.label(leader, t);
+            if (Objects.equals(a, b)) continue;
+            boolean less = a == null || b != null && best.apply(a, b).equals(b);
+            V from = less ? v : leader;
+            L missing = less ? b : a;
+            boolean refused = !acceptForComposite.test(t) || !acceptForComposite.test(from)
+                              || !acceptComposite.test(new Fact<>(from, t, missing), from)
+                              || !acceptComposite.test(new Fact<>(t, from, reverse.apply(missing)), t);
+            String at = twinLeader.containsKey(t) ? " atFollower" : twinEnds.contains(t) ? " atEnd" : " atOther";
+            return between + (a == null || b == null ? " missing:" : " weaker:") + missing + (refused ? " refused" : "") + at
+                   + joined;
+        }
+        return between + " row only" + joined;
+    }
+
+    private boolean twinJoined;
+    private Set<V> twinEnds = Set.of();
 
     // left when only leaders work: every class of the three is there with its first members only
     private boolean twinKept(V a, V b, V c) {
