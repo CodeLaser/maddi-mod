@@ -155,6 +155,51 @@ final class ExportCollapse {
         return places.stream().map(links -> withoutCreated(links, only)).toList();
     }
 
+    /*
+     CodeLaser/maddi-mod#285, with CREATEDASSIGNEDONLY: 'key → oc:Tuple._1' at the parameter and 'result.list ≻ oc:Tuple._1' at the
+     return value say together that the result contains the key. The engine does not combine '≻' and '←' (in 'x.f ← key' the name
+     'x.f' says it), and in the export both links collapse onto the Tuple, to a '≤' and a '∩' from which a caller concludes
+     nothing. Before, links to other created objects happened to say it: vavr's LinkedHashMap.put, and through it 23 groupBy
+     methods. So the link is made here, from the longest names of the result that contain the part.
+     */
+    static Links containedThroughPart(List<Links> parameters, Links returnValue) {
+        if (returnValue.primary() == null) return returnValue;
+        Map<Variable, Set<Variable>> containers = new HashMap<>();
+        Set<List<Variable>> pairs = new HashSet<>();
+        for (Link l : returnValue) {
+            pairs.add(List.of(l.from(), l.to()));
+            if (l.linkNature() == LinkNatureImpl.CONTAINS_AS_FIELD && LinkComputerImpl.isFaceOfObjectCreation(l.to())) {
+                containers.computeIfAbsent(l.to(), _ -> new HashSet<>()).add(l.from());
+            }
+        }
+        if (containers.isEmpty()) return returnValue;
+        Set<Link> added = new HashSet<>();
+        for (Links links : parameters) {
+            if (links.primary() == null) continue;
+            for (Link l : links) {
+                if (l.linkNature() != LinkNatureImpl.IS_ASSIGNED_TO) continue;
+                Set<Variable> names = containers.getOrDefault(l.to(), Set.of());
+                for (Variable name : names) {
+                    if (pairs.contains(List.of(name, l.from()))
+                        || names.stream().anyMatch(n -> !n.equals(name) && isPartOf(n, name))) continue;
+                    added.add(new LinksImpl.LinkImpl(name, LinkNatureImpl.OBJECT_GRAPH_CONTAINS, l.from()));
+                }
+            }
+        }
+        if (added.isEmpty()) return returnValue;
+        return new LinksImpl(returnValue.primary(),
+                Stream.concat(returnValue.stream(), added.stream().sorted()).toList());
+    }
+
+    private static boolean isPartOf(Variable part, Variable whole) {
+        Variable v = part;
+        while (v instanceof FieldReference fr && fr.scopeVariable() != null) {
+            v = fr.scopeVariable();
+            if (v.equals(whole)) return true;
+        }
+        return false;
+    }
+
     private static Links withoutCreated(Links links, Set<Link> only) {
         if (links.primary() == null || links.isEmpty()) return links;
         List<Link> kept = links.stream()

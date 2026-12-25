@@ -1449,7 +1449,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             ofReturnValue = withoutImpossibleFields(ofReturnValue);
             // collapse at the export (#158, default; NOCOLLAPSEEXPORT) collapses from the complete return value, after the parameters are known
-            Links uncollapsedReturnValue = ofReturnValue;
+            Links uncollapsedReturnValue = ExportCollapse.CREATED_ASSIGNED_ONLY && ofReturnValue.primary() != null
+                    ? ExportCollapse.containedThroughPart(methodInfo.parameters().stream()
+                    .map(pi -> filteredPi(pi, Set.of(), vd, inClosureOf(vd), true)).toList(), ofReturnValue)
+                    : ofReturnValue;
             if (!KEEP_OC_FACES && ofReturnValue.primary() != null) {
                 ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfObjectCreation);
             }
@@ -1458,10 +1461,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             Set<ParameterInfo> paramsInOfReturnValue = ofReturnValue.stream()
                     .flatMap(Link::parameterStream)
                     .collect(Collectors.toUnmodifiableSet());
-            Set<Variable> inClosure = vd == null ? Set.of()
-                    : vd.variableInfoStream()
-                    .filter(VariableInfo::isVariableInClosure)
-                    .map(VariableInfo::variable).collect(Collectors.toUnmodifiableSet());
+            Set<Variable> inClosure = inClosureOf(vd);
             List<Links> ofParameters;
             if (ExportCollapse.ON) {
                 // collapse at the export (#158, default; NOCOLLAPSEEXPORT): the faces and the paths round a field cycle collapse instead of going.
@@ -2111,6 +2111,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         private Variable inOldValue(Variable partOfLocal, Variable field) {
             return new VariableTranslationMap(javaInspector.runtime()).put(Util.primary(partOfLocal), field)
                     .translateVariableRecursively(partOfLocal);
+        }
+
+        private static Set<Variable> inClosureOf(VariableData vd) {
+            return vd == null ? Set.of()
+                    : vd.variableInfoStream()
+                    .filter(VariableInfo::isVariableInClosure)
+                    .map(VariableInfo::variable).collect(Collectors.toUnmodifiableSet());
         }
 
         private Links filteredPi(ParameterInfo pi, Set<ParameterInfo> ignoreReturnValue, VariableData vd,

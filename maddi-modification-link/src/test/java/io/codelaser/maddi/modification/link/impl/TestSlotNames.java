@@ -81,10 +81,12 @@ public class TestSlotNames extends CommonTest {
         assertTrue(links.contains("head.range.upper.§c←0:to"), links);
     }
 
-    @DisplayName("without it, no direct link; and with the links to created objects reduced, none at all")
+    @DisplayName("without it, no direct link; the links to created objects reduced: through the Cut that the result contains")
     @Test
     public void headWithout() {
         String links = links("a.d", "head", true, false);
-        assertFalse(links.contains("0:to"), links);
+        assertFalse(links.contains("head.range.upper.§c←0:to"), links);
+        // ExportCollapse.containedThroughPart
+        assertTrue(links.contains("head.range.upper≥0:to"), links);
     }
 }
