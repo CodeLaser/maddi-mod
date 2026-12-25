@@ -351,10 +351,13 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             && handsElementsToModifyingFunction(mc)) {
             // the receiver's elements are modified by the function they are handed to: its hidden content, deep-only
             LOGGER.debug("Elements of {} modified by the function passed to {}", objectPrimary, methodInfo);
+            // a deep function's verdict decides the mark: the function is its only cause (#310)
+            modified.byVerdict = deepCauses(elementFunctions(mc));
             modified.addWithScopes(objectPrimary, false);
             for (Variable holder : structuralHolders(objectPrimary, handedElementTypes(objectPrimary))) {
                 modified.add(holder, true);
             }
+            modified.byVerdict = null;
         }
         if (!receiverDisclaimed && !NO_ELEMENT_FUNCTION) {
             for (int i : argumentsWithModifiedElements(mc)) {
@@ -362,10 +365,14 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                         ? params.get(i).links().primary() : null;
                 if (container == null || container.isIgnoreModifications()) continue;
                 LOGGER.debug("Elements of {} modified by the function passed to {}", container, methodInfo);
+                Expression containerExpression = mc.parameterExpressions().get(i);
+                modified.byVerdict = deepCauses(staticElementFunctions(mc).stream()
+                        .filter(f -> f.container() == containerExpression).toList());
                 modified.addWithScopes(container, false);
                 for (Variable holder : structuralHolders(container, handedElementTypes(container))) {
                     modified.add(holder, true);
                 }
+                modified.byVerdict = null;
             }
         }
         // the same reasoning for the callee's OWN propagated modifications: if none of this call's effects are
@@ -800,11 +807,21 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     private static final boolean NO_STATIC_ELEMENT_FUNCTION = Gate.isSet("NOSTATICELEMENTFUNCTION");
 
     public static Set<Integer> argumentsWithModifiedElements(MethodCall mc) {
+        Set<Integer> result = new TreeSet<>();
+        List<Expression> arguments = mc.parameterExpressions();
+        for (ElementFunction f : staticElementFunctions(mc)) {
+            for (int i = 0; i < arguments.size(); i++) if (arguments.get(i) == f.container()) result.add(i);
+        }
+        return result;
+    }
+
+    /** As {@link #elementFunctions}, for a static library method; the container is one of the arguments. */
+    public static List<ElementFunction> staticElementFunctions(MethodCall mc) {
         MethodInfo methodInfo = mc.methodInfo();
         if (NO_STATIC_ELEMENT_FUNCTION || !methodInfo.isStatic() || methodInfo.typeParameters().isEmpty()
-            || !methodInfo.typeInfo().compilationUnit().externalLibrary()) return Set.of();
+            || !methodInfo.typeInfo().compilationUnit().externalLibrary()) return List.of();
         List<Expression> arguments = mc.parameterExpressions();
-        Set<Integer> result = new TreeSet<>();
+        List<ElementFunction> result = new ArrayList<>();
         for (ParameterInfo pi : methodInfo.parameters()) {
             if (pi.isVarArgs() || pi.index() >= arguments.size() || !PassedFunction.functional(pi)) continue;
             ParameterizedType functionalType = pi.parameterizedType();
@@ -812,11 +829,12 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             if (sam == null) continue;
             for (int j = 0; j < sam.parameters().size(); j++) {
                 TypeParameter element = handedTypeParameter(functionalType, sam, j);
-                if (element == null || !structurallyModifiesArgument(arguments.get(pi.index()), j)) continue;
+                if (element == null) continue;
+                Expression function = arguments.get(pi.index());
                 for (ParameterInfo container : methodInfo.parameters()) {
                     if (container != pi && container.index() < arguments.size()
                         && holdsElementsOf(container.parameterizedType(), element)) {
-                        result.add(container.index());
+                        addIfModifying(result, arguments.get(container.index()), function, j);
                     }
                 }
             }
@@ -891,12 +909,50 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         return type.parameters().stream().anyMatch(p -> element.equals(p.typeParameter()));
     }
 
+    /**
+     * A function that a call hands the elements of a container to, and that modifies them.
+     *
+     * @param container     the receiver of the call, or the argument that holds the elements
+     * @param function      the lambda or method reference passed
+     * @param argumentIndex the argument of the function's SAM that receives an element
+     * @param deepOnly      CodeLaser/maddi-mod#310: the function modifies something in the element, not the element's own
+     *                      structure (DEEPELEMENTFUNCTION). That rests on the verdict of the function's parameter, which
+     *                      may follow from this very call ('forEach(s -> l.add(toMap(s)))' in toMap): a reachability pass
+     *                      needs an edge from that parameter here, not a seed.
+     */
+    public record ElementFunction(Expression container, Expression function, int argumentIndex, boolean deepOnly) {
+        /** The method of the lambda, or the target of the method reference. */
+        public MethodInfo method() {
+            return function instanceof Lambda lambda ? lambda.methodInfo() : ((MethodReference) function).methodInfo();
+        }
+    }
+
+    private static void addIfModifying(List<ElementFunction> result, Expression container, Expression function, int j) {
+        if (structurallyModifiesArgument(function, j)) {
+            result.add(new ElementFunction(container, function, j, false));
+        } else if (deeplyModifiesHandedElement(container, function, j)) {
+            result.add(new ElementFunction(container, function, j, true));
+        }
+    }
+
+    /** The methods of the functions when all modify deeply only; null when one modifies structurally, or there are none. */
+    static Set<MethodInfo> deepCauses(List<ElementFunction> functions) {
+        if (functions.isEmpty() || functions.stream().anyMatch(f -> !f.deepOnly())) return null;
+        return functions.stream().map(ElementFunction::method).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
     public static boolean handsElementsToModifyingFunction(MethodCall mc) {
+        return !elementFunctions(mc).isEmpty();
+    }
+
+    /** The functions called for their effect ('forEach', 'ifPresent') that modify the receiver's elements. */
+    public static List<ElementFunction> elementFunctions(MethodCall mc) {
         MethodInfo methodInfo = mc.methodInfo();
-        if (methodInfo.isStatic()) return false;
+        if (methodInfo.isStatic()) return List.of();
         boolean library = methodInfo.typeInfo().compilationUnit().externalLibrary();
-        if (!library && !SOURCE_ELEMENT_FUNCTION) return false;
+        if (!library && !SOURCE_ELEMENT_FUNCTION) return List.of();
         List<Expression> arguments = mc.parameterExpressions();
+        List<ElementFunction> result = new ArrayList<>();
         for (ParameterInfo pi : methodInfo.parameters()) {
             if (pi.isVarArgs() || pi.index() >= arguments.size() || !PassedFunction.functional(pi)) continue;
             // the function takes what the receiver's type parameters stand for: Consumer<? super T> on Iterable<T>
@@ -907,14 +963,17 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             // stream stage's Predicate or Function is not where the element is changed, and starring the stream
             // reshapes its links (TestConsumers)
             if (sam == null || !sam.returnType().isVoid()) continue;
-            Expression function = arguments.get(pi.index());
+            List<ElementFunction> ofFunction = new ArrayList<>();
             for (int j = 0; j < sam.parameters().size(); j++) {
-                if (!receivesElement(pi.parameterizedType(), sam, j)) continue;
-                if (structurallyModifiesArgument(function, j) && (library || appliesToOwn(pi, new HashSet<>()))) return true;
+                if (receivesElement(pi.parameterizedType(), sam, j)) {
+                    addIfModifying(ofFunction, mc.object(), arguments.get(pi.index()), j);
+                }
             }
+            if (!ofFunction.isEmpty() && (library || appliesToOwn(pi, new HashSet<>()))) result.addAll(ofFunction);
         }
-        return false;
+        return result;
     }
+
     /*
      CodeLaser/maddi-mod#26, on by default, opt-out NOSOURCEELEMENTFUNCTION: 'list.visit(sb -> sb.append("\n"))' of the road to immutability,
      where visit is a method in the sources. A library method is taken by its signature; of a source method the body, or
@@ -981,24 +1040,45 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     public static final boolean NO_LAZY_STAGE_ELEMENT = Gate.isSet("NOLAZYSTAGEELEMENT");
 
     public static Set<Variable> lazyStageModifiedLambdaParameters(MethodCall mc) {
-        if (NO_LAZY_STAGE_ELEMENT || NO_ELEMENT_FUNCTION) return Set.of();
-        MethodInfo methodInfo = mc.methodInfo();
-        if (!methodInfo.typeInfo().compilationUnit().externalLibrary() || methodInfo.isStatic()) return Set.of();
-        List<Expression> arguments = mc.parameterExpressions();
         Set<Variable> result = new HashSet<>();
+        for (ElementFunction f : lazyStageElementFunctions(mc)) result.add(f.method().parameters().get(f.argumentIndex()));
+        return result;
+    }
+
+    /** The lambdas of a lazy stream stage ('filter', 'map') that modify the receiver's elements. */
+    public static List<ElementFunction> lazyStageElementFunctions(MethodCall mc) {
+        if (NO_LAZY_STAGE_ELEMENT || NO_ELEMENT_FUNCTION) return List.of();
+        MethodInfo methodInfo = mc.methodInfo();
+        if (!methodInfo.typeInfo().compilationUnit().externalLibrary() || methodInfo.isStatic()) return List.of();
+        List<Expression> arguments = mc.parameterExpressions();
+        List<ElementFunction> result = new ArrayList<>();
         for (ParameterInfo pi : methodInfo.parameters()) {
             if (pi.isVarArgs() || pi.index() >= arguments.size() || !PassedFunction.functional(pi)) continue;
             if (pi.parameterizedType().parameters().stream().noneMatch(MethodModification::ownerTypeParameter)) continue;
             MethodInfo sam = pi.parameterizedType().typeInfo() == null ? null
                     : pi.parameterizedType().typeInfo().singleAbstractMethod();
-            if (sam == null || sam.returnType().isVoid()) continue; // void: #99, handsElementsToModifyingFunction
+            if (sam == null || sam.returnType().isVoid()) continue; // void: #99, elementFunctions
             if (!(arguments.get(pi.index()) instanceof Lambda lambda)) continue;
             for (int j = 0; j < sam.parameters().size(); j++) {
-                if (!receivesElement(pi.parameterizedType(), sam, j)) continue;
-                if (structurallyModifiesArgument(lambda, j)) result.add(lambda.methodInfo().parameters().get(j));
+                if (receivesElement(pi.parameterizedType(), sam, j)) addIfModifying(result, mc.object(), lambda, j);
             }
         }
         return result;
+    }
+
+    /*
+     CodeLaser/maddi-mod#310, opt-in DEEPELEMENTFUNCTION: also a function that modifies something in the object it is handed
+     ('l -> l.get(0).setLength(0)'), its parameter modified but not structurally. A parameter that is only stored ('j -> add(j)', the
+     comment below) is no longer modified by that, so that the deep verdict can be asked. Not when the receiver is a function
+     itself: 'f.andThen(r -> ..)' hands over what f returns, which f does not hold. Settable for tests.
+     */
+    static boolean DEEP_ELEMENT_FUNCTION = Gate.isSet("DEEPELEMENTFUNCTION");
+
+    private static boolean deeplyModifiesHandedElement(Expression container, Expression function, int samArgumentIndex) {
+        if (!DEEP_ELEMENT_FUNCTION || container == null || Util.isFunctionType(container.parameterizedType())
+            || !(function instanceof Lambda) && !(function instanceof MethodReference)
+            || function instanceof MethodReference mr && mr.methodInfo().isConstructor()) return false;
+        return Boolean.TRUE.equals(PassedFunction.modifiesArgument(function, samArgumentIndex));
     }
 
     /*

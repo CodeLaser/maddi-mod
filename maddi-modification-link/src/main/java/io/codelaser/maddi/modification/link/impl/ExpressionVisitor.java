@@ -1876,6 +1876,10 @@ public record ExpressionVisitor(Runtime runtime,
                 ownerHolders.addAll(MethodModification.structuralHolders(owner, elementTypes));
             }
         }
+        Set<Variable> elementSources = ELEMENT_FUNCTION_SOURCE && objectPrimary != null
+                                       && modified.all().contains(objectPrimary)
+                                       && MethodModification.handsElementsToModifyingFunction(mc)
+                ? sourcesOfElements(objectPrimary, object, variableData, stage) : Set.of();
         // #224: the receiver modified in its own fields only, when nothing else marked it before (Modified.slotOnly)
         Set<Variable> slotOnly = new HashSet<>();
         for (Variable v : modified.slotOnly()) {
@@ -1896,12 +1900,23 @@ public record ExpressionVisitor(Runtime runtime,
         r = appliedLambdaParameters(r, mc, object, params);
         r = carried(r, objectModified, object.deepOnlyAmong(objectModified), List.of(object));
         r = carried(r, innerReceiver, Set.of(), List.of(object));
+        // #310: a mark that rests on what a function does deep in the elements has that function as its only cause
+        Set<MethodInfo> lazyCauses = MethodModification.deepCauses(MethodModification.lazyStageElementFunctions(mc));
+        for (MethodInfo cause : lazyCauses == null ? Set.of(mc.methodInfo()) : lazyCauses) {
+            r.addModified(lazyStageElements, lazyStageElements, cause);
+        }
+        Set<MethodInfo> functionCauses = MethodModification.deepCauses(MethodModification.elementFunctions(mc));
+        boolean byFunctionOnly = functionCauses != null && objectPrimary != null
+                                 && !modified.notByVerdict().contains(objectPrimary)
+                                 && functionCauses.equals(modified.verdictCauses().get(objectPrimary));
+        for (MethodInfo cause : byFunctionOnly ? functionCauses : Set.of(mc.methodInfo())) {
+            r.addModified(elementOwners, elementOwners, cause);
+            r.addModified(elementSources, elementSources, cause);
+            r.addModified(ownerHolders, Set.of(), cause);
+        }
         return r
                 // a mark the callee's own verdict does not decide is the calling method's (Modified.notByVerdict)
                 .addModified(modified.notByVerdict(), modified.deepOnlyAmong(modified.notByVerdict()), currentMethod)
-                .addModified(lazyStageElements, lazyStageElements, mc.methodInfo())
-                .addModified(elementOwners, elementOwners, mc.methodInfo())
-                .addModified(ownerHolders, Set.of(), mc.methodInfo())
                 .markSlotOnly(slotOnly.stream().filter(v -> !lazyStageElements.contains(v) && !elementOwners.contains(v)
                         && !ownerHolders.contains(v) && !extraModified.contains(v) && !objectModified.contains(v)
                         && !innerReceiver.contains(v)).collect(Collectors.toUnmodifiableSet()))
@@ -1958,6 +1973,27 @@ public record ExpressionVisitor(Runtime runtime,
             }
         }
         return out;
+    }
+
+    /*
+     CodeLaser/maddi-mod#310: 'lists.stream().forEach(l -> l.clear())' marks the stream, whose elements are those of lists
+     ('$__rv0.§$s ⊆ lists.§$s'): lists is modified in its hidden content too, deep-only. Of a stream in a local variable the
+     links are in the variable data. Known false alarm: 'lists.stream().map(l -> new ArrayList<>(l)).forEach(l -> l.clear())', as
+     map's result is linked to lists as if its elements were those of lists. The reachability pass has its own rule and does
+     not need this. Settable for tests.
+     */
+    static boolean ELEMENT_FUNCTION_SOURCE = Gate.isSet("ELEMENTFUNCTIONSOURCE");
+
+    private static Set<Variable> sourcesOfElements(Variable objectPrimary, Result object, VariableData variableData,
+                                                   Stage stage) {
+        Result from = object;
+        if ((object.links() == null || object.links().isEmpty()) && variableData != null
+            && variableData.isKnown(objectPrimary.fullyQualifiedName())) {
+            VariableInfo vi = variableData.variableInfo(objectPrimary, stage);
+            if (vi != null && vi.linkedVariables() != null) from = new Result(vi.linkedVariables(), object.extra());
+        }
+        return elementContainers(objectPrimary, from).stream().filter(v -> !v.isIgnoreModifications())
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /*
