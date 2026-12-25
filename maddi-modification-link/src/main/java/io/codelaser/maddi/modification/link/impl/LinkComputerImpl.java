@@ -3848,10 +3848,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         // settable for tests
-        // opt-in ARRAYFIELDLOOP: over an array in a field or a parameter, when the iterable path does not connect the loop
+        // Opt-out NOARRAYFIELDLOOP: over an array in a field or a parameter, when the iterable path does not connect the loop
         // variable to it, the loop variable is an element of the array's content as iterator() names it. As an element
         // of the array itself (arr[0]) 'f.put(e.getKey(), e.getValue())' made the array dependent.
-        static boolean ARRAY_FIELD_LOOP = Gate.isSet("ARRAYFIELDLOOP");
+        static boolean ARRAY_FIELD_LOOP = !Gate.isSet("NOARRAYFIELDLOOP");
         public static boolean ARRAY_ROW_LOOP = !Gate.isSet("NOARRAYROWLOOP");
 
         public Result handleLvc(LocalVariableCreation lvc,
