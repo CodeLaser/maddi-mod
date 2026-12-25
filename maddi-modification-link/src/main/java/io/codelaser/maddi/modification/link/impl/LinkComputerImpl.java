@@ -2679,7 +2679,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // loop variable is an element, as for a type-parameter array. An array in a field or a parameter keeps
                 // the iterable path, whose faces its stores use ('this.elements.§$s'). Gate NOARRAYLOOPELEMENT.
                 if (!NO_ARRAY_LOOP_ELEMENT && !arrayOfTypeParameter && e.parameterizedType().arrays() > 0
-                    && e instanceof VariableExpression ave && ave.variable() instanceof LocalVariable) {
+                    && e instanceof VariableExpression ave
+                    && (ARRAY_FIELD_LOOP || ave.variable() instanceof LocalVariable)) {
                     u = forEach.linkIntoArray(e, previousVd, stageOfPrevious);
                 }
                 if (u.links().primary() != null) {
@@ -3841,6 +3842,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         // settable for tests
+        // opt-in ARRAYFIELDLOOP: the loop variable is an element of the array for a field or a parameter as well
+        static boolean ARRAY_FIELD_LOOP = Gate.isSet("ARRAYFIELDLOOP");
         public static boolean ARRAY_ROW_LOOP = !Gate.isSet("NOARRAYROWLOOP");
 
         public Result handleLvc(LocalVariableCreation lvc,
