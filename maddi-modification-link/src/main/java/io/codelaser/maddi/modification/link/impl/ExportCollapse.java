@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
+import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.prepwork.Util;
@@ -217,9 +218,32 @@ final class ExportCollapse {
         return map;
     }
 
+    /*
+     CodeLaser/maddi-mod#285, opt-in COLLAPSETYPEPARAMETERFIELDS: 'extend.head.tail', with 'extend : Stream<T>' and 'head : T'. Of a T
+     without a bound a method can read no field, except after a cast ('((Cons<?>) s.head).tail'), and the path does not
+     always keep that cast. So the link stays, on the part that is certain: 'r ← s.head.tail' becomes 'r ≤ s.head'.
+     vavr's Stream.extend had two thirds of its 2,829 links through such names, and each caller got them all.
+     Virtual fields ('§m') are not judged. Settable for tests.
+     */
+    static boolean TYPE_PARAMETER_FIELDS = Gate.isSet("COLLAPSETYPEPARAMETERFIELDS");
+
+    private static boolean readsFieldOfTypeParameter(Variable v) {
+        Variable w = v;
+        while (w instanceof FieldReference fr && fr.scopeVariable() != null) {
+            ParameterizedType scope = fr.scopeVariable().parameterizedType();
+            if (!Util.virtual(fr.fieldInfo()) && !fr.isStatic() && scope.arrays() == 0 && scope.typeParameter() != null
+                && scope.typeParameter().typeBounds().stream().allMatch(ParameterizedType::isJavaLangObject)) {
+                return true;
+            }
+            w = fr.scopeVariable();
+        }
+        return false;
+    }
+
     private static Predicate<Variable> offending(boolean ocFaces, boolean fieldCycle) {
         return v -> ocFaces && LinkComputerImpl.isFaceOfObjectCreation(v)
-                    || fieldCycle && LinkComputerImpl.goesRoundAFieldCycle(v);
+                    || fieldCycle && LinkComputerImpl.goesRoundAFieldCycle(v)
+                    || TYPE_PARAMETER_FIELDS && readsFieldOfTypeParameter(v);
     }
 
     /**
@@ -251,6 +275,9 @@ final class ExportCollapse {
             while (w != null && LinkComputerImpl.goesRoundAFieldCycle(w)) {
                 w = w instanceof FieldReference fr ? fr.scopeVariable() : null;
             }
+        }
+        if (TYPE_PARAMETER_FIELDS) {
+            while (w instanceof FieldReference fr && readsFieldOfTypeParameter(w)) w = fr.scopeVariable();
         }
         if (w == null || w.variableStreamDescend().anyMatch(offending)) return null;
         return w;
