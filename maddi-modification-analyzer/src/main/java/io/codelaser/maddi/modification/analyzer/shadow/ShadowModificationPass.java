@@ -3402,7 +3402,8 @@ public class ShadowModificationPass {
                 MethodInfo own = typeInfo == null ? null : implementationIn(typeInfo, called);
                 if (own != null && modifiesCallersOuterInstance(mi, own)) addEdge(own, mi);
                 Set<Object> nodes = variable ? projectModificationIdenticals(mi, vd, argument, called)
-                        : argument instanceof MethodCall ? projectReceiverChain(mi, vd, argument, called) : Set.of();
+                        // only what the ☷ link names: the parameter's own edges (handleCallSite) have the rest
+                        : argument instanceof MethodCall call ? passThroughCall(mi, vd, call, called) : Set.of();
                 if (nodes.isEmpty()) continue;
                 List<MethodInfo> cone = ReceiverLevel.coneImplementations(called, type);
                 for (Object node : nodes) {
@@ -4036,10 +4037,12 @@ public class ShadowModificationPass {
      follows 'keySet.§m ≡ this.§m' on to map). The chained 'map.keySet().iterator().remove()' needs no such rule.
      */
     private Set<Object> passThroughInitializer(MethodInfo mi, VariableData vd, LocalVariable lv, MethodInfo callee) {
-        if (!(lv.assignmentExpression() instanceof MethodCall inner) || inner.methodInfo() == null
-            || inner.object() == null) {
-            return Set.of();
-        }
+        return lv.assignmentExpression() instanceof MethodCall inner ? passThroughCall(mi, vd, inner, callee) : Set.of();
+    }
+
+    // what 'callee', called on the result of 'inner', modifies on the caller's side by the result's ☷ links
+    private Set<Object> passThroughCall(MethodInfo mi, VariableData vd, MethodCall inner, MethodInfo callee) {
+        if (inner.methodInfo() == null || inner.object() == null) return Set.of();
         MethodInfo innerCallee = inner.methodInfo();
         MethodLinkedVariables mlv = innerCallee.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                 MethodLinkedVariablesImpl.class);

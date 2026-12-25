@@ -51,6 +51,11 @@ public class TestModifiedWhileConstructing extends CommonTest {
                     SubLater(List<F> l) { super(l); }
                     SubLater(F a, F b) { this(List.of(a, b)); }
                 }
+                record Canonical(F f, F g, int n) {
+                    Canonical(F f, F g) { this(f, g, 0); }
+                    void later() { f.touch(); g.touch(); }
+                }
+                static int newRecord(F a, F b) { return new Canonical(a, b).n; }
                 static int newLater(List<F> a, F b) { return new SubLater(a).list.size(); }
                 static int newLaterElements(F a, F b) { return new SubLater(a, b).list.size(); }
             }
@@ -69,7 +74,7 @@ public class TestModifiedWhileConstructing extends CommonTest {
             expected.put(m.name(), modified + " " + modified);
             actual.put(m.name(), m.parameters().get(0).isModified() + " " + m.parameters().get(1).isModified());
         });
-        assertEquals(6, actual.size());
+        assertEquals(7, actual.size());
         assertEquals(expected, actual);
     }
 }
