@@ -2122,7 +2122,7 @@ public final class IncrementalFixpointEngine<V, L> {
      leader, did the work for its class, which visits would be left? The classes are determined before each update; the ends
      of the new edges are taken out, as they get something of their own. No result changes.
      */
-    public static final boolean TWIN_STATS = Gate.isSet("TWINSTATS");
+    private static final boolean TWIN_STATS = Gate.isSet("TWINSTATS");
     private static final int TWIN_MIN_VERTICES = 10;
 
     /** Shared by the copies an engine makes of itself, for the branches of a method. */

@@ -1231,6 +1231,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         return workOf;
     }
 
+    // the engine's diagnostic of the same name; read here, as the core is reached through its interface (TestCoreBoundary)
+    private static final boolean TWIN_STATS = Gate.isSet("TWINSTATS");
+
     private void reportWork(MethodInfo methodInfo, SourceMethodComputer computer, boolean tripped) {
         Graph graph = computer.linkGraph.graph();
         long work = graph.work();
@@ -1257,7 +1260,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             graph.expensiveEdges().forEach(e -> LOGGER.info("WORKOPS-EDGE {} {}",
                     methodInfo.fullyQualifiedName(), e));
         }
-        if (IncrementalFixpointEngine.TWIN_STATS && (tripped || work >= WORK_REPORT)) {
+        if (TWIN_STATS && (tripped || work >= WORK_REPORT)) {
             graph.expensiveEdges().stream().filter(e -> e.startsWith("TWINS "))
                     .forEach(e -> LOGGER.info("TWINSTATS {} work={} {} method={}", tripped ? "TRIPPED" : "ok", work, e,
                             methodInfo.fullyQualifiedName()));
