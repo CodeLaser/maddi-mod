@@ -2680,7 +2680,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // the iterable path, whose faces its stores use ('this.elements.§$s'). Gate NOARRAYLOOPELEMENT.
                 if (!NO_ARRAY_LOOP_ELEMENT && !arrayOfTypeParameter && e.parameterizedType().arrays() > 0
                     && e instanceof VariableExpression ave
-                    && (ARRAY_FIELD_LOOP || ave.variable() instanceof LocalVariable)) {
+                    && (ave.variable() instanceof LocalVariable
+                        || ARRAY_FIELD_LOOP && !ForEach.connected(u, ave.variable()))) {
                     u = forEach.linkIntoArray(e, previousVd, stageOfPrevious);
                 }
                 if (u.links().primary() != null) {
@@ -3842,7 +3843,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         // settable for tests
-        // opt-in ARRAYFIELDLOOP: the loop variable is an element of the array for a field or a parameter as well
+        // opt-in ARRAYFIELDLOOP: the loop variable is an element of the array for a field or a parameter as well, when
+        // the iterable path does not connect the two
         static boolean ARRAY_FIELD_LOOP = Gate.isSet("ARRAYFIELDLOOP");
         public static boolean ARRAY_ROW_LOOP = !Gate.isSet("NOARRAYROWLOOP");
 

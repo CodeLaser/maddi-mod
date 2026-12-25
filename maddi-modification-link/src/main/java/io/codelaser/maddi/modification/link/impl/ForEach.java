@@ -1,7 +1,10 @@
 package io.codelaser.maddi.modification.link.impl;
 
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
 
 import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
@@ -9,6 +12,10 @@ import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
+import io.codelaser.maddi.cst.api.variable.Variable;
+import io.codelaser.maddi.modification.prepwork.Util;
+import io.codelaser.maddi.modification.prepwork.variable.Link;
+import io.codelaser.maddi.modification.prepwork.variable.Links;
 import io.codelaser.maddi.modification.prepwork.variable.Stage;
 import io.codelaser.maddi.modification.prepwork.variable.VariableData;
 
@@ -22,6 +29,29 @@ public record ForEach(Runtime runtime, ExpressionVisitor expressionVisitor) {
                                 Stage stageOfPrevious) {
         var dependentVariable = runtime.newDependentVariable(forEachExpression, runtime.intZero());
         return expressionVisitor.visit(runtime.newVariableExpression(dependentVariable), previousVd, stageOfPrevious);
+    }
+
+    /*
+     Whether the links of iterator().next() lead from its result to the array. iterator() and next() can name the
+     content of the iterator between them differently ('$__rv0.§es', '$__rv0.§e<$$>s'): then nothing connects them.
+     */
+    static boolean connected(Result result, Variable array) {
+        if (result.links().primary() == null) return false;
+        List<Link> links = Stream.concat(Stream.of(result.links()), result.extra().map().values().stream())
+                .flatMap(Links::stream).toList();
+        Set<Variable> reached = new HashSet<>();
+        reached.add(result.links().primary());
+        for (Link link : result.links()) reached.add(link.from());
+        boolean change = true;
+        while (change) {
+            change = false;
+            for (Link link : links) {
+                if (reached.contains(link.from())) change |= reached.add(link.to());
+                else if (reached.contains(link.to())) change |= reached.add(link.from());
+            }
+        }
+        Variable primary = Util.primary(array); // of 'this.elements[i]' it is 'this.elements'
+        return reached.stream().anyMatch(v -> primary.equals(Util.primary(v)));
     }
 
     public Result linkIntoIterable(ParameterizedType elementType,
