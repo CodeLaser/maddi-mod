@@ -1117,6 +1117,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
             ParameterInfo pi = methodInfo.parameters().get(i);
             if (i >= params.size()) continue; // varargs
             Result r = params.get(i);
+            boolean expanded = VARARGS_TO_OBJECT && pi == expandedVarargs(methodInfo, params) && !isArray(pi, params);
             for (Link link : links) {
                 if (callTag != null) {
                     callSiteMarker(tm, Util.primary(link.from()), callTag);
@@ -1124,6 +1125,8 @@ public record LinkMethodCall(JavaInspector javaInspector,
                 }
                 Variable translatedFrom = tm.translateVariableRecursively(link.from());
                 Variable translatedTo = tm.translateVariableRecursively(link.to());
+                if (expanded && Util.isPartOf(objectPrimary, translatedTo)
+                    && varargArrayToObject(link, links, pi, params, translatedTo, builder)) continue;
                 // Only the case "translatedTo is part of the object" contributes a link: we reverse the callee link so
                 // that the object part is the primary (e.g. 'param ∈ this' becomes 'this ∋ arg'). The from-side is
                 // deliberately not turned into a link (activating it breaks functional-interface/stream linking:
@@ -1194,6 +1197,66 @@ public record LinkMethodCall(JavaInspector javaInspector,
             ++i;
         }
         return builder.build();
+    }
+
+    /*
+     Opt-in VARARGSTOOBJECT: a call that passes the elements of a varargs parameter one by one, on an object that keeps
+     the array or something of it. 'AF(F... fs) { this.fs = fs; }' at 'new AF(a, b)' holds an array of a and b:
+     'x.fs ∋ a, x.fs ∋ b'. The first argument was taken for the array ('x.fs ← a, x.fs ∋ a[0]'), and the others had no link:
+     modifying an element of x modified a, not b. As varargArrayToReturnValue does for the return value.
+     Returns false for a link that keeps the translation it had: a deeper part of a slot. Settable for tests.
+     */
+    static boolean VARARGS_TO_OBJECT = Gate.isSet("VARARGSTOOBJECT");
+
+    // 'new AF(new F[]{a, b})': the value of the argument has the type of an element, its variable that of the array
+    private static boolean isArray(ParameterInfo varargs, List<Result> params) {
+        if (params.size() != varargs.index() + 1) return false;
+        Variable primary = params.get(varargs.index()).links().primary();
+        return primary != null && primary.parameterizedType().arrays() >= varargs.parameterizedType().arrays();
+    }
+
+    private static boolean varargArrayToObject(Link link, Links allLinks, ParameterInfo varargs, List<Result> params,
+                                               Variable partOfObject, Links.Builder builder) {
+        if (varargs.parameterizedType().arrays() != 1 || link.linkNature().isDecoration()) return false;
+        List<Variable> targets = params.subList(varargs.index(), params.size()).stream()
+                .map(r -> r == null || r.links() == null ? null : r.links().primary()).toList();
+        LinkNature nature = link.linkNature().reverse();
+        Variable from = link.from();
+        if (varargs.equals(from)) {
+            if (nature == LinkNatureImpl.IS_ELEMENT_OF) {
+                // 'this.first ∈ fs' beside 'this.first ← fs[0]': the slot says which argument
+                for (Link l : allLinks) {
+                    if (l.to().equals(link.to()) && l.linkNature().isIdenticalToOrAssignedFromTo()
+                        && isSlot(l.from(), varargs)
+                        && ((DependentVariable) l.from()).indexExpression() instanceof IntConstant) return true;
+                }
+                nature = LinkNatureImpl.IS_ASSIGNED_FROM;
+            } else if (nature.isIdenticalToOrAssignedFromTo() || nature == LinkNatureImpl.SHARES_ELEMENTS
+                       || nature == LinkNatureImpl.IS_SUBSET_OF || nature == LinkNatureImpl.IS_SUPERSET_OF) {
+                nature = LinkNatureImpl.CONTAINS_AS_MEMBER;
+            } // else: 'this.arrays.§$s ∋ fs', the object holds the array somewhere inside: so it does each argument
+        } else if (isSlot(from, varargs)) {
+            if (((DependentVariable) from).indexExpression() instanceof IntConstant ic) {
+                int k = ic.constant();
+                if (k < 0 || k >= targets.size()) return true; // a slot no argument fills
+                targets = targets.subList(k, k + 1);
+            }
+        } else if (from instanceof FieldReference fr && varargs.equals(fr.scopeVariable())) {
+            // the array's own modification: the array is made at the call
+            if (Util.isVirtualModificationField(fr.fieldInfo())) return true;
+            if (nature != LinkNatureImpl.IS_SUBSET_OF && nature != LinkNatureImpl.IS_SUPERSET_OF
+                && nature != LinkNatureImpl.SHARES_ELEMENTS && nature != LinkNatureImpl.OBJECT_GRAPH_OVERLAPS
+                || fr.parameterizedType().arrays() != 1) return false;
+            nature = LinkNatureImpl.CONTAINS_AS_MEMBER;
+        } else {
+            return false;
+        }
+        for (Variable argument : targets) {
+            if (argument != null && Util.acceptModificationLink(argument, partOfObject)) {
+                builder.add(partOfObject, nature, argument);
+            }
+        }
+        return true;
     }
 
     // gate NOSINGLETHIS: the callee's 'this' translated twice, in ExpressionVisitor and here (the old route)
