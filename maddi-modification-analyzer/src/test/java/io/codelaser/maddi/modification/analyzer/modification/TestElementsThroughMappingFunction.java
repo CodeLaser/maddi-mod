@@ -14,6 +14,7 @@ import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * CodeLaser/maddi-mod#310: what a stream's mapping function hands out is a part of the stream's source when the function
@@ -69,5 +70,44 @@ public class TestElementsThroughMappingFunction extends CommonTest {
         });
         assertEquals(16, actual.size());
         assertEquals(expected, actual);
+    }
+
+    @Language("java")
+    private static final String RECURSIVE = """
+            package a.b;
+            import java.util.List;
+            import java.util.function.Predicate;
+            import java.util.stream.Stream;
+            public class Y {
+                interface Element { Stream<String> names(Predicate<Element> predicate); }
+                static class Leaf implements Element {
+                    final String name;
+                    Leaf(String name) { this.name = name; }
+                    public Stream<String> names(Predicate<Element> predicate) { return Stream.of(name); }
+                }
+                static class Node implements Element {
+                    final List<Leaf> leaves;
+                    final List<Node> nodes;
+                    Node(List<Leaf> leaves, List<Node> nodes) { this.leaves = leaves; this.nodes = nodes; }
+                    public Stream<String> names(Predicate<Element> predicate) {
+                        if (!predicate.test(this)) return Stream.of();
+                        return Stream.of(leaves, nodes).flatMap(List::stream).flatMap(e -> e.names(predicate));
+                    }
+                }
+            }
+            """;
+
+    @DisplayName("a method that only reads, and calls itself on the elements through flatMap, modifies nothing")
+    @Test
+    public void recursive() {
+        TypeInfo Y = javaInspector.parse("a.b.Y", RECURSIVE);
+        List<Info> analysisOrder = prepWork(Y);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(20).setModificationViaReachability(true).build()).analyze(analysisOrder);
+        TypeInfo node = Y.findSubType("Node");
+        assertTrue(node.findUniqueMethod("names", 1).isNonModifying());
+        assertTrue(Y.findSubType("Element").findUniqueMethod("names", 1).isNonModifying());
+        assertTrue(node.getFieldByName("nodes", true).isUnmodified());
+        assertTrue(node.getFieldByName("leaves", true).isUnmodified());
     }
 }

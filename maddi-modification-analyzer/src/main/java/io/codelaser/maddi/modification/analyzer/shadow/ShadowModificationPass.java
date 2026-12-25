@@ -962,19 +962,26 @@ public class ShadowModificationPass {
      CodeLaser/maddi-mod#310: a function that modifies something in the elements it is handed ('forEach(s ->
      l.add(toMap(s)))'). That it does is the verdict of its parameter, which may follow from this very call, when toMap is
      the method that makes it: a seed would keep itself alive. So an edge, from the function's parameter to the holder of
-     the elements. A function that modifies its argument structurally stays a seed.
+     the elements. The same for a function that modifies its argument structurally: 'flatMap(e -> e.typesReferenced(p))'
+     in an implementation of typesReferenced (maddi's ModuleInfoImpl). Gate NOELEMENTFUNCTIONEDGE, for the latter.
      */
+    private static final boolean NO_ELEMENT_FUNCTION_EDGE = Gate.isSet("NOELEMENTFUNCTIONEDGE");
+
+    // the walk of mi re-derives what a lambda does to its parameter, unless its body hides something from the walk
+    private boolean edgeForFunction(MethodModification.ElementFunction f) {
+        return !NO_ELEMENT_FUNCTION_EDGE
+               && (f.function() instanceof MethodReference || !bodyIsOpaque(f.method()));
+    }
+
     private void elementsModified(MethodInfo mi, MethodCall mc, List<MethodModification.ElementFunction> functions,
                                   List<Written> elements, Object node) {
         String why = "elements handed to a modifying function by " + mc.methodInfo().fullyQualifiedName();
-        if (functions.isEmpty() || functions.stream().anyMatch(f -> !f.deepOnly())) {
-            seedWithOrigin(elementNode(elements, node), mi, why);
-        }
+        if (functions.isEmpty()) seedWithOrigin(elementNode(elements, node), mi, why);
         for (MethodModification.ElementFunction f : functions) {
-            if (!f.deepOnly()) continue;
-            Object from = functionArgument(f);
-            if (from == null) seedWithOrigin(deepOnly(node), mi, why);
-            else addEdge(from, deepOnly(node));
+            Object to = f.deepOnly() ? deepOnly(node) : elementNode(elements, node);
+            Object from = f.deepOnly() || edgeForFunction(f) ? functionArgument(f) : null;
+            if (from == null) seedWithOrigin(to, mi, why);
+            else addEdge(from, to);
         }
     }
 
