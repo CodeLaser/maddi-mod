@@ -65,6 +65,7 @@ import io.codelaser.maddi.modification.prepwork.ByReference;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.*;
 import io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable;
+import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
 import io.codelaser.maddi.modification.prepwork.variable.Stage;
 import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
 import io.codelaser.maddi.modification.prepwork.variable.impl.VariableInfoImpl;
@@ -1011,14 +1012,39 @@ public class ShadowModificationPass {
         return out;
     }
 
+    // what a lambda modifies apart from its own parameters is local to mi: 'schemas' in 's -> schemas.add(toMap(s))'
+    private boolean modifiesNothingOfCaller(MethodInfo mi, VariableData vd, MethodInfo lambda) {
+        MethodLinkedVariables mlv = lambda.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        if (mlv == null || vd == null) return false;
+        for (Variable v : mlv.modified()) {
+            Variable primary = Util.primary(v);
+            if (primary instanceof ReturnVariable || primary instanceof ParameterInfo pi && pi.methodInfo() == lambda) {
+                continue;
+            }
+            if (!(primary instanceof LocalVariable) || !vd.isKnown(primary.fullyQualifiedName())
+                || !project(mi, vd, primary).isEmpty()) return false;
+        }
+        return true;
+    }
+
     private Map<MethodInfo, List<Object>> computeDeepFunctions(MethodInfo mi) {
         Map<MethodInfo, List<Object>> out = new HashMap<>();
+        VariableData[] at = {null}; // of the statement the call is in, which knows the block's locals
         mi.methodBody().visit(e -> {
+            if (e instanceof Statement statement && !(e instanceof Block)) at[0] = VariableDataImpl.of(statement);
             if (e instanceof MethodCall mc) {
                 for (List<MethodModification.ElementFunction> list : List.of(MethodModification.elementFunctions(mc),
                         MethodModification.lazyStageElementFunctions(mc), MethodModification.staticElementFunctions(mc))) {
                     for (MethodModification.ElementFunction f : list) {
                         if (f.deepOnly()) out.computeIfAbsent(f.method(), _ -> new ArrayList<>()).add(functionArgument(f));
+                    }
+                }
+                // the engine's mark may be older than the verdict it rests on: a round of this pass has found that toMap
+                // modifies nothing, so the lambda is no longer among the functions above, and the mark is still there
+                for (Expression argument : mc.parameterExpressions()) {
+                    if (argument instanceof Lambda lambda && modifiesNothingOfCaller(mi, at[0], lambda.methodInfo())) {
+                        out.computeIfAbsent(lambda.methodInfo(), m -> new ArrayList<>(m.parameters()));
                     }
                 }
             }
