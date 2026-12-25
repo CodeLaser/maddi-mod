@@ -4173,6 +4173,14 @@ public class ShadowModificationPass {
     private static final boolean NO_SHADOW_CAST = Gate.isSet("NOSHADOWCAST");
 
     /*
+     'T t = x.fields().get(0).getType(); w(t);': the object in the field 'type' of an element of x.fields. The local's
+     links say 't ≤ x.fields.§es' only, somewhere in the content of the list, so Field.type stayed unmodified; in
+     'w(x.fields().get(0).getType())' the getter's summary, 'getType ← this.type', names it. So it does for the local.
+     The field alone: what holds it the local's links have. Gate NOGETTERLOCAL.
+     */
+    private static final boolean NO_GETTER_LOCAL = Gate.isSet("NOGETTERLOCAL");
+
+    /*
      A local initialised with a call whose result is a VIEW of an argument: the callee's summary says
      'rv.§m ≡ i:p.§m' (a library factory with @Independent(dependentReturnValue = true), Collections.synchronizedList;
      CodeLaser/maddi-mod#40). The local is that result, so modifying it modifies the argument, as the chained
@@ -4189,6 +4197,11 @@ public class ShadowModificationPass {
         String resultFqn = mlv.ofReturnValue().primary().fullyQualifiedName();
         Set<Object> out = new LinkedHashSet<>();
         for (Link link : mlv.ofReturnValue()) {
+            if (!NO_GETTER_LOCAL && carriesWholeObjectModification(link)
+                && resultFqn.equals(link.from().fullyQualifiedName())
+                && link.to() instanceof FieldReference fr && fr.scopeIsRecursivelyThis() && fieldNode(mi, fr)) {
+                out.add(fr.fieldInfo());
+            }
             if (!link.linkNature().isIdenticalTo() || !link.linkNature().pass().isEmpty()
                 || !resultModificationFace(link.from(), resultFqn) || !Util.isVirtualModification(link.to())) continue;
             Variable viewed = Util.firstRealVariable(link.to());
