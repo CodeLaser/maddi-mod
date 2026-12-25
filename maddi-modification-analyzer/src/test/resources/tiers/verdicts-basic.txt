@@ -1547,7 +1547,7 @@ X.Y.indirectAdd(String):0:s unmodifiedParameter=true independentParameter=@Indep
 == analyzer TestModificationOfElementFromGetter 33ade4c0
 Ctx immutableType=@FinalFields independentType=@Dependent
 Ctx.classes unmodifiedField=false independentField=@Dependent nullabilityField=N(N,N)
-Ctx.list unmodifiedField=true independentField=@Dependent nullabilityField=N(N)
+Ctx.list unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
 Ctx.direct(String) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 Ctx.direct(String):0:n unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 Ctx.first() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
@@ -2554,7 +2554,7 @@ X.getList() nonModifyingMethod=true independentMethod=@Dependent nullabilityMeth
 == link TestCallResultElementOfReceiver 33ade4c0
 Ctx immutableType=@FinalFields independentType=@Dependent
 Ctx.classes unmodifiedField=false independentField=@Dependent nullabilityField=N(N,N)
-Ctx.list unmodifiedField=true independentField=@Dependent nullabilityField=N(N)
+Ctx.list unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
 Ctx.direct(String) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 Ctx.direct(String):0:n unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 Ctx.first() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
