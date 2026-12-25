@@ -163,6 +163,11 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
                     ParameterizedType sourceType = findReturnType(pi.parameterizedType());
                     Set<TypeParameter> sourceVariableTps = collectTypeParametersFromVirtualField(sourceType);
                     Set<TypeParameter> returnTypeTps = returnType.extractTypeParameters();
+                    if (FUNCTION_RESULT_CONTAINER && sourceVariableTps.isEmpty()
+                        && sourceType.typeInfo() != null && sourceType.typeInfo() == returnType.typeInfo()
+                        && sourceType.arrays() == returnType.arrays()) {
+                        sourceVariableTps = sourceType.extractTypeParameters();
+                    }
                     // only transfer when the SAM's concrete result actually carries hidden content (type parameters)
                     // that matches the method's return type. For a concrete FI whose result is a leaf, e.g.
                     // 'Builder setInvalidated(Invalidated)' with Invalidated extends Function<Integer,String>, both
@@ -552,6 +557,9 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
                 fromFields.stream().allMatch(fi ->
                         fi.type().arrays() == toPt.typeInfo().fields().get(fi.indexInType()).type().arrays());
     }
+
+    // CodeLaser/maddi-mod#310: 'Stream<R> flatMap(Function<T, Stream<R>>)', the function's result has the type of the method's
+    static boolean FUNCTION_RESULT_CONTAINER = Gate.isSet("FUNCTIONRESULTCONTAINER");
 
     private static LinkNature deriveLinkNature(int arrays,
                                                int arraysSource,

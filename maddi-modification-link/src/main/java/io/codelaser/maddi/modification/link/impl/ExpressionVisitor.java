@@ -1876,6 +1876,10 @@ public record ExpressionVisitor(Runtime runtime,
                 ownerHolders.addAll(MethodModification.structuralHolders(owner, elementTypes));
             }
         }
+        Set<Variable> elementSources = ELEMENT_FUNCTION_SOURCE && objectPrimary != null
+                                       && modified.all().contains(objectPrimary)
+                                       && MethodModification.handsElementsToModifyingFunction(mc)
+                ? sourcesOfElements(objectPrimary, object, variableData, stage) : Set.of();
         // #224: the receiver modified in its own fields only, when nothing else marked it before (Modified.slotOnly)
         Set<Variable> slotOnly = new HashSet<>();
         for (Variable v : modified.slotOnly()) {
@@ -1901,6 +1905,7 @@ public record ExpressionVisitor(Runtime runtime,
                 .addModified(modified.notByVerdict(), modified.deepOnlyAmong(modified.notByVerdict()), currentMethod)
                 .addModified(lazyStageElements, lazyStageElements, mc.methodInfo())
                 .addModified(elementOwners, elementOwners, mc.methodInfo())
+                .addModified(elementSources, elementSources, mc.methodInfo())
                 .addModified(ownerHolders, Set.of(), mc.methodInfo())
                 .markSlotOnly(slotOnly.stream().filter(v -> !lazyStageElements.contains(v) && !elementOwners.contains(v)
                         && !ownerHolders.contains(v) && !extraModified.contains(v) && !objectModified.contains(v)
@@ -1958,6 +1963,25 @@ public record ExpressionVisitor(Runtime runtime,
             }
         }
         return out;
+    }
+
+    /*
+     CodeLaser/maddi-mod#310: 'lists.stream().forEach(l -> l.clear())' marks the stream, whose elements are those of lists
+     ('$__rv0.§$s ⊆ lists.§$s'): lists is modified in its hidden content too, deep-only. Of a stream in a local variable the
+     links are in the variable data. Settable for tests.
+     */
+    static boolean ELEMENT_FUNCTION_SOURCE = Gate.isSet("ELEMENTFUNCTIONSOURCE");
+
+    private static Set<Variable> sourcesOfElements(Variable objectPrimary, Result object, VariableData variableData,
+                                                   Stage stage) {
+        Result from = object;
+        if ((object.links() == null || object.links().isEmpty()) && variableData != null
+            && variableData.isKnown(objectPrimary.fullyQualifiedName())) {
+            VariableInfo vi = variableData.variableInfo(objectPrimary, stage);
+            if (vi != null && vi.linkedVariables() != null) from = new Result(vi.linkedVariables(), object.extra());
+        }
+        return elementContainers(objectPrimary, from).stream().filter(v -> !v.isIgnoreModifications())
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /*

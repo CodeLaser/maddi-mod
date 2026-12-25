@@ -1006,6 +1006,13 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      STRUCTURALLY modified. The deep verdict also stars an argument that is only stored into a modified container
      ('j -> add(j)', '0:ii*∈this.set*.§$s', TestForEachLambda): the container changes, not the element.
      */
+    /*
+     CodeLaser/maddi-mod#310, opt-in DEEPELEMENTFUNCTION: also a function that modifies something in the object it is handed
+     ('l -> l.get(0).setLength(0)'), its parameter modified but not structurally. A parameter that is only stored ('j -> add(j)', the
+     comment above) is no longer modified by that, so that the deep verdict can be asked. Settable for tests.
+     */
+    static boolean DEEP_ELEMENT_FUNCTION = Gate.isSet("DEEPELEMENTFUNCTION");
+
     private static boolean structurallyModifiesArgument(Expression function, int samArgumentIndex) {
         MethodInfo target;
         int index = samArgumentIndex;
@@ -1028,7 +1035,11 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         ParameterInfo parameter = target.parameters().get(index);
         Value.Bool unmodified = parameter.analysis()
                 .getOrNull(PropertyImpl.STRUCTURALLY_UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
-        if (unmodified == null || unmodified.isTrue()) return false;
+        if (unmodified == null || unmodified.isTrue()) {
+            if (!DEEP_ELEMENT_FUNCTION || target.isConstructor()) return false;
+            Value.Bool deep = parameter.analysis().getOrNull(PropertyImpl.UNMODIFIED_PARAMETER, ValueImpl.BoolImpl.class);
+            return deep != null && deep.isFalse();
+        }
         if (target.isConstructor()) {
             // 'parts.map(::Holder)' (#304): as at a 'new' (#218), what the constructor's body does, not its parameter's
             // verdict, which counts what the new object may do later with the argument it keeps
