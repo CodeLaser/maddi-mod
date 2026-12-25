@@ -55,6 +55,7 @@ import io.codelaser.maddi.cst.api.expression.Lambda;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.expression.MethodReference;
 import io.codelaser.maddi.cst.api.expression.Negation;
+import io.codelaser.maddi.cst.api.expression.TypeExpression;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.Info;
@@ -1256,6 +1257,16 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
         // root-derived at all (handoff-builder-leans §4A: the rewire machinery filling ANOTHER object's
         // builder): another object's transition cannot modify the root; only the arguments carry root-derived
         // content, and they are committed below like any other call's
+        // (#310) 'Stream.of(uses, provides)' inside the join, which was visited first and has the labels
+        if (joinedStreams.contains(mc)) return Set.of();
+        if (joinsContainers(mc)) {
+            Set<String> joined = joinedContainerLabels(walk, mc, ctx, 0);
+            if (joined != null) {
+                joinedStreams.add((MethodCall) mc.object());
+                return joined;
+            }
+            joinedStreams.remove((MethodCall) mc.object());
+        }
         Value.Eventual calleeEventual = eventualOf(mc.methodInfo());
         if ((calleeEventual.isMark() || calleeEventual.isOnly() && Boolean.FALSE.equals(calleeEventual.after()))
             && !rootedInFreshOrFactory(mc.object(), ctx)
@@ -1680,6 +1691,8 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
             return methodReferenceCommitLabels(walk, mr, ctx, depth);
         }
         if (expr instanceof MethodCall mc) {
+            Set<String> joined = joinedContainerLabels(walk, mc, ctx, depth);
+            if (joined != null) return joined;
             // an intermediate @Mark or @Only(before) call belongs to the transition; after the mark it throws
             // -- unless it acts on a provably fresh object's lifecycle, or on a receiver that is provably not
             // root-derived (another object's transition; only the arguments matter here)
@@ -2729,6 +2742,63 @@ public class TypeEventualAnalyzerImpl extends CommonAnalyzerImpl implements Type
             }
         }
         return commitLabels(walk, container, ctx);
+    }
+
+    private static final boolean NO_JOINED_CONTAINERS = Gate.isSet("NOJOINEDCONTAINERS");
+    // by identity: the 'Stream.of(..)' of the joins the walk has given labels; the walk visits the join first
+    private final Set<MethodCall> joinedStreams =
+            java.util.Collections.newSetFromMap(java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>()));
+
+    /**
+     * CodeLaser/maddi-mod#310: {@code Stream.of(uses, provides).flatMap(List::stream)}, the elements of several
+     * containers in one stream ({@code ModuleInfoImpl.typesReferenced}). They are committed when those of each container
+     * are. The containers themselves do not come out of the {@code flatMap}, so nothing downstream can change them. Null
+     * when the call is no such expression, or one of the containers has no labels.
+     */
+    private Set<String> joinedContainerLabels(WalkRoot walk, MethodCall mc, LocalContext ctx, int depth) {
+        if (!joinsContainers(mc)) return null;
+        Set<String> labels = new HashSet<>();
+        for (Expression container : ((MethodCall) mc.object()).parameterExpressions()) {
+            if (!referencesRootOrTracked(walk, container, ctx.commit())) continue;
+            FieldInfo field = rootContainerField(walk, container, ctx);
+            if (field != null && containerContentCommittable(field)) {
+                labels.add(field.name());
+            } else {
+                Set<String> ofContainer = commitLabels(walk, container, ctx, depth + 1);
+                if (ofContainer == null) return null;
+                labels.addAll(ofContainer);
+            }
+        }
+        return labels;
+    }
+
+    private static boolean joinsContainers(MethodCall mc) {
+        return !NO_JOINED_CONTAINERS && EventualCluster.ENABLED && "flatMap".equals(mc.methodInfo().name())
+               && isStream(mc.methodInfo().typeInfo()) && mc.parameterExpressions().size() == 1
+               && mc.object() instanceof MethodCall of && "of".equals(of.methodInfo().name())
+               && isStream(of.methodInfo().typeInfo())
+               && streamsItsArgument(mc.parameterExpressions().getFirst());
+    }
+
+    private static boolean isStream(TypeInfo typeInfo) {
+        return "java.util.stream.Stream".equals(typeInfo.fullyQualifiedName());
+    }
+
+    // 'List::stream', 'l -> l.stream()'
+    private static boolean streamsItsArgument(Expression function) {
+        MethodInfo stream;
+        if (function instanceof MethodReference mr) {
+            if (!(mr.scope() instanceof TypeExpression)) return false;
+            stream = mr.methodInfo();
+        } else if (function instanceof Lambda lambda && lambda.methodInfo().parameters().size() == 1
+                   && singleReturnExpression(lambda.methodInfo()) instanceof MethodCall call
+                   && isParameter(call.object(), lambda.methodInfo().parameters().getFirst())) {
+            stream = call.methodInfo();
+        } else {
+            return false;
+        }
+        return "stream".equals(stream.name()) && stream.parameters().isEmpty()
+               && stream.typeInfo().compilationUnit().externalLibrary();
     }
 
     /** {@link #referencesThis} generalized to the walk's root, extended with the locals tracked as holding
