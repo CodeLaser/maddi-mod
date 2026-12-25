@@ -2125,6 +2125,8 @@ public final class IncrementalFixpointEngine<V, L> {
      of the new edges are taken out, as they get something of their own. No result changes.
      */
     private static final boolean TWIN_STATS = Gate.isSet("TWINSTATS");
+    // TWINSTATS=sym: only twins that are not linked to each other, or by a label that is its own reverse
+    private static final boolean TWIN_SYMMETRIC = "sym".equals(Gate.get("TWINSTATS"));
     private static final int TWIN_MIN_VERTICES = 10;
 
     /** Shared by the copies an engine makes of itself, for the branches of a method. */
@@ -2132,7 +2134,7 @@ public final class IncrementalFixpointEngine<V, L> {
         // visits, and those that yield a label; 'kept': left when only leaders work, 'inside': of those, within a class
         public long visits, kept, inside, yielding, yieldingKept;
         // over all updates: updates looked at, vertices, followers at the start, taken out by an edge, wrong at the end
-        public long updates, vertices, followers, takenOut, wrong;
+        public long updates, vertices, followers, takenOut, wrong, explained;
         public long classNanos, updateNanos;
         public final Map<String, Long> why = new java.util.TreeMap<>();
 
@@ -2140,7 +2142,7 @@ public final class IncrementalFixpointEngine<V, L> {
         public String toString() {
             return "visits=" + visits + " kept=" + kept + " inside=" + inside + " yielding=" + yielding + " yieldingKept="
                    + yieldingKept + " updates=" + updates + " vertices=" + vertices + " followers=" + followers + " takenOut="
-                   + takenOut + " wrong=" + wrong + " classMs=" + classNanos / 1_000_000 + " updateMs="
+                   + takenOut + " wrong=" + wrong + " explained=" + explained + " classMs=" + classNanos / 1_000_000 + " updateMs="
                    + updateNanos / 1_000_000 + why.entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed())
                            .limit(12).map(e -> " WHY " + e.getValue() + " " + e.getKey()).collect(java.util.stream.Collectors.joining());
         }
@@ -2168,6 +2170,7 @@ public final class IncrementalFixpointEngine<V, L> {
     private boolean twinRows(V a, long rowA, V b, long rowB) {
         L ab = closure.label(a, b);
         L ba = closure.label(b, a);
+        if (TWIN_SYMMETRIC && ab != null && !ab.equals(reverse.apply(ab))) return false;
         return acceptForComposite.test(a) == acceptForComposite.test(b)
                && rowA - (ab == null ? 0 : twinHash(b, ab)) == rowB - (ba == null ? 0 : twinHash(a, ba));
     }
@@ -2233,9 +2236,30 @@ public final class IncrementalFixpointEngine<V, L> {
             long b = rows.computeIfAbsent(leader, this::twinRow);
             if (!twinRows(v, a, leader, b)) {
                 twins.wrong++;
+                if (twinExplained(v, leader)) twins.explained++;
                 twins.why.merge(twinWhy(v, leader), 1L, Long::sum);
             }
         });
+    }
+
+    // whether every difference is what the link between the two makes of the other's label
+    private boolean twinExplained(V v, V leader) {
+        L between = closure.label(v, leader);
+        if (between == null) return false;
+        for (V t : closure.sources()) {
+            if (t.equals(v) || t.equals(leader)) continue;
+            L a = closure.label(v, t), b = closure.label(leader, t);
+            if (Objects.equals(a, b)) continue;
+            if (!twinThrough(a, between, b) && !twinThrough(b, reverse.apply(between), a)) return false;
+        }
+        return true;
+    }
+
+    // 'a' is the best of the other's label and that label seen through the link to the other
+    private boolean twinThrough(L a, L toOther, L other) {
+        if (a == null || other == null) return false;
+        L through = combine.apply(toOther, other);
+        return through != null && valid.test(through) && a.equals(best.apply(other, through));
     }
 
     // the first difference between two that were twins: the link between them, what each has, whether a rule about the
