@@ -1110,6 +1110,7 @@ public final class IncrementalFixpointEngine<V, L> {
                 witnessIndex.copy(), combine, best, valid, reverse, vertexPrinter, vertexComparator,
                 acceptForComposite, acceptComposite);
         copy.work = work;
+        copy.twins = twins;
         copy.split = split;
         copy.implied = implied;
         copy.outward = outward;
@@ -1996,7 +1997,9 @@ public final class IncrementalFixpointEngine<V, L> {
             : Long.parseLong(System.getenv("WORKOPS_EDGES"));
     private final List<String> expensiveEdges = new ArrayList<>();
 
+    /** With TWINSTATS its line comes along, as the first. */
     public List<String> expensiveEdges() {
+        if (twins != null) return Stream.concat(Stream.of("TWINS " + twins), expensiveEdges.stream()).toList();
         return expensiveEdges;
     }
 
@@ -2114,7 +2117,171 @@ public final class IncrementalFixpointEngine<V, L> {
         }
     }
 
+    /*
+     DIAGNOSTIC (#285): TWINSTATS. Two vertices with the same label to every other vertex are twins. If one of them, the
+     leader, did the work for its class, which visits would be left? The classes are determined before each update; the ends
+     of the new edges are taken out, as they get something of their own. No result changes.
+     */
+    public static final boolean TWIN_STATS = Gate.isSet("TWINSTATS");
+    private static final int TWIN_MIN_VERTICES = 10;
+
+    /** Shared by the copies an engine makes of itself, for the branches of a method. */
+    public static final class TwinCounts {
+        // visits, and those that yield a label; 'kept': left when only leaders work, 'inside': of those, within a class
+        public long visits, kept, inside, yielding, yieldingKept;
+        // over all updates: updates looked at, vertices, followers at the start, taken out by an edge, wrong at the end
+        public long updates, vertices, followers, takenOut, wrong;
+        public long classNanos, updateNanos;
+
+        @Override
+        public String toString() {
+            return "visits=" + visits + " kept=" + kept + " inside=" + inside + " yielding=" + yielding + " yieldingKept="
+                   + yieldingKept + " updates=" + updates + " vertices=" + vertices + " followers=" + followers + " takenOut="
+                   + takenOut + " wrong=" + wrong + " classMs=" + classNanos / 1_000_000 + " updateMs="
+                   + updateNanos / 1_000_000;
+        }
+    }
+
+    private TwinCounts twins = TWIN_STATS ? new TwinCounts() : null;
+    // of the update under way: the leader of each follower, and the rank of each member in its class (leader 0)
+    private Map<V, V> twinLeader = Map.of();
+    private Map<V, Integer> twinRank = Map.of();
+
+    private static long twinHash(Object v, Object label) {
+        long h = v.hashCode() * 0x9E3779B97F4A7C15L + label.hashCode() * 0xC2B2AE3D27D4EB4FL + 0x165667B19E3779F9L;
+        h = (h ^ (h >>> 30)) * 0xBF58476D1CE4E5B9L;
+        h = (h ^ (h >>> 27)) * 0x94D049BB133111EBL;
+        return h ^ (h >>> 31);
+    }
+
+    private long twinRow(V v) {
+        long sum = 0;
+        for (Map.Entry<V, L> e : closure.successors(v)) sum += twinHash(e.getKey(), e.getValue());
+        return sum;
+    }
+
+    // the same row, but for the entries of the two for each other
+    private boolean twinRows(V a, long rowA, V b, long rowB) {
+        L ab = closure.label(a, b);
+        L ba = closure.label(b, a);
+        return acceptForComposite.test(a) == acceptForComposite.test(b)
+               && rowA - (ab == null ? 0 : twinHash(b, ab)) == rowB - (ba == null ? 0 : twinHash(a, ba));
+    }
+
+    private static <W> W twinFind(Map<W, W> parent, W v) {
+        W w = v;
+        while (true) {
+            W up = parent.get(w);
+            if (up == null || up.equals(w)) return w;
+            w = up;
+        }
+    }
+
+    private void twinClasses(Collection<Fact<V, L>> seeds) {
+        twinLeader = new HashMap<>();
+        twinRank = new HashMap<>();
+        Map<V, Long> rows = new java.util.LinkedHashMap<>();
+        for (V v : closure.sources()) rows.put(v, twinRow(v));
+        twins.updates++;
+        twins.vertices += rows.size();
+        if (rows.size() < TWIN_MIN_VERTICES) return;
+        Map<V, V> parent = new HashMap<>();
+        Map<Long, V> byRow = new HashMap<>();
+        for (Map.Entry<V, Long> e : rows.entrySet()) {
+            V a = e.getKey();
+            V same = byRow.putIfAbsent(e.getValue(), a);
+            if (same != null && closure.label(a, same) == null && twinRows(a, e.getValue(), same, e.getValue())) {
+                V x = twinFind(parent, a), y = twinFind(parent, same);
+                if (!x.equals(y)) parent.put(x, y);
+            }
+            for (Map.Entry<V, L> s : closure.successors(a)) {
+                Long rowB = rows.get(s.getKey());
+                if (rowB != null && twinRows(a, e.getValue(), s.getKey(), rowB)) {
+                    V x = twinFind(parent, a), y = twinFind(parent, s.getKey());
+                    if (!x.equals(y)) parent.put(x, y);
+                }
+            }
+        }
+        Set<V> ends = new HashSet<>();
+        for (Fact<V, L> f : seeds) {
+            ends.add(f.source());
+            ends.add(f.target());
+        }
+        Map<V, List<V>> classes = new java.util.LinkedHashMap<>();
+        for (V v : rows.keySet()) classes.computeIfAbsent(twinFind(parent, v), _ -> new ArrayList<>()).add(v);
+        for (List<V> members : classes.values()) {
+            twins.followers += members.size() - 1;
+            if (members.size() == 1) continue;
+            List<V> stay = members.stream().filter(v -> !ends.contains(v)).toList();
+            twins.takenOut += members.size() - Math.max(1, stay.size());
+            for (int i = 0; i < stay.size(); i++) {
+                twinRank.put(stay.get(i), i);
+                if (i > 0) twinLeader.put(stay.get(i), stay.getFirst());
+            }
+        }
+    }
+
+    private void twinCheck() {
+        Map<V, Long> rows = new HashMap<>();
+        twinLeader.forEach((v, leader) -> {
+            long a = rows.computeIfAbsent(v, this::twinRow);
+            long b = rows.computeIfAbsent(leader, this::twinRow);
+            if (!twinRows(v, a, leader, b)) twins.wrong++;
+        });
+    }
+
+    // left when only leaders work: every class of the three is there with its first members only
+    private boolean twinKept(V a, V b, V c) {
+        int ra = twinRank.getOrDefault(a, 0), rb = twinRank.getOrDefault(b, 0), rc = twinRank.getOrDefault(c, 0);
+        if (ra + rb + rc == 0) return true;
+        V la = twinLeader.getOrDefault(a, a), lb = twinLeader.getOrDefault(b, b), lc = twinLeader.getOrDefault(c, c);
+        return twinFirst(a, ra, la, b, rb, lb, c, rc, lc) && twinFirst(b, rb, lb, a, ra, la, c, rc, lc)
+               && twinFirst(c, rc, lc, a, ra, la, b, rb, lb);
+    }
+
+    // every member with a lower rank than 'x' is one of the other two
+    private static <W> boolean twinFirst(W x, int rank, W leader, W y, int rankY, W leaderY, W z, int rankZ, W leaderZ) {
+        if (rank == 0) return true;
+        if (rank > 2) return false;
+        for (int i = 0; i < rank; i++) {
+            if (!(leaderY.equals(leader) && rankY == i || leaderZ.equals(leader) && rankZ == i)) return false;
+        }
+        return true;
+    }
+
+    private void twinVisit(V source, V middle, V target, L result) {
+        boolean kept = twinKept(source, middle, target);
+        twins.visits++;
+        if (kept) {
+            twins.kept++;
+            if (twinLeader.containsKey(source) || twinLeader.containsKey(middle) || twinLeader.containsKey(target)) {
+                twins.inside++;
+            }
+        }
+        if (result != null && derivable(result) && acceptForComposite.test(target) && !source.equals(target)) {
+            twins.yielding++;
+            if (kept) twins.yieldingKept++;
+        }
+    }
+
     private int incrementalUpdate(Collection<Fact<V, L>> seeds, String statementIndex) {
+        if (twins == null) return incrementalUpdate0(seeds, statementIndex);
+        long start = System.nanoTime();
+        twinClasses(seeds);
+        long middle = System.nanoTime();
+        twins.classNanos += middle - start;
+        try {
+            int added = incrementalUpdate0(seeds, statementIndex);
+            twins.updateNanos += System.nanoTime() - middle;
+            twinCheck();
+            return added;
+        } finally {
+            twinLeader = Map.of();
+            twinRank = Map.of();
+        }
+    }
+
+    private int incrementalUpdate0(Collection<Fact<V, L>> seeds, String statementIndex) {
         // canonical seed order at THE single entry point: derivation follows the FIFO queue, and
         // derived-fact survival is order-sensitive, so iteration order of the caller's collection
         // (several were per-JVM salted: Set.of pairs, toUnmodifiableSet re-adds) must not leak into
@@ -2204,6 +2371,7 @@ public final class IncrementalFixpointEngine<V, L> {
             countWork();
             V source = fact.source();
             V target = edge.getKey();
+            if (twins != null) twinVisit(source, fact.target(), target, combine.apply(fact.label(), edge.getValue()));
             L nextLabel = restrict(combine.apply(fact.label(), edge.getValue()), source, target, fact.target());
             if (nextLabel == null) continue;
             if (DERIVED_LOOPS && loopLabel != null && source.equals(target)) {
@@ -2338,6 +2506,7 @@ public final class IncrementalFixpointEngine<V, L> {
             countWork();
             V p = edge.getKey();
             V target = fact.target();
+            if (twins != null) twinVisit(p, source, target, combine.apply(reverse.apply(edge.getValue()), fact.label()));
             if (WORK_OPS && !(acceptForComposite.test(target) && !p.equals(source) && !p.equals(target))) {
                 detail(optimize, 'b', "target", null);
             }

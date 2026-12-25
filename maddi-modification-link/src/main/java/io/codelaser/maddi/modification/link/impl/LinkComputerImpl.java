@@ -1257,6 +1257,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             graph.expensiveEdges().forEach(e -> LOGGER.info("WORKOPS-EDGE {} {}",
                     methodInfo.fullyQualifiedName(), e));
         }
+        if (IncrementalFixpointEngine.TWIN_STATS && (tripped || work >= WORK_REPORT)) {
+            graph.expensiveEdges().stream().filter(e -> e.startsWith("TWINS "))
+                    .forEach(e -> LOGGER.info("TWINSTATS {} work={} {} method={}", tripped ? "TRIPPED" : "ok", work, e,
+                            methodInfo.fullyQualifiedName()));
+        }
         if (tripped || work >= WORK_REPORT) {
             LOGGER.info("LINKWORK {} work={} ceilingPct={} extractPct={} graph={} closure={} witnesses={} method={}",
                     tripped ? "TRIPPED" : "ok", work,
