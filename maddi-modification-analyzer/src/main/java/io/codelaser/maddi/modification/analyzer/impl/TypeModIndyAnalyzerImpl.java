@@ -1142,6 +1142,14 @@ normal methods: does a modification to the return value imply any modification i
         boolean undecided = false;
         for (Link link : links) {
             Immutable fieldImmutable = LinkToField.immutableOfLinkedField(link, methodInfo, analysisHelper);
+            if (SelfSharing.ENABLED && (fieldImmutable == null || fieldImmutable.isMutable())) {
+                ParameterizedType reached = LinkToField.reachedFieldType(link, methodInfo);
+                if (reached != null
+                    && SelfSharing.immutableButForItself(reached, methodInfo.typeInfo(), analysisHelper)) {
+                    immutableHc = true;
+                    continue;
+                }
+            }
             if (fieldImmutable == null) {
                 if (LinkToField.reachesJudgeableField(link, methodInfo)) undecided = true;
             } else {
