@@ -733,7 +733,9 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         if (LINK_CACHE) AnalysisAccessRecorder.arm();
         Runtime runtime = javaInspector.runtime();
         fieldAnalyzer = new FieldAnalyzerImpl(runtime, configuration, propertiesChanged, messages);
-        typeModIndyAnalyzer = new TypeModIndyAnalyzerImpl(configuration, propertiesChanged, messages);
+        ContractResolution contractResolution = new ContractResolution(runtime);
+        typeModIndyAnalyzer = new TypeModIndyAnalyzerImpl(configuration, propertiesChanged, messages,
+                contractResolution);
         // EXPERIMENTAL greatest-fixpoint oracle for the eventual cluster (gated on EVENTUALCLUSTER), shared so the
         // immutable analyzer's supertype step, the independence analyzer's exposure excusal and the eventual
         // analyzer's cross-reference step agree on membership
@@ -745,7 +747,6 @@ public class SingleIterationAnalyzerImpl implements SingleIterationAnalyzer, Mod
         // ONE resolution, shared: the materializer seeds from it and the abstract-method folds skip on it, so a
         // disagreement between the two would mean a contract seeded and then folded over (or the reverse). The
         // immutable analyzer's interface walk honours it too: a contracted abstract method is not re-folded.
-        ContractResolution contractResolution = new ContractResolution(runtime);
         this.contractResolution = contractResolution;
         typeImmutableAnalyzer = new TypeImmutableAnalyzerImpl(typeIndependentAnalyzer, configuration,
                 propertiesChanged, messages, eventualCluster, contractResolution);

@@ -102,8 +102,12 @@ public class TypeModIndyAnalyzerImpl extends CommonAnalyzerImpl implements TypeM
         this.ownershipFeed = ownershipFeed;
     }
 
-    public TypeModIndyAnalyzerImpl(IteratingAnalyzer.Configuration configuration, AtomicInteger propertiesChanged, List<Message> analyzerMessages) {
+    private final ContractResolution contractResolution;
+
+    public TypeModIndyAnalyzerImpl(IteratingAnalyzer.Configuration configuration, AtomicInteger propertiesChanged,
+                                   List<Message> analyzerMessages, ContractResolution contractResolution) {
         super(configuration, propertiesChanged, analyzerMessages);
+        this.contractResolution = contractResolution;
     }
 
     @Override
@@ -1145,7 +1149,8 @@ normal methods: does a modification to the return value imply any modification i
             if (SelfSharing.ENABLED && (fieldImmutable == null || fieldImmutable.isMutable())) {
                 ParameterizedType reached = LinkToField.reachedFieldType(link, methodInfo);
                 if (reached != null
-                    && SelfSharing.immutableButForItself(reached, methodInfo.typeInfo(), analysisHelper)) {
+                    && SelfSharing.immutableButForItself(reached, methodInfo.typeInfo(), analysisHelper,
+                        contractResolution)) {
                     immutableHc = true;
                     continue;
                 }

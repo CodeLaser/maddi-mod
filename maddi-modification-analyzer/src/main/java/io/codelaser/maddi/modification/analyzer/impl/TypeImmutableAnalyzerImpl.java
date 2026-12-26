@@ -243,7 +243,8 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
             immFromHierarchy = immutableSuperBroken.min(immFromHierarchy);
         }
         if (!walkedInterfaces.isEmpty()) {
-            Boolean inherited = inheritedAbstractMethodsNonModifying(typeInfo, walkedInterfaces);
+            Boolean inherited = inheritedAbstractMethodsNonModifying(typeInfo, walkedInterfaces,
+                    contractResolution);
             if (dbg) {
                 System.out.println("ECTYPE " + typeInfo.fullyQualifiedName() + " walked="
                                    + walkedInterfaces.stream().map(TypeInfo::simpleName).toList()
@@ -293,13 +294,13 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
         return noHiddenContent ? IMMUTABLE : IMMUTABLE_HC;
     }
 
-    private static boolean isSourceInterface(TypeInfo typeInfo) {
+    static boolean isSourceInterface(TypeInfo typeInfo) {
         return typeInfo != null && typeInfo.isInterface() && !typeInfo.compilationUnit().externalLibrary();
     }
 
     /** The source interfaces reachable from {@code start} through interface edges only (walked), and the
      *  non-source supertypes met on the way, which are read as verdicts. */
-    private static void collectSourceInterfaces(TypeInfo start, Set<TypeInfo> walked, List<TypeInfo> byVerdict) {
+    static void collectSourceInterfaces(TypeInfo start, Set<TypeInfo> walked, List<TypeInfo> byVerdict) {
         if (!walked.add(start)) return;
         for (ParameterizedType pt : start.interfacesImplemented()) {
             TypeInfo st = pt.typeInfo();
@@ -335,7 +336,8 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
      * @return TRUE when every such method is non-modifying in the cone, FALSE when one is modifying, null when one
      * is still undecided.
      */
-    private Boolean inheritedAbstractMethodsNonModifying(TypeInfo typeInfo, Set<TypeInfo> walked) {
+    static Boolean inheritedAbstractMethodsNonModifying(TypeInfo typeInfo, Set<TypeInfo> walked,
+                                                        ContractResolution contractResolution) {
         Boolean result = true;
         for (TypeInfo anInterface : walked) {
             for (MethodInfo abstractMethod : anInterface.methods()) {

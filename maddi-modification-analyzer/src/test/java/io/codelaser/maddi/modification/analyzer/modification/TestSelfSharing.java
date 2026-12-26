@@ -43,7 +43,8 @@ public class TestSelfSharing extends CommonTest {
             package a.b;
             import java.util.*;
             class X {
-                static abstract class Cut<C extends Comparable> implements Comparable<Cut<C>> {
+                static abstract class Cut<C extends Comparable> implements Comparable<Cut<C>>, Check<C> {
+                    @Override public boolean apply(C c) { return endpoint.compareTo(c) < 0; }
                     final C endpoint;
                     Cut(C e) { endpoint = e; }
                     C endpoint() { return endpoint; }
@@ -60,6 +61,12 @@ public class TestSelfSharing extends CommonTest {
                     static final All INSTANCE = new All();
                     All() { super(""); }
                     Cut<Comparable<?>> cp() { throw new IllegalStateException(); }
+                }
+                // an interface that another class implements with a modifying method: not held against Cut
+                interface Check<T> { boolean apply(T t); }
+                static final class Counting implements Check<String> {
+                    private int count;
+                    @Override public boolean apply(String s) { return ++count > 3; }
                 }
                 static final class Range<C extends Comparable> {
                     static final Range<Comparable> ALL = new Range<>(Cut.all(), Cut.all());
@@ -118,7 +125,9 @@ public class TestSelfSharing extends CommonTest {
         assertEquals("""
                 Above @Immutable(hc=true)
                 All @Immutable(hc=true)
+                Check @FinalFields
                 Count2 @FinalFields
+                Counting @Mutable
                 Cut @Immutable(hc=true)
                 List1 @FinalFields
                 None1 @FinalFields
