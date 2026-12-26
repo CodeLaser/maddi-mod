@@ -323,11 +323,11 @@ final class ExportCollapse {
     }
 
     /*
-     Opt-in COLLAPSETOOBJECTKEEPASSIGNED (always for the callees of a method that tripped): '←', '→' and '≡' between parts of two
+     On by default since 2026-12-26, opt-out NOCOLLAPSETOOBJECTKEEPASSIGNED (always for the callees of a method that tripped): '←', '→' and '≡' between parts of two
      objects stay. They are what carries a modification: of 'listOf ← 0:p.in.list', object level makes 'listOf ≤ 0:p', and
      'l = listOf(p); l.add(x)' no longer modified p. They still count for the maximum. Settable for tests.
      */
-    static boolean OBJECT_LEVEL_KEEP_ASSIGNED = Gate.isSet("COLLAPSETOOBJECTKEEPASSIGNED");
+    static boolean OBJECT_LEVEL_KEEP_ASSIGNED = !Gate.isSet("NOCOLLAPSETOOBJECTKEEPASSIGNED");
 
     private static boolean sameObjectAcross(Link l) {
         return l.linkNature().isIdenticalToOrAssignedFromTo() && !Util.virtual(l.from()) && !Util.virtual(l.to())

@@ -100,7 +100,7 @@ public class TestCollapseToObject extends CommonTest {
         assertEquals("[-] --> field≥0:s", links(1, true, "field"));
     }
 
-    @DisplayName("COLLAPSETOOBJECTKEEPASSIGNED: 'is the same object' stays, it carries modifications")
+    @DisplayName("unless NOCOLLAPSETOOBJECTKEEPASSIGNED: 'is the same object' stays, it carries modifications")
     @Test
     public void keepAssigned() {
         ExportCollapse.OBJECT_LEVEL_KEEP_ASSIGNED = true;
@@ -156,6 +156,7 @@ public class TestCollapseToObject extends CommonTest {
         Assumptions.assumeTrue(System.getenv("COLLAPSETOOBJECT") == null && System.getenv("NOCOLLAPSETOOBJECT") == null);
         assertEquals(500, before);
         assertTrue(allBefore && contentBefore);
+        assertEquals(System.getenv("NOCOLLAPSETOOBJECTKEEPASSIGNED") == null, keepBefore);
     }
 
     private int count;
