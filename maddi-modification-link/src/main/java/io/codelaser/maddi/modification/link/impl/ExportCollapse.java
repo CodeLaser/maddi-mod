@@ -270,11 +270,14 @@ final class ExportCollapse {
      'expression ∩ this.analysis'. With COLLAPSETOOBJECTALL, the links that say more count and move as well ('r.type ← p' becomes
      'r ≥ p'); those between §m faces never do. A method group that calls itself round (a visitor of expressions, the readers of
      nested columns) has a summary with a link per pair of parts that any of its methods touches, and every caller gets them all.
+     With COLLAPSETOOBJECTCONTENT, an object keeps the names of its own content: '1:element ∈ this.§ts' and 'r.§$s ~ this.list.§es'
+     stay, as the independence verdicts read them; only what is deeper moves, 'this.map.table.§es' to 'this.map'.
      The caller of this method makes sure that a method stays at object level once it got there: with a maximum alone, a richer
      input gives another selection, and summaries do not settle. Settable for tests; 0 is off.
      */
     static int OBJECT_LEVEL = Gate.isSet("COLLAPSETOOBJECT") ? Integer.parseInt(Gate.get("COLLAPSETOOBJECT")) : 0;
     static boolean OBJECT_LEVEL_ALL = Gate.isSet("COLLAPSETOOBJECTALL");
+    static boolean OBJECT_CONTENT = Gate.isSet("COLLAPSETOOBJECTCONTENT");
 
     static boolean tooComplicated(List<Links> places) {
         return places.stream().filter(links -> links.primary() != null).flatMap(Links::stream)
@@ -316,6 +319,18 @@ final class ExportCollapse {
 
     // the parameter, returned or created object, static field, or field of 'this' that the variable is a part of
     private static Variable objectOf(Variable v) {
+        Variable object = wholeObjectOf(v);
+        return OBJECT_CONTENT && isContentOf(v, object) ? v : object;
+    }
+
+    // 'object.§es', 'object.§$$s', or a slice of it: 'object.§$$s[-2]'
+    private static boolean isContentOf(Variable v, Variable object) {
+        Variable w = v;
+        while (w instanceof DependentVariable dv) w = dv.arrayVariable();
+        return w instanceof FieldReference fr && Util.virtual(fr.fieldInfo()) && object.equals(fr.scopeVariable());
+    }
+
+    private static Variable wholeObjectOf(Variable v) {
         Variable w = v;
         while (true) {
             Variable whole = w instanceof FieldReference fr ? fr.scopeVariable()

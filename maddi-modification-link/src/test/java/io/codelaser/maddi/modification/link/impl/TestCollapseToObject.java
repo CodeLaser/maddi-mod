@@ -29,6 +29,8 @@ public class TestCollapseToObject extends CommonTest {
                 static class P { final List<StringBuilder> l1 = new ArrayList<>(); final List<StringBuilder> l2 = new ArrayList<>(); }
                 static class Q { final List<StringBuilder> m1 = new ArrayList<>(); final List<StringBuilder> m2 = new ArrayList<>(); }
                 final Q q = new Q();
+                final java.util.Set<Object> set = new java.util.HashSet<>();
+                void content(java.util.Set<Object> s, Q q) { set.addAll(s); q.m1.addAll(q.m2); }
                 void share(P p) {
                     q.m1.addAll(p.l1);
                     q.m2.addAll(p.l2);
@@ -45,11 +47,13 @@ public class TestCollapseToObject extends CommonTest {
 
     private final int before = ExportCollapse.OBJECT_LEVEL;
     private final boolean allBefore = ExportCollapse.OBJECT_LEVEL_ALL;
+    private final boolean contentBefore = ExportCollapse.OBJECT_CONTENT;
 
     @AfterEach
     public void reset() {
         ExportCollapse.OBJECT_LEVEL = before;
         ExportCollapse.OBJECT_LEVEL_ALL = allBefore;
+        ExportCollapse.OBJECT_CONTENT = contentBefore;
     }
 
     private static final String SHARE = "[0:p.l1.§es~0:p.l2.§es,0:p.l1.§es~this.q.m1*.§es,0:p.l1.§es~this.q.m2*.§es,"
@@ -76,6 +80,17 @@ public class TestCollapseToObject extends CommonTest {
         String details = links(0, false, "field");
         assertEquals(details, links(1, false, "field"));
         assertEquals("[-] --> field≥0:s", links(1, true, "field"));
+    }
+
+    @DisplayName("COLLAPSETOOBJECTCONTENT: the content of an object stays, what is deeper moves")
+    @Test
+    public void content() {
+        ExportCollapse.OBJECT_CONTENT = true;
+        String details = links(0, true, "content");
+        assertEquals("[0:s.§es~this.set*.§es, 1:q.m1*.§es~1:q*.m2.§es] --> -", details);
+        assertEquals("[0:s.§es~this.set*.§es, -] --> -", links(1, true, "content"));
+        ExportCollapse.OBJECT_CONTENT = false;
+        assertEquals("[0:s∩this.set*, -] --> -", links(1, true, "content"));
     }
 
     private int count;
