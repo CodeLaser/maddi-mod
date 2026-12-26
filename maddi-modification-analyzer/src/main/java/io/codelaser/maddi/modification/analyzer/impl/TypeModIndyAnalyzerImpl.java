@@ -1022,8 +1022,73 @@ normal methods: does a modification to the return value imply any modification i
         boolean typeIsImmutable = analysisHelper.typeImmutable(methodInfo.returnType()).isImmutable();
         if (typeIsImmutable) return INDEPENDENT;
         Independent worst = worstLinkToFields(mlv.ofReturnValue(), methodInfo, cycleBreakingActive);
-        if (worst == null || worst.isDependent()) return worst;
+        if (worst != null && worst.isDependent()) return worst;
+        for (ParameterizedType type : returnedCapturedLocals(methodInfo)) {
+            Immutable immutable = analysisHelper.typeImmutableNullIfUndecided(type);
+            if (immutable == null) {
+                if (cycleBreakingActive && CB_METHOD_PESSIMISM) return DEPENDENT;
+                worst = null;
+            } else if (immutable.isMutable()) {
+                return DEPENDENT;
+            } else if (immutable.isImmutableHC() && worst != null) {
+                worst = worst.min(INDEPENDENT_HC);
+            }
+        }
+        if (worst == null) return null;
         return withDependentExceptions(methodInfo, mlv.ofReturnValue(), worst);
+    }
+
+    private static final boolean NO_CAPTURED_LOCAL = Gate.isSet("NOCAPTUREDLOCAL");
+
+    /*
+     The types of the enclosing method's local variables that a method of an anonymous or local class, or a lambda,
+     returns as they are: 'ExecutorService delegate = ..; new ForwardingExecutorService() { delegate() { return delegate; } }'
+     (guava). The captured variable is the object's state, as a captured parameter is (LinkToField.isCaptured,
+     CodeLaser/maddi-mod#39), but the links stop at it: the result came out independent, and through the abstract
+     delegate(), shutdown() non-modifying (seen with CodeLaser/maddi-mod#313). Not covered: a part of the captured
+     object ('return local.items()'). Gate NOCAPTUREDLOCAL.
+     */
+    private static List<ParameterizedType> returnedCapturedLocals(MethodInfo methodInfo) {
+        if (NO_CAPTURED_LOCAL) return List.of();
+        MethodInfo enclosing = methodInfo.typeInfo().nearestEnclosingMethod();
+        if (enclosing == null) return List.of();
+        List<LocalVariable> returned = new ArrayList<>();
+        methodInfo.methodBody().visit(e -> {
+            if (e instanceof Lambda || e instanceof ConstructorCall cc && cc.anonymousClass() != null) return false;
+            if (e instanceof ReturnStatement rs) collectLocals(rs.expression(), returned);
+            return true;
+        });
+        if (returned.isEmpty()) return List.of();
+        Set<Object> own = declaredLocals(methodInfo);
+        Set<Object> outer = new HashSet<>();
+        for (MethodInfo m = enclosing; m != null; m = m.typeInfo().nearestEnclosingMethod()) outer.addAll(declaredLocals(m));
+        return returned.stream().filter(lv -> outer.contains(lv.declarationId()) && !own.contains(lv.declarationId()))
+                .map(LocalVariable::parameterizedType).toList();
+    }
+
+    private static void collectLocals(Expression expression, List<LocalVariable> locals) {
+        switch (expression) {
+            case EnclosedExpression ee -> collectLocals(ee.inner(), locals);
+            case Cast cast -> collectLocals(cast.expression(), locals);
+            case InlineConditional ic -> {
+                collectLocals(ic.ifTrue(), locals);
+                collectLocals(ic.ifFalse(), locals);
+            }
+            case VariableExpression ve when ve.variable() instanceof LocalVariable lv -> locals.add(lv);
+            case null, default -> {
+            }
+        }
+    }
+
+    private static Set<Object> declaredLocals(MethodInfo methodInfo) {
+        Set<Object> declared = new HashSet<>();
+        if (methodInfo.methodBody() != null) {
+            methodInfo.methodBody().visit(e -> {
+                if (e instanceof LocalVariableCreation lvc) lvc.localVariableStream().forEach(lv -> declared.add(lv.declarationId()));
+                return true;
+            });
+        }
+        return declared;
     }
 
     /*
