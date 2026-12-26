@@ -1570,6 +1570,7 @@ public class ShadowModificationPass {
                     // this method, which the type only inherits, modifies it; the callee's own node says not
                     ReceiverDeciders deciders = receiverExempt ? ReceiverDeciders.NONE
                             : receiverDeciders(mc.methodInfo(), mc.object(), mi);
+                    if (unwrap(mc.object()) instanceof ConstructorCall created) calledOnNewObject.add(created);
                     for (Object node : receiverExempt ? Set.<Object>of()
                             : projectReceiverChain(mi, vd, mc.object(), mc.methodInfo())) {
                         if (deciders.modifies) {
@@ -1582,6 +1583,11 @@ public class ShadowModificationPass {
                             addEdge(mc.methodInfo(), node);
                         } else {
                             for (MethodInfo implementation : cone) addEdge(implementation, node);
+                        }
+                    }
+                    if (!receiverExempt) {
+                        for (MethodInfo called : cone == null ? List.of(mc.methodInfo()) : cone) {
+                            modifiedThroughFieldOfResult(mi, vd, mc.object(), called);
                         }
                     }
                     // #231: the callee, a method of an inner class, modifies its outer instance, the caller's object.
@@ -2358,37 +2364,7 @@ public class ShadowModificationPass {
                 mlv.ofReturnValue().stream().filter(link -> followsReturnLink(link, outer))
                         .filter(link -> !wholeResultOnly || resultFqn.equals(link.from().fullyQualifiedName())
                                         || resultModificationFace(link.from(), resultFqn))
-                        .forEach(link -> link.to().variableStreamDescend().forEach(v -> {
-                    switch (v) {
-                        case This thisVar -> {
-                            if (callee.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo())) {
-                                out.addAll(projectReceiverChain(mi, vd, mc.object(), outer));
-                            }
-                        }
-                        case FieldReference fr -> {
-                            if (fieldNode(mi, fr)) out.add(fr.fieldInfo());
-                            if (fr.scopeIsRecursivelyThis()) {
-                                out.addAll(projectReceiverChain(mi, vd, mc.object(), outer));
-                            }
-                            // #26: 'l.first()' is l.t, 'first ← this.t': what was assigned to it, 'l.t ← 0:in'
-                            if (!NO_ASSIGNED_TO_FIELD && fr.scopeVariable() instanceof This
-                                && link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM && fr.equals(link.to())
-                                && link.from().fullyQualifiedName().equals(resultFqn)
-                                && unwrap(mc.object()) instanceof VariableExpression ve) {
-                                assignedToField(vd, ve.variable(), fr.fieldInfo())
-                                        .forEach(w -> out.addAll(project(mi, vd, w)));
-                            }
-                        }
-                        case ParameterInfo pi -> {
-                            if (pi.methodInfo() == callee && pi.index() < mc.parameterExpressions().size()) {
-                                out.addAll(projectReceiverChain(mi, vd, mc.parameterExpressions().get(pi.index()), outer));
-                            }
-                        }
-                        default -> {
-                            // markers, locals of the callee: nothing caller-side
-                        }
-                    }
-                }));
+                        .forEach(link -> returnLinkTargets(mi, vd, mc, link, resultFqn, outer, out));
                 elementOfContainers(mi, vd, mc, callee, mlv, resultFqn, out);
                 return out;
             }
@@ -2408,7 +2384,7 @@ public class ShadowModificationPass {
                     if (pi.index() >= mlv.ofParameters().size()
                         || pi.index() >= cc.parameterExpressions().size()) break;
                     Capture capture = capture(mlv, pi);
-                    if (capture == Capture.WHOLE) {
+                    if (capture == Capture.WHOLE && mayReachArgument(cc, mlv, pi, outer)) {
                         out.addAll(projectReceiverChain(mi, vd, cc.parameterExpressions().get(pi.index()), null));
                     }
                 }
@@ -2429,6 +2405,131 @@ public class ShadowModificationPass {
                 return Set.of();
             }
         }
+    }
+
+    // the caller's nodes that 'link', of the summary of the method that mc calls, leads to
+    private void returnLinkTargets(MethodInfo mi, VariableData vd, MethodCall mc, Link link, String resultFqn,
+                                   MethodInfo outer, Set<Object> out) {
+        MethodInfo callee = mc.methodInfo();
+        link.to().variableStreamDescend().forEach(v -> {
+            switch (v) {
+                case This thisVar -> {
+                    if (callee.typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo())) {
+                        out.addAll(projectReceiverChain(mi, vd, mc.object(), outer));
+                    }
+                }
+                case FieldReference fr -> {
+                    if (fieldNode(mi, fr)) out.add(fr.fieldInfo());
+                    if (fr.scopeIsRecursivelyThis()) {
+                        out.addAll(projectReceiverChain(mi, vd, mc.object(), outer));
+                    }
+                    // #26: 'l.first()' is l.t, 'first ← this.t': what was assigned to it, 'l.t ← 0:in'
+                    if (!NO_ASSIGNED_TO_FIELD && fr.scopeVariable() instanceof This
+                        && link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM && fr.equals(link.to())
+                        && link.from().fullyQualifiedName().equals(resultFqn)
+                        && unwrap(mc.object()) instanceof VariableExpression ve) {
+                        assignedToField(vd, ve.variable(), fr.fieldInfo())
+                                .forEach(w -> out.addAll(project(mi, vd, w)));
+                    }
+                }
+                case ParameterInfo pi -> {
+                    if (pi.methodInfo() == callee && pi.index() < mc.parameterExpressions().size()) {
+                        out.addAll(projectReceiverChain(mi, vd, mc.parameterExpressions().get(pi.index()), outer));
+                    }
+                }
+                default -> {
+                    // markers, locals of the callee: nothing caller-side
+                }
+            }
+        });
+    }
+
+    /*
+     'new B(m).build()' where build() only writes a counter of B: the constructor keeps m in a field, but build() cannot
+     get at that field, so m is not modified, as it is not in 'B b = new B(m); b.build()' (CodeLaser/maddi-mod#318).
+     Further down a chain, 'new B(m).with(x).build()', an earlier call may have put m into another field: there, any
+     field that holds something modifiable counts. Gate NONEWREACH: every argument the constructor keeps, as before.
+     */
+    private static final boolean NO_NEW_REACH = Gate.isSet("NONEWREACH");
+    private final Set<Expression> calledOnNewObject = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final ReachesField reachesField = new ReachesField();
+
+    private boolean mayReachArgument(ConstructorCall cc, MethodLinkedVariables mlv, ParameterInfo pi, MethodInfo outer) {
+        if (NO_NEW_REACH || outer == null || cc.anonymousClass() != null) return true;
+        TypeInfo created = cc.constructor().typeInfo();
+        if (!calledOnNewObject.contains(cc)) {
+            return reachesField.mayReach(outer, created, "modifiable", f -> !immutableForModification(f.type()));
+        }
+        Set<FieldInfo> keptIn = new HashSet<>();
+        for (Link link : mlv.ofParameters().get(pi.index())) {
+            link.to().variableStreamDescend().forEach(v -> {
+                if (v instanceof FieldReference fr) keptIn.add(fr.fieldInfo());
+            });
+        }
+        return reachesField.mayReach(outer, created, Set.copyOf(keptIn), keptIn::contains);
+    }
+
+    /*
+     'iterator().next()' where 'iterator() { return new Q(l); }', 'iterator.els ← this.l', and Q.next() does
+     'els.remove(0)': the call modifies what the field els of the result holds, which is l. R2 (computeReceiverChain)
+     does not follow such a link for an analysed method, as a builder's next setter modifies the builder and not what an
+     earlier one put into it. Follow it when both the called method and the field are modified, and the method, or an
+     implementation of it, can get at the field (CodeLaser/maddi-mod#317). Gate NOFIELDOFRESULT.
+     */
+    private static final boolean NO_FIELD_OF_RESULT = Gate.isSet("NOFIELDOFRESULT");
+
+    /** reached when both are: {@code called} modifies its object, and what the field holds is modified */
+    private record FieldOfResult(MethodInfo called, FieldInfo field) {
+    }
+
+    private void modifiedThroughFieldOfResult(MethodInfo mi, VariableData vd, Expression object, MethodInfo called) {
+        if (NO_FIELD_OF_RESULT || !(unwrap(object) instanceof MethodCall inner) || inner.methodInfo() == null
+            || !orderMethods.contains(called) && !carried(called)) return;
+        MethodLinkedVariables mlv = inner.methodInfo().analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        if (mlv == null || mlv.ofReturnValue().primary() == null) return;
+        Variable result = mlv.ofReturnValue().primary();
+        for (Link link : mlv.ofReturnValue()) {
+            if (link.linkNature() != LinkNatureImpl.IS_ASSIGNED_FROM || Util.virtual(link.from())
+                || Util.virtual(link.to()) || !(link.from() instanceof FieldReference fr)
+                || !result.equals(fr.scopeVariable())) continue;
+            Set<FieldInfo> fields = new LinkedHashSet<>();
+            fieldsReached(called, fr.fieldInfo(), fields, new HashSet<>());
+            if (fields.isEmpty()) continue;
+            Set<Object> nodes = new LinkedHashSet<>();
+            returnLinkTargets(mi, vd, inner, link, result.fullyQualifiedName(), called, nodes);
+            if (nodes.isEmpty()) continue;
+            for (FieldInfo field : fields) {
+                FieldOfResult both = new FieldOfResult(called, field);
+                successors.computeIfAbsent(called, _ -> new HashSet<>()).add(both);
+                successors.computeIfAbsent(field, _ -> new HashSet<>()).add(both);
+                nodes.forEach(node -> addEdge(both, node));
+            }
+        }
+    }
+
+    /*
+     The field that the called method, or an implementation of it, can get at. In the summary of 'It<String> iterator()
+     { return new Q(l); }' the field is 'iterator.els' with It as its owner, which has no such field: the one meant is
+     that of the implementation's type, by its name.
+     */
+    private void fieldsReached(MethodInfo called, FieldInfo inSummary, Set<FieldInfo> fields, Set<MethodInfo> seen) {
+        if (!seen.add(called)) return;
+        if (!called.isAbstract()) {
+            FieldInfo field = inSummary.owner().fields().contains(inSummary) ? inSummary
+                    : fieldByName(called.typeInfo(), inSummary.name());
+            if (field != null && isFieldNode(field) && reachesField.mayReach(called, null, field, field::equals)) {
+                fields.add(field);
+            }
+        }
+        implementationsOf(called).forEach(implementation -> fieldsReached(implementation, inSummary, fields, seen));
+    }
+
+    private static FieldInfo fieldByName(TypeInfo type, String name) {
+        for (TypeInfo t = type; t != null; t = t.parentClass() == null ? null : t.parentClass().typeInfo()) {
+            for (FieldInfo f : t.fields()) if (f.name().equals(name)) return f;
+        }
+        return null;
     }
 
     /*
@@ -4825,6 +4926,9 @@ public class ShadowModificationPass {
             if (node instanceof ParameterInfo pi && Util.explicitNotModifiedContractOnBody(pi)) continue;
             Set<Object> deepOnly = structural ? deepOnlySuccessors.getOrDefault(node, Set.of()) : Set.of();
             for (Object next : successors.getOrDefault(node, Set.of())) {
+                // both of its ends, whichever comes last
+                if (next instanceof FieldOfResult both
+                    && !(reached.contains(both.called) && reached.contains(both.field))) continue;
                 if (!deepOnly.contains(next) && reached.add(next)) {
                     if (cause != null) cause.put(next, node);
                     todo.add(next);
