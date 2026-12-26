@@ -1509,11 +1509,17 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         .map(l -> l.primary() == null ? l : l.removeIfFromTo(LinkComputerImpl::isFaceOfCallResult))
                         .toList();
             }
+            Links detailedOfReturnValue = null;
+            List<Links> detailedOfParameters = null;
             if (ExportCollapse.OBJECT_LEVEL > 0) {
                 List<Links> places = Stream.concat(ofParameters.stream(), Stream.of(ofReturnValue)).toList();
                 if (atObjectLevel.contains(methodInfo) || ExportCollapse.tooComplicated(places)) {
                     if (atObjectLevel.add(methodInfo)) {
                         LOGGER.debug("Summary at object level: {}", methodInfo);
+                    }
+                    if (ExportCollapse.OBJECT_LEVEL_OWN_DETAILS) {
+                        detailedOfReturnValue = ofReturnValue;
+                        detailedOfParameters = ofParameters;
                     }
                     ofParameters = ofParameters.stream().map(ExportCollapse::toObjectLevel).toList();
                     ofReturnValue = ExportCollapse.toObjectLevel(ofReturnValue);
@@ -1598,8 +1604,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 probe.variables(false, assignedOwnFieldsFull, assignedOwnFields);
                 probe.commit();
             }
-            MethodLinkedVariables mlv = new MethodLinkedVariablesImpl(ofReturnValue, ofParameters, summaryModified,
+            MethodLinkedVariablesImpl summary = new MethodLinkedVariablesImpl(ofReturnValue, ofParameters, summaryModified,
                     assignedOwnFields, summaryDeepOnly);
+            MethodLinkedVariables mlv = detailedOfParameters == null ? summary
+                    : summary.withDetails(detailedOfReturnValue, detailedOfParameters);
             if (graphDump(methodInfo)) {
                 System.out.println("GRAPHDUMP\tR\t" + methodInfo.fullyQualifiedName() + "\t" + mlv);
             }

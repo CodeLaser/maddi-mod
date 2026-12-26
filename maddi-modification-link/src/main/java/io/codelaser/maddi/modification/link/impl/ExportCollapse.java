@@ -264,7 +264,8 @@ final class ExportCollapse {
     }
 
     /*
-     CodeLaser/maddi-mod#285, opt-in COLLAPSETOOBJECT=n: when the details of a summary are too complicated, it speaks of objects.
+     CodeLaser/maddi-mod#285, on with n=500 unless NOCOLLAPSETOOBJECT is set; COLLAPSETOOBJECT=n gives another maximum, and
+     then the two settings below are off unless set, as when this was measured: when the details of a summary are too complicated, it speaks of objects.
      A summary with more than n links that say 'may share something' (∩, ~, ≈) names in those links the object itself in the place of
      its parts: 'expression.arguments ∩ this.analysis.types.§$s' and 'expression.elements ∩ this.analysis.coercions.§$s' become one
      'expression ∩ this.analysis'. With COLLAPSETOOBJECTALL, the links that say more count and move as well ('r.type ← p' becomes
@@ -275,9 +276,13 @@ final class ExportCollapse {
      The caller of this method makes sure that a method stays at object level once it got there: with a maximum alone, a richer
      input gives another selection, and summaries do not settle. Settable for tests; 0 is off.
      */
-    static int OBJECT_LEVEL = Gate.isSet("COLLAPSETOOBJECT") ? Integer.parseInt(Gate.get("COLLAPSETOOBJECT")) : 0;
-    static boolean OBJECT_LEVEL_ALL = Gate.isSet("COLLAPSETOOBJECTALL");
-    static boolean OBJECT_CONTENT = Gate.isSet("COLLAPSETOOBJECTCONTENT");
+    private static final boolean OBJECT_LEVEL_SET = Gate.isSet("COLLAPSETOOBJECT");
+    static int OBJECT_LEVEL = Gate.isSet("NOCOLLAPSETOOBJECT") ? 0
+            : OBJECT_LEVEL_SET ? Integer.parseInt(Gate.get("COLLAPSETOOBJECT")) : 500;
+    static boolean OBJECT_LEVEL_ALL = !OBJECT_LEVEL_SET || Gate.isSet("COLLAPSETOOBJECTALL");
+    static boolean OBJECT_CONTENT = !OBJECT_LEVEL_SET || Gate.isSet("COLLAPSETOOBJECTCONTENT");
+    // opt-in: such a method keeps the links with their details for the verdicts on itself, MethodLinkedVariablesImpl.forOwnVerdicts
+    static boolean OBJECT_LEVEL_OWN_DETAILS = Gate.isSet("COLLAPSETOOBJECTOWNDETAILS");
 
     static boolean tooComplicated(List<Links> places) {
         return places.stream().filter(links -> links.primary() != null).flatMap(Links::stream)
