@@ -52,6 +52,14 @@ import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
 final class SelfSharing {
     static final boolean ENABLED = Gate.isSet("SELFSHARING");
     private static final int MAX_TYPES = 40;
+    // SELFSHARINGDEBUG=<part of a type's name>: which check says no
+    private static final String DEBUG = Gate.get("SELFSHARINGDEBUG");
+    private String start;
+
+    private boolean no(String why) {
+        if (DEBUG != null && start.contains(DEBUG)) System.out.println("SELFSHARING " + start + ": " + why);
+        return false;
+    }
 
     private final AnalysisHelper analysisHelper;
     private final TypeInfo primaryType;
@@ -66,6 +74,7 @@ final class SelfSharing {
     /** @param type of the object that a method of {@code inType} shares with its fields */
     static boolean immutableButForItself(ParameterizedType type, TypeInfo inType, AnalysisHelper analysisHelper) {
         SelfSharing s = new SelfSharing(analysisHelper, inType.primaryType());
+        s.start = type.detailedString();
         if (!s.immutableOrAssumed(type)) return false;
         while (!s.todo.isEmpty()) {
             if (!s.check(s.todo.poll())) return false;
@@ -87,14 +96,14 @@ final class SelfSharing {
 
     private boolean check(TypeInfo type) {
         if (type.inlineArrayLength() > 0) return false;
-        for (FieldInfo field : type.fields()) if (!field.isPropertyFinal()) return false;
+        for (FieldInfo field : type.fields()) if (!field.isPropertyFinal()) return no("not final: " + field);
         for (MethodInfo method : type.methods()) {
             Value.Bool nonModifying = method.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD,
                     ValueImpl.BoolImpl.class);
-            if (nonModifying == null || nonModifying.isFalse()) return false;
+            if (nonModifying == null || nonModifying.isFalse()) return no("modifying=" + nonModifying + " " + method);
         }
         for (ParameterizedType superType : type.parentAndInterfacesImplemented()) {
-            if (!superType.isJavaLangObject() && !immutableOrAssumed(superType)) return false;
+            if (!superType.isJavaLangObject() && !immutableOrAssumed(superType)) return no("supertype " + superType);
         }
         for (FieldInfo field : type.fields()) {
             if (field.isIgnoreModifications() || immutableOrAssumed(field.type())) continue;
@@ -102,10 +111,12 @@ final class SelfSharing {
             Value.Independent independent = field.analysis().getOrNull(PropertyImpl.INDEPENDENT_FIELD,
                     ValueImpl.IndependentImpl.class);
             if (!field.access().isPrivate() || unmodified == null || unmodified.isFalse()
-                || independent == null || independent.isDependent()) return false;
+                || independent == null || independent.isDependent()) {
+                return no("field " + field + " unmodified=" + unmodified + " " + independent);
+            }
         }
         for (MethodInfo method : type.constructorsAndMethods()) {
-            if (!sharesOnlyImmutable(method, new HashSet<>())) return false;
+            if (!sharesOnlyImmutable(method, new HashSet<>())) return no("shares: " + method);
         }
         return true;
     }
@@ -127,7 +138,7 @@ final class SelfSharing {
         for (Iterable<Link> links : linksOf(mlv)) {
             for (Link link : links) {
                 ParameterizedType reached = LinkToField.reachedFieldType(link, method);
-                if (reached != null && !immutableOrAssumed(reached)) return false;
+                if (reached != null && !immutableOrAssumed(reached)) return no(method + " link " + link + " type " + reached);
             }
         }
         return true;
