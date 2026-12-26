@@ -96,6 +96,8 @@ public final class LazyCacheField {
     // maddi-mod#316: the conditional expression, and a final field as argument; opt-out for A/B
     private static final boolean NO_LAZY_SHAPES = System.getenv("NOLAZYSHAPES") != null;
 
+    private static final boolean NO_LAZY_INIT = System.getenv("NOLAZYINIT") != null;
+
     private LazyCacheField() {
     }
 
@@ -144,14 +146,28 @@ public final class LazyCacheField {
         }
         boolean view = !valueType(fieldInfo.type());
         if (view && (fieldInfo.type().arrays() > 0 || fieldInfo.type().isPrimitiveExcludingVoid())) return false;
+        boolean lazyInit = view && isLazyInit(fieldInfo);
         for (MethodInfo methodInfo : assigningMethods) {
             if (methodInfo.isStatic() || !methodInfo.parameters().isEmpty() || methodInfo.typeInfo() != fieldInfo.owner()
                 || methodInfo.methodBody() == null || !onlyGuardedWrites(methodInfo, fieldInfo)
-                || view && !onlyViewOrValueWrites(methodInfo, fieldInfo, finalField)) {
+                || view && !lazyInit && !onlyViewOrValueWrites(methodInfo, fieldInfo, finalField)) {
                 return false;
             }
         }
         return true;
+    }
+
+    private static final String LAZY_INIT = "com.google.errorprone.annotations.concurrent.LazyInit";
+
+    /*
+     CodeLaser/maddi-mod#314: the author says that the field is a cache, with Error Prone's annotation. Then the value may
+     come from anywhere ('keySet = createKeySet()'): whether that is a view or newly created state is what the code does
+     not tell. The other conditions stay, as Guava also has the annotation on fields that are set and cleared
+     (Futures.NonCancellationPropagatingFuture). As for a view, only the slot is disclaimed. Gate NOLAZYINIT.
+     */
+    private static boolean isLazyInit(FieldInfo fieldInfo) {
+        return !NO_LAZY_INIT && fieldInfo.annotations().stream()
+                .anyMatch(ae -> ae.typeInfo() != null && LAZY_INIT.equals(ae.typeInfo().fullyQualifiedName()));
     }
 
     // every write of the field stores 'new T(..)', its arguments 'this', constants or final fields of the instance: a function of the instance; or a

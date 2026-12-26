@@ -420,4 +420,64 @@ public class TestLazyCacheField extends CommonTest {
                 clearViaView nonModifying=false
                 """, sb.toString());
     }
+
+    // maddi-mod#314: the author marks the field as a cache; the value comes from a factory method
+    @Language("java")
+    private static final String LAZY_INIT = """
+            package com.google.errorprone.annotations.concurrent;
+            public @interface LazyInit { }
+            """;
+
+    @Language("java")
+    private static final String INPUT_LAZY_INIT = """
+            package a.b;
+            import com.google.errorprone.annotations.concurrent.LazyInit;
+            import java.util.*;
+            abstract class L {
+                private final Map<String, String> map = new HashMap<>();
+                @LazyInit private Set<String> marked;
+                private Set<String> unmarked;
+                @LazyInit private Set<String> withSetter;
+                @LazyInit private Set<String> unguarded;
+                @LazyInit Set<String> notPrivate;
+                Set<String> keys() { return map.keySet(); }
+                Set<String> marked() { Set<String> r = marked; return r == null ? marked = keys() : r; }
+                Set<String> unmarked() { Set<String> r = unmarked; return r == null ? unmarked = keys() : r; }
+                Set<String> withSetter() { if (withSetter == null) { withSetter = keys(); } return withSetter; }
+                void setWithSetter(Set<String> s) { withSetter = s; }
+                Set<String> unguarded() { unguarded = keys(); return unguarded; }
+                Set<String> notPrivate() { if (notPrivate == null) { notPrivate = keys(); } return notPrivate; }
+                int size() { return marked().size(); }
+                void clear() { marked().clear(); }
+            }
+            """;
+
+    @Test
+    public void lazyInit() {
+        TypeInfo L = javaInspector.parse(java.util.Map.of("com.google.errorprone.annotations.concurrent.LazyInit",
+                LAZY_INIT, "a.b.L", INPUT_LAZY_INIT), javaInspector.failFast()).parseResult()
+                .findType("a.b.L");
+        List<Info> ao = prepWork(L);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(10)
+                .setModificationViaReachability(true)
+                .build()).analyze(ao);
+        StringBuilder sb = new StringBuilder();
+        for (String f : List.of("marked", "unmarked", "withSetter", "unguarded", "notPrivate")) {
+            sb.append(f).append(" lazy=").append(LazyCacheField.isLazyCacheField(L.getFieldByName(f, true)))
+                    .append(" nonModifying=").append(L.findUniqueMethod(f, 0).isNonModifying()).append('\n');
+        }
+        for (String m : List.of("size", "clear")) {
+            sb.append(m).append(" nonModifying=").append(L.findUniqueMethod(m, 0).isNonModifying()).append('\n');
+        }
+        assertEquals("""
+                marked lazy=true nonModifying=true
+                unmarked lazy=false nonModifying=false
+                withSetter lazy=false nonModifying=false
+                unguarded lazy=false nonModifying=false
+                notPrivate lazy=false nonModifying=false
+                size nonModifying=true
+                clear nonModifying=false
+                """, sb.toString());
+    }
 }
