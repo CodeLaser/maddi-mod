@@ -31,12 +31,14 @@ import io.codelaser.maddi.cst.api.statement.Block;
 import io.codelaser.maddi.cst.api.statement.LocalVariableCreation;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.LocalVariable;
+import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -92,6 +94,11 @@ public final class InheritedModification {
      Gate NOOVERRIDEBELOW: an override does not count as a listing; only the hint lines for inherited methods.
      */
     private static final boolean NO_OVERRIDE_BELOW = System.getenv("NOOVERRIDEBELOW") != null;
+
+    /*
+     Gate NOSUPERRECEIVER (maddi-mod#312): 'super.m()' consults the overrides of the receiver's type, as before.
+     */
+    private static final boolean NO_SUPER_RECEIVER = System.getenv("NOSUPERRECEIVER") != null;
 
     private InheritedModification() {
     }
@@ -169,18 +176,52 @@ public final class InheritedModification {
      */
     public static MethodInfo receiverModifier(MethodInfo callee, ParameterizedType receiverType,
                                               Consumer<MethodInfo> consulted) {
-        if (callee == null || receiverType == null || !hintedBelow(callee)) return null;
-        TypeInfo receiver = receiverType.bestTypeInfo();
-        if (receiver == null || receiver == callee.typeInfo()) return null;
-        MethodInfo modifier = lists(receiver, callee, consulted);
-        if (modifier != null) return modifier;
-        for (TypeInfo superType : receiver.superTypesExcludingJavaLangObject()) {
-            if (superType != callee.typeInfo()) {
-                modifier = lists(superType, callee, consulted);
-                if (modifier != null) return modifier;
-            }
+        for (MethodInfo decider : deciders(callee, receiverType, true)) {
+            if (decider == callee) return callee;
+            consulted.accept(decider);
+            if (countsAsModifying(decider)) return decider;
         }
         return null;
+    }
+
+    /*
+     What decides whether a call of 'callee' modifies a receiver of this static type, in the order in which it is asked:
+     the callee itself for a hint line on the type or on one of its supertypes, and their own overrides of the callee.
+     */
+    private static Set<MethodInfo> deciders(MethodInfo callee, ParameterizedType receiverType, boolean overrides) {
+        if (callee == null || receiverType == null || !hintedBelow(callee)) return Set.of();
+        TypeInfo receiver = receiverType.bestTypeInfo();
+        if (receiver == null || receiver == callee.typeInfo()) return Set.of();
+        Set<MethodInfo> deciders = new LinkedHashSet<>();
+        addDeciders(receiver, callee, overrides, deciders);
+        for (TypeInfo superType : receiver.superTypesExcludingJavaLangObject()) {
+            if (superType != callee.typeInfo()) addDeciders(superType, callee, overrides, deciders);
+        }
+        return deciders;
+    }
+
+    /**
+     * All that {@link #receiverModifier(MethodInfo, Expression, MethodInfo, Consumer)} may ask, whatever the verdicts are
+     * now: {@code callee} itself for a hint line, and every override of it that the receiver's type, or the type of a
+     * value it holds, has. For a caller that follows the overrides' verdicts instead of reading them.
+     */
+    public static Set<MethodInfo> receiverDeciders(MethodInfo callee, Expression receiver, MethodInfo currentMethod) {
+        if (receiver == null || !hintedBelow(callee)) return Set.of();
+        Set<MethodInfo> all = new LinkedHashSet<>(deciders(callee, receiver.parameterizedType(),
+                !callsSuper(receiver)));
+        for (ParameterizedType type : typesOfValuesHeld(receiver, currentMethod)) {
+            all.addAll(deciders(callee, type, true));
+        }
+        return all;
+    }
+
+    /*
+     'super.m()' always runs the superclass's method, never an override in the receiver's type (maddi-mod#312). An
+     override 'K getKey() { return super.getKey(); }' asked itself: undecided counted as modifying, and so it stayed.
+     */
+    private static boolean callsSuper(Expression receiver) {
+        return !NO_SUPER_RECEIVER && unwrap(receiver) instanceof VariableExpression ve
+               && ve.variable() instanceof This thisVar && thisVar.writeSuper();
     }
 
     /*
@@ -204,17 +245,25 @@ public final class InheritedModification {
     public static MethodInfo receiverModifier(MethodInfo callee, Expression receiver, MethodInfo currentMethod,
                                               Consumer<MethodInfo> consulted) {
         if (receiver == null) return null;
-        MethodInfo modifier = receiverModifier(callee, receiver.parameterizedType(), consulted);
-        if (modifier != null) return modifier;
-        if (NO_ASSIGNED_RECEIVER_TYPES || currentMethod == null || !hintedBelow(callee)) return null;
-        if (!(unwrap(receiver) instanceof VariableExpression ve) || !(ve.variable() instanceof LocalVariable lv)) {
-            return null;
+        if (callsSuper(receiver)) {
+            // only a hint line counts
+            return deciders(callee, receiver.parameterizedType(), false).isEmpty() ? null : callee;
         }
-        for (ParameterizedType type : assignedTypes(lv, currentMethod)) {
+        MethodInfo modifier = receiverModifier(callee, receiver.parameterizedType(), consulted);
+        if (modifier != null || !hintedBelow(callee)) return modifier;
+        for (ParameterizedType type : typesOfValuesHeld(receiver, currentMethod)) {
             modifier = receiverModifier(callee, type, consulted);
             if (modifier != null) return modifier;
         }
         return null;
+    }
+
+    private static List<ParameterizedType> typesOfValuesHeld(Expression receiver, MethodInfo currentMethod) {
+        if (!NO_ASSIGNED_RECEIVER_TYPES && currentMethod != null
+            && unwrap(receiver) instanceof VariableExpression ve && ve.variable() instanceof LocalVariable lv) {
+            return assignedTypes(lv, currentMethod);
+        }
+        return List.of();
     }
 
     /** Is the receiver expression a parameter of {@code currentMethod} itself: then its caller decides. */
@@ -307,28 +356,27 @@ public final class InheritedModification {
         }
     }
 
-    private static MethodInfo lists(TypeInfo typeInfo, MethodInfo callee, Consumer<MethodInfo> consulted) {
+    private static void addDeciders(TypeInfo typeInfo, MethodInfo callee, boolean overrides, Set<MethodInfo> deciders) {
         Value.SetOfMethodInfo set = typeInfo.analysis().getOrNull(INHERITED_MODIFYING,
                 ValueImpl.SetOfMethodInfoImpl.class);
         if (set != null) {
             for (MethodInfo mi : set.methodInfoSet()) {
-                if (mi == callee) return callee;
+                if (mi == callee) deciders.add(callee);
             }
         }
-        if (NO_OVERRIDE_BELOW) return null;
-        // the type's own override of the callee, modifying. Undecided in the sources counts as modifying, as an
-        // undecided callee does (MethodInfo.isModifying): the caller hears of the verdict and upgrades. A library
-        // override without a verdict says nothing.
+        if (NO_OVERRIDE_BELOW || !overrides) return;
         for (MethodInfo methodInfo : typeInfo.methods()) {
-            if (methodInfo.overrides().contains(callee)) {
-                consulted.accept(methodInfo);
-                Value.Bool nm = methodInfo.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD,
-                        ValueImpl.BoolImpl.class);
-                if (nm == null ? !methodInfo.typeInfo().compilationUnit().externalLibrary() : nm.isFalse()) {
-                    return methodInfo;
-                }
-            }
+            if (methodInfo.overrides().contains(callee)) deciders.add(methodInfo);
         }
-        return null;
+    }
+
+    /**
+     * Is this override of the callee modifying? Undecided in the sources counts as modifying, as an undecided callee
+     * does (MethodInfo.isModifying): the caller hears of the verdict and upgrades. A library override without a verdict
+     * says nothing.
+     */
+    public static boolean countsAsModifying(MethodInfo override) {
+        Value.Bool nm = override.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+        return nm == null ? !override.typeInfo().compilationUnit().externalLibrary() : nm.isFalse();
     }
 }

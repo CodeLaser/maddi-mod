@@ -1547,17 +1547,16 @@ public class ShadowModificationPass {
                     boolean receiverExempt = mc.methodInfo().isIgnoreModification() || mc.methodInfo().isFinalizer();
                     // engine mirror (MethodModification, CodeLaser/maddi-mod#178): a hint on the receiver's type says
                     // this method, which the type only inherits, modifies it; the callee's own node says not
-                    MethodInfo modifier = receiverExempt ? null
-                            : InheritedModification.receiverModifier(mc.methodInfo(), mc.object(), mi, _ -> {
-                    });
-                    boolean hintedBelow = modifier != null;
+                    ReceiverDeciders deciders = receiverExempt ? ReceiverDeciders.NONE
+                            : receiverDeciders(mc.methodInfo(), mc.object(), mi);
                     for (Object node : receiverExempt ? Set.<Object>of()
                             : projectReceiverChain(mi, vd, mc.object(), mc.methodInfo())) {
-                        if (hintedBelow) {
+                        if (deciders.modifies) {
                             seedWithOrigin(node, mi, "receiver of " + mc.methodInfo().fullyQualifiedName()
                                                      + ", modifying on " + receiverType.detailedString(),
-                                    !modifier.isStructurallyNonModifying());
+                                    deciders.structurally);
                         }
+                        for (MethodInfo override : deciders.follow) addEdge(override, node);
                         if (cone == null) {
                             addEdge(mc.methodInfo(), node);
                         } else {
@@ -1652,21 +1651,57 @@ public class ShadowModificationPass {
             // engine mirror: modified when any method decides, structurally when any deciding one is
             boolean decided = false;
             boolean structural = false;
+            Set<MethodInfo> follow = new LinkedHashSet<>();
             for (MethodInfo m : below.methodInfoSet()) {
-                MethodInfo modifier = InheritedModification.receiverModifier(m, arg, mi, _ -> {
-                });
-                if (modifier != null) {
-                    decided = true;
-                    structural |= !modifier.isStructurallyNonModifying();
-                }
+                ReceiverDeciders deciders = receiverDeciders(m, arg, mi);
+                decided |= deciders.modifies;
+                structural |= deciders.structurally;
+                follow.addAll(deciders.follow);
             }
-            if (decided) {
+            if (decided || !follow.isEmpty()) {
                 for (Object node : projectReceiverChain(mi, vd, arg, null)) {
-                    seedWithOrigin(node, mi, "argument of " + callee.fullyQualifiedName()
-                                             + ", a receiver its type decides modified", structural);
+                    if (decided) {
+                        seedWithOrigin(node, mi, "argument of " + callee.fullyQualifiedName()
+                                                 + ", a receiver its type decides modified", structural);
+                    }
+                    for (MethodInfo override : follow) addEdge(override, node);
                 }
             }
         }
+    }
+
+    // gate: an undecided override of the callee in the receiver's type is a seed, as before
+    private static final boolean NO_FOLLOW_OVERRIDE_BELOW = Gate.isSet("NOFOLLOWOVERRIDEBELOW");
+
+    /*
+     What InheritedModification says of a receiver: 'modifies' for a hint line, or an override outside the analysis order
+     that is modifying; 'follow' the overrides inside the order, whose verdict this pass derives itself. Reading their
+     verdict made an undecided one a seed, and a method that asks for its own verdict ('equals(Object o) { return
+     Maps.equalsImpl(this, o); }') then confirmed itself (CodeLaser/maddi-mod#312). Gate NOFOLLOWOVERRIDEBELOW
+     */
+    private record ReceiverDeciders(boolean modifies, boolean structurally, List<MethodInfo> follow) {
+        static final ReceiverDeciders NONE = new ReceiverDeciders(false, false, List.of());
+    }
+
+    private ReceiverDeciders receiverDeciders(MethodInfo callee, Expression receiver, MethodInfo mi) {
+        if (NO_FOLLOW_OVERRIDE_BELOW) {
+            MethodInfo modifier = InheritedModification.receiverModifier(callee, receiver, mi, _ -> {
+            });
+            return modifier == null ? ReceiverDeciders.NONE
+                    : new ReceiverDeciders(true, !modifier.isStructurallyNonModifying(), List.of());
+        }
+        boolean modifies = false;
+        boolean structurally = false;
+        List<MethodInfo> follow = new ArrayList<>();
+        for (MethodInfo decider : InheritedModification.receiverDeciders(callee, receiver, mi)) {
+            if (decider != callee && orderMethods.contains(decider)) {
+                follow.add(decider);
+            } else if (decider == callee || InheritedModification.countsAsModifying(decider)) {
+                modifies = true;
+                structurally |= !decider.isStructurallyNonModifying();
+            }
+        }
+        return new ReceiverDeciders(modifies, structurally, follow);
     }
 
     /** @see io.codelaser.maddi.modification.link.impl.MethodModification the engine-side twin of this rule */
