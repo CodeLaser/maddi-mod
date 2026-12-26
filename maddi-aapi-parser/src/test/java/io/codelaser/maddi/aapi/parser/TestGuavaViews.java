@@ -260,6 +260,26 @@ public class TestGuavaViews {
         assertEquals(14, count);
     }
 
+    @DisplayName("Ordering: a comparison reads, whatever the Function of onResultOf does (stated by hand, GUAVA.md)")
+    @Test
+    public void comparisons() {
+        TypeInfo type = javaInspector.compiledTypesManager()
+                .getOrLoad("com.google.common.collect.Ordering", javaInspector.mainSources());
+        Set<String> comparisons = Set.of("compare", "isOrdered", "isStrictlyOrdered", "max", "min");
+        int count = 0;
+        for (MethodInfo m : type.methods()) {
+            if (!comparisons.contains(m.name())) continue;
+            ++count;
+            assertTrue(m.isNonModifying(), m.fullyQualifiedName());
+            for (ParameterInfo pi : m.parameters()) {
+                // max and min consume their iterator
+                boolean iterator = "java.util.Iterator".equals(ComposeAnalysisHints.declaredType(pi));
+                assertEquals(iterator, pi.isModified(), pi.fullyQualifiedName());
+            }
+        }
+        assertEquals(11, count);
+    }
+
     private static List<String> values(TypeInfo type, ComposeAnalysisHints.ExpectedRow row) {
         List<String> result = new ArrayList<>();
         for (MethodInfo m : type.methods()) {
