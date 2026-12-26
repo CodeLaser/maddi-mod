@@ -1305,9 +1305,10 @@ public record ExpressionVisitor(Runtime runtime,
      The methods of the anonymous class that use 'this.l' itself say so in their summaries; those that go through 'els'
      speak of a field of the anonymous object, and nothing tied that object to 'this.l'. Only when the initializer's value
      is the field: 'it = list.iterator()' does not hold the list, and with the list's '§m' in the new object each 'it.next()'
-     would modify it. Opt-in INITIALIZERCAPTURE; '=all' takes every field that the initializer reads, for measurement.
+     would modify it. On unless NOINITIALIZERCAPTURE is set; INITIALIZERCAPTURE=all takes every field that the initializer
+     reads, for measurement. Settable for tests.
      */
-    static boolean INITIALIZER_CAPTURE = Gate.isSet("INITIALIZERCAPTURE");
+    static boolean INITIALIZER_CAPTURE = !Gate.isSet("NOINITIALIZERCAPTURE");
     private static final boolean INITIALIZER_CAPTURE_ALL = Gate.isSet("INITIALIZERCAPTURE") && "all".equals(Gate.get("INITIALIZERCAPTURE"));
 
     private void collectEnclosingFields(Expression initializer, TypeInfo t, TypeInfo anonymous, Set<Variable> captured) {

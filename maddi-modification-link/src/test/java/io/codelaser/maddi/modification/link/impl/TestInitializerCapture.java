@@ -12,7 +12,7 @@ import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * CodeLaser/maddi-mod#317, opt-in INITIALIZERCAPTURE: an anonymous class that keeps a field of the enclosing object in
+ * CodeLaser/maddi-mod#317, on unless NOINITIALIZERCAPTURE is set: an anonymous class that keeps a field of the enclosing object in
  * a field of its own, through that field's initializer. The new object had no link to the enclosing one, and a
  * modification through it was missed.
  */
