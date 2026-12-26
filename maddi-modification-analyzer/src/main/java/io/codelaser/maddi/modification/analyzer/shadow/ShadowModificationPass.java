@@ -516,7 +516,7 @@ public class ShadowModificationPass {
         for (Variable v : mlv.modified()) {
             int before = seeds.size();
             seedInstead = deepFunctionsBehind(mi, v);
-            if (seedInstead == null && mlv.deepOnlyModified().contains(v)) seedInstead = behindChainedCall(mi, v);
+            if (seedInstead == null) seedInstead = behindCalls(mi);
             seedVariable(mi, v, skipReceiverRooted, !mlv.deepOnlyModified().contains(v));
             seedInstead = null;
             if (seeds.size() > before) {
@@ -891,17 +891,21 @@ public class ShadowModificationPass {
     }
 
     /*
-     A deep-only entry kept because of a call on a call's result (deepOnlyRederivable): guava's 'values() { return
-     inverse().keySet(); }' has 'this' for keySet(), which an earlier round had as modifying. As a seed it kept keySet()
-     modifying, through the implementations of createKeySet() that call keySet() of another map. When nothing but calls
-     can modify in this body, the entry stands or falls with those: edges, as edgesFromCallsOnly has for the
-     statement-level marks. Null: a seed. Gate NOCHAINEDCALLSONLY.
+     The entries of a summary that the walk does not re-derive, and so are seeds: a deep-only one because of a call on a
+     call's result (deepOnlyRederivable), those of a body with an anonymous class (bodyIsOpaque), a captured local.
+     Guava's 'values() { return inverse().keySet(); }' has 'this' for keySet(), which an earlier round had as
+     modifying; 'axes.get(i).asList()' in an anonymous list has the captured 'axes'. As seeds they kept keySet() and
+     asList() modifying, whose implementations come back to these methods. When nothing but calls can modify in the
+     body, its entries stand or fall with those: edges, as edgesFromCallsOnly has for the statement-level marks. What
+     the methods of an anonymous class modify, its creation has as modified: they count as called.
+     Null: a seed. Gate NOSUMMARYCALLSONLY.
      */
-    private static final boolean NO_CHAINED_CALLS_ONLY = Gate.isSet("NOCHAINEDCALLSONLY");
+    private static final boolean NO_SUMMARY_CALLS_ONLY = Gate.isSet("NOSUMMARYCALLSONLY");
+    private final Map<MethodInfo, Set<MethodInfo>> callsAndCreations = new HashMap<>();
 
-    private List<Object> behindChainedCall(MethodInfo mi, Variable v) {
-        if (NO_CHAINED_CALLS_ONLY || bodyIsOpaque(mi) || deepOnlyRederivable(mi, v)) return null;
-        Set<MethodInfo> callees = callsOnly.computeIfAbsent(mi, this::computeCallsOnly);
+    private List<Object> behindCalls(MethodInfo mi) {
+        if (NO_SUMMARY_CALLS_ONLY || mi.methodBody() == null || mi.methodBody().isEmpty()) return null;
+        Set<MethodInfo> callees = callsAndCreations.computeIfAbsent(mi, m -> computeCallsOnly(m, true));
         if (callees.isEmpty()) return null;
         List<Object> from = new ArrayList<>();
         for (MethodInfo c : callees) {
@@ -926,7 +930,7 @@ public class ShadowModificationPass {
      */
     private boolean edgesFromCallsOnly(MethodInfo mi, Object to) {
         if (NO_CALLS_ONLY) return false;
-        Set<MethodInfo> callees = callsOnly.computeIfAbsent(mi, this::computeCallsOnly);
+        Set<MethodInfo> callees = callsOnly.computeIfAbsent(mi, m -> computeCallsOnly(m, false));
         for (MethodInfo c : callees) {
             if (c == mi) continue;
             if (!c.isConstructor()) addEdge(c, to); // a constructor writes to the new object, not to one of mi's
@@ -936,8 +940,8 @@ public class ShadowModificationPass {
     }
 
     /** The methods of the analysis order that the body calls; empty when something else in it may modify. */
-    private Set<MethodInfo> computeCallsOnly(MethodInfo mi) {
-        if (bodyIsOpaque(mi)) return Set.of();
+    private Set<MethodInfo> computeCallsOnly(MethodInfo mi, boolean anonymousClasses) {
+        if (!anonymousClasses && bodyIsOpaque(mi)) return Set.of();
         Set<MethodInfo> callees = new HashSet<>();
         boolean[] other = {false};
         mi.methodBody().visit(e -> {
@@ -953,7 +957,20 @@ public class ShadowModificationPass {
                 if (deciders.modifies) other[0] = true;
                 callees.addAll(deciders.follow);
                 if (other[0]) return false;
+            } else if (e instanceof LocalTypeDeclaration) {
+                other[0] = true;
+                return false;
             } else if (e instanceof ConstructorCall cc) {
+                if (cc.anonymousClass() != null) {
+                    // its fields' initializers run here, and are not looked at
+                    List<MethodInfo> own = cc.anonymousClass().constructorAndMethodStream().toList();
+                    if (!orderMethods.containsAll(own) || cc.anonymousClass().fields().stream()
+                            .anyMatch(f -> f.initializer() != null && !f.initializer().isEmpty())) {
+                        other[0] = true;
+                        return false;
+                    }
+                    callees.addAll(own);
+                }
                 callee = cc.constructor();
                 if (callee == null) return true; // a new array
             } else if (e instanceof ExplicitConstructorInvocation eci) {

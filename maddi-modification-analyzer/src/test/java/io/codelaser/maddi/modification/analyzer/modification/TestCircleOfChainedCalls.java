@@ -121,6 +121,46 @@ public class TestCircleOfChainedCalls extends CommonTest {
                     @Override GSet<K> okCreateKeySet() { return new KeySet<>(this); }
                     @Override int okLength() { return fwd.size(); }
                 }
+                // a captured local and an anonymous class: guava's Sets.CartesianSet, IndexedImmutableSet.createAsList
+                static abstract class L<E> { abstract int okLen(); abstract E okGet(int i); }
+                static abstract class St<E> {
+                    @LazyInit private L<E> asList;
+                    L<E> okAsList() { L<E> r = asList; return r == null ? asList = okCreateAsList() : r; }
+                    abstract L<E> okCreateAsList();
+                    abstract int okCard();
+                }
+                static abstract class Indexed<E> extends St<E> {
+                    abstract E okElement(int i);
+                    @Override L<E> okCreateAsList() {
+                        return new L<E>() {
+                            @Override E okGet(int i) { return Indexed.this.okElement(i); }
+                            @Override int okLen() { return Indexed.this.okCard(); }
+                        };
+                    }
+                }
+                static class OfList<E> extends Indexed<E> {
+                    final L<E> elements;
+                    OfList(L<E> elements) { this.elements = elements; }
+                    @Override E okElement(int i) { return elements.okGet(i); }
+                    @Override int okCard() { return elements.okLen(); }
+                }
+                static <E> L<L<E>> okAxes(L<St<E>> axes) {
+                    return new L<L<E>>() {
+                        @Override int okLen() { return axes.okLen(); }
+                        @Override L<E> okGet(int i) { return axes.okGet(i).okAsList(); }
+                    };
+                }
+                // must stay modifying: the methods of the anonymous class modify what it captured
+                interface Step { int modStep(); }
+                static class Steps {
+                    final Counter counter = new Counter();
+                    Counter okCounter() { return counter; }
+                    Step modSteps() { return new Step() { @Override public int modStep() { return okCounter().modNext(); } }; }
+                    static Step modCaptured(Counter c) {
+                        Counter k = c;
+                        return new Step() { @Override public int modStep() { return k.modNext(); } };
+                    }
+                }
                 static class Counter { int c; int modNext() { return ++c; } }
                 static class Holder {
                     final List<Counter> counters = new ArrayList<>();
