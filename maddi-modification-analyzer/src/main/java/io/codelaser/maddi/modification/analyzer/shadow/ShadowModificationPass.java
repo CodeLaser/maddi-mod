@@ -419,7 +419,8 @@ public class ShadowModificationPass {
                         ValueImpl.BoolImpl.class);
                 receiverContracted = nm != null && nm.isTrue();
             }
-            if (!receiverContracted) addEdge(mi, overridden);
+            boolean openOnly = leavesUnionAlone(mi, overridden);
+            if (!receiverContracted && !(openOnly && !authored(mi.annotations()))) addEdge(mi, overridden);
             int n = Math.min(mi.parameters().size(), overridden.parameters().size());
             for (int i = 0; i < n; i++) {
                 ParameterInfo op = overridden.parameters().get(i);
@@ -428,6 +429,7 @@ public class ShadowModificationPass {
                             ValueImpl.BoolImpl.class);
                     if (um != null && um.isTrue()) continue;
                 }
+                if (openOnly && !authored(mi.parameters().get(i).annotations())) continue;
                 addEdge(mi.parameters().get(i), op);
             }
         }
@@ -1115,6 +1117,25 @@ public class ShadowModificationPass {
             return true;
         });
         return opaque[0];
+    }
+
+    // opt-in until decided: a re-declaration without implementations is left out of the union it is part of
+    private static final boolean OPEN_REDECLARATION = Gate.isSet("OPENREDECLARATION");
+
+    /*
+     CodeLaser/maddi-mod#313: 'mi' is an abstract re-declaration that no class implements, modifying only because the
+     world is open (#168). It says nothing about the method it overrides, where the known implementations decide; if
+     there are any: with none, the overridden method is as open as 'mi' is.
+     */
+    private boolean leavesUnionAlone(MethodInfo mi, MethodInfo overridden) {
+        return OPEN_REDECLARATION && implLessModified && mi.isAbstract() && !implLessExempt(mi)
+               && !implemented(mi, new HashSet<>()) && implemented(overridden, new HashSet<>());
+    }
+
+    // some implementation has a body, or is a function (a method reference): not only abstract re-declarations
+    private boolean implemented(MethodInfo mi, Set<MethodInfo> seen) {
+        return seen.add(mi) && (MethodReferenceImplementation.any(mi) || implementationsOf(mi).stream()
+                .anyMatch(impl -> !impl.isAbstract() || implemented(impl, seen)));
     }
 
     private static final String MODIFIED_FQN = "io.codelaser.maddi.annotation.Modified";
