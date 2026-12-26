@@ -45,12 +45,14 @@ public class TestSelfSharing extends CommonTest {
             package a.b;
             import java.util.*;
             class X {
-                static abstract class Cut<C extends Comparable> {
+                static abstract class Cut<C extends Comparable> implements Comparable<Cut<C>> {
                     final C endpoint;
                     Cut(C e) { endpoint = e; }
                     C endpoint() { return endpoint; }
                     static <C extends Comparable> Cut<C> all() { return (Cut<C>) All.INSTANCE; }
                     abstract Cut<C> cp();
+                    @Override public int compareTo(Cut<C> that) { return endpoint.compareTo(that.endpoint); }
+                    @Override public boolean equals(Object o) { return o instanceof Cut<?> c && compareTo((Cut<C>) c) == 0; }
                 }
                 static final class Above<C extends Comparable> extends Cut<C> {
                     Above(C e) { super(e); }

@@ -88,6 +88,12 @@ final class SelfSharing {
         return type.arrays() == 0 && !type.isTypeParameter() && assume(type.typeInfo());
     }
 
+    // the type by itself: 'Cut<C> implements Comparable<Cut<C>>', with its argument Comparable waits for Cut
+    private boolean immutableSuper(TypeInfo type) {
+        Value.Immutable immutable = type.analysis().getOrNull(PropertyImpl.IMMUTABLE_TYPE, ValueImpl.ImmutableImpl.class);
+        return immutable != null && immutable.isAtLeastImmutableHC() || assume(type);
+    }
+
     private boolean assume(TypeInfo type) {
         if (type == null || type.primaryType() != primaryType) return false;
         if (assumed.add(type)) todo.add(type);
@@ -103,7 +109,7 @@ final class SelfSharing {
             if (nonModifying == null || nonModifying.isFalse()) return no("modifying=" + nonModifying + " " + method);
         }
         for (ParameterizedType superType : type.parentAndInterfacesImplemented()) {
-            if (!superType.isJavaLangObject() && !immutableOrAssumed(superType)) return no("supertype " + superType);
+            if (!superType.isJavaLangObject() && !immutableSuper(superType.typeInfo())) return no("supertype " + superType);
         }
         for (FieldInfo field : type.fields()) {
             if (field.isIgnoreModifications() || immutableOrAssumed(field.type())) continue;
