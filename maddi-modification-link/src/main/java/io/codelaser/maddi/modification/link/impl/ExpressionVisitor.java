@@ -1274,7 +1274,10 @@ public record ExpressionVisitor(Runtime runtime,
             t.constructorAndMethodStream().filter(mi -> mi.methodBody() != null)
                     .forEach(mi -> mi.methodBody().visit(collect));
             t.fields().stream().filter(f -> f.initializer() != null && !f.initializer().isEmpty())
-                    .forEach(f -> f.initializer().visit(collect));
+                    .forEach(f -> {
+                        f.initializer().visit(collect);
+                        if (INITIALIZER_CAPTURE) collectEnclosingFields(f.initializer(), t, anonymous, captured);
+                    });
         });
         captured.removeAll(declaredInside);
         captured.removeIf(v -> v.parameterizedType() == null || v.parameterizedType().isPrimitiveExcludingVoid());
@@ -1295,6 +1298,54 @@ public record ExpressionVisitor(Runtime runtime,
             builder.add(objectM, LinkNatureImpl.makeIdenticalTo(null), capturedM);
         }
         return new Result(builder.build(), LinkedVariablesImpl.EMPTY);
+    }
+
+    /*
+     CodeLaser/maddi-mod#317: 'new It<String>() { final List<String> els = l; ... }', l a field of the enclosing object.
+     The methods of the anonymous class that use 'this.l' itself say so in their summaries; those that go through 'els'
+     speak of a field of the anonymous object, and nothing tied that object to 'this.l'. Only when the initializer's value
+     is the field: 'it = list.iterator()' does not hold the list, and with the list's '§m' in the new object each 'it.next()'
+     would modify it. Opt-in INITIALIZERCAPTURE; '=all' takes every field that the initializer reads, for measurement.
+     */
+    static boolean INITIALIZER_CAPTURE = Gate.isSet("INITIALIZERCAPTURE");
+    private static final boolean INITIALIZER_CAPTURE_ALL = Gate.isSet("INITIALIZERCAPTURE") && "all".equals(Gate.get("INITIALIZERCAPTURE"));
+
+    private void collectEnclosingFields(Expression initializer, TypeInfo t, TypeInfo anonymous, Set<Variable> captured) {
+        if (INITIALIZER_CAPTURE_ALL) {
+            initializer.visit(e -> {
+                if (e instanceof VariableExpression ve && isEnclosingField(ve.variable(), t, anonymous)) {
+                    captured.add(ve.variable());
+                }
+                return true;
+            });
+            return;
+        }
+        switch (initializer) {
+            case EnclosedExpression ee -> collectEnclosingFields(ee.inner(), t, anonymous, captured);
+            case Cast c -> collectEnclosingFields(c.expression(), t, anonymous, captured);
+            case InlineConditional ic -> {
+                collectEnclosingFields(ic.ifTrue(), t, anonymous, captured);
+                collectEnclosingFields(ic.ifFalse(), t, anonymous, captured);
+            }
+            case VariableExpression ve when isEnclosingField(ve.variable(), t, anonymous) -> captured.add(ve.variable());
+            default -> {
+            }
+        }
+    }
+
+    // 'l', 'holder.l': a field of the object that runs the current method, inherited ones included. A field that the
+    // anonymous class inherits itself hides the enclosing object's, unless the latter is written 'R.this.l'
+    private boolean isEnclosingField(Variable v, TypeInfo t, TypeInfo anonymous) {
+        if (!(v instanceof FieldReference fr) || fr.fieldInfo().isStatic()) return false;
+        Variable scope = fr.scopeVariable();
+        while (scope instanceof FieldReference up) scope = up.scopeVariable();
+        return scope instanceof This th && isSuperOrSame(currentMethod.typeInfo(), th.typeInfo())
+               && (th.explicitlyWriteType() != null
+                   || !isSuperOrSame(t, th.typeInfo()) && !isSuperOrSame(anonymous, th.typeInfo()));
+    }
+
+    private static boolean isSuperOrSame(TypeInfo typeInfo, TypeInfo superType) {
+        return typeInfo == superType || typeInfo.superTypesExcludingJavaLangObject().contains(superType);
     }
 
     // CodeLaser/maddi-mod#43: the anonymous object as an object (a fresh one, holding what it captured); gate for A/B
