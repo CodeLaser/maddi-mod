@@ -35,6 +35,7 @@ import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
+import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
 import io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable;
 import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
 import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
@@ -284,9 +285,33 @@ final class ExportCollapse {
     // opt-in: such a method keeps the links with their details for the verdicts on itself, MethodLinkedVariablesImpl.forOwnVerdicts
     static boolean OBJECT_LEVEL_OWN_DETAILS = Gate.isSet("COLLAPSETOOBJECTOWNDETAILS");
 
+    /*
+     CodeLaser/maddi-mod#285, opt-in OBJECTSONTRIP=n: a method that runs into the work ceiling is computed once more, and then reads
+     the summaries of its callees with more than n links (0: each) at object level, before it is given up. Given up, all its parameters
+     that it mentions are modified and dependent. OBJECTSONTRIPALL: every method reads them like that, tripped or not; only to
+     measure what the coarser input hides. Settable for tests.
+     */
+    static boolean OBJECTS_ON_TRIP = Gate.isSet("OBJECTSONTRIP");
+    static int OBJECTS_ON_TRIP_LINKS = OBJECTS_ON_TRIP ? Integer.parseInt(Gate.get("OBJECTSONTRIP")) : 0;
+    static boolean OBJECTS_ALWAYS = Gate.isSet("OBJECTSONTRIPALL");
+
+    /** The summary of a callee, for a caller that is too expensive to compute with the details. */
+    static MethodLinkedVariables calleeAtObjectLevel(MethodLinkedVariables mlv) {
+        if (mlv == null || mlv.isDefault()) return mlv;
+        List<Links> places = Stream.concat(mlv.ofParameters().stream(), Stream.of(mlv.ofReturnValue())).toList();
+        if (!moreLinksThan(places, OBJECTS_ON_TRIP_LINKS)) return mlv;
+        return new MethodLinkedVariablesImpl(toObjectLevel(mlv.ofReturnValue(), true),
+                mlv.ofParameters().stream().map(links -> toObjectLevel(links, true)).toList(),
+                mlv.modified(), mlv.assigned(), mlv.deepOnlyModified());
+    }
+
     static boolean tooComplicated(List<Links> places) {
+        return moreLinksThan(places, OBJECT_LEVEL);
+    }
+
+    private static boolean moreLinksThan(List<Links> places, int maximum) {
         return places.stream().filter(links -> links.primary() != null).flatMap(Links::stream)
-                       .filter(ExportCollapse::movesToObjectLevel).count() > OBJECT_LEVEL;
+                       .filter(ExportCollapse::movesToObjectLevel).count() > maximum;
     }
 
     private static boolean movesToObjectLevel(Link l) {
@@ -297,14 +322,30 @@ final class ExportCollapse {
                && !Util.isVirtualModification(l.from()) && !Util.isVirtualModification(l.to());
     }
 
+    /*
+     Opt-in COLLAPSETOOBJECTKEEPASSIGNED (always for the callees of a method that tripped): '←', '→' and '≡' between parts of two
+     objects stay. They are what carries a modification: of 'listOf ← 0:p.in.list', object level makes 'listOf ≤ 0:p', and
+     'l = listOf(p); l.add(x)' no longer modified p. They still count for the maximum. Settable for tests.
+     */
+    static boolean OBJECT_LEVEL_KEEP_ASSIGNED = Gate.isSet("COLLAPSETOOBJECTKEEPASSIGNED");
+
+    private static boolean sameObjectAcross(Link l) {
+        return l.linkNature().isIdenticalToOrAssignedFromTo() && !Util.virtual(l.from()) && !Util.virtual(l.to())
+               && !wholeObjectOf(l.from()).equals(wholeObjectOf(l.to()));
+    }
+
     static Links toObjectLevel(Links links) {
+        return toObjectLevel(links, OBJECT_LEVEL_KEEP_ASSIGNED);
+    }
+
+    private static Links toObjectLevel(Links links, boolean keepAssigned) {
         if (links.primary() == null || links.isEmpty()) return links;
         List<Link> kept = new ArrayList<>(links.size());
         Set<List<Variable>> pairs = new HashSet<>();
         Map<List<Variable>, LinkNature> moved = new HashMap<>();
         boolean change = false;
         for (Link l : links) {
-            boolean moves = movesToObjectLevel(l);
+            boolean moves = movesToObjectLevel(l) && !(keepAssigned && sameObjectAcross(l));
             if (moves && !(objectOf(l.from()).equals(l.from()) && objectOf(l.to()).equals(l.to()))) {
                 change = true;
             } else if (moves && l.linkNature() == LinkNatureImpl.OBJECT_GRAPH_OVERLAPS) {
@@ -319,7 +360,7 @@ final class ExportCollapse {
         for (Link l : links) {
             Variable from = objectOf(l.from());
             Variable to = objectOf(l.to());
-            if (!movesToObjectLevel(l) || from.equals(to) || pairs.contains(List.of(from, to))) continue;
+            if (!movesToObjectLevel(l) || keepAssigned && sameObjectAcross(l) || from.equals(to) || pairs.contains(List.of(from, to))) continue;
             LinkNature nature = nature(l.linkNature(), !from.equals(l.from()), !to.equals(l.to()));
             moved.merge(List.of(from, to), nature, ExportCollapse::bothAtObjectLevel);
         }

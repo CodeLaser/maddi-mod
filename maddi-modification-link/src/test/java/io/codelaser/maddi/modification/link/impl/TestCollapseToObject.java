@@ -56,10 +56,12 @@ public class TestCollapseToObject extends CommonTest {
     private final int before = ExportCollapse.OBJECT_LEVEL;
     private final boolean allBefore = ExportCollapse.OBJECT_LEVEL_ALL;
     private final boolean contentBefore = ExportCollapse.OBJECT_CONTENT;
+    private final boolean keepBefore = ExportCollapse.OBJECT_LEVEL_KEEP_ASSIGNED;
     private final boolean ownBefore = ExportCollapse.OBJECT_LEVEL_OWN_DETAILS;
 
     @BeforeEach
     public void withoutContent() {
+        ExportCollapse.OBJECT_LEVEL_KEEP_ASSIGNED = false;
         ExportCollapse.OBJECT_CONTENT = false; // on by default; each test says what it wants
     }
 
@@ -69,6 +71,7 @@ public class TestCollapseToObject extends CommonTest {
         ExportCollapse.OBJECT_LEVEL_ALL = allBefore;
         ExportCollapse.OBJECT_CONTENT = contentBefore;
         ExportCollapse.OBJECT_LEVEL_OWN_DETAILS = ownBefore;
+        ExportCollapse.OBJECT_LEVEL_KEEP_ASSIGNED = keepBefore;
     }
 
     private static final String SHARE = "[0:p.l1.§es~0:p.l2.§es,0:p.l1.§es~this.q.m1*.§es,0:p.l1.§es~this.q.m2*.§es,"
@@ -95,6 +98,14 @@ public class TestCollapseToObject extends CommonTest {
         String details = links(0, false, "field");
         assertEquals(details, links(1, false, "field"));
         assertEquals("[-] --> field≥0:s", links(1, true, "field"));
+    }
+
+    @DisplayName("COLLAPSETOOBJECTKEEPASSIGNED: 'is the same object' stays, it carries modifications")
+    @Test
+    public void keepAssigned() {
+        ExportCollapse.OBJECT_LEVEL_KEEP_ASSIGNED = true;
+        assertEquals("[-] --> field.a←0:s,field.b←0:s", links(1, true, "field"));
+        assertEquals("[0:p∩this.q*] --> -", links(1, true, "share"));
     }
 
     @DisplayName("'inside' and 'may share something' between the same two objects: 'inside' stays")
