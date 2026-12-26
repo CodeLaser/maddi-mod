@@ -27,7 +27,9 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
+import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
+import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
@@ -259,6 +261,68 @@ final class ExportCollapse {
             w = fr.scopeVariable();
         }
         return fields > RESULT_FIELDS && w instanceof ReturnVariable;
+    }
+
+    /*
+     CodeLaser/maddi-mod#285, opt-in COLLAPSETOOBJECT=n: when the details of a summary are too complicated, it speaks of objects.
+     A summary with more than n links that say 'may share something' (∩, ~, ≈) names in those links the object itself in the place of
+     its parts: 'expression.arguments ∩ this.analysis.types.§$s' and 'expression.elements ∩ this.analysis.coercions.§$s' become one
+     'expression ∩ this.analysis'. With COLLAPSETOOBJECTALL, the links that say more count and move as well ('r.type ← p' becomes
+     'r ≥ p'); those between §m faces never do. A method group that calls itself round (a visitor of expressions, the readers of
+     nested columns) has a summary with a link per pair of parts that any of its methods touches, and every caller gets them all.
+     The caller of this method makes sure that a method stays at object level once it got there: with a maximum alone, a richer
+     input gives another selection, and summaries do not settle. Settable for tests; 0 is off.
+     */
+    static int OBJECT_LEVEL = Gate.isSet("COLLAPSETOOBJECT") ? Integer.parseInt(Gate.get("COLLAPSETOOBJECT")) : 0;
+    static boolean OBJECT_LEVEL_ALL = Gate.isSet("COLLAPSETOOBJECTALL");
+
+    static boolean tooComplicated(List<Links> places) {
+        return places.stream().filter(links -> links.primary() != null).flatMap(Links::stream)
+                       .filter(ExportCollapse::movesToObjectLevel).count() > OBJECT_LEVEL;
+    }
+
+    private static boolean movesToObjectLevel(Link l) {
+        LinkNature n = l.linkNature();
+        if (n == LinkNatureImpl.OBJECT_GRAPH_OVERLAPS || n == LinkNatureImpl.SHARES_ELEMENTS
+            || n == LinkNatureImpl.SHARES_FIELDS) return true;
+        return OBJECT_LEVEL_ALL && n != LinkNatureImpl.IS_DECORATED_WITH && n != LinkNatureImpl.CONTAINS_DECORATION
+               && !Util.isVirtualModification(l.from()) && !Util.isVirtualModification(l.to());
+    }
+
+    static Links toObjectLevel(Links links) {
+        if (links.primary() == null || links.isEmpty()) return links;
+        List<Link> kept = new ArrayList<>(links.size());
+        Set<List<Variable>> pairs = new HashSet<>();
+        Map<List<Variable>, LinkNature> moved = new HashMap<>();
+        for (Link l : links) {
+            if (!movesToObjectLevel(l) || objectOf(l.from()).equals(l.from()) && objectOf(l.to()).equals(l.to())) {
+                kept.add(l);
+                pairs.add(List.of(l.from(), l.to()));
+            }
+        }
+        if (kept.size() == links.size()) return links;
+        for (Link l : links) {
+            Variable from = objectOf(l.from());
+            Variable to = objectOf(l.to());
+            if (!movesToObjectLevel(l) || from.equals(to) || pairs.contains(List.of(from, to))) continue;
+            LinkNature nature = nature(l.linkNature(), !from.equals(l.from()), !to.equals(l.to()));
+            moved.merge(List.of(from, to), nature, (a, b) -> a.equals(b) ? a : LinkNatureImpl.OBJECT_GRAPH_OVERLAPS);
+        }
+        moved.entrySet().stream()
+                .map(e -> (Link) new LinksImpl.LinkImpl(e.getKey().get(0), e.getValue(), e.getKey().get(1)))
+                .sorted().forEach(kept::add);
+        return new LinksImpl(links.primary(), List.copyOf(kept));
+    }
+
+    // the parameter, returned or created object, static field, or field of 'this' that the variable is a part of
+    private static Variable objectOf(Variable v) {
+        Variable w = v;
+        while (true) {
+            Variable whole = w instanceof FieldReference fr ? fr.scopeVariable()
+                    : w instanceof DependentVariable dv ? dv.arrayVariable() : null;
+            if (whole == null || whole instanceof This) return w;
+            w = whole;
+        }
     }
 
     private static Predicate<Variable> offending(boolean ocFaces, boolean fieldCycle) {

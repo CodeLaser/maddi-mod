@@ -1,0 +1,93 @@
+package io.codelaser.maddi.modification.link.impl;
+
+import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.modification.link.CommonTest;
+import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
+
+import static io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl.METHOD_LINKS;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * CodeLaser/maddi-mod#285, opt-in COLLAPSETOOBJECT=n: a summary with more than n links that say 'may share something'
+ * speaks of objects in those links, no longer of their parts.
+ */
+public class TestCollapseToObject extends CommonTest {
+
+    @Language("java")
+    private static final String INPUT = """
+            package a.%s;
+            import java.util.ArrayList;
+            import java.util.List;
+            class X {
+                static class F { Object a; Object b; }
+                static F field(Object s) { F f = new F(); f.a = s; f.b = s; return f; }
+                static class P { final List<StringBuilder> l1 = new ArrayList<>(); final List<StringBuilder> l2 = new ArrayList<>(); }
+                static class Q { final List<StringBuilder> m1 = new ArrayList<>(); final List<StringBuilder> m2 = new ArrayList<>(); }
+                final Q q = new Q();
+                void share(P p) {
+                    q.m1.addAll(p.l1);
+                    q.m2.addAll(p.l2);
+                    q.m1.addAll(p.l2);
+                }
+                static P result(Q a) {
+                    P r = new P();
+                    r.l1.addAll(a.m1);
+                    r.l2.addAll(a.m2);
+                    return r;
+                }
+            }
+            """;
+
+    private final int before = ExportCollapse.OBJECT_LEVEL;
+    private final boolean allBefore = ExportCollapse.OBJECT_LEVEL_ALL;
+
+    @AfterEach
+    public void reset() {
+        ExportCollapse.OBJECT_LEVEL = before;
+        ExportCollapse.OBJECT_LEVEL_ALL = allBefore;
+    }
+
+    private static final String SHARE = "[0:p.l1.§es~0:p.l2.§es,0:p.l1.§es~this.q.m1*.§es,0:p.l1.§es~this.q.m2*.§es,"
+                                        + "0:p.l2.§es~this.q.m1*.§es,0:p.l2.§es~this.q.m2*.§es] --> -";
+
+    @DisplayName("a field of 'this', a parameter and the result are objects; links within one object go")
+    @Test
+    public void tooComplicated() {
+        assertEquals("[0:p∩this.q*] --> -", links(1, false, "share"));
+        assertEquals("[-] --> result∩0:a", links(1, false, "result"));
+    }
+
+    @DisplayName("up to n links, the details stay")
+    @Test
+    public void unchanged() {
+        assertEquals(SHARE, links(0, false, "share"));
+        assertEquals(SHARE, links(5, false, "share"));
+        assertEquals("[0:p∩this.q*] --> -", links(4, false, "share"));
+    }
+
+    @DisplayName("COLLAPSETOOBJECTALL: the other links move too, and say 'contains'")
+    @Test
+    public void all() {
+        String details = links(0, false, "field");
+        assertEquals(details, links(1, false, "field"));
+        assertEquals("[-] --> field≥0:s", links(1, true, "field"));
+    }
+
+    private int count;
+
+    private String links(int n, boolean all, String methodName) {
+        ExportCollapse.OBJECT_LEVEL = n;
+        ExportCollapse.OBJECT_LEVEL_ALL = all;
+        String name = methodName + count++;
+        TypeInfo X = javaInspector.parse("a." + name + ".X", INPUT.formatted(name));
+        new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(X);
+        new LinkComputerImpl(javaInspector).doPrimaryType(X);
+        return X.methods().stream().filter(m -> methodName.equals(m.name())).findFirst().orElseThrow().analysis()
+                .getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class).toString();
+    }
+}
