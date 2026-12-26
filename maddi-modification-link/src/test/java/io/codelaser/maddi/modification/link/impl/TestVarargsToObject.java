@@ -13,8 +13,9 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * CodeLaser/maddi-mod#311, opt-in VARARGSTOOBJECT: an object that keeps the array of a varargs parameter, or something of
- * it, at a call that passes the elements one by one. The first argument was taken for the array, the others had no link.
+ * CodeLaser/maddi-mod#311, on unless NOVARARGSTOOBJECT is set: an object that keeps the array of a varargs
+ * parameter, or something of it, at a call that passes the elements one by one. The first argument was taken for the
+ * array, the others had no link.
  */
 public class TestVarargsToObject extends CommonTest {
 

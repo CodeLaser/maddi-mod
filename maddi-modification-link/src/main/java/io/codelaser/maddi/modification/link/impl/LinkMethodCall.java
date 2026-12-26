@@ -1200,13 +1200,13 @@ public record LinkMethodCall(JavaInspector javaInspector,
     }
 
     /*
-     Opt-in VARARGSTOOBJECT: a call that passes the elements of a varargs parameter one by one, on an object that keeps
-     the array or something of it. 'AF(F... fs) { this.fs = fs; }' at 'new AF(a, b)' holds an array of a and b:
+     On unless NOVARARGSTOOBJECT is set: a call that passes the elements of a varargs parameter one by one, on an object
+     that keeps the array or something of it. 'AF(F... fs) { this.fs = fs; }' at 'new AF(a, b)' holds an array of a and b:
      'x.fs ∋ a, x.fs ∋ b'. The first argument was taken for the array ('x.fs ← a, x.fs ∋ a[0]'), and the others had no link:
      modifying an element of x modified a, not b. As varargArrayToReturnValue does for the return value.
      Returns false for a link that keeps the translation it had: a deeper part of a slot. Settable for tests.
      */
-    static boolean VARARGS_TO_OBJECT = Gate.isSet("VARARGSTOOBJECT");
+    static boolean VARARGS_TO_OBJECT = !Gate.isSet("NOVARARGSTOOBJECT");
 
     // 'new AF(new F[]{a, b})': the value of the argument has the type of an element, its variable that of the array
     private static boolean isArray(ParameterInfo varargs, List<Result> params) {
