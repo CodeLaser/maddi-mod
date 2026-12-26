@@ -119,6 +119,29 @@ public class TestCallReachesHeldObject extends CommonTest {
                     static void help(Both b) { b.kept.clear(); }
                     int mentions() { p = 1; return kept.size(); }
                 }
+                static class Hook {
+                    final List<String> held;
+                    int p;
+                    Hook(List<String> e) { held = e; }
+                    int template() { p = 1; return hook() + held.size(); }
+                    int hook() { return 0; }
+                    int quiet() { p = 1; return calm() + held.size(); }
+                    int calm() { return 0; }
+                    void lambda() { p = 1; Runnable r = () -> held.clear(); r.run(); }
+                    void other() { held.clear(); }
+                }
+                static class SubHook extends Hook {
+                    SubHook(List<String> e) { super(e); }
+                    @Override int hook() { held.clear(); return 1; }
+                    @Override int calm() { return 2; }
+                }
+                static class D {
+                    final List<String> l5 = new ArrayList<>();
+                    Hook hook() { return new Hook(l5); }
+                    int modOverride() { return hook().template(); }
+                    int okOverride() { return hook().quiet(); }
+                    void modInLambda() { hook().lambda(); }
+                }
                 static class F {
                     final Function<String, String> f;
                     int calls;
@@ -199,10 +222,13 @@ public class TestCallReachesHeldObject extends CommonTest {
                 modFirst=mod
                 modFirstAsIt=mod
                 modHelper=mod
+                modInLambda=mod
                 modLocal=mod
+                modOverride=mod
                 okBoth=ok
                 okFunction=ok
                 okMentions=ok
+                okOverride=ok
                 okReading=ok""", verdicts(ao, false));
         TypeInfo R = ao.stream().filter(i -> i instanceof TypeInfo ti && "R".equals(ti.simpleName()))
                 .map(i -> (TypeInfo) i).findFirst().orElseThrow();

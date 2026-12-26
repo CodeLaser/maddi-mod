@@ -17,12 +17,17 @@
 
 package io.codelaser.maddi.modification.analyzer.shadow;
 
+import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import io.codelaser.maddi.cst.api.element.Element;
@@ -64,10 +69,52 @@ final class ReachesField {
                 _ -> mayReach(method, exactType, fields, new HashSet<>()));
     }
 
-    /** the method, and those it calls on the same object, directly or not; null when some code is not followed */
-    Set<MethodInfo> onSameObject(MethodInfo method) {
-        Set<MethodInfo> seen = new HashSet<>();
-        return mayReach(method, null, _ -> false, seen) ? null : seen;
+    /**
+     * The method, and those it calls on the same object, directly or not, in lambdas too; null when some code is not
+     * followed: the object is passed on, or goes into an anonymous or inner class.
+     *
+     * @param overriding the methods that override a given one, in the code that is analysed
+     */
+    static Set<MethodInfo> onSameObject(MethodInfo method, Function<MethodInfo, Set<MethodInfo>> overriding) {
+        Set<MethodInfo> all = new LinkedHashSet<>();
+        Deque<MethodInfo> todo = new ArrayDeque<>(List.of(method));
+        boolean[] lost = {false};
+        while (!todo.isEmpty() && !lost[0]) {
+            MethodInfo m = todo.poll();
+            if (!all.add(m) || m.methodBody() == null) continue;
+            Set<Expression> harmless = Collections.newSetFromMap(new IdentityHashMap<>());
+            m.methodBody().visit((Element e) -> {
+                if (lost[0]) return false;
+                switch (e) {
+                    case LocalTypeDeclaration _ -> lost[0] = true;
+                    case ConstructorCall cc when cc.anonymousClass() != null
+                                                 || cc.constructor() != null && cc.constructor().typeInfo().isInnerClass() ->
+                            lost[0] = true;
+                    case ReturnStatement rs -> markHarmless(rs.expression(), harmless);
+                    case MethodReference mr when isThis(mr.scope()) != null ->
+                            follow(mr.methodInfo(), isThis(mr.scope()), mr.scope(), harmless, overriding, todo);
+                    case MethodCall mc when isThis(mc.object()) != null ->
+                            follow(mc.methodInfo(), isThis(mc.object()), mc.object(), harmless, overriding, todo);
+                    case VariableExpression ve when ve.variable() instanceof This -> {
+                        if (!harmless.contains(ve)) lost[0] = true;
+                    }
+                    case VariableExpression ve when ve.variable() instanceof FieldReference fr ->
+                            markHarmless(fr.scope(), harmless);
+                    default -> {
+                    }
+                }
+                return !lost[0];
+            });
+        }
+        return lost[0] ? null : all;
+    }
+
+    private static void follow(MethodInfo callee, VariableExpression self, Expression object, Set<Expression> harmless,
+                               Function<MethodInfo, Set<MethodInfo>> overriding, Deque<MethodInfo> todo) {
+        markHarmless(object, harmless);
+        if (callee.isStatic()) return;
+        todo.add(callee);
+        if (!((This) self.variable()).writeSuper()) todo.addAll(overriding.apply(callee));
     }
 
     private static boolean mayReach(MethodInfo method, TypeInfo exactType, Predicate<FieldInfo> fields,

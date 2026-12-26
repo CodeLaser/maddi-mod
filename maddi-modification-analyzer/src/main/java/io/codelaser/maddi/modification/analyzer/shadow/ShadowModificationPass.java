@@ -2493,6 +2493,21 @@ public class ShadowModificationPass {
     private record FieldIn(MethodInfo method, FieldInfo field) {
     }
 
+    private final Map<MethodInfo, Optional<Set<MethodInfo>>> onSameObject = new HashMap<>();
+    private Map<MethodInfo, Set<MethodInfo>> overridingInOrder; // made at first use
+
+    private Set<MethodInfo> overridingInOrder(MethodInfo method) {
+        if (overridingInOrder == null) {
+            overridingInOrder = new HashMap<>();
+            for (MethodInfo mi : orderMethods) {
+                for (MethodInfo overridden : overriddenBy(mi)) {
+                    overridingInOrder.computeIfAbsent(overridden, _ -> new LinkedHashSet<>()).add(mi);
+                }
+            }
+        }
+        return overridingInOrder.getOrDefault(method, Set.of());
+    }
+
     private MethodInfo building; // the method whose nodes and edges are being made
 
     private FieldIn fieldIn(MethodInfo mi, Object node) {
@@ -2518,8 +2533,11 @@ public class ShadowModificationPass {
             returnLinkTargets(mi, vd, inner, link, result.fullyQualifiedName(), called, nodes);
             if (nodes.isEmpty()) continue;
             for (FieldOfResult by : reached) {
-                Set<MethodInfo> code = reachesField.onSameObject(by.called);
-                if (code != null && orderMethods.containsAll(code)) {
+                Set<MethodInfo> code = onSameObject.computeIfAbsent(by.called, m ->
+                        Optional.ofNullable(ReachesField.onSameObject(m, this::overridingInOrder))).orElse(null);
+                // code outside the analysis order (an anonymous class's) has no FieldIn nodes
+                if (code != null && code.stream().allMatch(m -> orderMethods.contains(m)
+                                                                || m.methodBody() == null || m.methodBody().isEmpty())) {
                     for (MethodInfo m : code) nodes.forEach(node -> addEdge(new FieldIn(m, by.field), node));
                 } else {
                     FieldOfResult both = new FieldOfResult(called, by.field);
