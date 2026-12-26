@@ -295,14 +295,40 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
         return noHiddenContent ? IMMUTABLE : IMMUTABLE_HC;
     }
 
-    // LIBRARYFUNCTIONWALK (opt-in, CodeLaser/maddi-mod#320): a functional interface of a library is walked as well. Any Function may modify itself
-    // in 'apply', so Function is not immutable; but an object of a class that implements 'apply' runs only that
-    // implementation. The interfaces of java.util.function have no verdict to read, and each capped its implementations
+    // LIBRARYFUNCTIONWALK (opt-in, CodeLaser/maddi-mod#320): a functional interface of a library is walked as well.
+    // Any Function may modify itself in 'apply', so Function is not immutable; but an object of a class that implements
+    // 'apply' runs only that implementation. The interfaces of java.util.function have no verdict to read, and each
+    // capped its implementations
     static final boolean LIBRARY_FUNCTION_WALK = Gate.isSet("LIBRARYFUNCTIONWALK");
 
     static boolean isWalkedInterface(TypeInfo typeInfo) {
         return typeInfo != null && typeInfo.isInterface()
-               && (!typeInfo.compilationUnit().externalLibrary() || LIBRARY_FUNCTION_WALK && typeInfo.isFunctionalInterface());
+               && (!typeInfo.compilationUnit().externalLibrary() || isWalkedLibraryFunction(typeInfo));
+    }
+
+    // one with an immutable verdict (Comparable, Comparator) caps nothing, and keeps it
+    private static boolean isWalkedLibraryFunction(TypeInfo typeInfo) {
+        if (!LIBRARY_FUNCTION_WALK || !typeInfo.isFunctionalInterface()) return false;
+        Immutable immutable = typeInfo.analysis().getOrNull(IMMUTABLE_TYPE, ValueImpl.ImmutableImpl.class);
+        return immutable == null || !immutable.isAtLeastImmutableHC();
+    }
+
+    // Behind a library's functional interface, the type's own implementation must be non-modifying. What it modifies
+    // need not be a field of the type, which the fields would tell: guava's TreeRangeMap.SubRangeMap.put modifies the
+    // outer TreeRangeMap, a Runnable what it captured
+    private static Boolean ownImplementationsNonModifying(TypeInfo typeInfo, Set<TypeInfo> walked) {
+        if (walked.stream().noneMatch(t -> t.compilationUnit().externalLibrary())) return true;
+        Boolean result = true;
+        for (MethodInfo method : typeInfo.methods()) {
+            if (method.isAbstract() || method.overrides().stream().noneMatch(o -> walked.contains(o.typeInfo()))) continue;
+            Value.Bool nonModifying = method.analysis().getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+            if (nonModifying == null) {
+                result = null;
+            } else if (nonModifying.isFalse()) {
+                return false;
+            }
+        }
+        return result;
     }
 
     /** The source interfaces reachable from {@code start} through interface edges only (walked), and the
@@ -345,7 +371,8 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
      */
     static Boolean inheritedAbstractMethodsNonModifying(TypeInfo typeInfo, Set<TypeInfo> walked,
                                                         ContractResolution contractResolution) {
-        Boolean result = true;
+        Boolean result = ownImplementationsNonModifying(typeInfo, walked);
+        if (result != null && !result) return false;
         for (TypeInfo anInterface : walked) {
             for (MethodInfo abstractMethod : anInterface.methods()) {
                 if (!abstractMethod.isAbstract() || abstractMethod.isStatic()) continue;

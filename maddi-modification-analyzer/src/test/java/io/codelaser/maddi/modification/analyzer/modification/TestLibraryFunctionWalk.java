@@ -83,6 +83,15 @@ public class TestLibraryFunctionWalk extends CommonTest {
                 }
                 // no implementation at all: the interface's own method counts
                 static abstract class Nobody implements Supplier<String> { }
+                // no field of their own is modified, but their method modifies: the outer object, or a captured one
+                private int runs;
+                final class Task implements Runnable { @Override public void run() { ++runs; } }
+                static final class Outer {
+                    private final List<String> log = new ArrayList<>();
+                    final class Logging implements Check<String> {
+                        @Override public boolean apply(String s) { return log.add(s); }
+                    }
+                }
                 // more than one abstract method: as before
                 static final class Empty implements Iterator<String> {
                     @Override public boolean hasNext() { return false; }
@@ -110,8 +119,12 @@ public class TestLibraryFunctionWalk extends CommonTest {
                 Good @FinalFields
                 Good1 @FinalFields
                 Nobody @FinalFields
-                Remember @FinalFields""", X.subTypes().stream()
+                Outer @FinalFields
+                Remember @FinalFields
+                Task @FinalFields""", X.subTypes().stream()
                 .map(t -> t.simpleName() + " " + t.analysis().getOrNull(PropertyImpl.IMMUTABLE_TYPE,
                         ValueImpl.ImmutableImpl.class)).sorted().collect(Collectors.joining("\n")));
+        assertEquals("@FinalFields", X.findSubType("Outer").findSubType("Logging").analysis().getOrNull(
+                PropertyImpl.IMMUTABLE_TYPE, ValueImpl.ImmutableImpl.class).toString());
     }
 }
