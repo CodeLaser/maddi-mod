@@ -24,7 +24,6 @@ import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -37,7 +36,6 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * CodeLaser/maddi-mod#319: a type that hands out a shared constant of a subtype, as guava's Cut does, is immutable when
  * nothing else is wrong with it.
  */
-@EnabledIfEnvironmentVariable(named = "SELFSHARING", matches = ".+")
 public class TestSelfSharing extends CommonTest {
 
     @Language("java")

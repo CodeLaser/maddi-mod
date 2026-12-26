@@ -2371,7 +2371,7 @@ PN.Table immutableType=@FinalFields independentType=@Dependent
 PN.Table.backingMap unmodifiedField=false independentField=@Dependent nullabilityField=N(U,N(U,U))
 PN.Table.factory unmodifiedField=true independentField=@Dependent nullabilityField=N(N(U,U))
 PN.Table.<init>(java.util.Map,PN.Supplier):0:backingMap unmodifiedParameter=false independentParameter=@Dependent nullabilityParameter=N(U,N(U,U))
-PN.Table.<init>(java.util.Map,PN.Supplier):1:factory unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N(N(U,U))
+PN.Table.<init>(java.util.Map,PN.Supplier):1:factory unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N(N(U,U))
 PN.Table.create() nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=N(U,U)
 PN.Table.getOrCreate(Object) nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N(U,U)
 PN.Table.getOrCreate(Object):0:rowKey unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=U
@@ -3805,29 +3805,29 @@ X.Pong.receive() nonModifyingMethod=false independentMethod=@Independent nullabi
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.A immutableType=@FinalFields independentType=@Dependent
 X.A.b unmodifiedField=true independentField=@Dependent nullabilityField=N
-X.A.<init>(X.B):0:b unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N
+X.A.<init>(X.B):0:b unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N
 X.A.getB() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
 X.B immutableType=@FinalFields independentType=@Dependent
 X.B.a unmodifiedField=true independentField=@Dependent nullabilityField=N
-X.B.<init>(X.A):0:a unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N
+X.B.<init>(X.A):0:a unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N
 X.B.getA() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
 == recursive-type analyzer TestIteration e1959027
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.A immutableType=@FinalFields independentType=@Dependent
 X.A.b unmodifiedField=true independentField=@Dependent nullabilityField=N
-X.A.<init>(X.B):0:b unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N
+X.A.<init>(X.B):0:b unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N
 X.A.getB() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
 X.B immutableType=@FinalFields independentType=@Dependent
 X.B.c unmodifiedField=true independentField=@Dependent nullabilityField=N
-X.B.<init>(X.C):0:c unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N
+X.B.<init>(X.C):0:c unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N
 X.B.getC() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
 X.C immutableType=@FinalFields independentType=@Dependent
 X.C.d unmodifiedField=true independentField=@Dependent nullabilityField=N
-X.C.<init>(X.D):0:d unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N
+X.C.<init>(X.D):0:d unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N
 X.C.getD() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
 X.D immutableType=@FinalFields independentType=@Dependent
 X.D.a unmodifiedField=true independentField=@Dependent nullabilityField=N
-X.D.<init>(X.A):0:a unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N
+X.D.<init>(X.A):0:a unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N
 X.D.getA() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
 == recursive-type analyzer TestMethodWalker efd1261d
 LK immutableType=@Immutable(hc=true) independentType=@Independent

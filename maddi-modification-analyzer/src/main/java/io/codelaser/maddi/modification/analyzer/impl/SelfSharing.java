@@ -47,10 +47,10 @@ import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
  * fields; no modifying method; a field of another type is private and unmodified, or of an immutable type; and what
  * its methods share with it is immutable, or of a type in the circle, which is then checked too. Only types of one
  * primary type are assumed. Anything undecided is a "no": the verdicts then remain as they were.
- * Opt-in, SELFSHARING.
+ * On by default; NOSELFSHARING switches it off.
  */
 final class SelfSharing {
-    static final boolean ENABLED = Gate.isSet("SELFSHARING");
+    static final boolean ENABLED = !Gate.isSet("NOSELFSHARING");
     private static final int MAX_TYPES = 40;
     // SELFSHARINGDEBUG=<part of a type's name>: which check says no
     private static final String DEBUG = Gate.get("SELFSHARINGDEBUG");
