@@ -230,6 +230,36 @@ public class TestGuavaViews {
         }
     }
 
+    @DisplayName("ForwardingBlockingDeque: what blocks, modifies; its elements are shared (corrected by hand, GUAVA.md)")
+    @Test
+    public void blockingDeque() {
+        TypeInfo type = javaInspector.compiledTypesManager()
+                .getOrLoad("com.google.common.collect.ForwardingBlockingDeque", javaInspector.mainSources());
+        Set<String> blocking = Set.of("drainTo", "offer", "offerFirst", "offerLast", "poll", "pollFirst", "pollLast",
+                "put", "putFirst", "putLast", "take", "takeFirst", "takeLast");
+        int count = 0;
+        for (MethodInfo m : type.methods()) {
+            if ("remainingCapacity".equals(m.name())) assertTrue(m.isNonModifying());
+            if (!blocking.contains(m.name())) continue;
+            ++count;
+            assertTrue(m.isModifying(), m.fullyQualifiedName());
+            if (m.returnType().typeParameter() != null) {
+                assertEquals(ValueImpl.IndependentImpl.INDEPENDENT_HC, m.analysis().getOrDefault(
+                        PropertyImpl.INDEPENDENT_METHOD, ValueImpl.IndependentImpl.DEPENDENT), m.fullyQualifiedName());
+            }
+            for (ParameterInfo pi : m.parameters()) {
+                boolean target = "drainTo".equals(m.name()) && pi.index() == 0;
+                assertEquals(target, pi.isModified(), pi.fullyQualifiedName());
+                if (target || pi.parameterizedType().typeParameter() != null) {
+                    assertEquals(ValueImpl.IndependentImpl.INDEPENDENT_HC, pi.analysis().getOrDefault(
+                            PropertyImpl.INDEPENDENT_PARAMETER, ValueImpl.IndependentImpl.DEPENDENT),
+                            pi.fullyQualifiedName());
+                }
+            }
+        }
+        assertEquals(14, count);
+    }
+
     private static List<String> values(TypeInfo type, ComposeAnalysisHints.ExpectedRow row) {
         List<String> result = new ArrayList<>();
         for (MethodInfo m : type.methods()) {
