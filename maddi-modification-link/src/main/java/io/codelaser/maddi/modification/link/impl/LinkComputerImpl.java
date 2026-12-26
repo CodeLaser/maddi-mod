@@ -271,6 +271,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         return consumedSummaries;
     }
 
+    // ExportCollapse.OBJECT_LEVEL: the methods whose summary moved up to object level. NOT cleared by reset(): going back
+    // and forth between the two forms would keep summaries from settling
+    private final Set<MethodInfo> atObjectLevel = ConcurrentHashMap.newKeySet();
+
     private final Set<MethodInfo> settledShallow = ConcurrentHashMap.newKeySet();
 
     @Override
@@ -1504,6 +1508,16 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 ofParameters = ofParameters.stream()
                         .map(l -> l.primary() == null ? l : l.removeIfFromTo(LinkComputerImpl::isFaceOfCallResult))
                         .toList();
+            }
+            if (ExportCollapse.OBJECT_LEVEL > 0) {
+                List<Links> places = Stream.concat(ofParameters.stream(), Stream.of(ofReturnValue)).toList();
+                if (atObjectLevel.contains(methodInfo) || ExportCollapse.tooComplicated(places)) {
+                    if (atObjectLevel.add(methodInfo)) {
+                        LOGGER.debug("Summary at object level: {}", methodInfo);
+                    }
+                    ofParameters = ofParameters.stream().map(ExportCollapse::toObjectLevel).toList();
+                    ofReturnValue = ExportCollapse.toObjectLevel(ofReturnValue);
+                }
             }
             if (probe != null) {
                 if (fullReturnValue.primary() != null) probe.links(fullReturnValue, ofReturnValue);
