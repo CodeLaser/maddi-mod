@@ -71,4 +71,17 @@ public class TestObjectsOnTrip extends CommonTest {
         assertEquals("[p]", modifiedParameters("viaResult", true, true));
         assertEquals("[p]", modifiedParameters("viaArgument", true, true));
     }
+
+    @DisplayName("the content of 'this' keeps its slices: what Map.put stores is what values() returns")
+    @Test
+    public void slicesOfThis() {
+        TypeInfo map = javaInspector.compiledTypesManager().getOrLoad(java.util.Map.class);
+        LinkComputer linkComputer = new LinkComputerImpl(javaInspector);
+        ExportCollapse.OBJECTS_ON_TRIP_LINKS = 0;
+        for (MethodInfo m : new MethodInfo[]{map.findUniqueMethod("put", 2), map.findUniqueMethod("values", 0)}) {
+            var details = linkComputer.doMethod(m);
+            org.junit.jupiter.api.Assertions.assertTrue(details.toString().contains("[-2]"), details.toString());
+            assertEquals(details.toString(), ExportCollapse.calleeAtObjectLevel(details).toString());
+        }
+    }
 }

@@ -387,7 +387,9 @@ final class ExportCollapse {
     private static boolean isContentOf(Variable v, Variable object) {
         Variable w = v;
         while (w instanceof DependentVariable dv) w = dv.arrayVariable();
-        return w instanceof FieldReference fr && Util.virtual(fr.fieldInfo()) && object.equals(fr.scopeVariable());
+        // of 'this' too: of 'this.§$$s[-2]', the values of a map, 'this.§$$s' would be left, and what put() stores values() does not have
+        return w instanceof FieldReference fr && Util.virtual(fr.fieldInfo())
+               && (object.equals(fr.scopeVariable()) || fr.scopeVariable() instanceof This);
     }
 
     private static Variable wholeObjectOf(Variable v) {
