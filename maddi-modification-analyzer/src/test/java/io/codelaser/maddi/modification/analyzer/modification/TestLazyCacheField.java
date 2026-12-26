@@ -345,4 +345,79 @@ public class TestLazyCacheField extends CommonTest {
                 callId param=true
                 """, sb.toString());
     }
+
+    // maddi-mod#316: more shapes of a lazily created view, from guava
+    @Language("java")
+    private static final String INPUT_SHAPES = """
+            package a.b;
+            import java.util.*;
+            class S {
+                static class W {
+                    private final List<String> l; private final Owner o;
+                    W(List<String> l, Owner o) { this.l = l; this.o = o; }
+                }
+                static class Owner {
+                    private final List<String> list = new ArrayList<>();
+                    private List<String> changing = new ArrayList<>();
+                    private V ternary;
+                    private V ternaryField;
+                    private V wrongBranch;
+                    private V ternaryElsewhere;
+                    private V fieldArg;
+                    private W thisAndField;
+                    private V changingArg;
+                    private List<String> copyOfField;
+                    private Integer size;
+                    class V {
+                        private final List<String> l;
+                        V() { this.l = null; }
+                        V(List<String> l) { this.l = l; }
+                        void clear() { list.clear(); }
+                    }
+                    V ternary() { V r = ternary; return r == null ? ternary = new V() : r; }
+                    V ternaryField() { return (ternaryField == null) ? (ternaryField = new V()) : ternaryField; }
+                    V wrongBranch() { V r = wrongBranch; return r == null ? r : (wrongBranch = new V()); }
+                    V ternaryElsewhere() { V r = ternaryElsewhere; return list == null ? ternaryElsewhere = new V() : r; }
+                    V fieldArg() { if (fieldArg == null) { fieldArg = new V(list); } return fieldArg; }
+                    W thisAndField() { W r = thisAndField; return r == null ? thisAndField = new W(list, this) : r; }
+                    V changingArg() { if (changingArg == null) { changingArg = new V(changing); } return changingArg; }
+                    void change() { changing = new LinkedList<>(); }
+                    List<String> copyOfField() { return copyOfField == null ? copyOfField = new ArrayList<>(list) : copyOfField; }
+                    Integer size() { return size == null ? size = list.size() : size; }
+                    void clearViaView() { ternary().clear(); }
+                }
+            }
+            """;
+
+    @Test
+    public void shapes() {
+        TypeInfo S = javaInspector.parse("a.b.S", INPUT_SHAPES);
+        List<Info> ao = prepWork(S);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(10)
+                .setModificationViaReachability(true)
+                .build()).analyze(ao);
+        TypeInfo owner = S.findSubType("Owner");
+        StringBuilder sb = new StringBuilder();
+        for (String f : List.of("ternary", "ternaryField", "wrongBranch", "ternaryElsewhere", "fieldArg", "thisAndField",
+                "changingArg", "copyOfField", "size")) {
+            sb.append(f).append(" lazy=").append(LazyCacheField.isLazyCacheField(owner.getFieldByName(f, true)))
+                    .append(" nonModifying=").append(owner.findUniqueMethod(f, 0).isNonModifying()).append('\n');
+        }
+        sb.append("clearViaView nonModifying=").append(owner.findUniqueMethod("clearViaView", 0).isNonModifying())
+                .append('\n');
+        // copyOfField: newly created state, whatever it is created from (#136)
+        assertEquals("""
+                ternary lazy=true nonModifying=true
+                ternaryField lazy=true nonModifying=true
+                wrongBranch lazy=false nonModifying=false
+                ternaryElsewhere lazy=false nonModifying=false
+                fieldArg lazy=true nonModifying=true
+                thisAndField lazy=true nonModifying=true
+                changingArg lazy=false nonModifying=false
+                copyOfField lazy=false nonModifying=false
+                size lazy=true nonModifying=true
+                clearViaView nonModifying=false
+                """, sb.toString());
+    }
 }

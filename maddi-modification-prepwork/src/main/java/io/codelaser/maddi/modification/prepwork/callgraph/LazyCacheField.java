@@ -20,6 +20,7 @@ package io.codelaser.maddi.modification.prepwork.callgraph;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.expression.And;
@@ -28,6 +29,7 @@ import io.codelaser.maddi.cst.api.expression.BinaryOperator;
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
 import io.codelaser.maddi.cst.api.expression.EnclosedExpression;
 import io.codelaser.maddi.cst.api.expression.Expression;
+import io.codelaser.maddi.cst.api.expression.InlineConditional;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
@@ -91,6 +93,9 @@ public final class LazyCacheField {
     // maddi-mod#264: boxed values, and values in a field of a wider type; opt-out for A/B
     private static final boolean NO_BOXED_CACHE = System.getenv("NOBOXEDCACHE") != null;
 
+    // maddi-mod#316: the conditional expression, and a final field as argument; opt-out for A/B
+    private static final boolean NO_LAZY_SHAPES = System.getenv("NOLAZYSHAPES") != null;
+
     private LazyCacheField() {
     }
 
@@ -129,8 +134,10 @@ public final class LazyCacheField {
 
     /**
      * @param assigningMethods every method, outside the field's construction, that assigns the field; not empty
+     * @param finalField       is a field (effectively) final; decided for the fields of the owner, declared for others
      */
-    static boolean isLazyCache(FieldInfo fieldInfo, Collection<MethodInfo> assigningMethods) {
+    static boolean isLazyCache(FieldInfo fieldInfo, Collection<MethodInfo> assigningMethods,
+                               Predicate<FieldInfo> finalField) {
         if (assigningMethods.isEmpty() || fieldInfo.isStatic() || fieldInfo.access() == null
             || !fieldInfo.access().isPrivate()) {
             return false;
@@ -140,20 +147,21 @@ public final class LazyCacheField {
         for (MethodInfo methodInfo : assigningMethods) {
             if (methodInfo.isStatic() || !methodInfo.parameters().isEmpty() || methodInfo.typeInfo() != fieldInfo.owner()
                 || methodInfo.methodBody() == null || !onlyGuardedWrites(methodInfo, fieldInfo)
-                || view && !onlyViewOrValueWrites(methodInfo, fieldInfo)) {
+                || view && !onlyViewOrValueWrites(methodInfo, fieldInfo, finalField)) {
                 return false;
             }
         }
         return true;
     }
 
-    // every write of the field stores 'new T(..)', its arguments 'this' or constants: a function of the instance; or a
+    // every write of the field stores 'new T(..)', its arguments 'this', constants or final fields of the instance: a function of the instance; or a
     // value without content of its own
-    private static boolean onlyViewOrValueWrites(MethodInfo methodInfo, FieldInfo fieldInfo) {
+    private static boolean onlyViewOrValueWrites(MethodInfo methodInfo, FieldInfo fieldInfo,
+                                                 Predicate<FieldInfo> finalField) {
         boolean[] ok = {true};
         methodInfo.methodBody().visit(e -> {
             if (e instanceof Assignment a && isWriteOf(a, fieldInfo)
-                && !isViewCreation(a.value(), fieldInfo)
+                && !isViewCreation(a.value(), fieldInfo, finalField)
                 && (NO_BOXED_CACHE || !valueType(a.value().parameterizedType()))) {
                 ok[0] = false;
             }
@@ -165,19 +173,26 @@ public final class LazyCacheField {
     /*
      A view captures the instance: an inner class of the field's owner (its implicit outer instance, 'new EntrySet()'),
      or 'this' passed explicitly ('new KeyView(this)'). A new object that holds nothing of the instance ('new Object()',
-     'new ArrayList<>()') is lazily created STATE: its creation stays a modification (TestModificationOfElementFromGetter's
+     'new ArrayList<>()', 'new ArrayList<>(items)') is lazily created STATE: its creation stays a modification (TestModificationOfElementFromGetter's
      getPool).
      */
-    private static boolean isViewCreation(Expression value, FieldInfo fieldInfo) {
+    private static boolean isViewCreation(Expression value, FieldInfo fieldInfo, Predicate<FieldInfo> finalField) {
         if (!(unwrap(value) instanceof ConstructorCall cc) || cc.constructor() == null || cc.anonymousClass() != null
             || cc.object() != null && !isThis(cc.object())
-            || !cc.parameterExpressions().stream().allMatch(p -> isThis(p) || constant(unwrap(p)))) {
+            || !cc.parameterExpressions().stream().allMatch(p -> isThis(p) || constant(unwrap(p)) || isFinalFieldOfThis(p, finalField))) {
             return false;
         }
         TypeInfo created = cc.constructor().typeInfo();
         boolean innerOfOwner = created.isInnerClass() && created != fieldInfo.owner()
                                && created.isEqualToOrInnerClassOf(fieldInfo.owner());
         return innerOfOwner || cc.parameterExpressions().stream().anyMatch(LazyCacheField::isThis);
+    }
+
+    // maddi-mod#316: 'new ElementSet<>(entries, this)', a final field of the instance is a function of the instance too.
+    // It does not make the new object a view: that still takes 'this' or an inner class
+    private static boolean isFinalFieldOfThis(Expression e, Predicate<FieldInfo> finalField) {
+        return !NO_LAZY_SHAPES && unwrap(e) instanceof VariableExpression ve && ve.variable() instanceof FieldReference fr
+               && !fr.fieldInfo().isStatic() && (fr.isDefaultScope() || fr.scopeIsThis()) && finalField.test(fr.fieldInfo());
     }
 
     private static boolean isThis(Expression e) {
@@ -201,11 +216,18 @@ public final class LazyCacheField {
             }
             return true;
         });
-        // the writes inside the then-block of 'if (f == K)' / 'if (copy == K)'
+        // the writes inside the then-block of 'if (f == K)' / 'if (copy == K)', and in the first value of
+        // 'copy == K ? f = .. : copy' (maddi-mod#316)
         Set<Assignment> guarded = new HashSet<>();
         methodInfo.methodBody().visit(e -> {
             if (e instanceof IfElseStatement ifElse && guardTest(ifElse.expression(), fieldInfo, copies)) {
                 ifElse.block().visit(inner -> {
+                    if (inner instanceof Assignment a && isWriteOf(a, fieldInfo)) guarded.add(a);
+                    return true;
+                });
+            }
+            if (!NO_LAZY_SHAPES && e instanceof InlineConditional ic && guardTest(ic.condition(), fieldInfo, copies)) {
+                ic.ifTrue().visit(inner -> {
                     if (inner instanceof Assignment a && isWriteOf(a, fieldInfo)) guarded.add(a);
                     return true;
                 });

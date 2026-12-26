@@ -178,7 +178,8 @@ public class ComputePartOfConstructionFinalField {
             }
             // maddi#208: a non-final field whose only writes are a memo is disclaimed like @IgnoreModifications
             if (!isEffectivelyFinal && !fieldInfo.isPropertyFinal()
-                && LazyCacheField.isLazyCache(fieldInfo, assigningMethods.getOrDefault(fieldInfo, Set.of()))) {
+                && LazyCacheField.isLazyCache(fieldInfo, assigningMethods.getOrDefault(fieldInfo, Set.of()),
+                    f -> f.isFinal() || effectivelyFinalFieldMap.getOrDefault(f, false))) {
                 LazyCacheField.mark(fieldInfo);
             }
         }
