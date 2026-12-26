@@ -329,9 +329,28 @@ final class ExportCollapse {
      */
     static boolean OBJECT_LEVEL_KEEP_ASSIGNED = !Gate.isSet("NOCOLLAPSETOOBJECTKEEPASSIGNED");
 
+    /*
+     Opt-in COLLAPSETOOBJECTKEEPELEMENTS: '∈' and '∋' stay as well, between an object and a container inside another object. The
+     element is the object itself: of '0:f ∈ this.in.array', object level makes '0:f ≤ this.in', and what a method does to the
+     elements of 'in' no longer reached f. With COLLAPSETOOBJECTKEEPELEMENTS=fields, '≺' and '≻' too. Settable for tests.
+     */
+    static boolean OBJECT_LEVEL_KEEP_ELEMENTS = Gate.isSet("COLLAPSETOOBJECTKEEPELEMENTS");
+    static boolean OBJECT_LEVEL_KEEP_FIELDS = "fields".equals(Gate.get("COLLAPSETOOBJECTKEEPELEMENTS"));
+
     private static boolean sameObjectAcross(Link l) {
-        return l.linkNature().isIdenticalToOrAssignedFromTo() && !Util.virtual(l.from()) && !Util.virtual(l.to())
-               && !wholeObjectOf(l.from()).equals(wholeObjectOf(l.to()));
+        LinkNature n = l.linkNature();
+        boolean stays;
+        if (n.isIdenticalToOrAssignedFromTo()) {
+            stays = !Util.virtual(l.from()) && !Util.virtual(l.to());
+        } else if (n == LinkNatureImpl.IS_ELEMENT_OF) {
+            stays = OBJECT_LEVEL_KEEP_ELEMENTS && !Util.virtual(l.from());
+        } else if (n == LinkNatureImpl.CONTAINS_AS_MEMBER) {
+            stays = OBJECT_LEVEL_KEEP_ELEMENTS && !Util.virtual(l.to());
+        } else {
+            stays = OBJECT_LEVEL_KEEP_FIELDS && (n == LinkNatureImpl.IS_FIELD_OF || n == LinkNatureImpl.CONTAINS_AS_FIELD)
+                    && !Util.virtual(l.from()) && !Util.virtual(l.to());
+        }
+        return stays && !wholeObjectOf(l.from()).equals(wholeObjectOf(l.to()));
     }
 
     static Links toObjectLevel(Links links) {
