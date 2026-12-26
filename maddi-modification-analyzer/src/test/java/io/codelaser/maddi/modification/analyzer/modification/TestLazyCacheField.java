@@ -222,4 +222,127 @@ public class TestLazyCacheField extends CommonTest {
                 count tree=true
                 """, sb.toString());
     }
+
+    // maddi-mod#264: a cached value of a boxed type, or a value held in a field of a wider type
+    @Language("java")
+    private static final String INPUT_BOXED = """
+            package a.b;
+            import java.util.*;
+            class Z {
+                static class Account {
+                    private Integer personId;
+                    private String reference;
+                    private int code;
+                    private Integer id;
+                    private Integer patientId;
+                    private Object typedValue;
+                    private Object unknown;
+                    private Object pool;
+                    private Integer unguarded;
+                    private Integer withSetter;
+                    Account(Integer personId, String reference) { this.personId = personId; this.reference = reference; }
+                    Integer getPersonId() { return personId; }
+                    int getCode() {
+                        if (code == 0) { code = personId; }
+                        return code;
+                    }
+                    Integer getId() {
+                        if (id == null) { id = personId; }
+                        return id;
+                    }
+                    Integer getPatientId() {
+                        if (patientId == null) { patientId = getPersonId(); }
+                        return patientId;
+                    }
+                    Object getTypedValue() {
+                        if (typedValue == null) { typedValue = Long.valueOf(reference); }
+                        return typedValue;
+                    }
+                    static Object convert(String s) { return new StringBuilder(s); }
+                    Object getUnknown() {
+                        if (unknown == null) { unknown = convert(reference); }
+                        return unknown;
+                    }
+                    Object getPool() {
+                        if (pool == null) { pool = new ArrayList<String>(); }
+                        return pool;
+                    }
+                    Integer getUnguarded() {
+                        unguarded = personId;
+                        return unguarded;
+                    }
+                    Integer getWithSetter() {
+                        if (withSetter == null) { withSetter = personId; }
+                        return withSetter;
+                    }
+                    void setWithSetter(Integer i) { withSetter = i; }
+                }
+                // guava's ImmutableRangeSet.AsSet.size()
+                static abstract class Sized {
+                    abstract int size();
+                }
+                static class Ranges extends Sized {
+                    private final List<String> ranges;
+                    private transient Integer size;
+                    Ranges(List<String> ranges) { this.ranges = ranges; }
+                    @Override int size() {
+                        Integer result = size;
+                        if (result == null) {
+                            long total = 0;
+                            for (String range : ranges) {
+                                total += range.length();
+                                if (total >= Integer.MAX_VALUE) break;
+                            }
+                            result = size = Math.toIntExact(total);
+                        }
+                        return result;
+                    }
+                }
+                static int callSize(Sized sized) { return sized.size(); }
+                static Object callId(Account account) { return account.getId(); }
+            }
+            """;
+
+    @Test
+    public void boxed() {
+        TypeInfo Z = javaInspector.parse("a.b.Z", INPUT_BOXED);
+        List<Info> ao = prepWork(Z);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
+                .setMaxIterations(10)
+                .setModificationViaReachability(true)
+                .build()).analyze(ao);
+        TypeInfo account = Z.findSubType("Account");
+        TypeInfo ranges = Z.findSubType("Ranges");
+        StringBuilder sb = new StringBuilder();
+        for (String f : List.of("code", "id", "patientId", "typedValue", "unknown", "pool", "unguarded", "withSetter")) {
+            FieldInfo fi = account.getFieldByName(f, true);
+            String getter = "get" + Character.toUpperCase(f.charAt(0)) + f.substring(1);
+            sb.append(f).append(" lazy=").append(LazyCacheField.isLazyCacheField(fi))
+                    .append(" ignoreMod=").append(fi.isIgnoreModifications())
+                    .append(" getter nonModifying=").append(account.findUniqueMethod(getter, 0).isNonModifying())
+                    .append('\n');
+        }
+        sb.append("Ranges.size nonModifying=").append(ranges.findUniqueMethod("size", 0).isNonModifying()).append('\n');
+        sb.append("Sized.size nonModifying=")
+                .append(Z.findSubType("Sized").findUniqueMethod("size", 0).isNonModifying()).append('\n');
+        for (String m : List.of("callSize", "callId")) {
+            sb.append(m).append(" param=").append(Z.findUniqueMethod(m, 1).parameters().getFirst().isUnmodified())
+                    .append('\n');
+        }
+        // unknown, pool: possibly, and certainly, newly created state (#136); withSetter: a second writer
+        assertEquals("""
+                code lazy=true ignoreMod=true getter nonModifying=true
+                id lazy=true ignoreMod=true getter nonModifying=true
+                patientId lazy=true ignoreMod=true getter nonModifying=true
+                typedValue lazy=true ignoreMod=false getter nonModifying=true
+                unknown lazy=false ignoreMod=false getter nonModifying=false
+                pool lazy=false ignoreMod=false getter nonModifying=false
+                unguarded lazy=false ignoreMod=false getter nonModifying=false
+                withSetter lazy=false ignoreMod=false getter nonModifying=false
+                Ranges.size nonModifying=true
+                Sized.size nonModifying=true
+                callSize param=true
+                callId param=true
+                """, sb.toString());
+    }
 }

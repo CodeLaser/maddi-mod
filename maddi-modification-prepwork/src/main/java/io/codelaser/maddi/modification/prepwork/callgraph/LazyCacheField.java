@@ -60,9 +60,9 @@ import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
  * an {@code @IgnoreModifications} on the cache field, which is what this decides for them.
  * <p>
  * The recognised field is marked {@link PropertyImpl#IGNORE_MODIFICATIONS_FIELD}, exactly as the annotation would,
- * so that every consumer agrees. The rule is narrow on purpose: an instance field of a primitive or {@code String}
- * type (the cached value has no content of its own to modify), written only by parameterless instance methods of its
- * own type, each write guarded by an {@code ==} test of that field (or a local copy of it) against a constant.
+ * so that every consumer agrees. The rule is narrow on purpose: an instance field of a primitive, boxed or
+ * {@code String} type (the cached value has no content of its own to modify; boxed: maddi-mod#264, {@code Integer
+ * size} guarded by {@code size == null}), written only by parameterless instance methods of its own type, each write guarded by an {@code ==} test of that field (or a local copy of it) against a constant.
  * <p>
  * A lazily created VIEW is a memo as well (maddi-mod#136, Bart 2026-11-17): gson's
  * {@code LinkedTreeMap.entrySet() { if (entrySet == null) entrySet = new EntrySet(); return entrySet; }}, as the JDK's
@@ -72,6 +72,11 @@ import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
  * holding nothing of the instance ({@code if (pool == null) pool = new Object()}) is lazily created state, not a view. Such a field gets {@link #LAZY_CACHE_FIELD} but NOT {@code IGNORE_MODIFICATIONS_FIELD}: only the
  * assignment of the slot is disclaimed ({@link #isMemoSlot}), while a modification through the view
  * ({@code map.entrySet().clear()}) still modifies its owner.
+ * <p>
+ * A field of another type that only ever receives such values ({@code Object value; if (value == null) value =
+ * Long.valueOf(reference);}) caches a value too (maddi-mod#264), and is treated as a view: the slot is disclaimed. What
+ * counts is the static type of the expression written; one of unknown content ({@code value = compute()}, returning an
+ * {@code Object}) may be newly created state, and is not recognised.
  */
 public final class LazyCacheField {
 
@@ -82,6 +87,9 @@ public final class LazyCacheField {
      */
     public static final Property LAZY_CACHE_FIELD = new PropertyImpl("lazyCacheField", ValueImpl.BoolImpl.FALSE,
             Property.AnalysisTier.INTRINSIC);
+
+    // maddi-mod#264: boxed values, and values in a field of a wider type; opt-out for A/B
+    private static final boolean NO_BOXED_CACHE = System.getenv("NOBOXEDCACHE") != null;
 
     private LazyCacheField() {
     }
@@ -132,18 +140,23 @@ public final class LazyCacheField {
         for (MethodInfo methodInfo : assigningMethods) {
             if (methodInfo.isStatic() || !methodInfo.parameters().isEmpty() || methodInfo.typeInfo() != fieldInfo.owner()
                 || methodInfo.methodBody() == null || !onlyGuardedWrites(methodInfo, fieldInfo)
-                || view && !onlyViewWrites(methodInfo, fieldInfo)) {
+                || view && !onlyViewOrValueWrites(methodInfo, fieldInfo)) {
                 return false;
             }
         }
         return true;
     }
 
-    // every write of the field stores 'new T(..)', its arguments 'this' or constants: a function of the instance
-    private static boolean onlyViewWrites(MethodInfo methodInfo, FieldInfo fieldInfo) {
+    // every write of the field stores 'new T(..)', its arguments 'this' or constants: a function of the instance; or a
+    // value without content of its own
+    private static boolean onlyViewOrValueWrites(MethodInfo methodInfo, FieldInfo fieldInfo) {
         boolean[] ok = {true};
         methodInfo.methodBody().visit(e -> {
-            if (e instanceof Assignment a && isWriteOf(a, fieldInfo) && !isViewCreation(a.value(), fieldInfo)) ok[0] = false;
+            if (e instanceof Assignment a && isWriteOf(a, fieldInfo)
+                && !isViewCreation(a.value(), fieldInfo)
+                && (NO_BOXED_CACHE || !valueType(a.value().parameterizedType()))) {
+                ok[0] = false;
+            }
             return ok[0];
         });
         return ok[0];
@@ -172,7 +185,9 @@ public final class LazyCacheField {
     }
 
     private static boolean valueType(ParameterizedType type) {
-        return type.arrays() == 0 && (type.isPrimitiveExcludingVoid() || type.isJavaLangString());
+        return type.arrays() == 0
+               && (type.isPrimitiveExcludingVoid() || !NO_BOXED_CACHE && type.isBoxedExcludingVoid()
+                   || type.isJavaLangString());
     }
 
     private static boolean onlyGuardedWrites(MethodInfo methodInfo, FieldInfo fieldInfo) {
