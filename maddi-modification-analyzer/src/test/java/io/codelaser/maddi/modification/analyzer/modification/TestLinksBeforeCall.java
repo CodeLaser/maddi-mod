@@ -37,6 +37,7 @@ public class TestLinksBeforeCall extends CommonTest {
                 record Inner(List<Fi> mInner) { }
                 record Outer(Inner mOuter) { }
                 record Loop(List<Fi> mLoop) { }
+                record Element(List<T> mElement) { }
                 record Read(List<Fi> read) { }
                 record Replaced(List<Fi> replaced) { }
                 record After(List<Fi> after) { }
@@ -47,6 +48,7 @@ public class TestLinksBeforeCall extends CommonTest {
                 static void direct(Direct x, Object value) { T t = x.mDirect().get(0).getType(); t.put(value); }
                 static void through(Through x, Object value) { T t = x.mThrough().get(0).getType(); w(t, value); }
                 static void outer(Outer x, Object value) { T t = x.mOuter().mInner().get(0).getType(); w(t, value); }
+                static void element(Element x, Object value) { T t = x.mElement().get(0); w(t, value); }
                 static void loop(Loop x, List<Object> values) {
                     for (int i = 0; i < x.mLoop().size(); i++) { T t = x.mLoop().get(i).getType(); w(t, values.get(i)); }
                 }
@@ -83,7 +85,7 @@ public class TestLinksBeforeCall extends CommonTest {
                                    && !p.name().startsWith("value")));
             actual.put(key, "" + p.isModified());
         }));
-        assertEquals(26, actual.size());
+        assertEquals(29, actual.size());
         assertEquals(expected, actual);
     }
 }

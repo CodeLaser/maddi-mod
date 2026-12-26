@@ -9,6 +9,8 @@ import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfCo
 import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -2692,7 +2694,8 @@ public class ShadowModificationPass {
                             mi.parameters().stream().filter(pi -> pi.name().equals(v.simpleName()))
                                     .forEach(pi -> pushT(todo, v, parents, pi));
                         }
-                        for (Links links : linksAround(vic, state, v)) {
+                        Links links = state.linkedVariables();
+                        if (links != null) {
                             if (links.isEmpty() && links.primary() != null) {
                                 pushT(todo, v, parents, links.primary());
                             } else {
@@ -2843,6 +2846,7 @@ public class ShadowModificationPass {
                                             .map(l -> Util.firstRealVariable(l.to()))
                                             .filter(Objects::nonNull)
                                             .forEach(containers::add);
+                                    containersBeforeCall(vic, state, v).forEach(containers::add);
                                     // the same fact is often stored on the container's side only: '0:x.map.§$$s ≥ e'
                                     String vFqn = v.fullyQualifiedName();
                                     vd.variableInfoStream().forEach(other -> {
@@ -2873,22 +2877,32 @@ public class ShadowModificationPass {
     }
 
     /*
-     The links of a local at a statement, and those it had before it, when the statement does not assign it: a call
-     modifies the object the local held before the call. The call's own links can replace the precise one: after
-     't.put(value)', put keeping value in t, 't ≤ x.rowType.fields.§es' has become 't.§$ ≤ x.rowType.fields.§es' and
-     't ≤ x' (trino's EntriesTable, TypeUtils.writeNativeValue), and the fields in between were not reached.
-     Gate NOLINKSBEFORECALL.
+     A call that modifies a local and keeps an argument in it replaces the local's precise link by one of its hidden
+     content: after 't.put(value)', 't ≤ x.rowType.fields.§es' has become 't.§$ ≤ x.rowType.fields.§es' and 't ≤ x'
+     (trino's EntriesTable, TypeUtils.writeNativeValue), and the fields in between were not reached. The call modifies
+     the object the local held before it: where the statement does not assign the local, 't ≤ F' of before counts, but
+     only for an F that the local's hidden content is now in. The other links of before are not taken: they can be gone
+     for a reason. Gate NOLINKSBEFORECALL.
      */
-    private static List<Links> linksAround(VariableInfoContainer vic, VariableInfo state, Variable v) {
+    private static Stream<Variable> containersBeforeCall(VariableInfoContainer vic, VariableInfo state, Variable v) {
         Links links = state.linkedVariables();
-        if (links == null) return List.of();
-        if (NO_LINKS_BEFORE_CALL || !(v instanceof LocalVariable)) return List.of(links);
+        if (NO_LINKS_BEFORE_CALL || links == null || !(v instanceof LocalVariable)) return Stream.of();
         VariableInfo previous = vic.getPreviousOrInitial();
-        if (previous == null || previous == state || previous.assignments().size() == 0
-            || previous.assignments().size() != state.assignments().size()) return List.of(links);
+        if (previous == state || previous.assignments().size() != state.assignments().size()) return Stream.of();
         Links earlier = previous.linkedVariables();
-        return earlier == null || earlier.isEmpty() || earlier == links ? List.of(links)
-                : List.of(links, earlier);
+        // not Links.equals, which compares the primary only
+        if (earlier == null || earlier == links) return Stream.of();
+        Set<String> facesOfContent = links.stream()
+                .filter(l -> l.linkNature() == LinkNatureImpl.IS_IN_OBJECT_GRAPH && Util.virtual(l.from())
+                             && !Util.isVirtualModification(l.from()) && v.equals(Util.firstRealVariable(l.from())))
+                .map(l -> l.to().fullyQualifiedName()).collect(Collectors.toSet());
+        if (facesOfContent.isEmpty()) return Stream.of();
+        return earlier.stream()
+                .filter(l -> l.linkNature() == LinkNatureImpl.IS_IN_OBJECT_GRAPH
+                             && l.from().fullyQualifiedName().equals(v.fullyQualifiedName())
+                             && Util.virtual(l.to()) && !Util.isVirtualModification(l.to())
+                             && facesOfContent.contains(l.to().fullyQualifiedName()))
+                .map(l -> Util.firstRealVariable(l.to())).filter(Objects::nonNull);
     }
 
     private static final boolean NO_LINKS_BEFORE_CALL = Gate.isSet("NOLINKSBEFORECALL");
