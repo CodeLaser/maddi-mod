@@ -20,6 +20,8 @@ package io.codelaser.maddi.modification.analyzer.modification;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
@@ -42,6 +44,7 @@ public class TestCircleOfChainedCalls extends CommonTest {
     private static final String INPUT = """
             package a.b;
             import java.util.*;
+            import com.google.errorprone.annotations.concurrent.LazyInit;
             class X {
                 static abstract class Coll {
                     abstract int okSize();
@@ -75,6 +78,49 @@ public class TestCircleOfChainedCalls extends CommonTest {
                     M okMap() { return m; }
                     @Override int okSize() { return okMap().okKeys().okSize(); }
                 }
+                // with type parameters, a key set that holds its map, and an abstract way to the other map
+                static abstract class GSet<E> {
+                    abstract int okCount();
+                    abstract E okAt(int i);
+                    abstract boolean okPartial();
+                }
+                static abstract class GMap<K, V> {
+                    @LazyInit private GSet<K> keys;
+                    GSet<K> okKeySet() { GSet<K> r = keys; return r == null ? keys = okCreateKeySet() : r; }
+                    abstract GSet<K> okCreateKeySet();
+                    abstract GSet<V> okValueSet();
+                    abstract int okLength();
+                    boolean okNone() { return okLength() == 0; }
+                }
+                static class KeySet<K, V> extends GSet<K> {
+                    private final GMap<K, V> map;
+                    KeySet(GMap<K, V> map) { this.map = map; }
+                    @Override int okCount() { return map.okLength(); }
+                    @Override K okAt(int i) { return map.okKeySet().okAt(i); }
+                    @Override boolean okPartial() { return true; }
+                }
+                static abstract class GBi<K, V> extends GMap<K, V> {
+                    abstract GBi<V, K> okInv();
+                    @Override GSet<V> okValueSet() { return okInv().okKeySet(); }
+                }
+                static class ArrayMap<K, V> extends GMap<K, V> {
+                    final GMap<K, Integer> index;
+                    final V[] vs;
+                    ArrayMap(GMap<K, Integer> index, V[] vs) { this.index = index; this.vs = vs; }
+                    GMap<K, Integer> okKeyToIndex() { return index; }
+                    private boolean okFull() { return vs.length == okKeyToIndex().okLength(); }
+                    @Override GSet<K> okCreateKeySet() { return okFull() ? okKeyToIndex().okKeySet() : new KeySet<>(this); }
+                    @Override GSet<V> okValueSet() { return null; }
+                    @Override int okLength() { return okKeyToIndex().okKeySet().okCount(); }
+                }
+                static class JdkBi<K, V> extends GBi<K, V> {
+                    final Map<K, V> fwd;
+                    final GBi<V, K> inv;
+                    JdkBi(Map<K, V> fwd, GBi<V, K> inv) { this.fwd = fwd; this.inv = inv; }
+                    @Override GBi<V, K> okInv() { return inv; }
+                    @Override GSet<K> okCreateKeySet() { return new KeySet<>(this); }
+                    @Override int okLength() { return fwd.size(); }
+                }
                 static class Counter { int c; int modNext() { return ++c; } }
                 static class Holder {
                     final List<Counter> counters = new ArrayList<>();
@@ -87,10 +133,17 @@ public class TestCircleOfChainedCalls extends CommonTest {
             }
             """;
 
+    @Language("java")
+    private static final String LAZY_INIT = """
+            package com.google.errorprone.annotations.concurrent;
+            public @interface LazyInit { }
+            """;
+
     @Test
     public void test() {
-        TypeInfo X = javaInspector.parse("a.b.X", INPUT);
-        List<Info> ao = prepWork(X);
+        TypeInfo X = javaInspector.parse(Map.of("com.google.errorprone.annotations.concurrent.LazyInit", LAZY_INIT,
+                "a.b.X", INPUT), javaInspector.failFast()).parseResult().findType("a.b.X");
+        List<Info> ao = prepAnalyzer.doPrimaryTypes(Set.of(X));
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
                 .setModificationViaReachability(true).build()).analyze(ao);
         // the name says what is expected; modViaOther modifies its argument
