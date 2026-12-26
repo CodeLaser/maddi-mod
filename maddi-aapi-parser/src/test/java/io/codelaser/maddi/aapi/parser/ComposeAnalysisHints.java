@@ -44,6 +44,7 @@ import io.codelaser.maddi.cst.api.element.SourceSet;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
@@ -147,7 +148,9 @@ public class ComposeAnalysisHints {
             List<ExpectedRow> rows = readExpectedRows(Path.of(notes));
             LOGGER.info("Read {} EXPECTED row(s) from {}", rows.size(), notes);
             String report = Path.of(notes).getFileName().toString();
-            Set<String> annotatedAsExpected = applyExpected(rows, primaryTypes);
+            Set<String> annotatedAsExpected = applyExpectedTypes(rows, primaryTypes);
+            followDeclaredTypes(primaryTypes);
+            applyExpectedMembers(rows, primaryTypes);
             LOGGER.info("Annotated {} type(s) with their EXPECTED verdict", annotatedAsExpected.size());
             composer.setTypeNotes(typeInfo -> rows.stream()
                     .filter(r -> !r.isMemberRow() && r.matches(typeInfo.fullyQualifiedName()))
@@ -176,6 +179,8 @@ public class ComposeAnalysisHints {
      prints them by their simple name. When the library has a type of the same simple name that the file imports too
      (jetty: org.eclipse.jetty.util.component.Container next to io.codelaser.maddi.annotation.Container), the file does
      not compile. Here the annotation's import goes, and the annotation is written fully qualified.
+     A library's own @Nullable (guava: org.jspecify.annotations.Nullable) says what ours says: ours stays, once, and before
+     a qualified type (@Nullable Map.Entry), as it is no type annotation.
      */
     static void qualifyClashingAnnotations(File outRoot, String targetPackage) throws IOException {
         Path dir = outRoot.toPath().resolve(targetPackage.replace('.', '/'));
@@ -194,6 +199,16 @@ public class ComposeAnalysisHints {
                             .filter(pkg -> pkg.startsWith("io.codelaser.maddi.annotation")).findFirst().orElse(null);
                     if (annotationPackage == null || e.getValue().size() < 2) continue;
                     String fqn = annotationPackage + "." + e.getKey();
+                    if ("Nullable".equals(e.getKey())) {
+                        for (String pkg : e.getValue()) {
+                            if (!pkg.equals(annotationPackage)) {
+                                updated = updated.replace("import " + pkg + ".Nullable;\n", "");
+                            }
+                        }
+                        updated = updated.replaceAll("((?:\\w+\\.)+)@Nullable ", "@Nullable $1");
+                        updated = updated.replaceAll("@Nullable(?:\\s+@Nullable\\b)+", "@Nullable");
+                        continue;
+                    }
                     updated = updated.replace("import " + fqn + ";\n", "")
                             .replaceAll("@" + e.getKey() + "\\b", Matcher.quoteReplacement("@" + fqn));
                     LOGGER.info("{}: {} clashes with a library type, written fully qualified", file.getFileName(), fqn);
@@ -245,7 +260,8 @@ public class ComposeAnalysisHints {
          * {@code @NotModified}, for the method itself (a static method only when the row names it), and/or
          * {@code @StaticSideEffects} or {@code no @StaticSideEffects}, and/or {@code @Dependent} (a view of the object,
          * which is then not {@code @Fluent}) or {@code @Independent(hc = true, except = "remove")} (an iterator over
-         * the object, not {@code @Fluent} either); the first row stating each decides it. The type
+         * the object, not {@code @Fluent} either) or {@code @Independent(hc = true)} (it shares elements only); the
+         * first row stating each decides it. The type
          * part may end in {@code *}, a prefix, as a type row's pattern may.
          */
         boolean isMemberRow() {
@@ -257,7 +273,7 @@ public class ComposeAnalysisHints {
          * {@code ParamType} (fully qualified, {@code []} for an array) in the matching methods; its expected cell is
          * {@code @Modified} or {@code @NotModified}, optionally followed by
          * {@code @Independent(dependentReturnValue = true)}: the method returns a view of this parameter, so it is not
-         * {@code @Identity}. The type part may end in {@code *}, the method part may be {@code *}.
+         * {@code @Identity}; or by {@code @Independent(hc = true)}: the object keeps at most its elements. The type part may end in {@code *}, the method part may be {@code *}.
          */
         boolean isParameterRow() {
             return pattern.contains("#") && pattern.endsWith(")");
@@ -314,6 +330,11 @@ public class ComposeAnalysisHints {
         /** A parameter row that says {@code @Independent(dependentReturnValue = true)}: the result is a view of it. */
         boolean statesDependentReturnValue() {
             return expected.replace(" ", "").contains("@Independent(dependentReturnValue=true)");
+        }
+
+        /** The expected cell says {@code @Independent(hc = true)}, without exceptions: only elements are shared. */
+        boolean statesIndependentHc() {
+            return expected.replace(" ", "").contains("@Independent(hc=true)");
         }
 
         /** The expected cell says {@code @StaticSideEffects} or {@code no @StaticSideEffects}. */
@@ -392,9 +413,15 @@ public class ComposeAnalysisHints {
      Returns the fully qualified names of the types that got their EXPECTED annotations.
      */
     static Set<String> applyExpected(List<ExpectedRow> rows, List<TypeInfo> primaryTypes) {
+        Set<String> applied = applyExpectedTypes(rows, primaryTypes);
+        applyExpectedMembers(rows, primaryTypes);
+        return applied;
+    }
+
+    /** The type rows of {@link #applyExpected}. */
+    static Set<String> applyExpectedTypes(List<ExpectedRow> rows, List<TypeInfo> primaryTypes) {
         Set<String> applied = new HashSet<>();
-        List<TypeInfo> allTypes = primaryTypes.stream().flatMap(TypeInfo::recursiveSubTypeStream).toList();
-        for (TypeInfo typeInfo : allTypes) {
+        for (TypeInfo typeInfo : primaryTypes.stream().flatMap(TypeInfo::recursiveSubTypeStream).toList()) {
             String fqn = typeInfo.fullyQualifiedName();
             ExpectedRow row = rows.stream().filter(r -> !r.isMemberRow() && r.matches(fqn)).findFirst().orElse(null);
             ExpectedType expected = row == null ? null : parseExpectedType(row.expected());
@@ -402,6 +429,47 @@ public class ComposeAnalysisHints {
                 applyExpectedType(typeInfo, expected);
                 applied.add(fqn);
             }
+        }
+        return applied;
+    }
+
+    /**
+     * Between the type rows and the member rows: a result or parameter is at least as immutable as its declared type,
+     * which a type row may have raised, and what is immutable cannot be dependent: there is nothing to modify.
+     */
+    static void followDeclaredTypes(List<TypeInfo> primaryTypes) {
+        for (TypeInfo typeInfo : primaryTypes.stream().flatMap(TypeInfo::recursiveSubTypeStream).toList()) {
+            for (MethodInfo methodInfo : typeInfo.constructorAndMethodStream().toList()) {
+                if (!methodInfo.isConstructor()) {
+                    followDeclaredType(methodInfo.analysis(), methodInfo.returnType(),
+                            PropertyImpl.IMMUTABLE_METHOD, PropertyImpl.INDEPENDENT_METHOD);
+                }
+                for (ParameterInfo pi : methodInfo.parameters()) {
+                    followDeclaredType(pi.analysis(), pi.parameterizedType(),
+                            PropertyImpl.IMMUTABLE_PARAMETER, PropertyImpl.INDEPENDENT_PARAMETER);
+                }
+            }
+        }
+    }
+
+    private static void followDeclaredType(PropertyValueMap analysis, ParameterizedType declared,
+                                           Property immutableProperty, Property independentProperty) {
+        Value.Immutable computed = analysis.getOrNull(immutableProperty, ValueImpl.ImmutableImpl.class);
+        Value.Immutable ofType = declared.arrays() > 0 || declared.typeInfo() == null ? ValueImpl.ImmutableImpl.MUTABLE
+                : declared.typeInfo().analysis().getOrDefault(PropertyImpl.IMMUTABLE_TYPE,
+                ValueImpl.ImmutableImpl.MUTABLE);
+        Value.Immutable immutable = computed == null ? ofType : computed.max(ofType);
+        if (computed != null && !immutable.equals(computed)) analysis.overwrite(immutableProperty, immutable);
+        if (immutable.isAtLeastImmutableHC() && analysis.getOrDefault(independentProperty,
+                ValueImpl.IndependentImpl.DEPENDENT).isDependent()) {
+            analysis.overwrite(independentProperty, ValueImpl.IndependentImpl.INDEPENDENT_HC);
+        }
+    }
+
+    /** The member and parameter rows of {@link #applyExpected}. */
+    static void applyExpectedMembers(List<ExpectedRow> rows, List<TypeInfo> primaryTypes) {
+        for (TypeInfo typeInfo : primaryTypes.stream().flatMap(TypeInfo::recursiveSubTypeStream).toList()) {
+            String fqn = typeInfo.fullyQualifiedName();
             // constructors too: a #* row on @StaticSideEffects reaches them, and so do parameter rows
             for (MethodInfo methodInfo : typeInfo.constructorAndMethodStream().toList()) {
                 // the first member row stating the modification decides it; a #* row (any method) leaves static
@@ -451,6 +519,13 @@ public class ComposeAnalysisHints {
                                     new ValueImpl.IndependentImpl(1, Map.of(), methods));
                             methodInfo.analysis().removeIf(p -> p == PropertyImpl.FLUENT_METHOD);
                         });
+                if (!methodInfo.isConstructor()
+                    && rows.stream().anyMatch(r -> r.isMemberRow() && r.statesIndependentHc()
+                                                   && r.matchesMember(fqn, methodInfo.name()))) {
+                    methodInfo.analysis().overwrite(PropertyImpl.INDEPENDENT_METHOD,
+                            ValueImpl.IndependentImpl.INDEPENDENT_HC);
+                    methodInfo.analysis().removeIf(p -> p == PropertyImpl.FLUENT_METHOD);
+                }
                 for (ParameterInfo pi : methodInfo.parameters()) {
                     String parameterType = declaredType(pi);
                     rows.stream().filter(r -> r.isParameterRow() && r.parameterType().equals(parameterType)
@@ -465,11 +540,14 @@ public class ComposeAnalysisHints {
                                             new ValueImpl.IndependentImpl(0, Map.of(-1, 0), List.of()));
                                     methodInfo.analysis().removeIf(p -> p == PropertyImpl.IDENTITY_METHOD);
                                 }
+                                if (r.statesIndependentHc()) {
+                                    pi.analysis().overwrite(PropertyImpl.INDEPENDENT_PARAMETER,
+                                            ValueImpl.IndependentImpl.INDEPENDENT_HC);
+                                }
                             });
                 }
             }
         }
-        return applied;
     }
 
     /** A parameter's declared type as a parameter row names it: fully qualified, or primitive, with {@code []}s. */

@@ -211,7 +211,7 @@ public class TestGuavaViews {
     @Test
     public void hintsStateTheRows() throws IOException {
         var rows = ComposeAnalysisHints.readExpectedRows(REPORT).stream()
-                .filter(r -> r.statesDependent() || r.statesDependentReturnValue()
+                .filter(r -> r.isMemberRow() && r.statesDependent() || r.statesDependentReturnValue()
                              || !r.dependentMethodsOfResult().isEmpty()).toList();
         assertTrue(rows.size() > 150, "found " + rows.size() + " view rows");
         for (var row : rows) {
@@ -230,7 +230,49 @@ public class TestGuavaViews {
         }
     }
 
-    @DisplayName("ForwardingBlockingDeque: what blocks, modifies; its elements are shared (corrected by hand, GUAVA.md)")
+    @DisplayName("the compiled hints state the other rows judged by hand: what reads, and what shares elements only")
+    @Test
+    public void hintsStateTheOtherRows() throws IOException {
+        var rows = ComposeAnalysisHints.readExpectedRows(REPORT).stream()
+                .filter(r -> r.computed().equals("not compared") && (r.isMemberRow() || r.isParameterRow())
+                             && !r.statesDependent() && !r.statesDependentReturnValue()
+                             && r.dependentMethodsOfResult().isEmpty()).toList();
+        assertTrue(rows.size() > 100, "found " + rows.size() + " rows");
+        for (var row : rows) {
+            String pattern = row.pattern();
+            TypeInfo type = javaInspector.compiledTypesManager()
+                    .getOrLoad(pattern.substring(0, pattern.indexOf('#')), javaInspector.mainSources());
+            assertNotNull(type, pattern);
+            List<String> values = values(type, row);
+            assertFalse(values.isEmpty(), "matches nothing: " + pattern);
+            for (String value : values) {
+                if (row.statesModification()) {
+                    assertTrue(value.startsWith(row.expectsNotModified() + " "), pattern + ": " + value);
+                }
+                if (row.statesIndependentHc()) {
+                    assertTrue(value.endsWith(" " + ValueImpl.IndependentImpl.INDEPENDENT_HC), pattern + ": " + value);
+                }
+            }
+        }
+    }
+
+    @DisplayName("Guava's immutable results are not dependent, except for the views that a row states")
+    @Test
+    public void immutableResults() {
+        for (String name : List.of("FluentIterable#toList", "ImmutableMultimap.Builder#build", "RangeSet#span",
+                "ContiguousSet#range", "ImmutableMap.Builder#build")) {
+            int hash = name.indexOf('#');
+            TypeInfo type = javaInspector.compiledTypesManager().getOrLoad(
+                    "com.google.common.collect." + name.substring(0, hash), javaInspector.mainSources());
+            List<MethodInfo> methods = type.methods().stream()
+                    .filter(m -> m.name().equals(name.substring(hash + 1))).toList();
+            assertFalse(methods.isEmpty(), name);
+            methods.forEach(m -> assertFalse(m.analysis().getOrDefault(PropertyImpl.INDEPENDENT_METHOD,
+                    ValueImpl.IndependentImpl.DEPENDENT).isDependent(), m.fullyQualifiedName()));
+        }
+    }
+
+    @DisplayName("ForwardingBlockingDeque: what blocks, modifies; its elements are shared (stated by hand, GUAVA.md)")
     @Test
     public void blockingDeque() {
         TypeInfo type = javaInspector.compiledTypesManager()
