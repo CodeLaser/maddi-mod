@@ -9,6 +9,8 @@ import static io.codelaser.maddi.modification.prepwork.callgraph.ComputePartOfCo
 import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -2687,12 +2689,12 @@ public class ShadowModificationPass {
                     if (vic != null) {
                         boolean before = readBefore != null && readBefore.equals(v.simpleName());
                         VariableInfo state = before ? vic.getPreviousOrInitial() : vic.best();
-                        Links links = state.linkedVariables();
                         if (before && state.assignments().size() == 0) {
                             // not assigned yet: a reassigned parameter's local, still the caller's object
                             mi.parameters().stream().filter(pi -> pi.name().equals(v.simpleName()))
                                     .forEach(pi -> pushT(todo, v, parents, pi));
                         }
+                        Links links = state.linkedVariables();
                         if (links != null) {
                             if (links.isEmpty() && links.primary() != null) {
                                 pushT(todo, v, parents, links.primary());
@@ -2844,6 +2846,7 @@ public class ShadowModificationPass {
                                             .map(l -> Util.firstRealVariable(l.to()))
                                             .filter(Objects::nonNull)
                                             .forEach(containers::add);
+                                    containersBeforeCall(vic, state, v).forEach(containers::add);
                                     // the same fact is often stored on the container's side only: '0:x.map.§$$s ≥ e'
                                     String vFqn = v.fullyQualifiedName();
                                     vd.variableInfoStream().forEach(other -> {
@@ -2872,6 +2875,37 @@ public class ShadowModificationPass {
         }
         if (deepOnly) out.forEach(node -> nodes.add(accessibleReach(written, node) ? node : deepOnly(node)));
     }
+
+    /*
+     A call that modifies a local and keeps an argument in it replaces the local's precise link by one of its hidden
+     content: after 't.put(value)', 't ≤ x.rowType.fields.§es' has become 't.§$ ≤ x.rowType.fields.§es' and 't ≤ x'
+     (trino's EntriesTable, TypeUtils.writeNativeValue), and the fields in between were not reached. The call modifies
+     the object the local held before it: where the statement does not assign the local, 't ≤ F' of before counts, but
+     only for an F that the local's hidden content is now in. The other links of before are not taken: they can be gone
+     for a reason. Gate NOLINKSBEFORECALL.
+     */
+    private static Stream<Variable> containersBeforeCall(VariableInfoContainer vic, VariableInfo state, Variable v) {
+        Links links = state.linkedVariables();
+        if (NO_LINKS_BEFORE_CALL || links == null || !(v instanceof LocalVariable)) return Stream.of();
+        VariableInfo previous = vic.getPreviousOrInitial();
+        if (previous == state || previous.assignments().size() != state.assignments().size()) return Stream.of();
+        Links earlier = previous.linkedVariables();
+        // not Links.equals, which compares the primary only
+        if (earlier == null || earlier == links) return Stream.of();
+        Set<String> facesOfContent = links.stream()
+                .filter(l -> l.linkNature() == LinkNatureImpl.IS_IN_OBJECT_GRAPH && Util.virtual(l.from())
+                             && !Util.isVirtualModification(l.from()) && v.equals(Util.firstRealVariable(l.from())))
+                .map(l -> l.to().fullyQualifiedName()).collect(Collectors.toSet());
+        if (facesOfContent.isEmpty()) return Stream.of();
+        return earlier.stream()
+                .filter(l -> l.linkNature() == LinkNatureImpl.IS_IN_OBJECT_GRAPH
+                             && l.from().fullyQualifiedName().equals(v.fullyQualifiedName())
+                             && Util.virtual(l.to()) && !Util.isVirtualModification(l.to())
+                             && facesOfContent.contains(l.to().fullyQualifiedName()))
+                .map(l -> Util.firstRealVariable(l.to())).filter(Objects::nonNull);
+    }
+
+    private static final boolean NO_LINKS_BEFORE_CALL = Gate.isSet("NOLINKSBEFORECALL");
 
     private static final boolean OVERLAP_BY_TYPE = System.getenv("NOOVERLAPBYTYPE") == null;
 
@@ -4173,6 +4207,14 @@ public class ShadowModificationPass {
     private static final boolean NO_SHADOW_CAST = Gate.isSet("NOSHADOWCAST");
 
     /*
+     'T t = x.fields().get(0).getType(); w(t);': the object in the field 'type' of an element of x.fields. The local's
+     links say 't ≤ x.fields.§es' only, somewhere in the content of the list, so Field.type stayed unmodified; in
+     'w(x.fields().get(0).getType())' the getter's summary, 'getType ← this.type', names it. So it does for the local.
+     The field alone: what holds it the local's links have. Gate NOGETTERLOCAL.
+     */
+    private static final boolean NO_GETTER_LOCAL = Gate.isSet("NOGETTERLOCAL");
+
+    /*
      A local initialised with a call whose result is a VIEW of an argument: the callee's summary says
      'rv.§m ≡ i:p.§m' (a library factory with @Independent(dependentReturnValue = true), Collections.synchronizedList;
      CodeLaser/maddi-mod#40). The local is that result, so modifying it modifies the argument, as the chained
@@ -4189,6 +4231,11 @@ public class ShadowModificationPass {
         String resultFqn = mlv.ofReturnValue().primary().fullyQualifiedName();
         Set<Object> out = new LinkedHashSet<>();
         for (Link link : mlv.ofReturnValue()) {
+            if (!NO_GETTER_LOCAL && carriesWholeObjectModification(link)
+                && resultFqn.equals(link.from().fullyQualifiedName())
+                && link.to() instanceof FieldReference fr && fr.scopeIsRecursivelyThis() && fieldNode(mi, fr)) {
+                out.add(fr.fieldInfo());
+            }
             if (!link.linkNature().isIdenticalTo() || !link.linkNature().pass().isEmpty()
                 || !resultModificationFace(link.from(), resultFqn) || !Util.isVirtualModification(link.to())) continue;
             Variable viewed = Util.firstRealVariable(link.to());
