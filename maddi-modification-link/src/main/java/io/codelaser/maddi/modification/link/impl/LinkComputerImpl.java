@@ -301,10 +301,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     static volatile boolean tripMemory = !Gate.isSet("NOTRIPMEMORY");
     private static final int TRIPS_BEFORE_GIVING_UP = 2;
     private final Map<MethodInfo, Integer> tripsInARow = new ConcurrentHashMap<>();
+    // the same for the attempt that follows a trip, with the callees at object level (ExportCollapse.OBJECTS_ON_TRIP)
+    private final Map<MethodInfo, Integer> objectTripsInARow = new ConcurrentHashMap<>();
 
     @Override
     public void forgetTrips() {
         tripsInARow.clear();
+        objectTripsInARow.clear();
     }
 
     private volatile Map<MethodInfo, Integer> callCycles = Map.of();
@@ -633,10 +636,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
 
     /** #127: the second round of a method that called itself in the first; see {@link #selfSummary}. */
     private MethodLinkedVariables secondRound(MethodInfo methodInfo, MethodLinkedVariables first,
-                                              boolean altSourcesOff) {
+                                              boolean altSourcesOff, boolean calleesAtObjectLevel) {
         if (!selfCalls.get().remove(methodInfo) || first.isDefault()) return first;
         selfSummaries.get().put(methodInfo, withoutNullReturns(first));
-        try (SourceMethodComputer second = new SourceMethodComputer(methodInfo, altSourcesOff)) {
+        try (SourceMethodComputer second = new SourceMethodComputer(methodInfo, altSourcesOff, calleesAtObjectLevel)) {
             return second.go();
         } catch (DegradedAnalysisException dae) {
             abandoned(methodInfo);
@@ -644,7 +647,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     dae.reason().label());
             selfSummaries.get().remove(methodInfo);
             // the second round has overwritten statement data: the first round again
-            try (SourceMethodComputer again = new SourceMethodComputer(methodInfo, altSourcesOff)) {
+            try (SourceMethodComputer again = new SourceMethodComputer(methodInfo, altSourcesOff, calleesAtObjectLevel)) {
                 return again.go();
             }
         } finally {
@@ -761,35 +764,63 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
              otherwise the retry would not differ. Each attempt has its own graph, and with it these two facts.
              */
             boolean altSourcesOff = false;
-            SourceMethodComputer computer = new SourceMethodComputer(methodInfo, altSourcesOff);
+            boolean calleesAtObjectLevel = ExportCollapse.OBJECTS_ALWAYS;
+            SourceMethodComputer computer = new SourceMethodComputer(methodInfo, altSourcesOff, calleesAtObjectLevel);
             CausesSnapshot causesBefore = CausesSnapshot.of(methodInfo);
             try {
                 try {
-                    if (DEGRADE_FOR_TESTING != null && DEGRADE_FOR_TESTING.test(methodInfo)) {
-                        throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
-                    }
-                    if (settledShallow.contains(methodInfo)) {
-                        throw new DegradedAnalysisException(DegradedAnalysisException.Reason.OSCILLATION);
-                    }
-                    if (tripMemory && tripsInARow.getOrDefault(methodInfo, 0) >= TRIPS_BEFORE_GIVING_UP) {
-                        throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
-                    }
+                    boolean withDetails = true;
                     try {
-                        tlv = computer.go();
+                        if (DEGRADE_FOR_TESTING != null && DEGRADE_FOR_TESTING.test(methodInfo)) {
+                            throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
+                        }
+                        if (settledShallow.contains(methodInfo)) {
+                            throw new DegradedAnalysisException(DegradedAnalysisException.Reason.OSCILLATION);
+                        }
+                        if (tripMemory && tripsInARow.getOrDefault(methodInfo, 0) >= TRIPS_BEFORE_GIVING_UP) {
+                            throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
+                        }
+                        try {
+                            tlv = computer.go();
+                        } catch (DegradedAnalysisException dae) {
+                            abandoned(methodInfo);
+                            if (computer.linkGraph.graph().alternativesMarked() == 0) throw dae;
+                            // alternatives as plain edges cost too much here: as before them, with groups (Graph)
+                            LOGGER.info("Work ceiling with alternatives in {} [{}]; again without them", methodInfo,
+                                    dae.reason().label());
+                            altSourcesOff = true;
+                            computer.close();
+                            computer = new SourceMethodComputer(methodInfo, altSourcesOff, calleesAtObjectLevel);
+                            tlv = computer.go();
+                        }
                     } catch (DegradedAnalysisException dae) {
+                        if (!ExportCollapse.OBJECTS_ON_TRIP || dae.reason() != DegradedAnalysisException.Reason.WORK_CEILING
+                            || tripMemory && objectTripsInARow.getOrDefault(methodInfo, 0) >= TRIPS_BEFORE_GIVING_UP) {
+                            throw dae;
+                        }
+                        // CodeLaser/maddi-mod#285: once more, with the callees' summaries at object level
                         abandoned(methodInfo);
-                        if (computer.linkGraph.graph().alternativesMarked() == 0) throw dae;
-                        // alternatives as plain edges cost too much here: as before them, with groups (Graph)
-                        LOGGER.info("Work ceiling with alternatives in {} [{}]; again without them", methodInfo,
-                                dae.reason().label());
-                        altSourcesOff = true;
+                        reportWork(methodInfo, computer, true);
+                        withDetails = false;
+                        calleesAtObjectLevel = true;
                         computer.close();
-                        computer = new SourceMethodComputer(methodInfo, altSourcesOff);
-                        tlv = computer.go();
+                        computer = new SourceMethodComputer(methodInfo, altSourcesOff, calleesAtObjectLevel);
+                        try {
+                            tlv = computer.go();
+                        } catch (DegradedAnalysisException again) {
+                            if (again.reason() == DegradedAnalysisException.Reason.WORK_CEILING) {
+                                objectTripsInARow.merge(methodInfo, 1, Integer::sum);
+                            }
+                            throw again;
+                        }
+                        objectTripsInARow.remove(methodInfo);
+                        tripsInARow.merge(methodInfo, 1, Integer::sum);
+                        LOGGER.info("OBJECTSONTRIP came through, work={} method={}", computer.linkGraph.graph().work(),
+                                methodInfo.fullyQualifiedName());
                     }
                     reportWork(methodInfo, computer, false);
-                    tlv = secondRound(methodInfo, tlv, altSourcesOff);
-                    tripsInARow.remove(methodInfo);
+                    tlv = secondRound(methodInfo, tlv, altSourcesOff, calleesAtObjectLevel);
+                    if (withDetails) tripsInARow.remove(methodInfo);
                     causesChanged(methodInfo, causesBefore);
                     printStatementLinks(methodInfo);
                     boolean changed = false;
@@ -1325,7 +1356,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         final FollowGraph followGraph;
         private final AlternativeEnds alternativeEnds; // null when off (#246)
 
-        public SourceMethodComputer(MethodInfo methodInfo, boolean altSourcesOff) {
+        // CodeLaser/maddi-mod#285, ExportCollapse.OBJECTS_ON_TRIP: read by ExpressionVisitor.calleeSummary
+        final boolean calleesAtObjectLevel;
+
+        public SourceMethodComputer(MethodInfo methodInfo, boolean altSourcesOff, boolean calleesAtObjectLevel) {
+            this.calleesAtObjectLevel = calleesAtObjectLevel;
             this.methodInfo = methodInfo;
             this.alternativeEnds = AlternativeEnds.enabled ? new AlternativeEnds(methodInfo) : null;
             // PER-METHOD synthetic numbering ($__rvN, $__cN, $_ceN...): a fresh counter per method makes the

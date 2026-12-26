@@ -565,7 +565,9 @@ public record ExpressionVisitor(Runtime runtime,
     // ('target::add', scope is an instance), unbound instance ('M::clear', scope is the type — callee 'this' is the
     // SAM's first parameter), static ('String::valueOf'), and constructor ('R::new' — re-homed like a factory below).
     private Result methodReference(VariableData variableData, Stage stage, MethodReference mr) {
-        MethodLinkedVariables mlv = calleeConstants(linkComputer.recurseMethod(mr.methodInfo()), mr);
+        MethodLinkedVariables mlv = calleeConstants(sourceMethodComputer.calleesAtObjectLevel
+                ? ExportCollapse.calleeAtObjectLevel(linkComputer.recurseMethod(mr.methodInfo()))
+                : linkComputer.recurseMethod(mr.methodInfo()), mr);
         Result object = visit(mr.scope(), variableData, stage);
         MethodLinkedVariables tMlv;
         if (object.links().primary() != null) {
@@ -1147,7 +1149,7 @@ public record ExpressionVisitor(Runtime runtime,
         Result object = new Result(new LinksImpl.Builder(lv).build(), LinkedVariablesImpl.EMPTY);
 
         // only translate wrt concrete type
-        MethodLinkedVariables mlv0 = recurseIntoLinkComputer(cc.constructor());
+        MethodLinkedVariables mlv0 = calleeSummary(cc.constructor());
         if (mlv0 == null) {
             // No data for an EXTERNAL constructor (unannotated library type, 'new URL(...)'): the sound
             // minimal result is still a FRESH OBJECT — return the new-object intermediate with no links, so
@@ -1767,7 +1769,7 @@ public record ExpressionVisitor(Runtime runtime,
             }
         }
 
-        MethodLinkedVariables mlv0 = recurseIntoLinkComputer(mc.methodInfo());
+        MethodLinkedVariables mlv0 = calleeSummary(mc.methodInfo());
         if (mlv0 == null) return EMPTY; // cannot do anything at the moment, no data
         MethodLinkedVariables mlv = calleeConstants(mlv0.removeSomeValue(), mc);
         // translate conditionally wrt concrete type, evaluated object
@@ -2181,6 +2183,12 @@ public record ExpressionVisitor(Runtime runtime,
         MethodInfo enclosing;
         while ((enclosing = m.typeInfo().enclosingMethod()) != null) m = enclosing;
         return m;
+    }
+
+    // CodeLaser/maddi-mod#285, ExportCollapse.OBJECTS_ON_TRIP
+    private MethodLinkedVariables calleeSummary(MethodInfo methodInfo) {
+        MethodLinkedVariables mlv = recurseIntoLinkComputer(methodInfo);
+        return sourceMethodComputer.calleesAtObjectLevel ? ExportCollapse.calleeAtObjectLevel(mlv) : mlv;
     }
 
     private MethodLinkedVariables recurseIntoLinkComputer(MethodInfo methodInfo) {
