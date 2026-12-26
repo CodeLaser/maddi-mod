@@ -516,6 +516,7 @@ public class ShadowModificationPass {
         for (Variable v : mlv.modified()) {
             int before = seeds.size();
             seedInstead = deepFunctionsBehind(mi, v);
+            if (seedInstead == null && mlv.deepOnlyModified().contains(v)) seedInstead = behindChainedCall(mi, v);
             seedVariable(mi, v, skipReceiverRooted, !mlv.deepOnlyModified().contains(v));
             seedInstead = null;
             if (seeds.size() > before) {
@@ -889,6 +890,28 @@ public class ShadowModificationPass {
         return true;
     }
 
+    /*
+     A deep-only entry kept because of a call on a call's result (deepOnlyRederivable): guava's 'values() { return
+     inverse().keySet(); }' has 'this' for keySet(), which an earlier round had as modifying. As a seed it kept keySet()
+     modifying, through the implementations of createKeySet() that call keySet() of another map. When nothing but calls
+     can modify in this body, the entry stands or falls with those: edges, as edgesFromCallsOnly has for the
+     statement-level marks. Null: a seed. Gate NOCHAINEDCALLSONLY.
+     */
+    private static final boolean NO_CHAINED_CALLS_ONLY = Gate.isSet("NOCHAINEDCALLSONLY");
+
+    private List<Object> behindChainedCall(MethodInfo mi, Variable v) {
+        if (NO_CHAINED_CALLS_ONLY || bodyIsOpaque(mi) || deepOnlyRederivable(mi, v)) return null;
+        Set<MethodInfo> callees = callsOnly.computeIfAbsent(mi, this::computeCallsOnly);
+        if (callees.isEmpty()) return null;
+        List<Object> from = new ArrayList<>();
+        for (MethodInfo c : callees) {
+            if (c == mi) continue;
+            if (!c.isConstructor()) from.add(c);
+            from.addAll(c.parameters());
+        }
+        return from;
+    }
+
     // gate: a method that modifies nothing but through its calls seeds its statement-level marks all the same
     private static final boolean NO_CALLS_ONLY = Gate.isSet("NOCALLSONLY");
     private final Map<MethodInfo, Set<MethodInfo>> callsOnly = new HashMap<>();
@@ -925,6 +948,11 @@ public class ShadowModificationPass {
                 return !other[0];
             } else if (e instanceof MethodCall mc) {
                 callee = mc.methodInfo();
+                // a hint on the receiver's type, or an override below the callee, may say otherwise (#178, #312)
+                ReceiverDeciders deciders = receiverDeciders(callee, mc.object(), mi);
+                if (deciders.modifies) other[0] = true;
+                callees.addAll(deciders.follow);
+                if (other[0]) return false;
             } else if (e instanceof ConstructorCall cc) {
                 callee = cc.constructor();
                 if (callee == null) return true; // a new array
