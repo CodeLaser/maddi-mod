@@ -2687,13 +2687,12 @@ public class ShadowModificationPass {
                     if (vic != null) {
                         boolean before = readBefore != null && readBefore.equals(v.simpleName());
                         VariableInfo state = before ? vic.getPreviousOrInitial() : vic.best();
-                        Links links = state.linkedVariables();
                         if (before && state.assignments().size() == 0) {
                             // not assigned yet: a reassigned parameter's local, still the caller's object
                             mi.parameters().stream().filter(pi -> pi.name().equals(v.simpleName()))
                                     .forEach(pi -> pushT(todo, v, parents, pi));
                         }
-                        if (links != null) {
+                        for (Links links : linksAround(vic, state, v)) {
                             if (links.isEmpty() && links.primary() != null) {
                                 pushT(todo, v, parents, links.primary());
                             } else {
@@ -2872,6 +2871,27 @@ public class ShadowModificationPass {
         }
         if (deepOnly) out.forEach(node -> nodes.add(accessibleReach(written, node) ? node : deepOnly(node)));
     }
+
+    /*
+     The links of a local at a statement, and those it had before it, when the statement does not assign it: a call
+     modifies the object the local held before the call. The call's own links can replace the precise one: after
+     't.put(value)', put keeping value in t, 't ≤ x.rowType.fields.§es' has become 't.§$ ≤ x.rowType.fields.§es' and
+     't ≤ x' (trino's EntriesTable, TypeUtils.writeNativeValue), and the fields in between were not reached.
+     Gate NOLINKSBEFORECALL.
+     */
+    private static List<Links> linksAround(VariableInfoContainer vic, VariableInfo state, Variable v) {
+        Links links = state.linkedVariables();
+        if (links == null) return List.of();
+        if (NO_LINKS_BEFORE_CALL || !(v instanceof LocalVariable)) return List.of(links);
+        VariableInfo previous = vic.getPreviousOrInitial();
+        if (previous == null || previous == state || previous.assignments().size() == 0
+            || previous.assignments().size() != state.assignments().size()) return List.of(links);
+        Links earlier = previous.linkedVariables();
+        return earlier == null || earlier.isEmpty() || earlier == links ? List.of(links)
+                : List.of(links, earlier);
+    }
+
+    private static final boolean NO_LINKS_BEFORE_CALL = Gate.isSet("NOLINKSBEFORECALL");
 
     private static final boolean OVERLAP_BY_TYPE = System.getenv("NOOVERLAPBYTYPE") == null;
 
