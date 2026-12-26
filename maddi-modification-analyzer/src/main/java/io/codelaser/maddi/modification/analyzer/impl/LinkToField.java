@@ -184,6 +184,7 @@ class LinkToField {
     private static final boolean NO_ARRAY_OVERLAP = Gate.isSet("NOARRAYOVERLAP");
 
     private static final boolean NO_OG_CONTAINS_FIELD = Gate.isSet("NOOGCONTAINSFIELD");
+    private static final boolean NO_OG_CONTAINS_ELEMENTS = Gate.isSet("NOOGCONTAINSELEMENTS");
     private static final boolean NO_COULD_MEMBER = Gate.isSet("NOCOULDMEMBER");
 
     /**
@@ -383,7 +384,15 @@ class LinkToField {
             // the receiver's subexpressions (the dynamic check's 2c). Gate NOOGCONTAINSFIELD.
             return primaryTo.parameterizedType();
         }
-        // deliberately NOT judged: ≥ (object graph, the other direction) other than a whole field above, and ∩ (overlap) other than the element-set
+        if (!NO_OG_CONTAINS_ELEMENTS && link.linkNature().equals(LinkNatureImpl.OBJECT_GRAPH_CONTAINS)
+            && elementSet(link.to()) && link.to() instanceof FieldReference content && content.scopeVariable() == primaryTo) {
+            // '0:p ≥ this.list.§es': the elements of the field are in the parameter's graph. The detailed form of the same
+            // fact, 'p.list.§es ~ this.list.§es', is judged by the elements' type, and so is this one, so that a summary
+            // at object level gives the same verdict (CodeLaser/maddi-mod#315). Only the elements of the field itself:
+            // not a single hidden content ('this.f.§$'), nor what is deeper. Gate NOOGCONTAINSELEMENTS.
+            return declaredContentType(link.to());
+        }
+        // deliberately NOT judged: ≥ (object graph, the other direction) other than a whole field or its elements above, and ∩ (overlap) other than the element-set
         // case above; ≤ only as above, by its from(). ≤'s to() is the whole container,
         // so judging that reads a DIFFERENT type than the ~/⊆ face variants judge for the same pair, which
         // would re-open the variance fork from the other side; ∩ is a speculative overlap, present
