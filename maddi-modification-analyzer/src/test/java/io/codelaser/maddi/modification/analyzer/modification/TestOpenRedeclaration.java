@@ -23,7 +23,6 @@ import java.util.List;
 
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -32,9 +31,9 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 
 /**
  * CodeLaser/maddi-mod#313: an abstract re-declaration without implementations is modifying in an open world (#168), but
- * says nothing about the method it overrides, where the known implementations decide. Opt-in, OPENREDECLARATION.
+ * says nothing about the method it overrides, where the known implementations decide. Opt-out:
+ * NOOPENREDECLARATION.
  */
-@EnabledIfEnvironmentVariable(named = "OPENREDECLARATION", matches = ".+")
 public class TestOpenRedeclaration extends CommonTest {
 
     @Language("java")

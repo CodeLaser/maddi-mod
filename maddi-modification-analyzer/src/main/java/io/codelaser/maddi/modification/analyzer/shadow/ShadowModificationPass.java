@@ -1119,16 +1119,16 @@ public class ShadowModificationPass {
         return opaque[0];
     }
 
-    // opt-in until decided: a re-declaration without implementations is left out of the union it is part of
-    private static final boolean OPEN_REDECLARATION = Gate.isSet("OPENREDECLARATION");
+    // gate: an abstract re-declaration without implementations counts in the union of the method it overrides, as before
+    private static final boolean NO_OPEN_REDECLARATION = Gate.isSet("NOOPENREDECLARATION");
 
     /*
      CodeLaser/maddi-mod#313: 'mi' is an abstract re-declaration that no class implements, modifying only because the
      world is open (#168). It says nothing about the method it overrides, where the known implementations decide; if
-     there are any: with none, the overridden method is as open as 'mi' is.
+     there are any: with none, the overridden method is as open as 'mi' is. Bart, 2026-12-26. Gate NOOPENREDECLARATION
      */
     private boolean leavesUnionAlone(MethodInfo mi, MethodInfo overridden) {
-        return OPEN_REDECLARATION && implLessModified && mi.isAbstract() && !implLessExempt(mi)
+        return !NO_OPEN_REDECLARATION && implLessModified && mi.isAbstract() && !implLessExempt(mi)
                && !implemented(mi, new HashSet<>()) && implemented(overridden, new HashSet<>());
     }
 
