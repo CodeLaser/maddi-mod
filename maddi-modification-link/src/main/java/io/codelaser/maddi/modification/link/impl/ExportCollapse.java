@@ -297,24 +297,38 @@ final class ExportCollapse {
         List<Link> kept = new ArrayList<>(links.size());
         Set<List<Variable>> pairs = new HashSet<>();
         Map<List<Variable>, LinkNature> moved = new HashMap<>();
+        boolean change = false;
         for (Link l : links) {
-            if (!movesToObjectLevel(l) || objectOf(l.from()).equals(l.from()) && objectOf(l.to()).equals(l.to())) {
+            boolean moves = movesToObjectLevel(l);
+            if (moves && !(objectOf(l.from()).equals(l.from()) && objectOf(l.to()).equals(l.to()))) {
+                change = true;
+            } else if (moves && l.linkNature() == LinkNatureImpl.OBJECT_GRAPH_OVERLAPS) {
+                // may be replaced by a moved link that says more
+                moved.put(List.of(l.from(), l.to()), l.linkNature());
+            } else {
                 kept.add(l);
                 pairs.add(List.of(l.from(), l.to()));
             }
         }
-        if (kept.size() == links.size()) return links;
+        if (!change) return links;
         for (Link l : links) {
             Variable from = objectOf(l.from());
             Variable to = objectOf(l.to());
             if (!movesToObjectLevel(l) || from.equals(to) || pairs.contains(List.of(from, to))) continue;
             LinkNature nature = nature(l.linkNature(), !from.equals(l.from()), !to.equals(l.to()));
-            moved.merge(List.of(from, to), nature, (a, b) -> a.equals(b) ? a : LinkNatureImpl.OBJECT_GRAPH_OVERLAPS);
+            moved.merge(List.of(from, to), nature, ExportCollapse::bothAtObjectLevel);
         }
         moved.entrySet().stream()
                 .map(e -> (Link) new LinksImpl.LinkImpl(e.getKey().get(0), e.getValue(), e.getKey().get(1)))
                 .sorted().forEach(kept::add);
         return new LinksImpl(links.primary(), List.copyOf(kept));
+    }
+
+    // both hold: '∩' adds nothing to '≤' or '≥'. Guava's TypeResolver.resolveType returns one of the values of
+    // this.typeTable.map, 'resolveType ≤ this.typeTable', which the independence verdict reads; a '∩' it does not
+    private static LinkNature bothAtObjectLevel(LinkNature a, LinkNature b) {
+        if (a.equals(b) || b == LinkNatureImpl.OBJECT_GRAPH_OVERLAPS) return a;
+        return a == LinkNatureImpl.OBJECT_GRAPH_OVERLAPS ? b : LinkNatureImpl.OBJECT_GRAPH_OVERLAPS;
     }
 
     // the parameter, returned or created object, static field, or field of 'this' that the variable is a part of

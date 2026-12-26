@@ -26,6 +26,9 @@ public class TestCollapseToObject extends CommonTest {
             class X {
                 static class F { Object a; Object b; }
                 static F field(Object s) { F f = new F(); f.a = s; f.b = s; return f; }
+                static class R { final java.util.Map<String, F> map = new java.util.HashMap<>(); }
+                final R r = new R();
+                F oneOf(String s, F f) { f.a = r.map.get("x").a; r.map.put(s, f); return r.map.get(s); }
                 static class P { final List<StringBuilder> l1 = new ArrayList<>(); final List<StringBuilder> l2 = new ArrayList<>(); }
                 static class Q { final List<StringBuilder> m1 = new ArrayList<>(); final List<StringBuilder> m2 = new ArrayList<>(); }
                 final Q q = new Q();
@@ -80,6 +83,12 @@ public class TestCollapseToObject extends CommonTest {
         String details = links(0, false, "field");
         assertEquals(details, links(1, false, "field"));
         assertEquals("[-] --> field≥0:s", links(1, true, "field"));
+    }
+
+    @DisplayName("'inside' and 'may share something' between the same two objects: 'inside' stays")
+    @Test
+    public void strongest() {
+        assertEquals("[0:s≤this.r*, 1:f*≤this.r*] --> oneOf≤this.r*", links(1, true, "oneOf"));
     }
 
     @DisplayName("COLLAPSETOOBJECTCONTENT: the content of an object stays, what is deeper moves")
