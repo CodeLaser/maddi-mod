@@ -433,37 +433,61 @@ public class TestLazyCacheField extends CommonTest {
             package a.b;
             import com.google.errorprone.annotations.concurrent.LazyInit;
             import java.util.*;
-            abstract class L {
+            class L {
                 private final Map<String, String> map = new HashMap<>();
                 @LazyInit private Set<String> marked;
                 private Set<String> unmarked;
                 @LazyInit private Set<String> withSetter;
                 @LazyInit private Set<String> unguarded;
-                @LazyInit Set<String> notPrivate;
+                @LazyInit Set<String> packagePrivate;
+                @LazyInit Set<String> writtenElsewhere;
+                @LazyInit protected Set<String> isProtected;
+                Set<String> packagePrivateUnmarked;
+                @LazyInit private L reverse;
+                private V otherObject;
+                class V { }
                 Set<String> keys() { return map.keySet(); }
                 Set<String> marked() { Set<String> r = marked; return r == null ? marked = keys() : r; }
                 Set<String> unmarked() { Set<String> r = unmarked; return r == null ? unmarked = keys() : r; }
                 Set<String> withSetter() { if (withSetter == null) { withSetter = keys(); } return withSetter; }
                 void setWithSetter(Set<String> s) { withSetter = s; }
                 Set<String> unguarded() { unguarded = keys(); return unguarded; }
-                Set<String> notPrivate() { if (notPrivate == null) { notPrivate = keys(); } return notPrivate; }
+                Set<String> packagePrivate() { if (packagePrivate == null) { packagePrivate = keys(); } return packagePrivate; }
+                Set<String> writtenElsewhere() { if (writtenElsewhere == null) { writtenElsewhere = keys(); } return writtenElsewhere; }
+                Set<String> isProtected() { if (isProtected == null) { isProtected = keys(); } return isProtected; }
+                Set<String> packagePrivateUnmarked() {
+                    if (packagePrivateUnmarked == null) { packagePrivateUnmarked = keys(); }
+                    return packagePrivateUnmarked;
+                }
+                L createReverse() { return new L(); }
+                L reverse() {
+                    L result = reverse;
+                    if (result == null) { result = reverse = createReverse(); result.reverse = this; }
+                    return result;
+                }
+                static L someL;
+                V otherObject() { if (otherObject == null) { someL.otherObject = new V(); } return otherObject; }
                 int size() { return marked().size(); }
                 void clear() { marked().clear(); }
             }
             """;
 
+    @Language("java")
+    private static final String INPUT_OTHER = "package a.b; class Other { void set(L l) { l.writtenElsewhere = null; } }";
+
     @Test
     public void lazyInit() {
-        TypeInfo L = javaInspector.parse(java.util.Map.of("com.google.errorprone.annotations.concurrent.LazyInit",
-                LAZY_INIT, "a.b.L", INPUT_LAZY_INIT), javaInspector.failFast()).parseResult()
-                .findType("a.b.L");
-        List<Info> ao = prepWork(L);
+        var parsed = javaInspector.parse(java.util.Map.of("com.google.errorprone.annotations.concurrent.LazyInit",
+                LAZY_INIT, "a.b.L", INPUT_LAZY_INIT, "a.b.Other", INPUT_OTHER), javaInspector.failFast()).parseResult();
+        TypeInfo L = parsed.findType("a.b.L");
+        List<Info> ao = prepAnalyzer.doPrimaryTypes(java.util.Set.of(L, parsed.findType("a.b.Other")));
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder()
                 .setMaxIterations(10)
                 .setModificationViaReachability(true)
                 .build()).analyze(ao);
         StringBuilder sb = new StringBuilder();
-        for (String f : List.of("marked", "unmarked", "withSetter", "unguarded", "notPrivate")) {
+        for (String f : List.of("marked", "unmarked", "withSetter", "unguarded", "packagePrivate", "writtenElsewhere",
+                "isProtected", "packagePrivateUnmarked", "reverse", "otherObject")) {
             sb.append(f).append(" lazy=").append(LazyCacheField.isLazyCacheField(L.getFieldByName(f, true)))
                     .append(" nonModifying=").append(L.findUniqueMethod(f, 0).isNonModifying()).append('\n');
         }
@@ -475,7 +499,12 @@ public class TestLazyCacheField extends CommonTest {
                 unmarked lazy=false nonModifying=false
                 withSetter lazy=false nonModifying=false
                 unguarded lazy=false nonModifying=false
-                notPrivate lazy=false nonModifying=false
+                packagePrivate lazy=true nonModifying=true
+                writtenElsewhere lazy=false nonModifying=false
+                isProtected lazy=false nonModifying=false
+                packagePrivateUnmarked lazy=false nonModifying=false
+                reverse lazy=true nonModifying=true
+                otherObject lazy=false nonModifying=false
                 size nonModifying=true
                 clear nonModifying=false
                 """, sb.toString());

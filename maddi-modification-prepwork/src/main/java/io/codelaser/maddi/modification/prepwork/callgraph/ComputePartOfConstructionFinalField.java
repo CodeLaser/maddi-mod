@@ -131,6 +131,7 @@ public class ComputePartOfConstructionFinalField {
      *                       without {@code VariableData}, and {@link #isAssigned} stays silent about those.
      */
     public void go(G<Info> cg, Predicate<TypeInfo> bodiesAnalyzed) {
+        lazyInitWrittenElsewhere = lazyInitWrittenElsewhere(cg);
         if (parallel) {
             cg.vertices().parallelStream()
                     .filter(v -> v.t() instanceof MethodInfo)
@@ -179,7 +180,8 @@ public class ComputePartOfConstructionFinalField {
             // maddi#208: a non-final field whose only writes are a memo is disclaimed like @IgnoreModifications
             if (!isEffectivelyFinal && !fieldInfo.isPropertyFinal()
                 && LazyCacheField.isLazyCache(fieldInfo, assigningMethods.getOrDefault(fieldInfo, Set.of()),
-                    f -> f.isFinal() || effectivelyFinalFieldMap.getOrDefault(f, false))) {
+                    f -> f.isFinal() || effectivelyFinalFieldMap.getOrDefault(f, false),
+                    lazyInitWrittenElsewhere.contains(fieldInfo))) {
                 LazyCacheField.mark(fieldInfo);
             }
         }
@@ -256,6 +258,34 @@ public class ComputePartOfConstructionFinalField {
         if (typeInfo.isPrimaryType() || typeInfo.isStatic()) return typeInfo;
         if (typeInfo.enclosingMethod() != null) return firstStatic(typeInfo.enclosingMethod().typeInfo());
         return firstStatic(typeInfo.compilationUnitOrEnclosingType().getRight());
+    }
+
+    // see lazyInitWrittenElsewhere(G)
+    private Set<FieldInfo> lazyInitWrittenElsewhere = Set.of();
+
+    /*
+     The package-private @LazyInit fields that a method of another primary type writes: not a cache of their owner
+     (CodeLaser/maddi-mod#314). The writers in the owner's own primary type are found with its other fields'.
+     */
+    private Set<FieldInfo> lazyInitWrittenElsewhere(G<Info> cg) {
+        Set<FieldInfo> candidates = cg.vertices().stream().map(V::t).filter(i -> i instanceof FieldInfo)
+                .map(i -> (FieldInfo) i).filter(LazyCacheField::isPackagePrivateLazyInit).collect(Collectors.toSet());
+        if (candidates.isEmpty()) return Set.of();
+        Set<FieldInfo> written = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        var vertices = parallel ? cg.vertices().parallelStream() : cg.vertices().stream();
+        vertices.filter(v -> v.t() instanceof MethodInfo).map(v -> (MethodInfo) v.t()).forEach(mi -> {
+            Statement last = mi.methodBody() == null ? null : mi.methodBody().lastStatement();
+            VariableData vd = last == null || last.isSynthetic() ? null : VariableDataImpl.of(last);
+            if (vd == null) return;
+            vd.variableInfoContainerStream().forEach(vic -> {
+                if (vic.variable() instanceof FieldReference fr && candidates.contains(fr.fieldInfo())
+                    && fr.fieldInfo().owner().primaryType() != mi.primaryType()
+                    && !vic.best().assignments().isEmpty()) {
+                    written.add(fr.fieldInfo());
+                }
+            });
+        });
+        return written;
     }
 
     private boolean isAssigned(MethodInfo methodInfo, FieldInfo fieldInfo) {

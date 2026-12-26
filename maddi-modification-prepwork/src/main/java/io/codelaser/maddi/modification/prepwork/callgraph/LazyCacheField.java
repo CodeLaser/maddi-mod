@@ -32,6 +32,7 @@ import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.expression.InlineConditional;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
+import io.codelaser.maddi.cst.api.info.FieldModifier;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.statement.IfElseStatement;
@@ -137,11 +138,12 @@ public final class LazyCacheField {
     /**
      * @param assigningMethods every method, outside the field's construction, that assigns the field; not empty
      * @param finalField       is a field (effectively) final; decided for the fields of the owner, declared for others
+     * @param writtenElsewhere for a field that is not private: does a method of another primary type write it?
      */
     static boolean isLazyCache(FieldInfo fieldInfo, Collection<MethodInfo> assigningMethods,
-                               Predicate<FieldInfo> finalField) {
+                               Predicate<FieldInfo> finalField, boolean writtenElsewhere) {
         if (assigningMethods.isEmpty() || fieldInfo.isStatic() || fieldInfo.access() == null
-            || !fieldInfo.access().isPrivate()) {
+            || !fieldInfo.access().isPrivate() && (writtenElsewhere || !isPackagePrivateLazyInit(fieldInfo))) {
             return false;
         }
         boolean view = !valueType(fieldInfo.type());
@@ -164,7 +166,15 @@ public final class LazyCacheField {
      come from anywhere ('keySet = createKeySet()'): whether that is a view or newly created state is what the code does
      not tell. The other conditions stay, as Guava also has the annotation on fields that are set and cleared
      (Futures.NonCancellationPropagatingFuture). As for a view, only the slot is disclaimed. Gate NOLAZYINIT.
+     Such a field may be package-private, when nothing outside its compilation unit writes it. And the guarded block may
+     fill the cache of the new object as well: 'result.descendingSet = this' (Guava's ImmutableSortedSet).
      */
+    static boolean isPackagePrivateLazyInit(FieldInfo fieldInfo) {
+        // not access(), which combines with the type's: a public subclass exposes a protected field of a package-private type
+        return !fieldInfo.isFinal() && !fieldInfo.owner().isInterface()
+               && fieldInfo.modifiers().stream().noneMatch(FieldModifier::isAccessModifier) && isLazyInit(fieldInfo);
+    }
+
     private static boolean isLazyInit(FieldInfo fieldInfo) {
         return !NO_LAZY_INIT && fieldInfo.annotations().stream()
                 .anyMatch(ae -> ae.typeInfo() != null && LAZY_INIT.equals(ae.typeInfo().fullyQualifiedName()));
@@ -250,12 +260,19 @@ public final class LazyCacheField {
             }
             return true;
         });
+        boolean anyObject = isLazyInit(fieldInfo);
         boolean[] ok = {true};
         methodInfo.methodBody().visit(e -> {
-            if (e instanceof Assignment a && isWriteOf(a, fieldInfo) && !guarded.contains(a)) ok[0] = false;
+            if (e instanceof Assignment a && isWriteOf(a, fieldInfo)
+                && (!guarded.contains(a) || !anyObject && !onThis(a))) ok[0] = false;
             return ok[0];
         });
         return ok[0];
+    }
+
+    // the guard says something about this object's field, not about another object's: 'if (v == null) other.v = new V()'
+    private static boolean onThis(Assignment a) {
+        return a.variableTarget() instanceof FieldReference fr && (fr.isDefaultScope() || fr.scopeIsThis());
     }
 
     private static boolean isWriteOf(Assignment a, FieldInfo fieldInfo) {
