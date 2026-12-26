@@ -278,6 +278,8 @@ final class ExportCollapse {
     static int OBJECT_LEVEL = Gate.isSet("COLLAPSETOOBJECT") ? Integer.parseInt(Gate.get("COLLAPSETOOBJECT")) : 0;
     static boolean OBJECT_LEVEL_ALL = Gate.isSet("COLLAPSETOOBJECTALL");
     static boolean OBJECT_CONTENT = Gate.isSet("COLLAPSETOOBJECTCONTENT");
+    // opt-in: such a method keeps the links with their details for the verdicts on itself, MethodLinkedVariablesImpl.forOwnVerdicts
+    static boolean OBJECT_LEVEL_OWN_DETAILS = Gate.isSet("COLLAPSETOOBJECTOWNDETAILS");
 
     static boolean tooComplicated(List<Links> places) {
         return places.stream().filter(links -> links.primary() != null).flatMap(Links::stream)

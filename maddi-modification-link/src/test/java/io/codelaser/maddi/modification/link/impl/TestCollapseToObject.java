@@ -11,6 +11,9 @@ import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 
 import static io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl.METHOD_LINKS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * CodeLaser/maddi-mod#285, opt-in COLLAPSETOOBJECT=n: a summary with more than n links that say 'may share something'
@@ -51,12 +54,14 @@ public class TestCollapseToObject extends CommonTest {
     private final int before = ExportCollapse.OBJECT_LEVEL;
     private final boolean allBefore = ExportCollapse.OBJECT_LEVEL_ALL;
     private final boolean contentBefore = ExportCollapse.OBJECT_CONTENT;
+    private final boolean ownBefore = ExportCollapse.OBJECT_LEVEL_OWN_DETAILS;
 
     @AfterEach
     public void reset() {
         ExportCollapse.OBJECT_LEVEL = before;
         ExportCollapse.OBJECT_LEVEL_ALL = allBefore;
         ExportCollapse.OBJECT_CONTENT = contentBefore;
+        ExportCollapse.OBJECT_LEVEL_OWN_DETAILS = ownBefore;
     }
 
     private static final String SHARE = "[0:p.l1.§es~0:p.l2.§es,0:p.l1.§es~this.q.m1*.§es,0:p.l1.§es~this.q.m2*.§es,"
@@ -102,9 +107,38 @@ public class TestCollapseToObject extends CommonTest {
         assertEquals("[0:s∩this.set*, -] --> -", links(1, true, "content"));
     }
 
+    @DisplayName("COLLAPSETOOBJECTOWNDETAILS: the callers get objects, the method's own verdicts the details")
+    @Test
+    public void ownDetails() {
+        ExportCollapse.OBJECT_LEVEL_OWN_DETAILS = true;
+        MethodLinkedVariablesImpl reduced = summary(1, false, "share");
+        assertEquals("[0:p∩this.q*] --> -", reduced.toString());
+        assertEquals(SHARE, reduced.forOwnVerdicts().toString());
+        assertEquals(reduced.modified(), reduced.forOwnVerdicts().modified());
+        // below the maximum there is one summary for both
+        MethodLinkedVariablesImpl unreduced = summary(5, false, "share");
+        assertSame(unreduced, unreduced.forOwnVerdicts());
+        ExportCollapse.OBJECT_LEVEL_OWN_DETAILS = false;
+        MethodLinkedVariablesImpl without = summary(1, false, "share");
+        assertSame(without, without.forOwnVerdicts());
+    }
+
+    @DisplayName("other details under the same objects are a change: the verdicts must be computed again")
+    @Test
+    public void changeInDetails() {
+        MethodLinkedVariablesImpl details = summary(0, false, "share"), objects = summary(1, false, "share");
+        MethodLinkedVariablesImpl with = objects.withDetails(details.ofReturnValue(), details.ofParameters());
+        assertTrue(with.sameContent(objects.withDetails(details.ofReturnValue(), details.ofParameters())));
+        assertFalse(with.sameContent(objects.withDetails(objects.ofReturnValue(), objects.ofParameters())));
+    }
+
     private int count;
 
     private String links(int n, boolean all, String methodName) {
+        return summary(n, all, methodName).toString();
+    }
+
+    private MethodLinkedVariablesImpl summary(int n, boolean all, String methodName) {
         ExportCollapse.OBJECT_LEVEL = n;
         ExportCollapse.OBJECT_LEVEL_ALL = all;
         String name = methodName + count++;
@@ -112,6 +146,6 @@ public class TestCollapseToObject extends CommonTest {
         new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(X);
         new LinkComputerImpl(javaInspector).doPrimaryType(X);
         return X.methods().stream().filter(m -> methodName.equals(m.name())).findFirst().orElseThrow().analysis()
-                .getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class).toString();
+                .getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
     }
 }

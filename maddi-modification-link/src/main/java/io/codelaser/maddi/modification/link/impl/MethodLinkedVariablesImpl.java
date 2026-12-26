@@ -36,6 +36,7 @@ public class MethodLinkedVariablesImpl implements MethodLinkedVariables, Value {
     private final Set<Variable> modified;
     private final Set<Variable> assigned;
     private final Set<Variable> deepOnlyModified;
+    private final MethodLinkedVariablesImpl detailed; // null: this summary has all the details
 
     public MethodLinkedVariablesImpl(Links ofReturnValue, List<Links> ofParameters, Set<Variable> modified) {
         this(ofReturnValue, ofParameters, modified, Set.of());
@@ -53,6 +54,16 @@ public class MethodLinkedVariablesImpl implements MethodLinkedVariables, Value {
                                      Set<Variable> modified,
                                      Set<Variable> assigned,
                                      Set<Variable> deepOnlyModified) {
+        this(ofReturnValue, ofParameters, modified, assigned, deepOnlyModified, null);
+    }
+
+    private MethodLinkedVariablesImpl(Links ofReturnValue,
+                                      List<Links> ofParameters,
+                                      Set<Variable> modified,
+                                      Set<Variable> assigned,
+                                      Set<Variable> deepOnlyModified,
+                                      MethodLinkedVariablesImpl detailed) {
+        this.detailed = detailed;
         this.ofParameters = ofParameters;
         this.ofReturnValue = ofReturnValue;
         // canonical, sorted iteration order: callers hand in Set.of/Set.copyOf, whose iteration order is
@@ -66,6 +77,24 @@ public class MethodLinkedVariablesImpl implements MethodLinkedVariables, Value {
         assert modified.containsAll(deepOnlyModified) : "deep-only is a subset of modified";
         this.deepOnlyModified = deepOnlyModified.isEmpty() ? deepOnlyModified
                 : Collections.unmodifiableSortedSet(new TreeSet<>(deepOnlyModified));
+    }
+
+    /**
+     * This summary, for the callers, together with the links from before it moved up to object level, for the verdicts on
+     * the method itself ({@link #forOwnVerdicts()}). CodeLaser/maddi-mod#285, ExportCollapse.OBJECT_LEVEL.
+     */
+    MethodLinkedVariablesImpl withDetails(Links detailedOfReturnValue, List<Links> detailedOfParameters) {
+        return new MethodLinkedVariablesImpl(ofReturnValue, ofParameters, modified, assigned, deepOnlyModified,
+                new MethodLinkedVariablesImpl(detailedOfReturnValue, detailedOfParameters, modified, assigned, deepOnlyModified));
+    }
+
+    /**
+     * What the verdicts on the method itself (independent, fluent, identity) read. The summary itself, except for a method
+     * with so many links that its callers get a summary of objects: then the links with their details. Callers never read
+     * this: it is not translated, and not written to file.
+     */
+    public MethodLinkedVariables forOwnVerdicts() {
+        return detailed == null ? this : detailed;
     }
 
     @Override
@@ -328,7 +357,8 @@ public class MethodLinkedVariablesImpl implements MethodLinkedVariables, Value {
     // values differing only in that content must still order totally, and a change in it is a change in content
     private String canonicalRendering() {
         return toString() + "|" + sortedAssignedString() + "|"
-               + deepOnlyModified.stream().map(Object::toString).sorted().collect(Collectors.joining(", "));
+               + deepOnlyModified.stream().map(Object::toString).sorted().collect(Collectors.joining(", "))
+               + (detailed == null ? "" : "|" + detailed); // else the verdicts keep reading an earlier pass's details
     }
 
     private static @NotNull Set<Variable> excludeInternal(Set<Variable> variables) {
@@ -351,6 +381,7 @@ public class MethodLinkedVariablesImpl implements MethodLinkedVariables, Value {
                 ofParameters.stream().map(l -> (Links) l.rewire(infoMap)).toList(),
                 modified.stream().map(v -> v.rewire(infoMap)).collect(Collectors.toUnmodifiableSet()),
                 assigned.stream().map(v -> v.rewire(infoMap)).collect(Collectors.toUnmodifiableSet()),
-                deepOnlyModified.stream().map(v -> v.rewire(infoMap)).collect(Collectors.toUnmodifiableSet()));
+                deepOnlyModified.stream().map(v -> v.rewire(infoMap)).collect(Collectors.toUnmodifiableSet()),
+                detailed == null ? null : (MethodLinkedVariablesImpl) detailed.rewire(infoMap));
     }
 }
