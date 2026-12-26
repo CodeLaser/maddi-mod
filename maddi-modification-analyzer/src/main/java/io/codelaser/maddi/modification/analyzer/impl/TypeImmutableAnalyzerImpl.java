@@ -37,6 +37,7 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
+import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.analyzer.CycleBreakingStrategy;
 import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
 import io.codelaser.maddi.modification.analyzer.TypeImmutableAnalyzer;
@@ -195,8 +196,8 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
         List<TypeInfo> supersByVerdict = new ArrayList<>();
         for (ParameterizedType superType : typeInfo.parentAndInterfacesImplemented()) {
             TypeInfo st = superType.typeInfo();
-            if (walkInterfaces && isSourceInterface(st)) {
-                collectSourceInterfaces(st, walkedInterfaces, supersByVerdict);
+            if (walkInterfaces && isWalkedInterface(st)) {
+                collectWalkedInterfaces(st, walkedInterfaces, supersByVerdict);
             } else if (!supersByVerdict.contains(st)) {
                 supersByVerdict.add(st);
             }
@@ -294,18 +295,24 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
         return noHiddenContent ? IMMUTABLE : IMMUTABLE_HC;
     }
 
-    static boolean isSourceInterface(TypeInfo typeInfo) {
-        return typeInfo != null && typeInfo.isInterface() && !typeInfo.compilationUnit().externalLibrary();
+    // LIBRARYFUNCTIONWALK (opt-in, CodeLaser/maddi-mod#320): a functional interface of a library is walked as well. Any Function may modify itself
+    // in 'apply', so Function is not immutable; but an object of a class that implements 'apply' runs only that
+    // implementation. The interfaces of java.util.function have no verdict to read, and each capped its implementations
+    static final boolean LIBRARY_FUNCTION_WALK = Gate.isSet("LIBRARYFUNCTIONWALK");
+
+    static boolean isWalkedInterface(TypeInfo typeInfo) {
+        return typeInfo != null && typeInfo.isInterface()
+               && (!typeInfo.compilationUnit().externalLibrary() || LIBRARY_FUNCTION_WALK && typeInfo.isFunctionalInterface());
     }
 
     /** The source interfaces reachable from {@code start} through interface edges only (walked), and the
      *  non-source supertypes met on the way, which are read as verdicts. */
-    static void collectSourceInterfaces(TypeInfo start, Set<TypeInfo> walked, List<TypeInfo> byVerdict) {
+    static void collectWalkedInterfaces(TypeInfo start, Set<TypeInfo> walked, List<TypeInfo> byVerdict) {
         if (!walked.add(start)) return;
         for (ParameterizedType pt : start.interfacesImplemented()) {
             TypeInfo st = pt.typeInfo();
-            if (isSourceInterface(st)) {
-                collectSourceInterfaces(st, walked, byVerdict);
+            if (isWalkedInterface(st)) {
+                collectWalkedInterfaces(st, walked, byVerdict);
             } else if (st != null && !byVerdict.contains(st)) {
                 byVerdict.add(st);
             }

@@ -106,8 +106,8 @@ final class SelfSharing {
         List<TypeInfo> byVerdict = new ArrayList<>();
         for (ParameterizedType superType : type.parentAndInterfacesImplemented()) {
             TypeInfo st = superType.typeInfo();
-            if (TypeImmutableAnalyzerImpl.INTERFACE_WALK && TypeImmutableAnalyzerImpl.isSourceInterface(st)) {
-                TypeImmutableAnalyzerImpl.collectSourceInterfaces(st, walked, byVerdict);
+            if (TypeImmutableAnalyzerImpl.INTERFACE_WALK && TypeImmutableAnalyzerImpl.isWalkedInterface(st)) {
+                TypeImmutableAnalyzerImpl.collectWalkedInterfaces(st, walked, byVerdict);
             } else if (!superType.isJavaLangObject()) {
                 byVerdict.add(st);
             }
