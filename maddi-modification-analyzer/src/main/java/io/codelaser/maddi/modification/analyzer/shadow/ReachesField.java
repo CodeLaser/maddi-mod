@@ -64,6 +64,12 @@ final class ReachesField {
                 _ -> mayReach(method, exactType, fields, new HashSet<>()));
     }
 
+    /** the method, and those it calls on the same object, directly or not; null when some code is not followed */
+    Set<MethodInfo> onSameObject(MethodInfo method) {
+        Set<MethodInfo> seen = new HashSet<>();
+        return mayReach(method, null, _ -> false, seen) ? null : seen;
+    }
+
     private static boolean mayReach(MethodInfo method, TypeInfo exactType, Predicate<FieldInfo> fields,
                                     Set<MethodInfo> seen) {
         if (!seen.add(method)) return false; // recursion: the first visit answers

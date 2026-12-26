@@ -395,6 +395,7 @@ public class ShadowModificationPass {
 
     private void buildForMethod(MethodInfo mi) {
         methods++;
+        building = mi;
         // E6: overrides, in the union-over-implementations direction — ABSTRACT targets only,
         // mirroring the engine exactly (AbstractMethodAnalyzerImpl unions over abstract methods;
         // a default/concrete overridden method's verdict is its OWN body — prepwork records
@@ -1085,6 +1086,8 @@ public class ShadowModificationPass {
             seedWithOrigin(inner, mi, why, false);
             return;
         }
+        FieldIn fieldIn = fieldIn(mi, node);
+        if (fieldIn != null) seedWithOrigin(fieldIn, mi, why, structural);
         if (seeds.add(node)) seedOrigin.put(node, mi.fullyQualifiedName() + " " + why);
         if (structural) structuralSeeds.add(node);
         else contentSeed(node);
@@ -2473,16 +2476,28 @@ public class ShadowModificationPass {
      'iterator().next()' where 'iterator() { return new Q(l); }', 'iterator.els ← this.l', and Q.next() does
      'els.remove(0)': the call modifies what the field els of the result holds, which is l. R2 (computeReceiverChain)
      does not follow such a link for an analysed method, as a builder's next setter modifies the builder and not what an
-     earlier one put into it. Follow it when both the called method and the field are modified, and the method, or an
-     implementation of it, can get at the field (CodeLaser/maddi-mod#317).
-     Opt-in, FIELDOFRESULT. It passes on what is already too cautious: a function that counts as modified when it is
-     called (#141; vavr's BitSet.Builder.fromInt, 95 verdicts), or a field that another method modifies, while this one
-     only reads it (langchain4j's ChatRequest.parameters).
+     earlier one put into it. Follow it when the method, or an implementation of it, modifies what the field holds: by
+     its own code or that of the methods it calls on the same object (FieldIn). When that code is not all known, when
+     the field is modified by any method, the called one modifies its object, and can get at the field (FieldOfResult).
+     Not for a field that holds a function: it counts as modified when it is called (#141; vavr's
+     BitSet.Builder.fromInt).
+     CodeLaser/maddi-mod#317. Opt-in, FIELDOFRESULT.
      */
     private static final boolean FIELD_OF_RESULT = Gate.isSet("FIELDOFRESULT");
 
     /** reached when both are: {@code called} modifies its object, and what the field holds is modified */
     private record FieldOfResult(MethodInfo called, FieldInfo field) {
+    }
+
+    /** the code of {@code method} modifies what the field holds */
+    private record FieldIn(MethodInfo method, FieldInfo field) {
+    }
+
+    private MethodInfo building; // the method whose nodes and edges are being made
+
+    private FieldIn fieldIn(MethodInfo mi, Object node) {
+        return FIELD_OF_RESULT && mi != null && node instanceof FieldInfo field && !immutableForModification(field)
+                ? new FieldIn(mi, field) : null;
     }
 
     private void modifiedThroughFieldOfResult(MethodInfo mi, VariableData vd, Expression object, MethodInfo called) {
@@ -2496,36 +2511,46 @@ public class ShadowModificationPass {
             if (link.linkNature() != LinkNatureImpl.IS_ASSIGNED_FROM || Util.virtual(link.from())
                 || Util.virtual(link.to()) || !(link.from() instanceof FieldReference fr)
                 || !result.equals(fr.scopeVariable())) continue;
-            Set<FieldInfo> fields = new LinkedHashSet<>();
-            fieldsReached(called, fr.fieldInfo(), fields, new HashSet<>());
-            if (fields.isEmpty()) continue;
+            Set<FieldOfResult> reached = new LinkedHashSet<>();
+            fieldsReached(called, fr.fieldInfo(), reached, new HashSet<>());
+            if (reached.isEmpty()) continue;
             Set<Object> nodes = new LinkedHashSet<>();
             returnLinkTargets(mi, vd, inner, link, result.fullyQualifiedName(), called, nodes);
             if (nodes.isEmpty()) continue;
-            for (FieldInfo field : fields) {
-                FieldOfResult both = new FieldOfResult(called, field);
-                successors.computeIfAbsent(called, _ -> new HashSet<>()).add(both);
-                successors.computeIfAbsent(field, _ -> new HashSet<>()).add(both);
-                nodes.forEach(node -> addEdge(both, node));
+            for (FieldOfResult by : reached) {
+                Set<MethodInfo> code = reachesField.onSameObject(by.called);
+                if (code != null && orderMethods.containsAll(code)) {
+                    for (MethodInfo m : code) nodes.forEach(node -> addEdge(new FieldIn(m, by.field), node));
+                } else {
+                    FieldOfResult both = new FieldOfResult(called, by.field);
+                    successors.computeIfAbsent(called, _ -> new HashSet<>()).add(both);
+                    successors.computeIfAbsent(by.field, _ -> new HashSet<>()).add(both);
+                    nodes.forEach(node -> addEdge(both, node));
+                }
             }
         }
     }
 
     /*
-     The field that the called method, or an implementation of it, can get at. In the summary of 'It<String> iterator()
-     { return new Q(l); }' the field is 'iterator.els' with It as its owner, which has no such field: the one meant is
-     that of the implementation's type, by its name.
+     The implementations of the called method, itself included, that can get at the field, each with the field. In the
+     summary of 'It<String> iterator() { return new Q(l); }' the field is 'iterator.els' with It as its owner, which has
+     no such field: the one meant is that of the implementation's type, by its name.
      */
-    private void fieldsReached(MethodInfo called, FieldInfo inSummary, Set<FieldInfo> fields, Set<MethodInfo> seen) {
+    private void fieldsReached(MethodInfo called, FieldInfo inSummary, Set<FieldOfResult> out, Set<MethodInfo> seen) {
         if (!seen.add(called)) return;
         if (!called.isAbstract()) {
             FieldInfo field = inSummary.owner().fields().contains(inSummary) ? inSummary
                     : fieldByName(called.typeInfo(), inSummary.name());
-            if (field != null && isFieldNode(field) && reachesField.mayReach(called, null, field, field::equals)) {
-                fields.add(field);
+            if (field != null && isFieldNode(field) && !holdsFunction(field) && reachesField.mayReach(called, null, field, field::equals)) {
+                out.add(new FieldOfResult(called, field));
             }
         }
-        implementationsOf(called).forEach(implementation -> fieldsReached(implementation, inSummary, fields, seen));
+        implementationsOf(called).forEach(implementation -> fieldsReached(implementation, inSummary, out, seen));
+    }
+
+    private static boolean holdsFunction(FieldInfo field) {
+        TypeInfo type = field.type().bestTypeInfo();
+        return type != null && field.type().arrays() == 0 && type.isFunctionalInterface();
     }
 
     private static FieldInfo fieldByName(TypeInfo type, String name) {
@@ -4564,6 +4589,8 @@ public class ShadowModificationPass {
     private void addEdge(Object from, Object to) {
         Object node = unwrap(to);
         if (from == node) return;
+        FieldIn fieldIn = fieldIn(building, node);
+        if (fieldIn != null) addEdge(from, to instanceof DeepOnly ? new DeepOnly(fieldIn) : fieldIn);
         if (recordSites && currentSite != null) {
             edgeSites.computeIfAbsent(from, k -> new HashMap<>())
                     .putIfAbsent(node, new Site(currentSiteMethod, currentSite, null));

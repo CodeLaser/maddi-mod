@@ -92,6 +92,7 @@ public class TestCallReachesHeldObject extends CommonTest {
     private static final String RESULT = """
             package a.b;
             import java.util.*;
+            import java.util.function.Function;
             class X {
                 static abstract class It<E> { abstract E next(); }
                 static class Removing extends It<String> {
@@ -111,6 +112,24 @@ public class TestCallReachesHeldObject extends CommonTest {
                     Both(List<String> e) { kept = e; }
                     @Override String next() { p++; return ""; }
                     void clear() { kept.clear(); }
+                    private void helper() { kept.clear(); }
+                    void viaHelper() { p = 1; helper(); }
+                    void viaLocal() { p = 1; List<String> k = kept; k.clear(); }
+                    void escapes() { p = 1; help(this); }
+                    static void help(Both b) { b.kept.clear(); }
+                    int mentions() { p = 1; return kept.size(); }
+                }
+                static class F {
+                    final Function<String, String> f;
+                    int calls;
+                    F(Function<String, String> g) { f = g; }
+                    String call(String s) { calls++; return f.apply(s); }
+                }
+                static class G {
+                    final Function<String, String> own;
+                    G(Function<String, String> o) { own = o; }
+                    F make() { return new F(own); }
+                    String okFunction() { return make().call("a"); }
                 }
                 static class R {
                     final List<String> l1 = new ArrayList<>();
@@ -129,6 +148,10 @@ public class TestCallReachesHeldObject extends CommonTest {
                     final List<String> l4 = new ArrayList<>();
                     Both both() { return new Both(l4); }
                     void modClear() { both().clear(); }
+                    void modHelper() { both().viaHelper(); }
+                    void modLocal() { both().viaLocal(); }
+                    void modEscapes() { both().escapes(); }
+                    int okMentions() { return both().mentions(); }
                 }
             }
             """;
@@ -172,9 +195,14 @@ public class TestCallReachesHeldObject extends CommonTest {
         List<Info> ao = analyze(RESULT);
         assertEquals("""
                 modClear=mod
+                modEscapes=mod
                 modFirst=mod
                 modFirstAsIt=mod
+                modHelper=mod
+                modLocal=mod
                 okBoth=ok
+                okFunction=ok
+                okMentions=ok
                 okReading=ok""", verdicts(ao, false));
         TypeInfo R = ao.stream().filter(i -> i instanceof TypeInfo ti && "R".equals(ti.simpleName()))
                 .map(i -> (TypeInfo) i).findFirst().orElseThrow();
