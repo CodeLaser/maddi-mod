@@ -225,19 +225,20 @@ public class TestCapturedDelegate extends CommonTest {
         assertFalse(method(Y, "complementAll2").parameters().getFirst().isUnmodified(), "the control, a named entry class");
     }
 
-    // The two sides of the same shape the engine does not cover yet, pinned as they are (CodeLaser/maddi-mod#43):
-    // a captured LOCAL does not reach the summary's links (the statement-level link 'delegate ← copy' is not built),
-    // so that delegate() still reads independent, while a modification of the local is the method's
+    // The two sides of the same shape the engine did not cover (CodeLaser/maddi-mod#43): a captured LOCAL does not
+    // reach the summary's links (the statement-level link 'delegate ← copy' is not built, pinned as it is), so that
+    // delegate() read independent until its return statement was judged directly (TypeModIndyAnalyzerImpl.
+    // returnedCapturedLocals, TestReturnCapturedLocal), while a modification of the local is the method's
     // (copyModificationsIntoMethod's closure set); and the creation site 'new ForwardingDeque<T>() {...}' does not
     // link the new object to what it captured, so wrap's result is independent of its parameter.
-    @DisplayName("known gap: a captured local; the creation site is fixed")
+    @DisplayName("a captured local, not in the links but judged; the creation site is fixed")
     @Test
-    public void knownGaps() {
+    public void capturedLocal() {
         TypeInfo X = analyze();
         MethodInfo wrapLocal = method(X, "wrapLocal");
         TypeInfo anon = anonymousClassIn(wrapLocal);
         assertEquals("[] --> -", links(method(anon, "delegate")), "the captured local is not in the summary");
-        assertEquals("@Independent", independent(method(anon, "delegate")), "unsound, see the comment");
+        assertEquals("@Dependent", independent(method(anon, "delegate")), "the captured local is the object's state");
         assertEquals("clearIt=false sizeIt=true",
                 "clearIt=" + method(anon, "clearIt").isNonModifying()
                 + " sizeIt=" + method(anon, "sizeIt").isNonModifying(), "the modification side is right");
