@@ -2,6 +2,8 @@ package io.codelaser.maddi.modification.link.impl;
 
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -55,6 +57,11 @@ public class TestCollapseToObject extends CommonTest {
     private final boolean allBefore = ExportCollapse.OBJECT_LEVEL_ALL;
     private final boolean contentBefore = ExportCollapse.OBJECT_CONTENT;
     private final boolean ownBefore = ExportCollapse.OBJECT_LEVEL_OWN_DETAILS;
+
+    @BeforeEach
+    public void withoutContent() {
+        ExportCollapse.OBJECT_CONTENT = false; // on by default; each test says what it wants
+    }
 
     @AfterEach
     public void reset() {
@@ -130,6 +137,14 @@ public class TestCollapseToObject extends CommonTest {
         MethodLinkedVariablesImpl with = objects.withDetails(details.ofReturnValue(), details.ofParameters());
         assertTrue(with.sameContent(objects.withDetails(details.ofReturnValue(), details.ofParameters())));
         assertFalse(with.sameContent(objects.withDetails(objects.ofReturnValue(), objects.ofParameters())));
+    }
+
+    @DisplayName("on by default, unless the environment says otherwise")
+    @Test
+    public void defaults() {
+        Assumptions.assumeTrue(System.getenv("COLLAPSETOOBJECT") == null && System.getenv("NOCOLLAPSETOOBJECT") == null);
+        assertEquals(500, before);
+        assertTrue(allBefore && contentBefore);
     }
 
     private int count;
