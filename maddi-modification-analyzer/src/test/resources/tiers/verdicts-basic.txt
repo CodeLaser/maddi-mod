@@ -1462,7 +1462,7 @@ S.accept(String):0:a unmodifiedParameter=true independentParameter=@Independent 
 S.afterCall() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
 S.both(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 S.both(String):0:k unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
-S.cached() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+S.cached() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 S.create() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 S.either(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 S.either(String):0:k unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N

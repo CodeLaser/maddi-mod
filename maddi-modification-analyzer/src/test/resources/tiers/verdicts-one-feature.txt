@@ -4138,7 +4138,7 @@ U.cache unmodifiedField=true independentField=@Independent nullabilityField=N
 U.lazy unmodifiedField=true independentField=@Independent nullabilityField=Q
 U.deref(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 U.deref(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
-U.getLazy() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+U.getLazy() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 U.keep(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 U.keep(String):0:x unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 U.lookup(String) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
