@@ -2474,16 +2474,19 @@ public class ShadowModificationPass {
      'els.remove(0)': the call modifies what the field els of the result holds, which is l. R2 (computeReceiverChain)
      does not follow such a link for an analysed method, as a builder's next setter modifies the builder and not what an
      earlier one put into it. Follow it when both the called method and the field are modified, and the method, or an
-     implementation of it, can get at the field (CodeLaser/maddi-mod#317). Gate NOFIELDOFRESULT.
+     implementation of it, can get at the field (CodeLaser/maddi-mod#317).
+     Opt-in, FIELDOFRESULT. It passes on what is already too cautious: a function that counts as modified when it is
+     called (#141; vavr's BitSet.Builder.fromInt, 95 verdicts), or a field that another method modifies, while this one
+     only reads it (langchain4j's ChatRequest.parameters).
      */
-    private static final boolean NO_FIELD_OF_RESULT = Gate.isSet("NOFIELDOFRESULT");
+    private static final boolean FIELD_OF_RESULT = Gate.isSet("FIELDOFRESULT");
 
     /** reached when both are: {@code called} modifies its object, and what the field holds is modified */
     private record FieldOfResult(MethodInfo called, FieldInfo field) {
     }
 
     private void modifiedThroughFieldOfResult(MethodInfo mi, VariableData vd, Expression object, MethodInfo called) {
-        if (NO_FIELD_OF_RESULT || !(unwrap(object) instanceof MethodCall inner) || inner.methodInfo() == null
+        if (!FIELD_OF_RESULT || !(unwrap(object) instanceof MethodCall inner) || inner.methodInfo() == null
             || !orderMethods.contains(called) && !carried(called)) return;
         MethodLinkedVariables mlv = inner.methodInfo().analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                 MethodLinkedVariablesImpl.class);

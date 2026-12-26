@@ -24,6 +24,7 @@ import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
@@ -164,6 +165,8 @@ public class TestCallReachesHeldObject extends CommonTest {
                 okThis=ok""", verdicts(analyze(NEW), true));
     }
 
+    // opt-in: without the gate, the three 'mod' methods are non-modifying
+    @EnabledIfEnvironmentVariable(named = "FIELDOFRESULT", matches = ".+")
     @Test
     public void onResultOfCall() {
         List<Info> ao = analyze(RESULT);
