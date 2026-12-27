@@ -769,9 +769,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             CausesSnapshot causesBefore = CausesSnapshot.of(methodInfo);
             try {
                 try {
+                    if (DEGRADE_FOR_TESTING != null && DEGRADE_FOR_TESTING.test(methodInfo)) {
+                        throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
+                    }
                     boolean withDetails = true;
                     try {
-                        if (DEGRADE_FOR_TESTING != null && DEGRADE_FOR_TESTING.test(methodInfo)) {
+                        if (TRIP_FOR_TESTING != null && TRIP_FOR_TESTING.test(methodInfo)) {
                             throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
                         }
                         if (settledShallow.contains(methodInfo)) {
@@ -901,6 +904,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      a method that is expensive enough to trip it. Null outside such a test.
      */
     public static volatile Predicate<MethodInfo> DEGRADE_FOR_TESTING;
+    // the same, for the first attempt only: what follows is the attempt with the callees at object level (ExportCollapse.OBJECTS_ON_TRIP)
+    static volatile Predicate<MethodInfo> TRIP_FOR_TESTING;
 
     // atomically: another thread linking the same callee may mark it too, and 'set' refuses any overwrite
     static void markDegraded(MethodInfo methodInfo) {

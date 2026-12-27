@@ -114,7 +114,7 @@ public class TestCollapseToObject extends CommonTest {
         assertEquals("[0:p∩this.q*] --> -", links(1, true, "share"));
     }
 
-    @DisplayName("COLLAPSETOOBJECTKEEPELEMENTS: an element is the object itself, 'is an element of' stays too")
+    @DisplayName("unless NOCOLLAPSETOOBJECTKEEPELEMENTS: an element is the object itself, 'is an element of' stays too")
     @Test
     public void keepElements() {
         ExportCollapse.OBJECT_LEVEL_KEEP_ASSIGNED = true;
