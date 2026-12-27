@@ -1724,6 +1724,55 @@ public final class IncrementalFixpointEngine<V, L> {
         for (Fact<V, L> f : moved) addInBatch(f.source(), f.target(), f.label(), statementIndex);
     }
 
+    private static final boolean BATCH_RECOMPUTE = "recompute".equals(Gate.get("BATCHUPDATE"));
+
+    /*
+     BATCHUPDATE=recompute: what removeVertices, the edges under the new name and the recomputation around it do for one rename
+     (IdGraph.transformToSharedVariable), once for all of them.
+     */
+    private void recomputeRenamed(Map<V, V> renamed, Map<Fact<V, L>, String> edges) {
+        Set<V> old = renamed.keySet();
+        Map<V, V> reborn = new LinkedHashMap<>(renamed);
+        reborn.keySet().retainAll(pendingDead);
+        if (implicit != null) {
+            touchImplicitPartners(old);
+            recordGhostRows(old);
+        }
+        // a name that came back in this batch: the derived links under it are those of the vertex that was renamed
+        materializeWitnessOrphans(old);
+        touched.addAll(closure.removeVertices(old));
+        touched.addAll(old);
+        List<Fact<V, L>> seeds = new ArrayList<>();
+        edges.forEach((f, at) -> {
+            Fact<V, L> r = new Fact<>(f.target(), f.source(), reverse.apply(f.label()));
+            witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, at));
+            witnessIndex.putIfBetter(r, new Witness.DirectWitness<>(r, at));
+            seeds.add(f);
+            seeds.add(r);
+        });
+        Set<V> affected = new HashSet<>(renamed.values());
+        affected.retainAll(graph.vertices());
+        Set<V> remove = new HashSet<>(affected);
+        while (true) {
+            List<Fact<V, L>> removedFacts = closure.removeFacts(remove, _ -> true);
+            removedFacts.forEach(this::touch);
+            Set<V> extra = witnessIndex.removeFacts(remove, removedFacts);
+            if (!remove.addAll(extra)) break;
+        }
+        for (V u : remove) {
+            for (var edge : graph.successors(u)) {
+                Fact<V, L> f = new Fact<>(u, edge.getKey(), edge.getValue());
+                Fact<V, L> r = new Fact<>(edge.getKey(), u, reverse.apply(edge.getValue()));
+                witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, batchStatement));
+                witnessIndex.putIfBetter(r, new Witness.DirectWitness<>(r, batchStatement));
+                seeds.add(f);
+                seeds.add(r);
+            }
+        }
+        incrementalUpdate(seeds, batchStatement);
+        reborn.forEach(this::ghostOfNewValue);
+    }
+
     private static final boolean BATCH_LAST = "last".equals(Gate.get("BATCHUPDATE"));
 
     /** The derived links follow what the batch changed until now. */
@@ -1734,6 +1783,10 @@ public final class IncrementalFixpointEngine<V, L> {
         batchEdges.clear();
         batchRenamed.clear();
         if (WORK_OPS) op = renamed.isEmpty() ? "batch" : "batch, renamed";
+        if (BATCH_RECOMPUTE && !renamed.isEmpty()) {
+            recomputeRenamed(renamed, edges);
+            return;
+        }
         List<Fact<V, L>> moved = renamed.isEmpty() ? List.of() : renameClosure(renamed);
         List<Fact<V, L>> seeds = new ArrayList<>();
         edges.forEach((f, at) -> {
