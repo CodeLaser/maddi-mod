@@ -1194,11 +1194,12 @@ public class IdGraph {
     // another member of 'variable's shared group: it survives clearing 'variable' (a reassignment) and stands for
     // the same object until then. Null when 'variable' is in no group, or alone in it.
     /*
-     CodeLaser/maddi-mod#325, opt-in OLDVALUES: what a variable that is about to be reassigned can hold, when no other member of
+     CodeLaser/maddi-mod#325: what a variable that is about to be reassigned can hold, when no other member of
      its group can stand for it: 'c = b ? r : s' has its two values as plain edges and is in no group (markMultiValuedRecipients), and
-     'c = c.self()' became 'c ← c'. Asked before the statement removes the edges of what it assigns. Settable for tests.
+     'c = c.self()' became 'c ← c'. Asked before the statement removes the edges of what it assigns.
+     On by default since 2026-12-27, opt-out NOOLDVALUES. Settable for tests.
      */
-    public static boolean OLD_VALUES = Gate.isSet("OLDVALUES");
+    public static boolean OLD_VALUES = !Gate.isSet("NOOLDVALUES");
 
     List<Integer> valuesOf(int variable) {
         if (survivingAlias(variable) != VertexTable.NONE) return List.of();

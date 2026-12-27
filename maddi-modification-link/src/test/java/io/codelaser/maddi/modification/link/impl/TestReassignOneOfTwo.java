@@ -53,7 +53,7 @@ public class TestReassignOneOfTwo extends CommonTest {
         return mlv + " modified " + m.parameters().stream().filter(p -> mlv.modified().contains(p)).map(p -> p.name()).toList();
     }
 
-    @DisplayName("OLDVALUES: the result is one of the two values")
+    @DisplayName("the result is one of the two values")
     @Test
     public void both() {
         assertEquals("[-, -, -] --> cond←0:r,cond←1:s modified []", links("cond", true));
@@ -70,7 +70,7 @@ public class TestReassignOneOfTwo extends CommonTest {
         assertEquals(z, links("another", false));
     }
 
-    @DisplayName("without it, both are lost")
+    @DisplayName("NOOLDVALUES: both are lost")
     @Test
     public void lost() {
         assertEquals("[-, -, -] --> - modified []", links("fluent", false));
