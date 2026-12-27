@@ -73,7 +73,7 @@ public class TestOwnMethods extends CommonTest {
                     @SuppressWarnings("unchecked")
                     void add(String s) { ((List<String>) delegate()).add(s); }
                 }
-                // guava's AbstractCache: the method only throws, an overriding class modifies
+                // guava's AbstractCache: the method only throws, an overriding class modifies: that class's business
                 static class Throwing {
                     void clear() { throw new UnsupportedOperationException(); }
                 }
@@ -105,11 +105,11 @@ public class TestOwnMethods extends CommonTest {
                 Clears @Mutable
                 Constructed @Immutable
                 Holder @Immutable(hc=true)
-                KeepsThrowing @FinalFields
+                KeepsThrowing @Immutable
                 ListHolder @FinalFields
                 Sink @FinalFields
                 Size @Immutable
-                Throwing @FinalFields
+                Throwing @Immutable(hc=true)
                 View @FinalFields""".formatted(System.getenv("CAPTUREDPARAMETER") == null
                 ? "@Immutable(hc=true)" : "@FinalFields"), ao.stream().filter(i -> i instanceof TypeInfo && i != X).map(i -> (TypeInfo) i)
                 .map(t -> t.simpleName() + " " + t.analysis().getOrNull(PropertyImpl.IMMUTABLE_TYPE,

@@ -43,6 +43,7 @@ import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
 import io.codelaser.maddi.modification.analyzer.TypeImmutableAnalyzer;
 import io.codelaser.maddi.modification.analyzer.TypeIndependentAnalyzer;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
+import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.common.util.TolerantWrite;
 
 /*
@@ -590,6 +591,24 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
         return !methodInfo.isAbstract() && !methodInfo.isStatic() && !writesAreNoModification(typeInfo, methodInfo);
     }
 
+    // A concrete method that is overridden takes the modifications of its overrides too (Util.dispatchUnion, a throw-only
+    // placeholder): fernflower's PooledConstant.resolve is empty, a subclass's is not. That is the subclass's own
+    // verdict; here it would cap every other subclass. When an override modifies, whether the body does is not known
+    private static Boolean modifyingByOverride(MethodInfo methodInfo) {
+        if (!Util.dispatchUnion(methodInfo) && !Util.unionOverImplementations(methodInfo)) return false;
+        Boolean result = false;
+        for (MethodInfo override : methodInfo.analysis().getOrDefault(IMPLEMENTATIONS,
+                ValueImpl.SetOfMethodInfoImpl.EMPTY).methodInfoSet()) {
+            Value.Bool nonModifying = override.analysis().getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+            if (nonModifying == null) {
+                result = null;
+            } else if (nonModifying.isFalse()) {
+                return true;
+            }
+        }
+        return result;
+    }
+
     private Boolean loopOverFieldsAndMethods(TypeInfo typeInfo, boolean abstractMethods, AfterMark afterMark) {
         // fields should be private, or immutable for the type to be immutable
         // fields should not be @Modified nor assigned to
@@ -658,6 +677,11 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
                 // a @Mark / @Only(before=) method modifies only before the mark
                 if (afterMark.methods().contains(methodInfo)) continue;
                 Bool nonModifying = methodInfo.analysis().getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+                if (nonModifying != null && nonModifying.isFalse() && !methodInfo.isAbstract()) {
+                    Boolean byOverride = modifyingByOverride(methodInfo);
+                    if (byOverride == null) isImmutable = null;
+                    if (byOverride == null || byOverride) continue;
+                }
                 if (nonModifying == null) {
                     isImmutable = null;
                 } else if (nonModifying.isFalse()) {
