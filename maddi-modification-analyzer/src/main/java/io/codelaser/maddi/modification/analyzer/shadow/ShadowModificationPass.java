@@ -940,6 +940,14 @@ public class ShadowModificationPass {
         return !callees.isEmpty();
     }
 
+    /*
+     opt-in: a function that the body hands on counts as called, as the methods of an anonymous class do: the target of a
+     method reference, what the body of a lambda calls, the methods of a local class. Without it, guava's
+     'transformEntries(fromMultimap.asMap(), this::transform)' kept its summary's entry of the first round as a seed, and
+     with it every method that comes back to asMap()
+     */
+    private static final boolean FUNCTION_CALLS_ONLY = Gate.isSet("FUNCTIONCALLSONLY");
+
     /** The methods of the analysis order that the body calls; empty when something else in it may modify. */
     private Set<MethodInfo> computeCallsOnly(MethodInfo mi, boolean anonymousClasses) {
         if (!anonymousClasses && bodyIsOpaque(mi)) return Set.of();
@@ -951,6 +959,14 @@ public class ShadowModificationPass {
             if (e instanceof Assignment a) {
                 other[0] = !(a.variableTarget() instanceof LocalVariable || a.variableTarget() instanceof ParameterInfo);
                 return !other[0];
+            } else if (FUNCTION_CALLS_ONLY && e instanceof Lambda) {
+                return true; // its body is visited
+            } else if (FUNCTION_CALLS_ONLY && e instanceof MethodReference mr) {
+                callee = mr.methodInfo();
+                ReceiverDeciders deciders = receiverDeciders(callee, mr.scope(), mi);
+                if (deciders.modifies) other[0] = true;
+                callees.addAll(deciders.follow);
+                if (other[0]) return false;
             } else if (e instanceof MethodCall mc) {
                 callee = mc.methodInfo();
                 // a hint on the receiver's type, or an override below the callee, may say otherwise (#178, #312)
@@ -958,19 +974,13 @@ public class ShadowModificationPass {
                 if (deciders.modifies) other[0] = true;
                 callees.addAll(deciders.follow);
                 if (other[0]) return false;
-            } else if (e instanceof LocalTypeDeclaration) {
-                other[0] = true;
-                return false;
+            } else if (e instanceof LocalTypeDeclaration ltd) {
+                other[0] = !FUNCTION_CALLS_ONLY || !addOwnMethods(ltd.typeInfo(), callees);
+                return false; // its methods have their own nodes
             } else if (e instanceof ConstructorCall cc) {
-                if (cc.anonymousClass() != null) {
-                    // its fields' initializers run here, and are not looked at
-                    List<MethodInfo> own = cc.anonymousClass().constructorAndMethodStream().toList();
-                    if (!orderMethods.containsAll(own) || cc.anonymousClass().fields().stream()
-                            .anyMatch(f -> f.initializer() != null && !f.initializer().isEmpty())) {
-                        other[0] = true;
-                        return false;
-                    }
-                    callees.addAll(own);
+                if (cc.anonymousClass() != null && !addOwnMethods(cc.anonymousClass(), callees)) {
+                    other[0] = true;
+                    return false;
                 }
                 callee = cc.constructor();
                 if (callee == null) return true; // a new array
@@ -991,6 +1001,15 @@ public class ShadowModificationPass {
             return !other[0];
         });
         return other[0] ? Set.of() : callees;
+    }
+
+    // false when it cannot be done: the fields' initializers run at the creation, and are not looked at
+    private boolean addOwnMethods(TypeInfo typeInfo, Set<MethodInfo> callees) {
+        List<MethodInfo> own = typeInfo.constructorAndMethodStream().toList();
+        if (!orderMethods.containsAll(own) || typeInfo.fields().stream()
+                .anyMatch(f -> f.initializer() != null && !f.initializer().isEmpty())) return false;
+        callees.addAll(own);
+        return true;
     }
 
     /** #25: is the structural twin of a modification property decided TRUE? Absent, it falls back to the deep one. */
