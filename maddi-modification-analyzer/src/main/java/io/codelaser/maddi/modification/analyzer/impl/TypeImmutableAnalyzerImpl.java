@@ -580,6 +580,16 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
         return result;
     }
 
+    // OWNMETHODS (opt-in): the book's consequence of rule 1, "all methods in an immutable type must be @NotModified"
+    // (050). The fields do not tell everything a method modifies: an inner class modifies its outer object, an anonymous
+    // one what it captured. Both are references the object holds, without a FieldInfo to carry the modification
+    private static final boolean OWN_METHODS_COUNT = Gate.isSet("OWNMETHODS");
+
+    // static methods count through the static fields
+    private static boolean ownMethodCounts(TypeInfo typeInfo, MethodInfo methodInfo) {
+        return !methodInfo.isAbstract() && !methodInfo.isStatic() && !writesAreNoModification(typeInfo, methodInfo);
+    }
+
     private Boolean loopOverFieldsAndMethods(TypeInfo typeInfo, boolean abstractMethods, AfterMark afterMark) {
         // fields should be private, or immutable for the type to be immutable
         // fields should not be @Modified nor assigned to
@@ -643,7 +653,8 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
             }
         }
         for (MethodInfo methodInfo : typeInfo.methods()) {
-            if (methodInfo.isAbstract() == abstractMethods) {
+            if (methodInfo.isAbstract() == abstractMethods
+                || OWN_METHODS_COUNT && afterMark.isNone() && ownMethodCounts(typeInfo, methodInfo)) {
                 // a @Mark / @Only(before=) method modifies only before the mark
                 if (afterMark.methods().contains(methodInfo)) continue;
                 Bool nonModifying = methodInfo.analysis().getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
