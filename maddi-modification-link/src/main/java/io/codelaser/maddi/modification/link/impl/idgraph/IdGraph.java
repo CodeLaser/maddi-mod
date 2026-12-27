@@ -1470,7 +1470,7 @@ public class IdGraph {
     }
 
     // see IncrementalFixpointEngine.startBatch. Settable for tests
-    static boolean BATCH_UPDATE = Gate.isSet("BATCHUPDATE");
+    public static boolean BATCH_UPDATE = Gate.isSet("BATCHUPDATE");
 
     void startUpdate() {
         if (BATCH_UPDATE) engine.startBatch();
