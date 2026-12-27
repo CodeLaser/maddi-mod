@@ -26,6 +26,8 @@ import static io.codelaser.maddi.cst.impl.analysis.PropertyImpl.STATIC_SIDE_EFFE
 
 import java.util.concurrent.atomic.AtomicInteger;
 
+import io.codelaser.maddi.modification.common.FunctionTypes;
+import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.expression.AnnotationExpression;
@@ -98,6 +100,26 @@ public class SourceContractMaterializer {
         this.propertyChanges = propertyChanges;
     }
 
+    /*
+     opt-in, CodeLaser/maddi-mod#160, the book's §080: a parameter of function type is implicitly @IgnoreModifications, on
+     every method, with or without a body, unless it is annotated @Modified. ShallowMethodAnalyzer applies the same
+     convention to library methods. What the function does to its argument is not ignored: that is for the call that
+     supplies the function
+     */
+    private static final boolean FUNCTION_PARAMETER_IGNORED = Gate.isSet("FUNCTIONPARAMETERIGNORED");
+    private static final String MODIFIED_FQN = "io.codelaser.maddi.annotation.Modified";
+
+    private void ignoreFunctionParameter(ParameterInfo pi) {
+        if (pi.analysis().haveAnalyzedValueFor(PropertyImpl.IGNORE_MODIFICATIONS_PARAMETER)
+            || !FunctionTypes.isLibraryFunctionType(pi.parameterizedType())
+            || pi.annotations().stream().anyMatch(ae -> MODIFIED_FQN.equals(ae.typeInfo().fullyQualifiedName()))) {
+            return;
+        }
+        pi.analysis().set(PropertyImpl.IGNORE_MODIFICATIONS_PARAMETER, ValueImpl.BoolImpl.TRUE);
+        CommonAnalyzerImpl.DECIDE.debug("SCM: @IgnoreModifications on {}, of function type", pi);
+        propertyChanges.incrementAndGet();
+    }
+
     public void materialize(MethodInfo methodInfo) {
         materialize(methodInfo, IMMUTABLE_METHOD);
         // A BODILESS method's contract is decided, not merely expected: there is no body to compute from, so
@@ -161,6 +183,7 @@ public class SourceContractMaterializer {
                     }
                 }
             }
+            if (FUNCTION_PARAMETER_IGNORED) ignoreFunctionParameter(pi);
             if (methodInfo.isAbstract() && !pi.isIgnoreModifications()) {
                 // CodeLaser/maddi-mod#259: the parameter's contract, from itself, its type's @Container or an
                 // overridden declaration. The fold and the reachability pass leave a decided parameter alone, and the
