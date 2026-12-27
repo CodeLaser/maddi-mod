@@ -1656,7 +1656,100 @@ public final class IncrementalFixpointEngine<V, L> {
         }
     }
 
+    /*
+     CodeLaser/maddi-mod#285, opt-in BATCHUPDATE: between startBatch and endBatch, edges and renames change the raw edges only,
+     and the closure follows once: at the end, or earlier when something reads it. After a join, whose alternatives each named the same
+     fields their own way, the next statement renames a hundred vertices one by one, and each rename repaired a closure
+     that the next one changed again: 97% of the work of guava's LinkedListMultimap.addNode. Only without
+     combination labels (they have LAZY) and without a tap.
+     */
+    private boolean batching;
+    private final Map<Fact<V, L>, String> batchEdges = new LinkedHashMap<>();
+    private final Set<V> batchRenamed = new HashSet<>();
+
+    public void startBatch() {
+        batching = split == null && tap == null;
+    }
+
+    public void endBatch() {
+        flushBatch();
+        batching = false;
+    }
+
+    public boolean batching() {
+        return batching;
+    }
+
+    private int addInBatch(V from, V to, L label, String statementIndex) {
+        L rawNow = graph.isKnown(from) ? graph.edges(from).get(to) : null;
+        L merged = rawNow == null ? label : best.apply(rawNow, label);
+        if (merged.equals(rawNow)) return 0;
+        graph.addSymmetricEdge(from, to, merged, reverse.apply(merged));
+        Fact<V, L> f = new Fact<>(from, to, merged);
+        batchEdges.remove(f); // equality is on the ends: the last label
+        batchEdges.put(f, statementIndex);
+        return 1;
+    }
+
+    /** Vertices take another name, in a batch: their raw edges move, joined where two meet. */
+    public void renameInBatch(Map<V, V> rename, String statementIndex) {
+        List<Fact<V, L>> moved = new ArrayList<>();
+        Set<V> old = new HashSet<>();
+        for (Map.Entry<V, V> e : rename.entrySet()) {
+            if (e.getKey().equals(e.getValue()) || !graph.isKnown(e.getKey())) continue;
+            old.add(e.getKey());
+            for (Map.Entry<V, L> edge : graph.successors(e.getKey())) {
+                V to = rename.getOrDefault(edge.getKey(), edge.getKey());
+                if (!e.getValue().equals(to)) moved.add(new Fact<>(e.getValue(), to, edge.getValue()));
+            }
+        }
+        touched.addAll(closure.removeVertices(old));
+        touched.addAll(old);
+        graph.removeVertices(old);
+        batchEdges.keySet().removeIf(f -> old.contains(f.source()) || old.contains(f.target()));
+        for (V target : rename.values()) {
+            graph.addVertex(target);
+            batchRenamed.add(target);
+        }
+        batchRenamed.removeAll(old);
+        for (Fact<V, L> f : moved) addInBatch(f.source(), f.target(), f.label(), statementIndex);
+    }
+
+    private void flushBatch() {
+        if (batchEdges.isEmpty() && batchRenamed.isEmpty()) return;
+        Map<Fact<V, L>, String> edges = new LinkedHashMap<>(batchEdges);
+        Set<V> renamed = new HashSet<>(batchRenamed);
+        batchEdges.clear();
+        batchRenamed.clear();
+        if (WORK_OPS) op = renamed.isEmpty() ? "batch" : "batch, renamed";
+        if (!renamed.isEmpty()) {
+            Set<V> part = connected(renamed);
+            for (V u : part) {
+                for (var edge : graph.successors(u)) {
+                    Fact<V, L> f = new Fact<>(u, edge.getKey(), edge.getValue());
+                    String at = edges.get(f);
+                    if (at == null) at = edges.get(new Fact<>(edge.getKey(), u, edge.getValue()));
+                    if (at == null) at = witnessIndex.get(f) instanceof Witness.DirectWitness<V, L> dw ? dw.statementIndex() : "mat";
+                    edges.put(f, at);
+                }
+            }
+            witnessIndex.removeFacts(part, closure.removeFacts(part, _ -> true));
+            touched.addAll(part);
+        }
+        List<Fact<V, L>> seeds = new ArrayList<>();
+        edges.forEach((f, at) -> {
+            Fact<V, L> r = new Fact<>(f.target(), f.source(), reverse.apply(f.label()));
+            witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, at));
+            witnessIndex.putIfBetter(r, new Witness.DirectWitness<>(r, at));
+            seeds.add(f);
+            seeds.add(r);
+        });
+        // '~' loses to the statement each edge has by now (WitnessIndex.putIfBetter)
+        incrementalUpdate(seeds, "~");
+    }
+
     private void clean() {
+        if (batching) flushBatch();
         if (!stale) return;
         stale = false;
         Set<V> around = staleAround;
@@ -2029,6 +2122,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     private int addSymmetricEdge0(V from, V to, L label, String statementIndex) {
         if (tap != null) tap.addSymmetricEdge(from, to, label, statementIndex);
+        if (batching) return addInBatch(from, to, label, statementIndex);
         if (WORK_OPS) op = "addEdge@" + statementIndex;
         assert valid.test(label) : "invalid label " + label + " on edge " + from + " -> " + to
                                    + " at statement " + statementIndex;

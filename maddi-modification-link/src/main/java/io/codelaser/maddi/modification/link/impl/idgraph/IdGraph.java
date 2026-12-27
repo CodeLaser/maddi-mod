@@ -1469,6 +1469,17 @@ public class IdGraph {
         }
     }
 
+    // see IncrementalFixpointEngine.startBatch. Settable for tests
+    static boolean BATCH_UPDATE = Gate.isSet("BATCHUPDATE");
+
+    void startUpdate() {
+        if (BATCH_UPDATE) engine.startBatch();
+    }
+
+    void endUpdate() {
+        if (BATCH_UPDATE) engine.endBatch();
+    }
+
     /** After the batch given to {@link #inBatchOrder} has entered. */
     void afterBatch() {
         plainThisBatch.clear();
@@ -1770,6 +1781,15 @@ public class IdGraph {
                 rename.put(entry.getKey(), t.rehome(entry.getKey(), variable, sharedVariable));
             }
             engine.renameVertices(rename, statementIndex);
+            engine.addVertex(sharedVariable);
+            return;
+        }
+        if (engine.batching()) {
+            Map<Integer, Integer> rename = new LinkedHashMap<>();
+            for (var entry : forwardLinksList) {
+                rename.put(entry.getKey(), t.rehome(entry.getKey(), variable, sharedVariable));
+            }
+            engine.renameInBatch(rename, statementIndex);
             engine.addVertex(sharedVariable);
             return;
         }

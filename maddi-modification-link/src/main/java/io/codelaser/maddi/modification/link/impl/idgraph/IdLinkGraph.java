@@ -168,6 +168,7 @@ public class IdLinkGraph {
                 }
             }
         }
+        graph.startUpdate();
         for (IdLink link : graph.inBatchOrder(statementLinks, IdGraph.EDGE_ORDER_LINKS, IdLink::from,
                 IdLink::linkNature, IdLink::to, statementIndex)) {
             graph.addStatementLink(link.from(), link.linkNature(), link.to(), statementIndex, link.mediated());
@@ -191,6 +192,7 @@ public class IdLinkGraph {
             makeGraph.recording()[0] = cycleProtection == 30;
             change = makeGraph.expandGraph(statementIndex, modifiedInThisEvaluation);
         }
+        graph.endUpdate();
     }
 
     /*
