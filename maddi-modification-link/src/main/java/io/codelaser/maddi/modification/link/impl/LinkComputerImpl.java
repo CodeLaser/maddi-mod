@@ -25,6 +25,8 @@ import io.codelaser.maddi.cst.api.analysis.Codec;
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.element.Element;
+import io.codelaser.maddi.cst.api.expression.EnclosedExpression;
+import io.codelaser.maddi.cst.api.expression.Cast;
 import io.codelaser.maddi.cst.api.expression.And;
 import io.codelaser.maddi.cst.api.expression.Assignment;
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
@@ -3300,7 +3302,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         /*
          CodeLaser/maddi-mod#321, opt-in LOOPSTEP: a loop body is linked once, with the values from before the loop. In
          'for (b = head; b != null; b = b.next) { b.i = 3; }' the object changed is head.next from the second round on, and
-         nothing said so. A step, an assignment that gives a variable a value reached from its old one, is linked before the body
+         nothing said so. A step, an assignment that gives a variable a value reached from its old one (reachedFrom), is linked before the body
          as well, as an alternative: b is head, or head.next. One step only: head.next.next is reached through the same fields.
          Also 'T next = b.next; ..; b = next'. Not when the body starts with the step: what follows sees the new value.
          Settable for tests.
@@ -3358,18 +3360,32 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     value = declared.get(ve.variable());
                     step = javaInspector.runtime().newAssignment(a.target(), value);
                 }
-                if (reads(value, Set.of(target)) && !reads(value, declared.keySet())) steps.add(step);
+                if (reachedFrom(value, target)) steps.add(step);
             }
             return steps;
         }
 
-        private static boolean reads(Expression expression, Set<Variable> variables) {
-            boolean[] found = {false};
-            expression.visit(e -> {
-                if (e instanceof VariableExpression ve && variables.contains(ve.variable())) found[0] = true;
-                return !found[0];
-            });
-            return found[0];
+        // 'b.next', 'b.getNext()', '(T) b.next'. Not a call with arguments: 'r = r.append(x)' makes a value, and
+        // 'ld = ld.body().apply(ld)' applies a function (TestModificationLoopTransform).
+        private static boolean reachedFrom(Expression value, Variable variable) {
+            return switch (value) {
+                case Cast cast -> reachedFrom(cast.expression(), variable);
+                case EnclosedExpression ee -> reachedFrom(ee.inner(), variable);
+                case MethodCall mc -> mc.parameterExpressions().isEmpty()
+                                      && (variable.equals(variableOf(mc.object())) || reachedFrom(mc.object(), variable));
+                case VariableExpression ve -> ve.variable() instanceof FieldReference fr && !fr.isStatic()
+                                              && (variable.equals(variableOf(fr.scope())) || reachedFrom(fr.scope(), variable));
+                case null, default -> false;
+            };
+        }
+
+        private static Variable variableOf(Expression e) {
+            return switch (e) {
+                case VariableExpression ve -> ve.variable();
+                case Cast cast -> variableOf(cast.expression());
+                case EnclosedExpression ee -> variableOf(ee.inner());
+                case null, default -> null;
+            };
         }
 
         // the states of the alternatives that leave are not joined into 'ends', unless all of them leave
