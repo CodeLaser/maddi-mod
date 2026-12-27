@@ -1476,6 +1476,10 @@ public class IdGraph {
         if (BATCH_UPDATE) engine.startBatch();
     }
 
+    void endRound() {
+        if (BATCH_UPDATE) engine.flushBatch();
+    }
+
     void endUpdate() {
         if (BATCH_UPDATE) engine.endBatch();
     }

@@ -191,6 +191,7 @@ public class IdLinkGraph {
             makeGraph.changedEnds().clear();
             makeGraph.recording()[0] = cycleProtection == 30;
             change = makeGraph.expandGraph(statementIndex, modifiedInThisEvaluation);
+            graph.endRound();
         }
         graph.endUpdate();
     }

@@ -1658,7 +1658,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     /*
      CodeLaser/maddi-mod#285, opt-in BATCHUPDATE: between startBatch and endBatch, edges and renames change the raw edges only,
-     and the closure follows once: at the end, or earlier when something reads it. After a join, whose alternatives each named the same
+     and the closure follows once per round of the expansion, or earlier when something reads it. After a join, whose alternatives each named the same
      fields their own way, the next statement renames a hundred vertices one by one, and each rename repaired a closure
      that the next one changed again: 97% of the work of guava's LinkedListMultimap.addNode. Only without
      combination labels (they have LAZY) and without a tap.
@@ -1666,6 +1666,7 @@ public final class IncrementalFixpointEngine<V, L> {
     private boolean batching;
     private final Map<Fact<V, L>, String> batchEdges = new LinkedHashMap<>();
     private final Map<V, V> batchRenamed = new LinkedHashMap<>();
+    private String batchStatement;
     // what was reported as a change in this batch: a rename takes a link away that the next round of the expansion adds again
     private final Set<List<Object>> batchReported = new HashSet<>();
 
@@ -1685,17 +1686,21 @@ public final class IncrementalFixpointEngine<V, L> {
 
     private int addInBatch(V from, V to, L label, String statementIndex) {
         L rawNow = graph.isKnown(from) ? graph.edges(from).get(to) : null;
-        L merged = rawNow == null ? label : best.apply(rawNow, label);
+        L merged = BATCH_LAST || rawNow == null ? label : best.apply(rawNow, label);
         if (merged.equals(rawNow)) return 0;
         graph.addSymmetricEdge(from, to, merged, reverse.apply(merged));
         Fact<V, L> f = new Fact<>(from, to, merged);
         batchEdges.remove(f); // equality is on the ends: the last label
         batchEdges.put(f, statementIndex);
+        // as without a batch: news is what the derived links, up to date at the start of the round, do not say
+        L stored = closure.label(from, to);
+        if (stored != null && best.apply(stored, merged).equals(stored)) return 0;
         return batchReported.add(List.of(from, to, merged)) ? 1 : 0;
     }
 
     /** Vertices take another name, in a batch: their raw edges move, joined where two meet. */
     public void renameInBatch(Map<V, V> rename, String statementIndex) {
+        batchStatement = statementIndex;
         List<Fact<V, L>> moved = new ArrayList<>();
         Set<V> old = new HashSet<>();
         for (Map.Entry<V, V> e : rename.entrySet()) {
@@ -1712,13 +1717,17 @@ public final class IncrementalFixpointEngine<V, L> {
         for (V v : old) {
             V target = rename.get(v);
             batchRenamed.replaceAll((_, now) -> now.equals(v) ? target : now);
-            batchRenamed.put(v, target);
+            // a name that came back and goes again: the derived links are those of the first time
+            batchRenamed.putIfAbsent(v, target);
         }
         batchRenamed.entrySet().removeIf(e -> e.getKey().equals(e.getValue()));
         for (Fact<V, L> f : moved) addInBatch(f.source(), f.target(), f.label(), statementIndex);
     }
 
-    private void flushBatch() {
+    private static final boolean BATCH_LAST = "last".equals(Gate.get("BATCHUPDATE"));
+
+    /** The derived links follow what the batch changed until now. */
+    public void flushBatch() {
         if (batchEdges.isEmpty() && batchRenamed.isEmpty()) return;
         Map<Fact<V, L>, String> edges = new LinkedHashMap<>(batchEdges);
         Map<V, V> renamed = new LinkedHashMap<>(batchRenamed);
@@ -1736,6 +1745,52 @@ public final class IncrementalFixpointEngine<V, L> {
         });
         // '~' loses to the statement each edge has by now (WitnessIndex.putIfBetter)
         incrementalUpdate(seeds, "~", moved);
+        renamed.forEach((v, now) -> {
+            if (pendingDead.contains(v)) ghostOfNewValue(v, now);
+        });
+    }
+
+    // the removed 'v' has the links of its new value 'now' too, and with 'now' what two vertices with the same links have
+    private void ghostOfNewValue(V v, V now) {
+        for (Map.Entry<V, L> e : List.copyOf(closure.successors(now) instanceof Collection<Map.Entry<V, L>> c ? c : List.of())) {
+            L back = reverse.apply(e.getValue());
+            addGhost(v, e.getKey(), e.getValue());
+            addGhost(e.getKey(), v, back);
+            L both = combine.apply(e.getValue(), back);
+            if (both != null && derivable(both)) {
+                addGhost(now, v, both);
+                addGhost(v, now, reverse.apply(both));
+            }
+        }
+    }
+
+    /*
+     What the implicit '∩' remembers of removed vertices goes along. Not when the name itself is that of a removed vertex, a
+     reassigned variable: the two values overlap through it. 's = s.finish(x)', where 'finish' returns 'this', overlaps with
+     what the old s was an element of (TestCastElementReassigned), and no link says so any more. The name stays with the removed
+     ones, and gets the links of the new value as well.
+     */
+    private void renameOverlaps(Map<V, V> allRenamed) {
+        Map<V, V> renamed = new HashMap<>(allRenamed);
+        renamed.keySet().removeAll(pendingDead);
+        if (!ghostRows.isEmpty()) {
+            Map<V, Map<V, L>> before = ghostRows;
+            ghostRows = new HashMap<>();
+            before.forEach((v, row) -> row.forEach((to, label) -> {
+                V from = renamed.getOrDefault(v, v);
+                V now = renamed.getOrDefault(to, to);
+                if (!from.equals(now)) addGhost(from, now, label);
+            }));
+        }
+        if (frozenGroups.stream().anyMatch(g -> !Collections.disjoint(g, renamed.keySet()))) {
+            List<List<V>> groups = new ArrayList<>();
+            for (List<V> g : frozenGroups) {
+                List<V> now = g.stream().map(v -> renamed.getOrDefault(v, v)).distinct().sorted(vertexComparator).toList();
+                if (now.size() >= 2 && !groups.contains(now)) groups.add(now);
+            }
+            frozenGroups = groups;
+        }
+        refreshedAt = -1;
     }
 
     /*
@@ -1747,7 +1802,8 @@ public final class IncrementalFixpointEngine<V, L> {
                 .filter(f -> renamed.containsKey(f.source()) || renamed.containsKey(f.target())).toList();
         touched.addAll(closure.removeVertices(renamed.keySet()));
         touched.addAll(renamed.keySet());
-        witnessIndex.rename(renamed);
+        witnessIndex.rename(renamed, batchStatement);
+        renameOverlaps(renamed);
         List<Fact<V, L>> changed = new ArrayList<>();
         for (Fact<V, L> f : moving) {
             Fact<V, L> now = f.rename(renamed);

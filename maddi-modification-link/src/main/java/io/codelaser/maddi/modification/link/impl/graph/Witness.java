@@ -18,9 +18,9 @@ public sealed interface Witness<V, L>
 
     /**
      * This derivation with other names for some vertices; itself when it mentions none of them, null when what it
-     * derives has become one vertex. {@code done}: by identity, the derivations share their parts.
+     * derives has become one vertex. An edge with another name is one of the statement of the rename. {@code done}: by identity, the derivations share their parts.
      */
-    Witness<V, L> rename(Map<V, V> renamed, Map<Witness<V, L>, Witness<V, L>> done);
+    Witness<V, L> rename(Map<V, V> renamed, String statementIndex, Map<Witness<V, L>, Witness<V, L>> done);
 
     record DirectWitness<V, L>(Fact<V, L> fact, String statementIndex) implements Witness<V, L> {
 
@@ -35,9 +35,9 @@ public sealed interface Witness<V, L>
         }
 
         @Override
-        public Witness<V, L> rename(Map<V, V> renamed, Map<Witness<V, L>, Witness<V, L>> done) {
+        public Witness<V, L> rename(Map<V, V> renamed, String nowAt, Map<Witness<V, L>, Witness<V, L>> done) {
             Fact<V, L> now = fact.rename(renamed);
-            return now == fact ? this : now.source().equals(now.target()) ? null : new DirectWitness<>(now, statementIndex);
+            return now == fact ? this : now.source().equals(now.target()) ? null : new DirectWitness<>(now, nowAt);
         }
     }
 
@@ -95,10 +95,10 @@ public sealed interface Witness<V, L>
         }
 
         @Override
-        public Witness<V, L> rename(Map<V, V> renamed, Map<Witness<V, L>, Witness<V, L>> done) {
+        public Witness<V, L> rename(Map<V, V> renamed, String statementIndex, Map<Witness<V, L>, Witness<V, L>> done) {
             if (done.containsKey(this)) return done.get(this);
-            Witness<V, L> leftNow = leftWitness.rename(renamed, done);
-            Witness<V, L> rightNow = rightWitness.rename(renamed, done);
+            Witness<V, L> leftNow = leftWitness.rename(renamed, statementIndex, done);
+            Witness<V, L> rightNow = rightWitness.rename(renamed, statementIndex, done);
             Fact<V, L> l = left.rename(renamed);
             Fact<V, L> r = right.rename(renamed);
             Witness<V, L> now;
