@@ -607,7 +607,7 @@ public class IdGraph {
     The BFS closes the raw dirt over every mechanism that can carry knowledge between variables during
     extraction: closure facts (rows), structural containment (a vertex change affects all its scope
     prefixes; a variable change affects vertices spelled through it — the C index), shared-variable groups
-    (reconstruction + faceKeyed/derivedFaceKeyed rehoming, reached via group co-members and the
+    (reconstruction + faceKeyed/derivedFacesKeyed rehoming, reached via group co-members and the
     members-rooted-at-prefix table), and VMI groups (§m folds). Closure of the dirt over this web is what
     makes per-variable reuse sound: RedundantLinks' cross-variable guard edges come from links, links stay
     within a web, so every web is either entirely reused or entirely recomputed.
