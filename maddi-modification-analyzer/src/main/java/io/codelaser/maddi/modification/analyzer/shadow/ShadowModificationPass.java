@@ -1336,8 +1336,9 @@ public class ShadowModificationPass {
         return ANY_ROOT;
     }
 
-    // opt-in: a method of a local or anonymous class, or a lambda, that modifies a parameter it captured is modifying
-    private static final boolean CAPTURED_PARAMETER = Gate.isSet("CAPTUREDPARAMETER");
+    // a method of a local or anonymous class, or a lambda, that modifies a parameter it captured is modifying, as it is
+    // for a captured local; NOCAPTUREDPARAMETER=1 restores the previous reading
+    private static final boolean CAPTURED_PARAMETER = !Gate.isSet("NOCAPTUREDPARAMETER");
 
     /**
      * CodeLaser/maddi-mod#324. Not for a parameter that ignores modifications: by annotation, or by the book's

@@ -52,7 +52,7 @@ public class TestOwnMethods extends CommonTest {
                 final class View implements Sink { @Override public void put(String s) { log.add(s); } }
                 // reads its outer object
                 final class Size { int size() { return log.size(); } }
-                // modifies what it captured: a local, a parameter (CAPTUREDPARAMETER)
+                // modifies what it captured: a local, a parameter (#324)
                 static Sink capturingLocal() {
                     List<String> list = new ArrayList<>();
                     return new Sink() { @Override public void put(String s) { list.add(s); } };
@@ -109,13 +109,12 @@ public class TestOwnMethods extends CommonTest {
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
                 .setModificationViaReachability(true).build()).analyze(ao);
-        String captured = System.getenv("CAPTUREDPARAMETER") == null ? "@Immutable(hc=true)" : "@FinalFields";
         assertEquals("""
                 $0 @FinalFields
-                $1 %s
+                $1 @FinalFields
                 $2 @Immutable(hc=true)
                 $3 @Immutable(hc=true)
-                $4 %s
+                $4 @FinalFields
                 $5 @Immutable(hc=true)
                 Clears @Mutable
                 Constructed @Immutable
@@ -125,7 +124,7 @@ public class TestOwnMethods extends CommonTest {
                 Sink @FinalFields
                 Size @Immutable
                 Throwing @Immutable(hc=true)
-                View @FinalFields""".formatted(captured, captured), ao.stream().filter(i -> i instanceof TypeInfo && i != X).map(i -> (TypeInfo) i)
+                View @FinalFields""", ao.stream().filter(i -> i instanceof TypeInfo && i != X).map(i -> (TypeInfo) i)
                 .map(t -> t.simpleName() + " " + t.analysis().getOrNull(PropertyImpl.IMMUTABLE_TYPE,
                         ValueImpl.ImmutableImpl.class)).sorted().collect(Collectors.joining("\n")));
     }
