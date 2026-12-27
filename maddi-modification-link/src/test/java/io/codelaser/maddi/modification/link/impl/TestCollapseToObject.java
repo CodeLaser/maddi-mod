@@ -44,6 +44,9 @@ public class TestCollapseToObject extends CommonTest {
                     q.m2.addAll(p.l2);
                     q.m1.addAll(p.l2);
                 }
+                static class H { final List<Object> list = new ArrayList<>(); }
+                static class G { final H h = new H(); }
+                static void store(G g, Object s, Object t) { g.h.list.add(s); g.h.list.add(t); }
                 static P result(Q a) {
                     P r = new P();
                     r.l1.addAll(a.m1);
@@ -57,11 +60,13 @@ public class TestCollapseToObject extends CommonTest {
     private final boolean allBefore = ExportCollapse.OBJECT_LEVEL_ALL;
     private final boolean contentBefore = ExportCollapse.OBJECT_CONTENT;
     private final boolean keepBefore = ExportCollapse.OBJECT_LEVEL_KEEP_ASSIGNED;
+    private final boolean elementsBefore = ExportCollapse.OBJECT_LEVEL_KEEP_ELEMENTS;
     private final boolean ownBefore = ExportCollapse.OBJECT_LEVEL_OWN_DETAILS;
 
     @BeforeEach
     public void withoutContent() {
         ExportCollapse.OBJECT_LEVEL_KEEP_ASSIGNED = false;
+        ExportCollapse.OBJECT_LEVEL_KEEP_ELEMENTS = false;
         ExportCollapse.OBJECT_CONTENT = false; // on by default; each test says what it wants
     }
 
@@ -72,6 +77,7 @@ public class TestCollapseToObject extends CommonTest {
         ExportCollapse.OBJECT_CONTENT = contentBefore;
         ExportCollapse.OBJECT_LEVEL_OWN_DETAILS = ownBefore;
         ExportCollapse.OBJECT_LEVEL_KEEP_ASSIGNED = keepBefore;
+        ExportCollapse.OBJECT_LEVEL_KEEP_ELEMENTS = elementsBefore;
     }
 
     private static final String SHARE = "[0:p.l1.§es~0:p.l2.§es,0:p.l1.§es~this.q.m1*.§es,0:p.l1.§es~this.q.m2*.§es,"
@@ -106,6 +112,15 @@ public class TestCollapseToObject extends CommonTest {
         ExportCollapse.OBJECT_LEVEL_KEEP_ASSIGNED = true;
         assertEquals("[-] --> field.a←0:s,field.b←0:s", links(1, true, "field"));
         assertEquals("[0:p∩this.q*] --> -", links(1, true, "share"));
+    }
+
+    @DisplayName("unless NOCOLLAPSETOOBJECTKEEPELEMENTS: an element is the object itself, 'is an element of' stays too")
+    @Test
+    public void keepElements() {
+        ExportCollapse.OBJECT_LEVEL_KEEP_ASSIGNED = true;
+        assertEquals("[0:g*≥1:s,0:g*≥2:t, 1:s≤0:g*, 2:t≤0:g*] --> -", links(1, true, "store"));
+        ExportCollapse.OBJECT_LEVEL_KEEP_ELEMENTS = true;
+        assertEquals("[0:g.h.list*.§es∋1:s,0:g.h.list*.§es∋2:t, 1:s∈0:g.h.list*.§es, 2:t∈0:g.h.list*.§es] --> -", links(1, true, "store"));
     }
 
     @DisplayName("'inside' and 'may share something' between the same two objects: 'inside' stays")

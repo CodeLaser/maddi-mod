@@ -15,7 +15,7 @@ import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * CodeLaser/maddi-mod#285, opt-in OBJECTSONTRIP=n: a method that runs into the work ceiling is computed once more, with the
+ * CodeLaser/maddi-mod#285, opt-out NOOBJECTSONTRIP: a method that runs into the work ceiling is computed once more, with the
  * summaries of its callees at object level, before it is given up.
  */
 public class TestObjectsOnTrip extends CommonTest {
@@ -41,7 +41,7 @@ public class TestObjectsOnTrip extends CommonTest {
 
     @AfterEach
     public void reset() {
-        LinkComputerImpl.DEGRADE_FOR_TESTING = null;
+        LinkComputerImpl.TRIP_FOR_TESTING = null;
         ExportCollapse.OBJECTS_ON_TRIP = onTrip;
         ExportCollapse.OBJECTS_ON_TRIP_LINKS = links;
     }
@@ -53,7 +53,7 @@ public class TestObjectsOnTrip extends CommonTest {
         MethodInfo m = X.findUniqueMethod(method, 2);
         ExportCollapse.OBJECTS_ON_TRIP = objects;
         ExportCollapse.OBJECTS_ON_TRIP_LINKS = 0;
-        LinkComputerImpl.DEGRADE_FOR_TESTING = trips ? m::equals : null;
+        LinkComputerImpl.TRIP_FOR_TESTING = trips ? m::equals : null;
         LinkComputer linkComputer = new LinkComputerImpl(javaInspector);
         MethodLinkedVariablesImpl mlv = (MethodLinkedVariablesImpl) linkComputer.doMethod(m);
         String degraded = m.analysis().haveAnalyzedValueFor(PropertyImpl.DEGRADED_ANALYSIS_METHOD) ? " given up" : "";

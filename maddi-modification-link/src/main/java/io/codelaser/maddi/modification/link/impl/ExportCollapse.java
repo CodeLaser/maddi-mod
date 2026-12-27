@@ -286,13 +286,14 @@ final class ExportCollapse {
     static boolean OBJECT_LEVEL_OWN_DETAILS = Gate.isSet("COLLAPSETOOBJECTOWNDETAILS");
 
     /*
-     CodeLaser/maddi-mod#285, opt-in OBJECTSONTRIP=n: a method that runs into the work ceiling is computed once more, and then reads
-     the summaries of its callees with more than n links (0: each) at object level, before it is given up. Given up, all its parameters
+     CodeLaser/maddi-mod#285: a method that runs into the work ceiling is computed once more, and then reads the summaries of its
+     callees at object level, before it is given up. On by default since 2026-12-27, opt-out NOOBJECTSONTRIP; OBJECTSONTRIP=n: only
+     the summaries with more than n links. Given up, all its parameters
      that it mentions are modified and dependent. OBJECTSONTRIPALL: every method reads them like that, tripped or not; only to
      measure what the coarser input hides. Settable for tests.
      */
-    static boolean OBJECTS_ON_TRIP = Gate.isSet("OBJECTSONTRIP");
-    static int OBJECTS_ON_TRIP_LINKS = OBJECTS_ON_TRIP ? Integer.parseInt(Gate.get("OBJECTSONTRIP")) : 0;
+    static boolean OBJECTS_ON_TRIP = !Gate.isSet("NOOBJECTSONTRIP");
+    static int OBJECTS_ON_TRIP_LINKS = Gate.isSet("OBJECTSONTRIP") ? Integer.parseInt(Gate.get("OBJECTSONTRIP")) : 0;
     static boolean OBJECTS_ALWAYS = Gate.isSet("OBJECTSONTRIPALL");
 
     /** The summary of a callee, for a caller that is too expensive to compute with the details. */
@@ -329,9 +330,28 @@ final class ExportCollapse {
      */
     static boolean OBJECT_LEVEL_KEEP_ASSIGNED = !Gate.isSet("NOCOLLAPSETOOBJECTKEEPASSIGNED");
 
+    /*
+     On by default since 2026-12-27, opt-out NOCOLLAPSETOOBJECTKEEPELEMENTS: '∈' and '∋' stay as well, between an object and a container inside another object. The
+     element is the object itself: of '0:f ∈ this.in.array', object level makes '0:f ≤ this.in', and what a method does to the
+     elements of 'in' no longer reached f. With COLLAPSETOOBJECTKEEPELEMENTS=fields, '≺' and '≻' too. Settable for tests.
+     */
+    static boolean OBJECT_LEVEL_KEEP_ELEMENTS = !Gate.isSet("NOCOLLAPSETOOBJECTKEEPELEMENTS");
+    static boolean OBJECT_LEVEL_KEEP_FIELDS = "fields".equals(Gate.get("COLLAPSETOOBJECTKEEPELEMENTS"));
+
     private static boolean sameObjectAcross(Link l) {
-        return l.linkNature().isIdenticalToOrAssignedFromTo() && !Util.virtual(l.from()) && !Util.virtual(l.to())
-               && !wholeObjectOf(l.from()).equals(wholeObjectOf(l.to()));
+        LinkNature n = l.linkNature();
+        boolean stays;
+        if (n.isIdenticalToOrAssignedFromTo()) {
+            stays = !Util.virtual(l.from()) && !Util.virtual(l.to());
+        } else if (n == LinkNatureImpl.IS_ELEMENT_OF) {
+            stays = OBJECT_LEVEL_KEEP_ELEMENTS && !Util.virtual(l.from());
+        } else if (n == LinkNatureImpl.CONTAINS_AS_MEMBER) {
+            stays = OBJECT_LEVEL_KEEP_ELEMENTS && !Util.virtual(l.to());
+        } else {
+            stays = OBJECT_LEVEL_KEEP_FIELDS && (n == LinkNatureImpl.IS_FIELD_OF || n == LinkNatureImpl.CONTAINS_AS_FIELD)
+                    && !Util.virtual(l.from()) && !Util.virtual(l.to());
+        }
+        return stays && !wholeObjectOf(l.from()).equals(wholeObjectOf(l.to()));
     }
 
     static Links toObjectLevel(Links links) {

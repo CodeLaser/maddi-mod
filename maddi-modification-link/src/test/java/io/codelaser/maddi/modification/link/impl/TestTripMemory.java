@@ -31,11 +31,13 @@ public class TestTripMemory extends CommonTest {
 
     private int count;
     private final boolean before = LinkComputerImpl.tripMemory;
+    private final boolean onTrip = ExportCollapse.OBJECTS_ON_TRIP;
 
     @AfterEach
     public void reset() {
         LinkComputerImpl.DEGRADE_FOR_TESTING = null;
         LinkComputerImpl.tripMemory = before;
+        ExportCollapse.OBJECTS_ON_TRIP = onTrip;
     }
 
     // 'T': the computation is made to trip, '.': it is left alone, 'F': the trips are forgotten first; the summary after the last one
@@ -59,6 +61,7 @@ public class TestTripMemory extends CommonTest {
     @Test
     public void twice() {
         LinkComputerImpl.tripMemory = true;
+        ExportCollapse.OBJECTS_ON_TRIP = false;
         String computed = after(".");
         String shallow = after("T");
         assertNotEquals(computed, shallow);
@@ -66,6 +69,15 @@ public class TestTripMemory extends CommonTest {
         assertEquals(shallow, after("TT."));
         assertEquals(computed, after("T.T."));
         assertEquals(computed, after("TTF"));
+    }
+
+    @DisplayName("after two trips in a row, straight to the attempt with the callees at object level")
+    @Test
+    public void objectLevel() {
+        LinkComputerImpl.tripMemory = true;
+        ExportCollapse.OBJECTS_ON_TRIP = true;
+        assertEquals(after("."), after("TT."));
+        assertNotEquals(after("."), after("TT"));
     }
 
     @DisplayName("without it, computed again every time")
