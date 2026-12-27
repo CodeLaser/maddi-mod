@@ -1665,7 +1665,9 @@ public final class IncrementalFixpointEngine<V, L> {
      */
     private boolean batching;
     private final Map<Fact<V, L>, String> batchEdges = new LinkedHashMap<>();
-    private final Set<V> batchRenamed = new HashSet<>();
+    private final Map<V, V> batchRenamed = new LinkedHashMap<>();
+    // what was reported as a change in this batch: a rename takes a link away that the next round of the expansion adds again
+    private final Set<List<Object>> batchReported = new HashSet<>();
 
     public void startBatch() {
         batching = split == null && tap == null;
@@ -1673,6 +1675,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     public void endBatch() {
         flushBatch();
+        batchReported.clear();
         batching = false;
     }
 
@@ -1688,7 +1691,7 @@ public final class IncrementalFixpointEngine<V, L> {
         Fact<V, L> f = new Fact<>(from, to, merged);
         batchEdges.remove(f); // equality is on the ends: the last label
         batchEdges.put(f, statementIndex);
-        return 1;
+        return batchReported.add(List.of(from, to, merged)) ? 1 : 0;
     }
 
     /** Vertices take another name, in a batch: their raw edges move, joined where two meet. */
@@ -1703,39 +1706,26 @@ public final class IncrementalFixpointEngine<V, L> {
                 if (!e.getValue().equals(to)) moved.add(new Fact<>(e.getValue(), to, edge.getValue()));
             }
         }
-        touched.addAll(closure.removeVertices(old));
-        touched.addAll(old);
         graph.removeVertices(old);
         batchEdges.keySet().removeIf(f -> old.contains(f.source()) || old.contains(f.target()));
-        for (V target : rename.values()) {
-            graph.addVertex(target);
-            batchRenamed.add(target);
+        for (V target : rename.values()) graph.addVertex(target);
+        for (V v : old) {
+            V target = rename.get(v);
+            batchRenamed.replaceAll((_, now) -> now.equals(v) ? target : now);
+            batchRenamed.put(v, target);
         }
-        batchRenamed.removeAll(old);
+        batchRenamed.entrySet().removeIf(e -> e.getKey().equals(e.getValue()));
         for (Fact<V, L> f : moved) addInBatch(f.source(), f.target(), f.label(), statementIndex);
     }
 
     private void flushBatch() {
         if (batchEdges.isEmpty() && batchRenamed.isEmpty()) return;
         Map<Fact<V, L>, String> edges = new LinkedHashMap<>(batchEdges);
-        Set<V> renamed = new HashSet<>(batchRenamed);
+        Map<V, V> renamed = new LinkedHashMap<>(batchRenamed);
         batchEdges.clear();
         batchRenamed.clear();
         if (WORK_OPS) op = renamed.isEmpty() ? "batch" : "batch, renamed";
-        if (!renamed.isEmpty()) {
-            Set<V> part = connected(renamed);
-            for (V u : part) {
-                for (var edge : graph.successors(u)) {
-                    Fact<V, L> f = new Fact<>(u, edge.getKey(), edge.getValue());
-                    String at = edges.get(f);
-                    if (at == null) at = edges.get(new Fact<>(edge.getKey(), u, edge.getValue()));
-                    if (at == null) at = witnessIndex.get(f) instanceof Witness.DirectWitness<V, L> dw ? dw.statementIndex() : "mat";
-                    edges.put(f, at);
-                }
-            }
-            witnessIndex.removeFacts(part, closure.removeFacts(part, _ -> true));
-            touched.addAll(part);
-        }
+        List<Fact<V, L>> moved = renamed.isEmpty() ? List.of() : renameClosure(renamed);
         List<Fact<V, L>> seeds = new ArrayList<>();
         edges.forEach((f, at) -> {
             Fact<V, L> r = new Fact<>(f.target(), f.source(), reverse.apply(f.label()));
@@ -1745,7 +1735,30 @@ public final class IncrementalFixpointEngine<V, L> {
             seeds.add(r);
         });
         // '~' loses to the statement each edge has by now (WitnessIndex.putIfBetter)
-        incrementalUpdate(seeds, "~");
+        incrementalUpdate(seeds, "~", moved);
+    }
+
+    /*
+     The derived links and their witnesses take the new names; what two names held of the same pair is joined. The links that
+     are new or better for a pair are returned: only they can compose into something new.
+     */
+    private List<Fact<V, L>> renameClosure(Map<V, V> renamed) {
+        List<Fact<V, L>> moving = closure.factStream()
+                .filter(f -> renamed.containsKey(f.source()) || renamed.containsKey(f.target())).toList();
+        touched.addAll(closure.removeVertices(renamed.keySet()));
+        touched.addAll(renamed.keySet());
+        witnessIndex.rename(renamed);
+        List<Fact<V, L>> changed = new ArrayList<>();
+        for (Fact<V, L> f : moving) {
+            Fact<V, L> now = f.rename(renamed);
+            if (now.source().equals(now.target()) || witnessIndex.get(now) == null) continue;
+            if (closure.add(now.source(), now.target(), now.label())) {
+                touch(now);
+                changed.add(new Fact<>(now.source(), now.target(), closure.label(now.source(), now.target())));
+            }
+        }
+        changed.sort(factOrder().thenComparing(f -> String.valueOf(f.label())));
+        return changed;
     }
 
     private void clean() {
@@ -2416,13 +2429,18 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     private int incrementalUpdate(Collection<Fact<V, L>> seeds, String statementIndex) {
-        if (twins == null) return incrementalUpdate0(seeds, statementIndex);
+        return incrementalUpdate(seeds, statementIndex, List.of());
+    }
+
+    // 'moved': links that are in the closure already, with a witness, and still have to be composed (renameClosure)
+    private int incrementalUpdate(Collection<Fact<V, L>> seeds, String statementIndex, List<Fact<V, L>> moved) {
+        if (twins == null) return incrementalUpdate0(seeds, statementIndex, moved);
         long start = System.nanoTime();
         twinClasses(seeds);
         long middle = System.nanoTime();
         twins.classNanos += middle - start;
         try {
-            int added = incrementalUpdate0(seeds, statementIndex);
+            int added = incrementalUpdate0(seeds, statementIndex, moved);
             twins.updateNanos += System.nanoTime() - middle;
             twinCheck();
             return added;
@@ -2432,7 +2450,7 @@ public final class IncrementalFixpointEngine<V, L> {
         }
     }
 
-    private int incrementalUpdate0(Collection<Fact<V, L>> seeds, String statementIndex) {
+    private int incrementalUpdate0(Collection<Fact<V, L>> seeds, String statementIndex, List<Fact<V, L>> moved) {
         // canonical seed order at THE single entry point: derivation follows the FIFO queue, and
         // derived-fact survival is order-sensitive, so iteration order of the caller's collection
         // (several were per-JVM salted: Set.of pairs, toUnmodifiableSet re-adds) must not leak into
@@ -2449,6 +2467,8 @@ public final class IncrementalFixpointEngine<V, L> {
         int newFacts = 0;
         Deque<Fact<V, L>> queue = STRONG_FIRST ? new StrongFirstQueue() : new ArrayDeque<>();
         Deque<Fact<V, L>> queueCopy = new ArrayDeque<>();
+        queue.addAll(moved);
+        queueCopy.addAll(moved);
         for (Fact<V, L> fact : sortedSeeds) {
             boolean added = closure.add(fact.source(), fact.target(), fact.label());
             if (reachImplicit() && (fact.label().equals(reachDown) || fact.label().equals(reverse.apply(reachDown)))) {

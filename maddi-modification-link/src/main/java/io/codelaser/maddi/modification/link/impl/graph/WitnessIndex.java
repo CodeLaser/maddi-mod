@@ -135,6 +135,27 @@ public final class WitnessIndex<V, L> {
         return extra;
     }
 
+    /** Vertices take another name: in the keys, and in the derivations. A pair that becomes one vertex goes. */
+    public void rename(Map<V, V> renamed) {
+        Map<Witness<V, L>, Witness<V, L>> done = new IdentityHashMap<>();
+        Map<Fact<V, L>, Witness<V, L>> before = new HashMap<>(witnesses);
+        List<Map.Entry<Fact<V, L>, Witness<V, L>>> moved = new ArrayList<>();
+        before.forEach((fact, witness) -> {
+            Witness<V, L> now = witness.rename(renamed, done);
+            boolean moves = renamed.containsKey(fact.source()) || renamed.containsKey(fact.target());
+            if (now == witness && !moves) return;
+            if (now == null && !moves) return;
+            witnesses.remove(fact);
+            if (now == null) return;
+            if (moves) moved.add(Map.entry(fact.rename(renamed), now));
+            else witnesses.put(fact, now);
+        });
+        // several pairs can become the same one: putIfBetter's choice does not depend on their order
+        for (Map.Entry<Fact<V, L>, Witness<V, L>> e : moved) {
+            if (!e.getKey().source().equals(e.getKey().target())) putIfBetter(e.getKey(), e.getValue());
+        }
+    }
+
     /** Every key and its witness, in no particular order (a recorder's view: {@code EngineLog}). */
     public void forEach(java.util.function.BiConsumer<Fact<V, L>, Witness<V, L>> consumer) {
         witnesses.forEach(consumer);
