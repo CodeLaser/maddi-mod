@@ -941,12 +941,12 @@ public class ShadowModificationPass {
     }
 
     /*
-     opt-in: a function that the body hands on counts as called, as the methods of an anonymous class do: the target of a
-     method reference, what the body of a lambda calls, the methods of a local class. Without it, guava's
+     A function that the body hands on counts as called, as the methods of an anonymous class do: the target of a method
+     reference, what the body of a lambda calls, the methods of a local class. Without it, guava's
      'transformEntries(fromMultimap.asMap(), this::transform)' kept its summary's entry of the first round as a seed, and
-     with it every method that comes back to asMap()
+     with it every method that comes back to asMap(). Gate NOFUNCTIONCALLSONLY.
      */
-    private static final boolean FUNCTION_CALLS_ONLY = Gate.isSet("FUNCTIONCALLSONLY");
+    private static final boolean FUNCTION_CALLS_ONLY = !Gate.isSet("NOFUNCTIONCALLSONLY");
 
     /** The methods of the analysis order that the body calls; empty when something else in it may modify. */
     private Set<MethodInfo> computeCallsOnly(MethodInfo mi, boolean anonymousClasses) {

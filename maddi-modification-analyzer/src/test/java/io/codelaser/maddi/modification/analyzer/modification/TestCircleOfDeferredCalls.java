@@ -18,7 +18,6 @@
 package io.codelaser.maddi.modification.analyzer.modification;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.List;
 import java.util.Set;
@@ -107,7 +106,6 @@ public class TestCircleOfDeferredCalls extends CommonTest {
 
     @Test
     public void test() {
-        assumeTrue(System.getenv("FUNCTIONCALLSONLY") != null, "opt-in rule");
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepAnalyzer.doPrimaryTypes(Set.of(X));
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
