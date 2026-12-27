@@ -24,7 +24,6 @@ import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -37,7 +36,6 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * The book's consequence of rule 1 (050): all methods in an immutable type must be {@code @NotModified}. A method can
  * modify something no field of the type tells: the outer object, a captured variable, an inherited field's object.
  */
-@EnabledIfEnvironmentVariable(named = "OWNMETHODS", matches = ".+")
 public class TestOwnMethods extends CommonTest {
 
     @Language("java")

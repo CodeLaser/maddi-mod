@@ -358,9 +358,9 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
      * implements or re-declares. For each of those, only the implementations inside {@code typeInfo}'s cone
      * ({@code typeInfo} and its subtypes) can execute on an instance of {@code typeInfo}, so the fold is restricted
      * to them. A method something on the path overrides is covered: a re-declaration is folded by its own type,
-     * and an implementation counts through the fields it touches, like every other concrete method.
-     * Static interface fields are not instance state and are ignored. Default methods do not enter a type verdict
-     * (own concrete methods do not either).
+     * and an implementation counts in the verdict of the type that declares it, like every other concrete method
+     * ({@link #ownMethodCounts}). Static interface fields are not instance state and are ignored. An inherited default
+     * method does not enter a type verdict.
      * <p>
      * Two cases keep the method's OWN verdict, i.e. the old rule for that one method: a CONTRACTED method (an
      * authored {@code @Modified}/{@code @NotModified} is authority, not a fold to redo), and a method with no
@@ -581,10 +581,10 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
         return result;
     }
 
-    // OWNMETHODS (opt-in): the book's consequence of rule 1, "all methods in an immutable type must be @NotModified"
-    // (050). The fields do not tell everything a method modifies: an inner class modifies its outer object, an anonymous
-    // one what it captured. Both are references the object holds, without a FieldInfo to carry the modification
-    private static final boolean OWN_METHODS_COUNT = Gate.isSet("OWNMETHODS");
+    // The book's consequence of rule 1 (050), "all methods in an immutable type must be @NotModified". The fields do not tell everything a method modifies: an inner class modifies its outer object, an anonymous
+    // one what it captured. Both are references the object holds, without a FieldInfo to carry the modification.
+    // Gate NOOWNMETHODS: the fields and the abstract methods only, as before
+    private static final boolean OWN_METHODS_COUNT = !Gate.isSet("NOOWNMETHODS");
 
     // static methods count through the static fields
     private static boolean ownMethodCounts(TypeInfo typeInfo, MethodInfo methodInfo) {

@@ -77,9 +77,11 @@ public class TestKotlinAnalyzerDegradedCompanion extends CommonKotlinAnalyzerTes
             sb.append(tm[0]).append('.').append(tm[1]).append(" java=").append(j.isNonModifying())
               .append(" kotlin=").append(k.isNonModifying()).append('\n');
         }
+        // deg is taken as modifying, so the Companion is not immutable, and mid, which calls deg on 'this', modifies too;
+        // in Java deg is static. The facade top is what must stay out of it
         assertEquals("""
                 H.top java=true kotlin=true
-                H.mid java=true kotlin=true
+                H.mid java=true kotlin=false
                 H.deg java=false kotlin=false
                 C.see java=false kotlin=false
                 C.record java=false kotlin=false
