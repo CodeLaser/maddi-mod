@@ -9,7 +9,7 @@ LO.Completion.completed(Integer,Void):1:attachment unmodifiedParameter=true inde
 LO.Completion.failed(Throwable,Void) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 LO.Completion.failed(Throwable,Void):0:exc unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 LO.Completion.failed(Throwable,Void):1:attachment unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
-LO.Handler immutableType=@FinalFields independentType=@Independent
+LO.Handler immutableType=@Immutable(hc=true) independentType=@Independent
 LO.Handler.uncaughtException(Thread,Throwable) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 LO.Handler.uncaughtException(Thread,Throwable):0:t unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 LO.Handler.uncaughtException(Thread,Throwable):1:e unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
@@ -1315,7 +1315,7 @@ LN.Bag.<init>(java.util.List):0:items unmodifiedParameter=true independentParame
 LN.Bag.iterator() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
 LN.Bag.size() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 LN.Bag.toArray() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(Q)
-LN.Handler immutableType=@FinalFields independentType=@Independent
+LN.Handler immutableType=@Immutable(hc=true) independentType=@Independent
 LN.Handler.invoke(Object,java.lang.reflect.Method,Object[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
 LN.Handler.invoke(Object,java.lang.reflect.Method,Object[]):0:proxy unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 LN.Handler.invoke(Object,java.lang.reflect.Method,Object[]):1:method unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N

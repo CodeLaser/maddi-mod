@@ -296,11 +296,11 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
         return noHiddenContent ? IMMUTABLE : IMMUTABLE_HC;
     }
 
-    // LIBRARYFUNCTIONWALK (opt-in, CodeLaser/maddi-mod#320): a functional interface of a library is walked as well.
+    // CodeLaser/maddi-mod#320, gate NOLIBRARYFUNCTIONWALK: a functional interface of a library is walked as well.
     // Any Function may modify itself in 'apply', so Function is not immutable; but an object of a class that implements
     // 'apply' runs only that implementation. The interfaces of java.util.function have no verdict to read, and each
     // capped its implementations
-    static final boolean LIBRARY_FUNCTION_WALK = Gate.isSet("LIBRARYFUNCTIONWALK");
+    static final boolean LIBRARY_FUNCTION_WALK = !Gate.isSet("NOLIBRARYFUNCTIONWALK");
 
     static boolean isWalkedInterface(TypeInfo typeInfo) {
         return typeInfo != null && typeInfo.isInterface()
@@ -315,8 +315,8 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
     }
 
     // Behind a library's functional interface, the type's own implementation must be non-modifying. What it modifies
-    // need not be a field of the type, which the fields would tell: guava's TreeRangeMap.SubRangeMap.put modifies the
-    // outer TreeRangeMap, a Runnable what it captured
+    // need not be a field of the type, which the fields would tell: a Runnable modifies what it captured. (A lambda's
+    // method overrides nothing: ownMethodCounts has it)
     private static Boolean ownImplementationsNonModifying(TypeInfo typeInfo, Set<TypeInfo> walked) {
         if (walked.stream().noneMatch(t -> t.compilationUnit().externalLibrary())) return true;
         Boolean result = true;

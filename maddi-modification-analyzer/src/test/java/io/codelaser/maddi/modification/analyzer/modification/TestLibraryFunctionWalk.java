@@ -24,7 +24,6 @@ import java.util.stream.Collectors;
 
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -37,7 +36,6 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * A class that implements a functional interface of a library is judged by its own implementation, not by what any other
  * implementation may do (CodeLaser/maddi-mod#320).
  */
-@EnabledIfEnvironmentVariable(named = "LIBRARYFUNCTIONWALK", matches = ".+")
 public class TestLibraryFunctionWalk extends CommonTest {
 
     @Language("java")

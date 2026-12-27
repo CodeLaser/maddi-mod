@@ -159,8 +159,8 @@ public class TestBook080HiddenContent extends BookTest {
                 "X.useReplace(input) = @NotModified",
                 "Strings.addToStrings() = @Modified",
                 "Strings.addToStrings(list) = @NotModified",
-                // DEVIATION: the book says @ImmutableContainer, with iterator() and IteratorImpl @Independent(hc=true)
-                "ImmutableArray = @FinalFields @Container",
+                // DEVIATION: the book says @Independent(hc=true) on iterator() and IteratorImpl
+                "ImmutableArray = @Immutable(hc=true) @Independent(hc=true) @Container",
                 "ImmutableArray.iterator() = @Independent",
                 "IteratorImpl = @Independent @Container",
                 "IteratorImpl.next() = @Modified",
