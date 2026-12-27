@@ -50,6 +50,7 @@ import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
+import io.codelaser.maddi.modification.common.FunctionTypes;
 import io.codelaser.maddi.modification.common.util.Culprits;
 import io.codelaser.maddi.modification.common.util.OwnStaticState;
 import io.codelaser.maddi.modification.link.impl.AbandonedMethod;
@@ -1338,6 +1339,19 @@ public class ShadowModificationPass {
     // opt-in: a method of a local or anonymous class, or a lambda, that modifies a parameter it captured is modifying
     private static final boolean CAPTURED_PARAMETER = Gate.isSet("CAPTUREDPARAMETER");
 
+    /**
+     * CodeLaser/maddi-mod#324. Not for a parameter that ignores modifications: by annotation, or by the book's
+     * convention for a parameter of function type that is not annotated {@code @Modified} (080, function-types).
+     * Applying the function one was given is not a modification of the object that holds it. The parameter itself
+     * keeps its computed verdict (#160).
+     */
+    private static boolean capturedParameterCounts(MethodInfo mi, ParameterInfo pi) {
+        return CAPTURED_PARAMETER && declaredIn(mi, pi.methodInfo())
+               && !pi.isIgnoreModifications()
+               && (!FunctionTypes.isLibraryFunctionType(pi.parameterizedType())
+                   || pi.annotations().stream().anyMatch(ShadowModificationPass::isModifiedAnnotation));
+    }
+
     /** @param structural the summary's modification of {@code v} is structural (#25), not of its hidden content only */
     private void seedVariable(MethodInfo mi, Variable v, boolean skipReceiverRooted, boolean structural) {
         // #59: a deep-only entry is an element's modification ('products.get(k).put(...)': 'p ∈ this.products'). The
@@ -1356,7 +1370,7 @@ public class ShadowModificationPass {
             }
             case ParameterInfo pi -> {
                 // a parameter of the enclosing method is captured, as a local of it is (below): the object holds it
-                if (CAPTURED_PARAMETER && declaredIn(mi, pi.methodInfo())) seed(mi, structural);
+                if (capturedParameterCounts(mi, pi)) seed(mi, structural);
                 // own parameter of a walkable body: re-derived via E1/boundary seeds/assignment walk;
                 // ANOTHER method's parameter is cross-method local evidence with no other channel
                 if (skipReceiverRooted && pi.methodInfo().equals(mi)) return;

@@ -41,7 +41,10 @@ public class TestOwnMethods extends CommonTest {
     @Language("java")
     private static final String INPUT = """
             package a.b;
+            import io.codelaser.maddi.annotation.Modified;
+            import io.codelaser.maddi.annotation.rare.IgnoreModifications;
             import java.util.*;
+            import java.util.function.Consumer;
             class X {
                 interface Sink { void put(String s); }
                 // modifies its outer object
@@ -59,6 +62,16 @@ public class TestOwnMethods extends CommonTest {
                 }
                 static Sink ignoring() {
                     return new Sink() { @Override public void put(String s) { } };
+                }
+                // applies a function it was given: ignored (080, function-types); so is an annotated parameter
+                static Sink applying(Consumer<String> consumer) {
+                    return new Sink() { @Override public void put(String s) { consumer.accept(s); } };
+                }
+                static Sink applyingModified(@Modified Consumer<String> consumer) {
+                    return new Sink() { @Override public void put(String s) { consumer.accept(s); } };
+                }
+                static Sink disclaimed(@IgnoreModifications List<String> list) {
+                    return new Sink() { @Override public void put(String s) { list.add(s); } };
                 }
                 // guava's Synchronized: the parent keeps an Object, the method knows better
                 static class Holder {
@@ -96,10 +109,14 @@ public class TestOwnMethods extends CommonTest {
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
                 .setModificationViaReachability(true).build()).analyze(ao);
+        String captured = System.getenv("CAPTUREDPARAMETER") == null ? "@Immutable(hc=true)" : "@FinalFields";
         assertEquals("""
                 $0 @FinalFields
                 $1 %s
                 $2 @Immutable(hc=true)
+                $3 @Immutable(hc=true)
+                $4 %s
+                $5 @Immutable(hc=true)
                 Clears @Mutable
                 Constructed @Immutable
                 Holder @Immutable(hc=true)
@@ -108,8 +125,7 @@ public class TestOwnMethods extends CommonTest {
                 Sink @FinalFields
                 Size @Immutable
                 Throwing @Immutable(hc=true)
-                View @FinalFields""".formatted(System.getenv("CAPTUREDPARAMETER") == null
-                ? "@Immutable(hc=true)" : "@FinalFields"), ao.stream().filter(i -> i instanceof TypeInfo && i != X).map(i -> (TypeInfo) i)
+                View @FinalFields""".formatted(captured, captured), ao.stream().filter(i -> i instanceof TypeInfo && i != X).map(i -> (TypeInfo) i)
                 .map(t -> t.simpleName() + " " + t.analysis().getOrNull(PropertyImpl.IMMUTABLE_TYPE,
                         ValueImpl.ImmutableImpl.class)).sorted().collect(Collectors.joining("\n")));
     }
