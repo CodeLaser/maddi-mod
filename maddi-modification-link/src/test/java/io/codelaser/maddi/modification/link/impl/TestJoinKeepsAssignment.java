@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * CodeLaser/maddi-mod#285: after 'N r = p; if (c) r = r.push(a);' the statement that follows brings the names of the two
  * alternatives together. Renamed one vertex at a time, 'r.next is p' became 'r.next and p share something', which carries no
- * modification: 'condP(p, a, c).next.i = 3' left p unmodified. With BATCHUPDATE it stays.
+ * modification: 'condP(p, a, c).next.i = 3' left p unmodified. Renamed together, it stays.
  */
 public class TestJoinKeepsAssignment extends CommonTest {
     @Language("java")
@@ -53,14 +53,14 @@ public class TestJoinKeepsAssignment extends CommonTest {
         return linkComputer.doMethod(m).toString();
     }
 
-    @DisplayName("BATCHUPDATE: the next of the new node is the old one")
+    @DisplayName("the next of the new node is the old one")
     @Test
     public void batch() {
         assertEquals("[0:p.head←1:a, -, -] --> condP.head≺0:p,condP.head←1:a,condP.next←0:p,condP←0:p", links("condP", 3, true));
         assertEquals("[-, -] --> condF.head←0:a,condF.head≺this.f,condF.next←this.f,condF←this.f", links("condF", 2, true));
     }
 
-    @DisplayName("without it, they share something: a modification of the next one does not reach the old one")
+    @DisplayName("NOBATCHUPDATE: they share something: a modification of the next one does not reach the old one")
     @Test
     public void oneByOne() {
         assertEquals("[0:p.head←1:a, -, -] --> condP.head≺0:p,condP.head←1:a,condP.next≈0:p,condP←0:p", links("condP", 3, false));

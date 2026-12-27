@@ -1657,7 +1657,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     /*
-     CodeLaser/maddi-mod#285, opt-in BATCHUPDATE: between startBatch and endBatch, edges and renames change the raw edges only,
+     CodeLaser/maddi-mod#285, on by default since 2026-12-27, opt-out NOBATCHUPDATE: between startBatch and endBatch, edges and renames change the raw edges only,
      and the closure follows once per round of the expansion, or earlier when something reads it. After a join, whose alternatives each named the same
      fields their own way, the next statement renames a hundred vertices one by one, and each rename repaired a closure
      that the next one changed again: 97% of the work of guava's LinkedListMultimap.addNode. Only without

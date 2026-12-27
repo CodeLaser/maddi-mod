@@ -119,7 +119,7 @@ public class TestDependent extends CommonTest {
         VariableInfo viIterator0 = add0.variableInfo("iterator");
         assertEquals("iterator.§es⊆0:list.§es,iterator.§m☷0:list.§m", viIterator0.linkedVariables().toString());
         // make sure that list is not modified!
-        assertEquals("[-] --> method≤0:list,method∈?0:list.§es", mlvAdd.toString());
+        assertEquals("[-] --> method∈0:list.§es", mlvAdd.toString());
     }
 
 
@@ -155,6 +155,6 @@ public class TestDependent extends CommonTest {
         VariableInfo viIterator0 = add0.variableInfo("iterator");
         assertEquals("iterator.§es⊆0:list.§es,iterator.§m☷0:list.§m", viIterator0.linkedVariables().toString());
         // make sure that list is modified! we must pass the .remove() method
-        assertEquals("[-] --> method≤0:list*,method∈?0:list*.§es", mlvAdd.toString());
+        assertEquals("[-] --> method∈0:list*.§es", mlvAdd.toString());
     }
 }

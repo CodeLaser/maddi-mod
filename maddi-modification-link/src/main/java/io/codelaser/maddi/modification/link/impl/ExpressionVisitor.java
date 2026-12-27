@@ -1308,9 +1308,10 @@ public record ExpressionVisitor(Runtime runtime,
      CodeLaser/maddi-mod#285: an iterator over an array, 'new Iterator<Integer>() { int i; next() { return elements[i++]; } }',
      modifies its own counter only, and with the array's '§m' in the new object each 'next()' modified the array. So not when
      the anonymous class does nothing with the array but read its length and its elements, and those are immutable all
-     the way down: the user of an iterator over a T[] may modify the elements it returns. Opt-in CAPTUREDARRAYREAD. Settable for tests.
+     the way down: the user of an iterator over a T[] may modify the elements it returns. On by default
+     since 2026-12-27, opt-out NOCAPTUREDARRAYREAD. Settable for tests.
      */
-    static boolean CAPTURED_ARRAY_READ = Gate.isSet("CAPTUREDARRAYREAD");
+    static boolean CAPTURED_ARRAY_READ = !Gate.isSet("NOCAPTUREDARRAYREAD");
 
     private static boolean arrayOnlyRead(TypeInfo anonymous, Variable array) {
         if (array.parameterizedType().arrays() == 0) return false;
