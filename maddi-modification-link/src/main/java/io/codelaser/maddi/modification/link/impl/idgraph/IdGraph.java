@@ -1193,6 +1193,27 @@ public class IdGraph {
 
     // another member of 'variable's shared group: it survives clearing 'variable' (a reassignment) and stands for
     // the same object until then. Null when 'variable' is in no group, or alone in it.
+    /*
+     CodeLaser/maddi-mod#325, opt-in OLDVALUES: what a variable that is about to be reassigned can hold, when no other member of
+     its group can stand for it: 'c = b ? r : s' has its two values as plain edges and is in no group (markMultiValuedRecipients), and
+     'c = c.self()' became 'c ← c'. Asked before the statement removes the edges of what it assigns. Settable for tests.
+     */
+    public static boolean OLD_VALUES = Gate.isSet("OLDVALUES");
+
+    List<Integer> valuesOf(int variable) {
+        if (survivingAlias(variable) != VertexTable.NONE) return List.of();
+        Set<Integer> values = new java.util.TreeSet<>(t::compare);
+        for (Map.Entry<Integer, LinkNature> e : engine.edges(sharedVariables.translateForward(variable))) {
+            int to = e.getKey();
+            if (!e.getValue().isAssignedFrom() || t.virtual(to) || isMarker(to)) continue;
+            // any name of the value will do, but not that of a group, nor one that goes with this statement
+            expandRepToMembers(to).filter(m -> t.kind(m) != Kind.SHARED && t.kind(m) != Kind.INTERMEDIATE
+                                               && t.kind(m) != Kind.RETURN && !t.isPartOf(variable, m))
+                    .min(t::compare).ifPresent(values::add);
+        }
+        return List.copyOf(values);
+    }
+
     public int survivingAlias(int variable) {
         return sharedVariables.allShared(variable).stream()
                 .filter(v -> v != variable && t.kind(v) != Kind.INTERMEDIATE)
