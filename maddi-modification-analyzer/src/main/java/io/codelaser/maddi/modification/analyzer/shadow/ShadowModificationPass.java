@@ -1368,8 +1368,7 @@ public class ShadowModificationPass {
     private static boolean capturedParameterCounts(MethodInfo mi, ParameterInfo pi) {
         return CAPTURED_PARAMETER && declaredIn(mi, pi.methodInfo())
                && !pi.isIgnoreModifications()
-               && (!FunctionTypes.isLibraryFunctionType(pi.parameterizedType())
-                   || pi.annotations().stream().anyMatch(ShadowModificationPass::isModifiedAnnotation));
+               && !functionParameter(pi);
     }
 
     /** @param structural the summary's modification of {@code v} is structural (#25), not of its hidden content only */
@@ -5044,7 +5043,8 @@ public class ShadowModificationPass {
      */
     private Set<Object> closure(Set<Object> from, Map<Object, Object> cause, boolean structural) {
         Set<Object> reached = new HashSet<>(from);
-        Deque<Object> todo = new ArrayDeque<>(from);
+        if (FUNCTION_PARAMETER_IGNORED) reached.removeIf(ShadowModificationPass::ignoredFunction);
+        Deque<Object> todo = new ArrayDeque<>(reached);
         while (!todo.isEmpty()) {
             Object node = todo.poll();
             // an immutable-typed node cannot transmit modification: its object graph cannot change,
@@ -5061,6 +5061,7 @@ public class ShadowModificationPass {
                 // both of its ends, whichever comes last
                 if (next instanceof FieldOfResult both
                     && !(reached.contains(both.called) && reached.contains(both.field))) continue;
+                if (FUNCTION_PARAMETER_IGNORED && ignoredFunction(next)) continue;
                 if (!deepOnly.contains(next) && reached.add(next)) {
                     if (cause != null) cause.put(next, node);
                     todo.add(next);
@@ -5068,6 +5069,25 @@ public class ShadowModificationPass {
             }
         }
         return reached;
+    }
+
+    /*
+     opt-in, CodeLaser/maddi-mod#160, the book's §080: a parameter of function type ignores modifications, on every method,
+     unless it is annotated @Modified. ShallowMethodAnalyzer has it for library methods. So applying the function, or
+     handing it on, does not modify the parameter. What the function does to its ARGUMENT is not ignored, and here it
+     differs from an explicit @IgnoreModifications: for a parameter of the method it is up to the caller that supplies the
+     function (PassedFunction); for anything else ('f.accept(this.list)', a captured function) nobody would see it
+     */
+    private static final boolean FUNCTION_PARAMETER_IGNORED = Gate.isSet("FUNCTIONPARAMETERIGNORED");
+
+    private static boolean ignoredFunction(Object node) {
+        Object o = node instanceof DeepOnly(Object inner) ? inner : node;
+        return o instanceof ParameterInfo pi && functionParameter(pi);
+    }
+
+    private static boolean functionParameter(ParameterInfo pi) {
+        return FunctionTypes.isLibraryFunctionType(pi.parameterizedType())
+               && pi.annotations().stream().noneMatch(ShadowModificationPass::isModifiedAnnotation);
     }
 
     private boolean immutableTyped(Object node) {
