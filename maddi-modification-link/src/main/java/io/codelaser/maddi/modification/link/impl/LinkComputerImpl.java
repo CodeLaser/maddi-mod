@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.link.impl;
 
+import io.codelaser.maddi.modification.common.AnalysisHelper;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
 import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import static io.codelaser.maddi.modification.link.impl.ExpressionVisitor.EMPTY;
@@ -3173,6 +3174,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                            && !assignedIn(blocks).isEmpty()) {
                     linkTry(ts, blocks, vd, vds);
                 } else {
+                    if (statement instanceof LoopStatement) linkSteps(statement, blocks, vd);
                     for (Block block : blocks) {
                         VariableData subVd = doBlock(block, vd);
                         if (subVd != null) vds.add(subVd);
@@ -3264,6 +3266,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             PendingUpdaters updaters = pendingUpdaters.remove(statement);
             graph.enterAlternatives();
             try {
+                if (statement instanceof LoopStatement) linkSteps(statement, blocks, vd);
                 if (blocks.isEmpty()) {
                     // an empty for body: the updaters are the whole alternative
                     commitUpdaters(statement, updaters);
@@ -3292,6 +3295,81 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             if (none) ends.add(before);
             setAsideExited(ends, exited, exitedVds);
             graph.join(ends, statement.source().index());
+        }
+
+        /*
+         CodeLaser/maddi-mod#321, opt-in LOOPSTEP: a loop body is linked once, with the values from before the loop. In
+         'for (b = head; b != null; b = b.next) { b.i = 3; }' the object changed is head.next from the second round on, and
+         nothing said so. A step, an assignment that gives a variable a value reached from its old one, is linked before the body
+         as well, as an alternative: b is head, or head.next. One step only: head.next.next is reached through the same fields.
+         Also 'T next = b.next; ..; b = next'. Not when the body starts with the step: what follows sees the new value.
+         Settable for tests.
+         */
+        static boolean LOOP_STEP = Gate.isSet("LOOPSTEP");
+
+        private void linkSteps(Statement loop, List<Block> blocks, VariableData vd) {
+            if (!LOOP_STEP || NO_FORK) return;
+            List<Assignment> steps = steps(loop, blocks);
+            if (steps.isEmpty()) return;
+            Graph graph = linkGraph.graph();
+            Graph.State start = graph.snapshot();
+            List<Graph.State> states = new ArrayList<>();
+            TranslationMap replaceConstants = replaceConstants(vd, Stage.EVALUATION);
+            String index = loop.source().index() + ".s"; // its own index, as the updaters have
+            for (Assignment step : steps) {
+                if (!states.isEmpty()) graph.restore(start.copy());
+                Expression sorted = javaInspector.runtime().sortAndSimplify(true, step);
+                Result r = expressionVisitor.visit(sorted, vd, Stage.EVALUATION).copyLinksToExtra();
+                linkGraph.compute(index, r.extra().map(), r.erase(), Set.of(), replaceConstants, Map.of());
+                states.add(graph.detach());
+            }
+            states.add(start);
+            graph.join(states, index);
+        }
+
+        private List<Assignment> steps(Statement loop, List<Block> blocks) {
+            Map<Variable, Expression> declared = new HashMap<>();
+            List<Assignment> assignments = new ArrayList<>();
+            for (Block block : blocks) {
+                Element first = block.isEmpty() ? null : block.statements().getFirst().expression();
+                block.visit(e -> {
+                    if (e instanceof Lambda || e instanceof ConstructorCall cc && cc.anonymousClass() != null) return false;
+                    if (e instanceof LocalVariableCreation lvc) {
+                        lvc.localVariableStream().forEach(lv -> declared.put(lv, lv.assignmentExpression()));
+                    }
+                    if (e instanceof ForEachStatement fe) declared.put(fe.initializer().localVariable(), null);
+                    if (e instanceof Assignment a && a != first) assignments.add(a);
+                    return true;
+                });
+            }
+            if (loop instanceof ForStatement fs) {
+                for (Expression updater : fs.updaters()) if (updater instanceof Assignment a) assignments.add(a);
+            }
+            List<Assignment> steps = new ArrayList<>();
+            for (Assignment a : assignments) {
+                Variable target = a.variableTarget();
+                if (!(target instanceof LocalVariable || target instanceof ParameterInfo) || declared.containsKey(target)
+                    || a.assignmentOperator() != null
+                    || target.parameterizedType().isPrimitiveExcludingVoid()
+                    || new AnalysisHelper().typeImmutable(target.parameterizedType()).isImmutable()) continue;
+                Expression value = a.value();
+                Assignment step = a;
+                if (value instanceof VariableExpression ve && declared.get(ve.variable()) != null) {
+                    value = declared.get(ve.variable());
+                    step = javaInspector.runtime().newAssignment(a.target(), value);
+                }
+                if (reads(value, Set.of(target)) && !reads(value, declared.keySet())) steps.add(step);
+            }
+            return steps;
+        }
+
+        private static boolean reads(Expression expression, Set<Variable> variables) {
+            boolean[] found = {false};
+            expression.visit(e -> {
+                if (e instanceof VariableExpression ve && variables.contains(ve.variable())) found[0] = true;
+                return !found[0];
+            });
+            return found[0];
         }
 
         // the states of the alternatives that leave are not joined into 'ends', unless all of them leave
