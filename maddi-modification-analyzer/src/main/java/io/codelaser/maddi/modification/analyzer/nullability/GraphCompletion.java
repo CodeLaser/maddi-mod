@@ -26,6 +26,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import io.codelaser.maddi.cst.api.expression.Assignment;
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
@@ -351,10 +352,10 @@ final class GraphCompletion {
     }
 
     // phase 5: every method's body was walked; the edges and seeds that need all of them, in this order
-    void complete(List<MethodInfo> methods, List<FieldInfo> fields) {
+    void complete(List<MethodInfo> methods, List<FieldInfo> fields, Predicate<FieldInfo> neverAssignedNull) {
         keyedEdges(methods);
         for (FieldInfo fi : fields) seedDefaultValue(fi);
-        linkEdges();
+        linkEdges(neverAssignedNull);
         holderFields(methods, fields);
         fieldInitializerNullArguments(fields);
         assignedParameterSlots(methods);
@@ -418,7 +419,7 @@ final class GraphCompletion {
     private static final Switches.Gate ANY_CREATOR_OFF = Switches.gate("NOPRIVATECREATOR");
 
     // the link edges counted by the walk become edges, or flows only
-    private void linkEdges() {
+    private void linkEdges(Predicate<FieldInfo> neverAssignedNull) {
         graph.linkEdges.forEach((edge, count) -> {
             // [0] assigned (or passed) where the source is known non-null, [1] where it is not, [2] assigned by a
             // value not seen through. Never observed at all: only the links' transitive closure. In
@@ -430,7 +431,9 @@ final class GraphCompletion {
             boolean slot = edge.get(1) instanceof Arg || edge.get(1) instanceof Content;
             if (policy.callResults() && !NullGraph.DIFFERENT_SHAPES_OFF.get() && graph.differentShapes(edge.get(0), edge.get(1))) return;
             if (graph.liftedIntoNarrower(edge.get(0), edge.get(1))) return;
-            if (count[1] > 0 || count[2] > 0 || count[0] == 0 && slot) {
+            // the constructor's check decides for the field it writes, not the link past it
+            boolean checked = edge.get(1) instanceof FieldInfo field && neverAssignedNull.test(field);
+            if (!checked && (count[1] > 0 || count[2] > 0 || count[0] == 0 && slot)) {
                 graph.addEdge(edge.get(0), edge.get(1));
             } else {
                 graph.flows.add(List.of(edge.get(0), edge.get(1))); // the value is not null there; its elements may be

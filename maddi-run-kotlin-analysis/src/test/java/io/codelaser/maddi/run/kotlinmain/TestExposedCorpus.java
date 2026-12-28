@@ -152,10 +152,12 @@ public class TestExposedCorpus {
         // default, the count was 200 without the reachability pass and 220 with it (225 either way with NOOWNMETHODS).
         // maddi 87edcbd22 runs the pass for Kotlin by default, as for Java: 20 dialect and provider types are back, 674
         // methods are no longer @Modified, 298 newly are. Of the types still lost, some are right (the companions of
-        // DatabaseApi and TransactionManager); the two SchemaUtils are doubtful and not traced. OracleVectorBinder and
-        // SqlServerVectorBinder went because of Method.invoke.
+        // DatabaseApi and TransactionManager). OracleVectorBinder and SqlServerVectorBinder went because of Method.invoke.
+        //
+        // Immutable types 220 -> 222 at maddi 3134de254: the two SchemaUtils. 'exec(statement)', in an extension function on
+        // the transaction and with an argument omitted, was a call on SchemaUtils itself; it is one on the transaction.
         CensusRatchet.noWorseThan("exposed placeholders", summary.placeholders(), 0);
         CensusRatchet.noWorseThan("exposed elements isolated by prep", summary.prepErrors(), 0);
-        CensusRatchet.noWorseThanAtLeast("exposed immutable types", summary.immutableTypes(), 220);
+        CensusRatchet.noWorseThanAtLeast("exposed immutable types", summary.immutableTypes(), 222);
     }
 }
