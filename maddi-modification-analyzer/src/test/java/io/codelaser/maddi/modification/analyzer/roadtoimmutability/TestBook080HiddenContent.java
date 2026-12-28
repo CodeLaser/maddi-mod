@@ -143,11 +143,10 @@ public class TestBook080HiddenContent extends BookTest {
                 "ImmutableOne.<init>(t) = @Independent(hc=true)",
                 "ImmutableOne.first() = @NotModified @Independent(hc=true)",
                 "ImmutableOne.visit() = @NotModified",
-                // DEVIATION: the book says @Independent(hc=true) on the consumer
-                "ImmutableOne.visit(consumer) = @NotModified @Independent",
-                // DEVIATION: the book's generic forEach is @NotModified, with @Independent(hc=true) on the consumer
+                "ImmutableOne.visit(consumer) = @NotModified @Independent(hc=true)",
+                // DEVIATION: the book's generic forEach is @NotModified
                 "Lists.forEach() = @Modified",
-                "Lists.forEach(consumer) = @NotModified @Independent",
+                "Lists.forEach(consumer) = @NotModified @Independent(hc=true)",
                 "X.print(list) = @NotModified",
                 // DEVIATION: the book says @Modified; on a NonEmptyList it says @Modified(hc=true), as computed
                 "X.addNewLine(list) = @Modified(hc=true)",

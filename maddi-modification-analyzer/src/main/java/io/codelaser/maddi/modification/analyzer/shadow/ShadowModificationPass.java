@@ -4237,10 +4237,18 @@ public class ShadowModificationPass {
      vavr's 'appendAll(Iterable<? extends T>)' modifies the iterable by iterating, never a T; with it,
      'append(T element) { return appendAll(List.of(element)); }' would modify the element. A type without type arguments
      ('class Lines implements Iterable<Line>') may know them.
+
+     CodeLaser/maddi-mod#322, gate NOKNOWNELEMENTTYPE: a type argument that is a known type which can change is known,
+     whatever its own type arguments: 'Iterable<ClosingFuture<?>>' gives access to the futures' methods, though not to
+     what is in them. An immutable one ('Iterable<Tuple2<K, V>>') changes in its hidden content only, so there it does
+     depend on its type arguments.
      */
-    private static boolean knowsItsContent(ParameterizedType type) {
+    private static final boolean KNOWN_ELEMENT_TYPE = !Gate.isSet("NOKNOWNELEMENTTYPE");
+
+    private boolean knowsItsContent(ParameterizedType type) {
         return type.parameters().isEmpty() || type.parameters().stream().anyMatch(p ->
-                p.typeParameter() == null ? p.bestTypeInfo() != null && knowsItsContent(p)
+                p.typeParameter() == null ? p.bestTypeInfo() != null && (knowsItsContent(p)
+                        || KNOWN_ELEMENT_TYPE && !analysisHelper.typeImmutable(p).isAtLeastImmutableHC())
                         : p.typeParameter().typeBounds().stream().anyMatch(b -> !b.isJavaLangObject()));
     }
 

@@ -9,8 +9,11 @@ import io.codelaser.maddi.cst.api.variable.LocalVariable;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkVariable;
 import io.codelaser.maddi.modification.link.impl.Result;
+import io.codelaser.maddi.modification.prepwork.variable.AppliedFunction;
+import io.codelaser.maddi.modification.prepwork.variable.Links;
 
-public class AppliedFunctionalInterfaceVariable extends MarkerVariable implements LocalVariable, LinkVariable {
+public class AppliedFunctionalInterfaceVariable extends MarkerVariable
+        implements LocalVariable, LinkVariable, AppliedFunction {
     public static final String LABEL = "afi";
 
     private final List<Result> params;
@@ -71,7 +74,13 @@ public class AppliedFunctionalInterfaceVariable extends MarkerVariable implement
         return params;
     }
 
+    @Override
     public ParameterInfo sourceOfFunctionalInterface() {
         return sourceOfFunctionalInterface;
+    }
+
+    @Override
+    public List<Links> linksOfArguments() {
+        return params.stream().map(Result::links).filter(l -> l != null && l.primary() != null).toList();
     }
 }

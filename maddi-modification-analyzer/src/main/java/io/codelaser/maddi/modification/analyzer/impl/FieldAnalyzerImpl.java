@@ -80,6 +80,17 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
         return analyzer.go(fieldInfo, cycleBreakingActive, waitForContentType);
     }
 
+    // also for the independence of a parameter: where a local of a nested block comes from (#328)
+    static List<Statement> endsOfAllBlocks(MethodInfo methodInfo) {
+        return InternalFieldAnalyzer.endsOfBlocks(methodInfo);
+    }
+
+    /*
+     CodeLaser/maddi-mod#329, gate NOWHOLEFIELDINCONTENT: a type that puts the object of a field into a collection of the
+     caller, or takes it from one, shares that object, as with a getter or setter.
+     */
+    private static final boolean WHOLE_FIELD_IN_CONTENT = !Gate.isSet("NOWHOLEFIELDINCONTENT");
+
     private class InternalFieldAnalyzer {
         private boolean go(FieldInfo fieldInfo, boolean cycleBreakingActive, boolean waitForContentType) {
             LOGGER.debug("Do field {}", fieldInfo);
@@ -630,6 +641,13 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
             return computeIndependent(other, links, degraded, cycleBreakingActive, visited);
         }
 
+        // from the side of the callers ('passed'), 'x.list ≤ this.map' says no more than that x is in the map: only an
+        // element counts (fernflower's JADNameProvider.Holder.names)
+        private static boolean isMemberOrPart(LinkNature nature, boolean passed) {
+            return LinkNatureImpl.IS_ELEMENT_OF.equals(nature)
+                   || !passed && (LinkNatureImpl.IS_FIELD_OF.equals(nature) || LinkNatureImpl.IS_IN_OBJECT_GRAPH.equals(nature));
+        }
+
         /*
          The least independence over the links that expose the field. 'passed': the links are those of created objects
          (linksOfCreatedObjects). Null: wait.
@@ -712,6 +730,10 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                         // (LinkToField.linkedType, CodeLaser/maddi-mod#60). Read as transported content, the §m
                         // marker's own type decided instead, and a getter returning items.subList(..) left the
                         // field, and the type, @Independent
+                        toIndependent = independentOfType;
+                    } else if (contentLink && WHOLE_FIELD_IN_CONTENT && link.from().equals(links.primary())
+                               && isMemberOrPart(link.linkNature(), passed)) {
+                        // 'all.add(this.list)', 'this.list ∈ 0:all.§ess': the list itself, not its elements (#329)
                         toIndependent = independentOfType;
                     } else if (contentLink) {
                         toIndependent = holderContentIndependence(fieldInfo.type(), 0);
