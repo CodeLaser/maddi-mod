@@ -784,6 +784,14 @@ public class IdSharedVariables {
      directed link (reversed when 'primary' owns the to-side, so a parameter reads as '→' and a field as '←').
      Mirrors Graph.virtualModificationEdgeStream for the ≡ groups.
      */
+    /*
+     Opt-in OTHERVALUES: 'rv.lower ← this.lower, rv.lower ← 0:other.lower' is one group, and rv.lower one of the names of the slot.
+     A value that goes into a returned field goes into the slot's other names too (NORVSP, below), but the other values of
+     the field are no names of it: 'range.intersection(Range.atMost(x))' said that range.lower goes into the constant
+     BelowAll.INSTANCE (guava's ContiguousSet.create). Settable for tests.
+     */
+    public static boolean OTHER_VALUES = Gate.isSet("OTHERVALUES");
+
     public Stream<IdLink> assignmentEdgeStream(int primary, IntBiPredicate mediatedHop) {
         Stream.Builder<IdLink> builder = Stream.builder();
         // The primary's faces: the primary plus its whole-object shared-group siblings. A collapsed 'return p'
@@ -880,8 +888,9 @@ public class IdSharedVariables {
                         if (!Gate.isSet("NORVSP")
                             && t.kind(target) == Kind.FIELD
                             && isKind(t.primary(target), Kind.RETURN)) {
+                            Set<Integer> otherValues = OTHER_VALUES ? reachable(target, fwd, true) : Set.of();
                             for (int sib : allShared(target)) {
-                                if (sib != target && sib != m && emitM != sib
+                                if (sib != target && sib != m && emitM != sib && !otherValues.contains(sib)
                                     && !isKind(t.primary(sib), Kind.RETURN)
                                     && !isKind(t.firstRealVariable(sib), Kind.INTERMEDIATE)
                                     && t.kind(sib) == Kind.FIELD) {

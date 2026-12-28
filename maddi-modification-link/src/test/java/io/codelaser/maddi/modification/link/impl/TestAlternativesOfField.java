@@ -3,6 +3,7 @@ package io.codelaser.maddi.modification.link.impl;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.link.CommonTest;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdSharedVariables;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.AfterEach;
@@ -36,10 +37,12 @@ public class TestAlternativesOfField extends CommonTest {
             """;
 
     private final boolean before = IdGraph.ALT_FIELDS;
+    private final boolean otherValuesBefore = IdSharedVariables.OTHER_VALUES;
 
     @AfterEach
     public void reset() {
         IdGraph.ALT_FIELDS = before;
+        IdSharedVariables.OTHER_VALUES = otherValuesBefore;
     }
 
     private String summary(String pkg, boolean gate, String method) {
@@ -54,7 +57,15 @@ public class TestAlternativesOfField extends CommonTest {
         return summary.substring(0, summary.indexOf(" --> "));
     }
 
-    @DisplayName("neither the parameter's field nor the argument becomes the other alternative")
+    @DisplayName("OTHERVALUES: the other value of a returned field is not another name of that field")
+    @Test
+    public void otherValues() {
+        IdSharedVariables.OTHER_VALUES = true;
+        assertEquals("[0:range≻C.LOW, -] --> once.lo←C.LOW,once.lo←0:range.lo,once.up←0:range.up,once.up←1:c,once←0:range",
+                summary("a.d", false, "once"));
+    }
+
+    @DisplayName("ALTFIELDS: neither the parameter's field nor the argument becomes the other alternative")
     @Test
     public void with() {
         int i = 0;
@@ -71,6 +82,7 @@ public class TestAlternativesOfField extends CommonTest {
     @DisplayName("without it, the constant and the argument are linked to the parameter's fields")
     @Test
     public void without() {
+        IdSharedVariables.OTHER_VALUES = false;
         String s = summary("a.c", false, "once");
         assertTrue(ofParameters(s).contains("0:range.lo→C.LOW"), s);
         assertTrue(ofParameters(s).contains("1:c→0:range.up"), s);
