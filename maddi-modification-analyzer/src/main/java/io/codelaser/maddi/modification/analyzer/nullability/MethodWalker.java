@@ -20,6 +20,8 @@ package io.codelaser.maddi.modification.analyzer.nullability;
 import static io.codelaser.maddi.modification.analyzer.nullability.Types.*;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -326,6 +328,7 @@ final class MethodWalker {
         for (ParameterInfo pi : mi.parameters()) if (nodes.reassigned.contains(pi)) nodes.shadow(pi);
         Scope body = mi.methodBody() == null ? new Scope(null) : handleBlock(mi, mi.methodBody(), null);
         if (returnsKnownNonNull(mi)) nonNullReturning.add(mi);
+        if (mi.isConstructor() && mi.methodBody() != null) checkedFields(mi);
         VariableData vd = VariableDataImpl.of(mi);
         if (vd != null) {
             vd.variableInfoStream().forEach(vi -> linksOf(mi, body, vi, null));
@@ -550,7 +553,7 @@ final class MethodWalker {
             return;
         }
         Expression value = assignedValue(statement, recipientVar);
-        if (calleeDecidesField(value, sourceVar)) {
+        if (calleeDecidesField(value, sourceVar) || calleeDecidesArgument(value, sourceVar)) {
             graph.addEdge(((MethodCall) NonNullFacts.unwrap(value)).methodInfo(), to);
             count[0]++;
             return;
@@ -599,6 +602,28 @@ final class MethodWalker {
     }
 
     private static final Switches.Gate CALLEE_FIELDS_OFF = Switches.gate("NOCALLEEFIELDS");
+
+    /*
+     Kotlin: an argument that a call to an abstract method hands on ('this.componentType =
+     JavaVersion.CURRENT.usedInGenericType(componentType)'). Since CodeLaser/maddi-mod#306 the summary of an abstract method returns the
+     argument that its implementations return, and a link ignores their guards: each of guava's checks for null first,
+     and the null of one caller's argument made the field nullable past the check (Types.kt, CodeLaser/maddi-mod#336).
+     The callee's return node is the source instead: the union of its implementations' returns, each computed with its
+     guards. Not a type-variable result, as calleeResultDecides. Gate NOCALLEEARGUMENTS.
+     */
+    private boolean calleeDecidesArgument(Expression value, Variable sourceVar) {
+        if (CALLEE_ARGUMENTS_OFF.get() || !policy.callResults() || value == null
+            || !(NonNullFacts.unwrap(value) instanceof MethodCall mc) || mc.methodInfo() == null) {
+            return false;
+        }
+        MethodInfo callee = mc.methodInfo();
+        return callee.isAbstract() && index.analysed.contains(callee) && !callee.returnType().isVoid()
+               && !isTypeVariable(callee.returnType())
+               && (mc.object() == null || !Types.mentions(mc.object(), sourceVar))
+               && mc.parameterExpressions().stream().anyMatch(a -> Types.mentions(a, sourceVar));
+    }
+
+    private static final Switches.Gate CALLEE_ARGUMENTS_OFF = Switches.gate("NOCALLEEARGUMENTS");
 
     /*
      A recipient the statement does not assign itself: the source reaches it through a call it is passed to
@@ -1653,6 +1678,44 @@ final class MethodWalker {
 
     // the analysed methods walked so far whose every return is known non-null where it returns (argument, #88)
     private final Set<MethodInfo> nonNullReturning = new HashSet<>();
+
+    // the final fields that a constructor walked so far assigns: whether every assignment's value is known non-null
+    private final Map<FieldInfo, Boolean> checkedFields = new HashMap<>();
+
+    private static final Switches.Gate CHECKED_FIELDS_OFF = Switches.gate("NOCHECKEDFIELDS");
+
+    /*
+     A final field whose every assignment is known non-null where it is made ('this.element = checkNotNull(element)')
+     holds no null, whatever its links say: 'return of(cellValues[0])' links the array's elements to the field of the
+     object that the factory creates, past the constructor's check (guava's SingletonImmutableSet.element, since the
+     real fields of a call's result keep their name; CodeLaser/maddi-mod#336). Not a record's: a compact constructor's assignments
+     are not written. Gate NOCHECKEDFIELDS.
+     */
+    private void checkedFields(MethodInfo constructor) {
+        if (constructor.typeInfo().typeNature().isRecord()) return;
+        Set<Element> statements = Collections.newSetFromMap(new IdentityHashMap<>());
+        constructor.methodBody().visit(e -> {
+            if (e instanceof Statement s && s.expression() instanceof Assignment a
+                && a.variableTarget() instanceof FieldReference fr && ownFinal(constructor, fr)) {
+                statements.add(a);
+                checkedFields.merge(fr.fieldInfo(), facts.nonNull(a.value(), facts.before(s)), Boolean::logicalAnd);
+            } else if (e instanceof Assignment a && !statements.contains(a)
+                       && a.variableTarget() instanceof FieldReference fr && ownFinal(constructor, fr)) {
+                checkedFields.put(fr.fieldInfo(), false); // inside another expression: not seen through
+            }
+            return true;
+        });
+    }
+
+    private static boolean ownFinal(MethodInfo constructor, FieldReference fr) {
+        return fr.fieldInfo().isFinal() && !fr.fieldInfo().isStatic() && fr.scopeIsRecursivelyThis()
+               && fr.fieldInfo().owner() == constructor.typeInfo();
+    }
+
+    // to be asked when every method has been walked
+    boolean neverAssignedNull(FieldInfo field) {
+        return !CHECKED_FIELDS_OFF.get() && checkedFields.getOrDefault(field, false);
+    }
 
     private static final Switches.Gate NON_NULL_RETURN_ARGS_OFF = Switches.gate("NONONNULLRETURNARGS");
 

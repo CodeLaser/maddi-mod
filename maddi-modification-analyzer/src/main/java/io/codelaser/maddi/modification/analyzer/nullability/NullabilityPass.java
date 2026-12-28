@@ -506,7 +506,7 @@ public final class NullabilityPass {
             walker.buildForMethod(mi);
         }
         // 5. what needs every body walked
-        completion.complete(methods, fields);
+        completion.complete(methods, fields, walker::neverAssignedNull);
         // 6. the rules that need the complete graph
         contracts.libraryParameterContracts(graph.successors);
         if (!Tolerance.TOLERANT_OFF.get()) tolerance.tolerantParameters(methods);
