@@ -81,13 +81,13 @@ class ContentOfFields {
     }
 
     /*
-     CodeLaser/maddi-mod#331, opt-in WRAPPEDCONTENT: 'class Named<E> implements Iterable<E> { final Iterable<E> it; }' holds what 'it'
+     CodeLaser/maddi-mod#331, on by default since 2026-12-28, opt-out NOWRAPPEDCONTENT: 'class Named<E> implements Iterable<E> { final Iterable<E> it; }' holds what 'it'
      holds: at 'new Named<>(it)' the content of the new object includes that of its field, 'n.§es ⊇ n.it.§es'. Without it a
      modification of the elements of the wrapper does not reach those of what it wraps. Only an Iterable with a single such
      field: a record of a list and a set of the same type parameter gave the two elements in common, and a class that is no
      Iterable is not iterated over. Settable for tests.
      */
-    static boolean wrapped = Gate.isSet("WRAPPEDCONTENT");
+    static boolean wrapped = !Gate.isSet("NOWRAPPEDCONTENT");
 
     /** For the content of a type, the content of each of its fields that is a container of the same type parameter. */
     static Map<FieldInfo, FieldInfo> wrappedIn(VirtualFieldComputer virtualFieldComputer, TypeInfo typeInfo, FieldInfo content) {

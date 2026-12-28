@@ -1199,11 +1199,11 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     /*
-     CodeLaser/maddi-mod#331, opt-in NESTEDARGUMENTS: 'all(named(List.of(a)))': the argument of 'all' is '$__rv1.§es ⊇ $__rv0.§es',
+     CodeLaser/maddi-mod#331, on by default since 2026-12-28, opt-out NONESTEDARGUMENTS: 'all(named(List.of(a)))': the argument of 'all' is '$__rv1.§es ⊇ $__rv0.§es',
      and '$__rv0.§es ∋ a' is known of the argument of 'named'. An intermediate value is not kept in the links of an argument;
      with it went what it holds, so that 'all' modified no 'a'. With 'n = named(List.of(a)); all(n)' it did. Settable for tests.
      */
-    static boolean NESTED_ARGUMENTS = Gate.isSet("NESTEDARGUMENTS");
+    static boolean NESTED_ARGUMENTS = !Gate.isSet("NONESTEDARGUMENTS");
     // links looked at for one argument; past it, what was not found yet stays out, as without the gate
     private static final int NESTED_ARGUMENTS_STEPS = 10_000;
 
