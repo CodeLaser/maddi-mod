@@ -85,6 +85,12 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
         return InternalFieldAnalyzer.endsOfBlocks(methodInfo);
     }
 
+    /*
+     Opt-in WHOLEFIELDINCONTENT, CodeLaser/maddi-mod#329: a type that puts the object of a field into a collection of the
+     caller, or takes it from one, shares that object, as with a getter or setter.
+     */
+    private static final boolean WHOLE_FIELD_IN_CONTENT = Gate.isSet("WHOLEFIELDINCONTENT");
+
     private class InternalFieldAnalyzer {
         private boolean go(FieldInfo fieldInfo, boolean cycleBreakingActive, boolean waitForContentType) {
             LOGGER.debug("Do field {}", fieldInfo);
@@ -639,6 +645,11 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
          The least independence over the links that expose the field. 'passed': the links are those of created objects
          (linksOfCreatedObjects). Null: wait.
          */
+        private static boolean isMemberOrPart(LinkNature nature) {
+            return LinkNatureImpl.IS_ELEMENT_OF.equals(nature) || LinkNatureImpl.IS_FIELD_OF.equals(nature)
+                   || LinkNatureImpl.IS_IN_OBJECT_GRAPH.equals(nature);
+        }
+
         private Value.Independent gradeLinks(FieldInfo fieldInfo, Links links, Value.Independent independentOfType,
                                              boolean cycleBreakingActive, boolean passed, Set<FieldInfo> visited) {
             TypeInfo owner = fieldInfo.owner();
@@ -717,6 +728,10 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                         // (LinkToField.linkedType, CodeLaser/maddi-mod#60). Read as transported content, the §m
                         // marker's own type decided instead, and a getter returning items.subList(..) left the
                         // field, and the type, @Independent
+                        toIndependent = independentOfType;
+                    } else if (contentLink && WHOLE_FIELD_IN_CONTENT && link.from().equals(links.primary())
+                               && isMemberOrPart(link.linkNature())) {
+                        // 'all.add(this.list)', 'this.list ∈ 0:all.§ess': the list itself, not its elements (#329)
                         toIndependent = independentOfType;
                     } else if (contentLink) {
                         toIndependent = holderContentIndependence(fieldInfo.type(), 0);
