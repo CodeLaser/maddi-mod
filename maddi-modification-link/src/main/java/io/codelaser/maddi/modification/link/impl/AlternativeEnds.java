@@ -52,7 +52,12 @@ class AlternativeEnds {
     private static final int MAX_CHOICES = 256;
 
     // same: 'a ← b', the two are one object
-    private record Edge(Variable a, Variable b, boolean same) {
+    private record Edge(Variable a, Variable b, boolean same, Rule rule) {
+    }
+
+    // which of the two rules goes by a fact: the one from before ALTERNATIVEFACES, whose choices stay as they were, or the new one
+    private enum Rule {
+        BOTH, OLD, NEW
     }
 
     private final MethodInfo methodInfo;
@@ -99,7 +104,7 @@ class AlternativeEnds {
             Variable argument = Util.primary(ofArgument.primary());
             for (Link link : callee.ofParameters().get(i)) {
                 Variable to = Util.primary(link.to());
-                if (argument != null && isShared(to)) always.add(new Edge(argument, to, false));
+                if (argument != null && isShared(to)) always.add(new Edge(argument, to, false, Rule.NEW));
             }
         }
     }
@@ -169,9 +174,9 @@ class AlternativeEnds {
             for (Link link : links) {
                 Set<Edge> ofSource = perSource.get(Util.primary(link.to()));
                 if (ofSource != null) add(ofSource, link, isReturned);
-                if (isWholeSource(local, link) ? ofSource == null
-                        : (isReturned || ofResult(local, link)) && !(faces && ofSource != null && isShared(Util.primary(link.to())) && sameFace(link))) {
-                    add(made, link, isReturned);
+                if (isWholeSource(local, link) ? ofSource == null : isReturned || ofResult(local, link)) {
+                    boolean face = faces && ofSource != null && isShared(Util.primary(link.to())) && sameFace(link);
+                    add(made, link, isReturned, face ? Rule.OLD : Rule.BOTH);
                 } else if (ofSource == null) {
                     add(always, link);
                 }
@@ -210,18 +215,22 @@ class AlternativeEnds {
     }
 
     private static void add(Set<Edge> edges, Link link, boolean ofReturned) {
+        add(edges, link, ofReturned, Rule.BOTH);
+    }
+
+    private static void add(Set<Edge> edges, Link link, boolean ofReturned, Rule rule) {
         Variable a = Util.primary(link.from());
         Variable b = Util.primary(link.to());
         // what is returned is read by the caller only: it connects nothing here
         if (a == null || b == null || !ofReturned && (a instanceof ReturnVariable || b instanceof ReturnVariable)) return;
-        if (!a.equals(b)) edges.add(new Edge(a, b, isWholeSource(a, link) && b.equals(link.to())));
+        if (!a.equals(b)) edges.add(new Edge(a, b, isWholeSource(a, link) && b.equals(link.to()), rule));
         addScope(edges, a);
         addScope(edges, b);
     }
 
     // a field of this is a primary of its own
     private static void addScope(Set<Edge> edges, Variable v) {
-        if (v instanceof FieldReference fr && fr.scopeVariable() instanceof This thisVar) edges.add(new Edge(v, thisVar, false));
+        if (v instanceof FieldReference fr && fr.scopeVariable() instanceof This thisVar) edges.add(new Edge(v, thisVar, false, Rule.BOTH));
     }
 
     private boolean inLoop(String statementIndex) {
@@ -241,12 +250,16 @@ class AlternativeEnds {
         final Map<Variable, Variable> parent;
         final Map<Variable, Variable> parentSame;
 
-        Groups() {
+        final Rule rule;
+
+        Groups(Rule rule) {
+            this.rule = rule;
             parent = new HashMap<>();
             parentSame = new HashMap<>();
         }
 
         Groups(Groups groups) {
+            rule = groups.rule;
             parent = new HashMap<>(groups.parent);
             parentSame = new HashMap<>(groups.parentSame);
         }
@@ -259,6 +272,7 @@ class AlternativeEnds {
 
         void add(Iterable<Edge> edges) {
             for (Edge e : edges) {
+                if (e.rule != Rule.BOTH && e.rule != rule) continue;
                 join(parent, e);
                 if (e.same) join(parentSame, e);
             }
@@ -279,16 +293,23 @@ class AlternativeEnds {
         }
     }
 
-    private Groups all;
-    private List<Groups> choices;
-    // the same with what is returned
-    private Groups allReturned;
-    private List<Groups> choicesReturned;
+    // the facts together, and per choice of alternatives
+    private record Facts(Groups all, List<Groups> choices) {
+        // connected, but not by any choice
+        boolean apart(Variable from, Variable to) {
+            return choices.size() > 1 && all.connected(from, to) && choices.stream().noneMatch(c -> c.connected(from, to));
+        }
+    }
 
-    private void prepare() {
-        Groups base = new Groups();
+    private Facts old;
+    private Facts withFaces;
+    // the same with what is returned
+    private Facts withReturned;
+
+    private Facts prepare(Rule rule) {
+        Groups base = new Groups(rule);
         base.add(always);
-        all = new Groups(base);
+        Groups all = new Groups(base);
         List<List<Set<Edge>>> open = new ArrayList<>();
         int product = 1;
         for (Map.Entry<Variable, List<List<Set<Edge>>>> e : assignments.entrySet()) {
@@ -302,32 +323,33 @@ class AlternativeEnds {
                 e.getValue().forEach(alternatives -> alternatives.forEach(base::add));
             }
         }
-        choices = new ArrayList<>(List.of(base));
-        for (List<Set<Edge>> alternatives : open) {
-            List<Groups> next = new ArrayList<>();
-            for (Groups groups : choices) {
-                for (Set<Edge> alternative : alternatives) {
-                    Groups chosen = new Groups(groups);
-                    chosen.add(alternative);
-                    next.add(chosen);
-                }
-            }
-            choices = next;
-        }
+        List<Groups> choices = new ArrayList<>(List.of(base));
+        for (List<Set<Edge>> alternatives : open) choices = chosen(choices, alternatives);
+        return new Facts(all, choices);
     }
 
-    private void prepareReturned() {
-        allReturned = new Groups(all);
-        returned.forEach(allReturned::add);
-        choicesReturned = new ArrayList<>();
-        if (choices.size() * returned.size() < 2 || choices.size() * returned.size() > MAX_CHOICES) return;
+    private static List<Groups> chosen(List<Groups> choices, List<Set<Edge>> alternatives) {
+        List<Groups> next = new ArrayList<>();
         for (Groups groups : choices) {
-            for (Set<Edge> alternative : returned) {
+            for (Set<Edge> alternative : alternatives) {
                 Groups chosen = new Groups(groups);
                 chosen.add(alternative);
-                choicesReturned.add(chosen);
+                next.add(chosen);
             }
         }
+        return next;
+    }
+
+    private Facts withReturned() {
+        if (withReturned == null) {
+            withFaces = prepare(Rule.NEW);
+            Groups all = new Groups(withFaces.all);
+            returned.forEach(all::add);
+            int product = withFaces.choices.size() * returned.size();
+            withReturned = new Facts(all, product < 2 || product > MAX_CHOICES ? List.of()
+                    : chosen(withFaces.choices, returned));
+        }
+        return withReturned;
     }
 
     /** Whether no execution makes this link: its ends are in different alternatives of the variables they meet in. */
@@ -336,18 +358,18 @@ class AlternativeEnds {
         Variable to = Util.primary(link.to());
         if (from == null || to == null || from.equals(to) || to instanceof LocalVariable || to instanceof ReturnVariable
             || to instanceof ObjectCreationVariable) return false;
-        if (choices == null) prepare();
         boolean exclusive = from instanceof ReturnVariable ? acrossFields(link, from, to) : exclusive(from, to);
         if (exclusive && TRACE) System.out.println("ALTERNATIVEENDS " + methodInfo.fullyQualifiedName() + " " + link);
         return exclusive;
     }
 
     private boolean exclusive(Variable from, Variable to) {
-        if (choices.size() > 1 && all.connected(from, to)) return choices.stream().noneMatch(c -> c.connected(from, to));
-        if (!faces || !isShared(to) || all.connected(from, to)) return false;
-        if (allReturned == null) prepareReturned();
-        return !choicesReturned.isEmpty() && allReturned.connected(from, to)
-               && choicesReturned.stream().noneMatch(c -> c.connected(from, to));
+        if (old == null) old = prepare(Rule.OLD);
+        if (old.apart(from, to)) return true;
+        if (!faces || !isShared(to)) return false;
+        Facts returned = withReturned();
+        // connected by what is returned only, or not at all: the first counts for the shared object
+        return withFaces.all.connected(from, to) ? withFaces.apart(from, to) : returned.apart(from, to);
     }
 
     /*
@@ -359,8 +381,8 @@ class AlternativeEnds {
         List<String> from = path(link.from());
         List<String> of = path(link.to());
         if (from.isEmpty() || of.isEmpty() || from.equals(of)) return false;
-        if (allReturned == null) prepareReturned();
-        return choicesReturned.stream().anyMatch(c -> c.same(rv, to))
-               && choicesReturned.stream().noneMatch(c -> c.connected(rv, to) && !c.same(rv, to));
+        List<Groups> choices = withReturned().choices;
+        return choices.stream().anyMatch(c -> c.same(rv, to))
+               && choices.stream().noneMatch(c -> c.connected(rv, to) && !c.same(rv, to));
     }
 }
