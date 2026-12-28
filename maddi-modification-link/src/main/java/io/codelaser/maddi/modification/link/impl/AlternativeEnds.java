@@ -48,6 +48,14 @@ class AlternativeEnds {
      (guava's ImmutableMultiset.Builder.addAll). Settable for tests.
      */
     static boolean faces = !Gate.isSet("NOALTERNATIVEFACES");
+    /*
+     Opt-in FLOWENDS (#246): 'r = empty(); for (T t : es) r = r.prepend(t);' has no choices, as r is assigned in a loop. But a
+     fact 'x ← y', and what a call or a constructor says of its result, has a direction: x may be y, or the result holds e. y and
+     e hold nothing more by it, and two values that flow into one variable have nothing to do with each other. All other facts,
+     'r.next = t' first, connect both ends, and whatever each end may be. For a shared object only, as with faces. Settable
+     for tests.
+     */
+    static boolean flow = Gate.isSet("FLOWENDS");
     private static final boolean TRACE = Gate.isSet("ALTERNATIVEENDSTRACE");
     private static final int MAX_CHOICES = 256;
 
@@ -59,6 +67,8 @@ class AlternativeEnds {
     private enum Rule {
         BOTH, OLD, NEW
     }
+
+    private final Flow flows = new Flow();
 
     private final MethodInfo methodInfo;
     private final StatementLookup statements;
@@ -104,7 +114,10 @@ class AlternativeEnds {
             Variable argument = Util.primary(ofArgument.primary());
             for (Link link : callee.ofParameters().get(i)) {
                 Variable to = Util.primary(link.to());
-                if (argument != null && isShared(to)) always.add(new Edge(argument, to, false, Rule.NEW));
+                if (argument != null && isShared(to)) {
+                    always.add(new Edge(argument, to, false, Rule.NEW));
+                    flows.connect(argument, to);
+                }
             }
         }
     }
@@ -181,6 +194,7 @@ class AlternativeEnds {
         for (Links links : newLinks) {
             for (Link link : links) {
                 store(link);
+                if (flow) flow(link);
                 Variable from = Util.primary(link.from());
                 if (faces && from instanceof ReturnVariable) {
                     ofLocal.computeIfAbsent(from, _ -> new ArrayList<>()).add(link);
@@ -233,6 +247,102 @@ class AlternativeEnds {
             if (inLoop(statementIndex)) inLoop.add(local);
         });
         partsOfStatement.clear();
+    }
+
+    private void flow(Link link) {
+        Variable from = Util.primary(link.from());
+        Variable to = Util.primary(link.to());
+        // what is returned is read by the caller only
+        if (from == null || to == null || from instanceof ReturnVariable || to instanceof ReturnVariable) return;
+        for (Variable v : new Variable[]{from, to}) {
+            if (v instanceof FieldReference fr && fr.scopeVariable() instanceof This thisVar) flows.connect(v, thisVar);
+        }
+        if (from.equals(to)) return;
+        LinkNature reverse = link.linkNature().reverse();
+        if (isWholeSource(from, link) || saysOfResult(from, link.from(), link.linkNature(), link.to())) {
+            flows.direct(from, to);
+        } else if (to.equals(link.to()) && reverse.isAssignedFrom()
+                   || saysOfResult(to, link.to(), reverse, link.from())) {
+            flows.direct(to, from);
+        } else {
+            flows.connect(from, to);
+        }
+    }
+
+    private boolean saysOfResult(Variable local, Variable of, LinkNature nature, Variable to) {
+        return local instanceof IntermediateVariable ? parts.contains(part(local, of, nature, to))
+                : local instanceof LocalVariable && partsOfStatement.contains(part(null, of, nature, to));
+    }
+
+    /*
+     Which variables may have an object in common. 'direct': the first may be, or holds, the second. 'connect': a part of the one
+     is a part of the other, and so for whatever each of them may be.
+     */
+    private static final class Flow {
+        private final Map<Variable, Set<Variable>> direct = new LinkedHashMap<>();
+        private final Set<List<Variable>> connected = new LinkedHashSet<>();
+        private final Map<Variable, Variable> parent = new HashMap<>();
+        private boolean closed;
+
+        void direct(Variable from, Variable to) {
+            direct.computeIfAbsent(from, _ -> new LinkedHashSet<>()).add(to);
+            closed = false;
+        }
+
+        void connect(Variable a, Variable b) {
+            connected.add(List.of(a, b));
+            closed = false;
+        }
+
+        private Variable find(Variable v) {
+            return Groups.find(parent, v);
+        }
+
+        // by representative
+        private Set<Variable> reach(Variable start, Map<Variable, Set<Variable>> edges) {
+            Set<Variable> seen = new LinkedHashSet<>();
+            List<Variable> todo = new ArrayList<>(List.of(find(start)));
+            while (!todo.isEmpty()) {
+                Variable v = todo.removeLast();
+                if (seen.add(v)) todo.addAll(edges.getOrDefault(v, Set.of()));
+            }
+            return seen;
+        }
+
+        private Map<Variable, Set<Variable>> edges() {
+            Map<Variable, Set<Variable>> edges = new HashMap<>();
+            direct.forEach((from, tos) -> tos.forEach(to ->
+                    edges.computeIfAbsent(find(from), _ -> new LinkedHashSet<>()).add(find(to))));
+            return edges;
+        }
+
+        // every round but the last joins two groups
+        private void close() {
+            for (boolean changed = true; changed; ) {
+                changed = false;
+                Map<Variable, Set<Variable>> edges = edges();
+                for (List<Variable> pair : connected) {
+                    Set<Variable> together = reach(pair.getFirst(), edges);
+                    together.addAll(reach(pair.getLast(), edges));
+                    Variable first = find(together.iterator().next());
+                    for (Variable v : together) {
+                        Variable root = find(v);
+                        if (!root.equals(first)) {
+                            parent.put(root, first);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            closed = true;
+        }
+
+        boolean meet(Variable a, Variable b) {
+            if (!closed) close();
+            Map<Variable, Set<Variable>> edges = edges();
+            Set<Variable> ofA = reach(a, edges);
+            return reach(b, edges).stream().anyMatch(ofA::contains);
+        }
     }
 
     private static boolean isWholeSource(Variable local, Link link) {
@@ -408,6 +518,7 @@ class AlternativeEnds {
     private boolean exclusive(Variable from, Variable to) {
         if (old == null) old = prepare(Rule.OLD);
         if (old.apart(from, to)) return true;
+        if (flow && isShared(to) && old.all.connected(from, to) && !flows.meet(from, to)) return true;
         if (!faces || !isShared(to)) return false;
         Facts returned = withReturned();
         // connected by what is returned only, or not at all: the first counts for the shared object
