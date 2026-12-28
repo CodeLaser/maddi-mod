@@ -534,13 +534,13 @@ public class VirtualFieldComputer {
     }
 
     /*
-     CodeLaser/maddi-mod#26, opt-in SETTERINSUBTYPE: 'interface P<T> { T first(); } interface M<T> extends P<T> { void set(T t); }'.
+     CodeLaser/maddi-mod#26, on by default since 2026-12-28, opt-out NOSETTERINSUBTYPE: 'interface P<T> { T first(); } interface M<T> extends P<T> { void set(T t); }'.
      M's own methods return no T, and P is no container, so M had no hidden content and what 'm.set(x)' puts in was lost. A type
      with a setter for one of its type parameters holds what the supertype with that parameter holds. Only a setter: a method that
      returns nothing and takes the bare type parameter (one that returns the object, 'M<T> with(T t)', says enough itself).
      timefold's 'Phase<Solution_>', the reason for isContainer (#113), takes a 'SolverScope<Solution_>'. Settable for tests.
      */
-    static boolean SETTER_IN_SUBTYPE = io.codelaser.maddi.modification.link.impl.Gate.isSet("SETTERINSUBTYPE");
+    static boolean SETTER_IN_SUBTYPE = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOSETTERINSUBTYPE");
 
     private static List<TypeParameter> setByOwnMethods(TypeInfo typeInfo, List<TypeParameter> ours) {
         return typeInfo.methodStream()
