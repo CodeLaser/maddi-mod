@@ -39,7 +39,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.codelaser.maddi.analysis.api.AnalysisValueFeed;
-import io.codelaser.maddi.callgraph.ComputeAnalysisOrder;
 import io.codelaser.maddi.cst.api.analysis.Message;
 import io.codelaser.maddi.cst.api.element.ModuleInfo;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
@@ -50,9 +49,9 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.impl.analysis.ConsumptionEdgeRecorder;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
-import io.codelaser.maddi.graph.G;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
 import io.codelaser.maddi.modification.analyzer.CycleBreakingStrategy;
+import io.codelaser.maddi.modification.analyzer.DependencyGraph;
 import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
 import io.codelaser.maddi.modification.analyzer.SingleIterationAnalyzer;
 import io.codelaser.maddi.modification.analyzer.nullability.NullabilityPass;
@@ -761,18 +760,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             !Gate.isSet("NOINCREDERIVE");
 
     @Override
-    public void analyze(List<Info> analysisOrder, G<Info> dependencyGraph) {
-        analyze(analysisOrder, dependencyGraph, null, null);
-    }
-
-    @Override
-    public void analyze(List<Info> analysisOrder, G<Info> dependencyGraph,
-                        Set<Info> initialDirty) {
-        analyze(analysisOrder, dependencyGraph, initialDirty, null);
-    }
-
-    @Override
-    public void analyze(List<Info> analysisOrder, G<Info> dependencyGraph,
+    public void analyze(List<Info> analysisOrder, DependencyGraph dependencyGraph,
                         Set<Info> initialDirty, Consumer<Info> beforeFirstRecompute) {
         ownershipFeedFellBack = false;
         if (io.codelaser.maddi.modification.link.impl.DispatchProbe.ON) {
@@ -886,7 +874,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         return lastSingleIterationAnalyzer.linkRecheck(analysisOrder);
     }
 
-    private void iterate(List<Info> analysisOrder, G<Info> dependencyGraph,
+    private void iterate(List<Info> analysisOrder, DependencyGraph dependencyGraph,
                          Set<Info> initialDirty, Consumer<Info> beforeFirstRecompute) {
         // incremental (early-cutoff) mode: seed the worklist with initialDirty and stop the moment it runs dry,
         // WITHOUT the full verification / cycle-breaking passes — those re-touch the untouched (carried) elements
@@ -991,9 +979,9 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
             // superset wherever the graph has at least one edge per real dependency; tighten later if the
             // dirty-set growth ever matters (late-iteration sets are tiny).
             dependersOf = new HashMap<>();
-            dependencyGraph.edgeStream().forEach(e -> {
-                dependersOf.computeIfAbsent(e.to().t(), _ -> new HashSet<>()).add(e.from().t());
-                dependersOf.computeIfAbsent(e.from().t(), _ -> new HashSet<>()).add(e.to().t());
+            dependencyGraph.forEachEdge((from, to) -> {
+                dependersOf.computeIfAbsent(to, _ -> new HashSet<>()).add(from);
+                dependersOf.computeIfAbsent(from, _ -> new HashSet<>()).add(to);
             });
             // overrides may span source sets beyond the graph's vertex subset: keep the explicit relation
             for (Info info : analysisOrder) {
@@ -1030,11 +1018,11 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         Map<Info, Set<Info>> readersOf;
         if (cutoff && dependersOf != null) {
             readersOf = new HashMap<>();
-            dependencyGraph.edgeStream().forEach(e -> {
-                readersOf.computeIfAbsent(e.to().t(), _ -> new HashSet<>()).add(e.from().t());
-                if (e.from().t() instanceof MethodInfo from && e.to().t() instanceof MethodInfo to
-                    && from.overrides().contains(to)) {
-                    readersOf.computeIfAbsent(from, _ -> new HashSet<>()).add(to);
+            dependencyGraph.forEachEdge((from, to) -> {
+                readersOf.computeIfAbsent(to, _ -> new HashSet<>()).add(from);
+                if (from instanceof MethodInfo implementation && to instanceof MethodInfo overridden
+                    && implementation.overrides().contains(overridden)) {
+                    readersOf.computeIfAbsent(implementation, _ -> new HashSet<>()).add(overridden);
                 }
             });
             for (Info info : analysisOrder) {
@@ -1062,8 +1050,7 @@ public class IteratingAnalyzerImpl extends CommonAnalyzerImpl implements Iterati
         if (SingleIterationAnalyzerImpl.PARALLEL_THREADS > 1 && dependencyGraph != null
             && (incremental ? initialDirty.size() : analysisOrder.size())
                >= SingleIterationAnalyzerImpl.MIN_ELEMENTS_FOR_PARALLEL) {
-            List<List<List<Info>>> waves = ComputeAnalysisOrder
-                    .waves(dependencyGraph);
+            List<List<List<Info>>> waves = dependencyGraph.waves();
             // incremental: the seed's first pass runs as a cold first iteration does, over the seed only. The
             // sequential fallback recursed into the seed's cleared callees in another order, and tripped the link
             // computer's work ceiling twice as often as a cold run (fernflower: 150 against 71).

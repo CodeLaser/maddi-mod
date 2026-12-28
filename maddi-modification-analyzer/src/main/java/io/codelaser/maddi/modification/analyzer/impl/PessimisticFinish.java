@@ -38,7 +38,7 @@ import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
-import io.codelaser.maddi.graph.G;
+import io.codelaser.maddi.modification.analyzer.DependencyGraph;
 
 /**
  * The finishing step of a run cut short by a cap (docs/design/pessimistic-finish.md): the verdicts of the elements
@@ -69,7 +69,7 @@ final class PessimisticFinish {
      * @param seeds      the elements that had not settled at a cut
      * @param contracted a declared contract decides this element's value: not the analyzer's to weaken
      */
-    static Result go(List<Info> analysisOrder, G<Info> dependencyGraph, boolean all, Set<Info> seeds,
+    static Result go(List<Info> analysisOrder, DependencyGraph dependencyGraph, boolean all, Set<Info> seeds,
                      Predicate<Info> contracted) {
         Set<Info> unsettled = all ? new HashSet<>(analysisOrder) : close(analysisOrder, dependencyGraph, seeds);
         int[] weakened = {0};
@@ -95,11 +95,11 @@ final class PessimisticFinish {
      (who calls or reads it), the methods an unsettled method overrides (their verdict is the union over their
      implementations), and the type owning an element with that type's fields (they read its methods).
      */
-    private static Set<Info> close(List<Info> analysisOrder, G<Info> dependencyGraph, Set<Info> seeds) {
+    private static Set<Info> close(List<Info> analysisOrder, DependencyGraph dependencyGraph, Set<Info> seeds) {
         Map<Info, Set<Info>> readers = new HashMap<>();
         if (dependencyGraph != null) {
-            dependencyGraph.edgeStream().forEach(e ->
-                    readers.computeIfAbsent(e.to().t(), _ -> new HashSet<>()).add(e.from().t()));
+            dependencyGraph.forEachEdge((from, to) ->
+                    readers.computeIfAbsent(to, _ -> new HashSet<>()).add(from));
         }
         Set<Info> result = new HashSet<>();
         Deque<Info> todo = new ArrayDeque<>(seeds);

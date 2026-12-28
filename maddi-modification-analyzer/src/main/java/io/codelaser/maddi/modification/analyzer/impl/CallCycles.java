@@ -33,7 +33,7 @@ import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
-import io.codelaser.maddi.graph.G;
+import io.codelaser.maddi.modification.analyzer.DependencyGraph;
 
 /**
  * CodeLaser/maddi-mod#158: the call cycles of a dependency graph. A lambda, a local or an anonymous class and their
@@ -52,23 +52,23 @@ final class CallCycles {
     }
 
     /** @return a cycle id for every method that is in a call cycle; a method not in one is absent */
-    static Map<MethodInfo, Integer> of(G<Info> graph) {
+    static Map<MethodInfo, Integer> of(DependencyGraph graph) {
         return compute(graph, null, null);
     }
 
-    static Order order(G<Info> graph) {
+    static Order order(DependencyGraph graph) {
         List<List<MethodInfo>> components = new ArrayList<>();
         Map<MethodInfo, Set<MethodInfo>> calls = new HashMap<>();
         compute(graph, components, calls);
         return new Order(List.copyOf(components), calls);
     }
 
-    private static Map<MethodInfo, Integer> compute(G<Info> graph, List<List<MethodInfo>> components,
+    private static Map<MethodInfo, Integer> compute(DependencyGraph graph, List<List<MethodInfo>> components,
                                                     Map<MethodInfo, Set<MethodInfo>> callsOut) {
         Map<MethodInfo, Set<MethodInfo>> calls = new LinkedHashMap<>();
-        graph.edgeStream().forEach(e -> {
-            MethodInfo from = method(e.from().t());
-            MethodInfo to = method(e.to().t());
+        graph.forEachEdge((f, t) -> {
+            MethodInfo from = method(f);
+            MethodInfo to = method(t);
             if (from != null && to != null && from != to) {
                 calls.computeIfAbsent(from, _ -> new LinkedHashSet<>()).add(to);
             }

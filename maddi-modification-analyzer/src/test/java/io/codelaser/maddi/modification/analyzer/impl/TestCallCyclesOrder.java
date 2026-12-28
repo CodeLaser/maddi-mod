@@ -26,11 +26,10 @@ import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.callgraph.ComputeCallGraph;
-import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
-import io.codelaser.maddi.graph.G;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
+import io.codelaser.maddi.modification.analyzer.DependencyGraph;
 
 /**
  * CodeLaser/maddi-mod#195, CYCLEORDER (default, gate NOCYCLEORDER): the cycle restart walks the components of the call graph callees first.
@@ -57,7 +56,7 @@ public class TestCallCyclesOrder extends CommonTest {
     public void calleesFirst() {
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         prepWork(X);
-        G<Info> graph = new ComputeCallGraph(runtime, X).go().graph();
+        DependencyGraph graph = DependencyGraph.of(new ComputeCallGraph(runtime, X).go().graph());
         MethodInfo a1 = X.findUniqueMethod("a1", 1);
         MethodInfo a2 = X.findUniqueMethod("a2", 1);
         MethodInfo m = X.findUniqueMethod("m", 1);
