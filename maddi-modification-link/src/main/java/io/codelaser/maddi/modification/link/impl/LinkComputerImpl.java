@@ -1476,6 +1476,9 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                   || !vd.isKnown(returnVariable.fullyQualifiedName())
                     ? LinksImpl.EMPTY
                     : emptyIfOnlySomeValue(vd.variableInfo(returnVariable).linkedVariables());
+            if (AlternativeEnds.faces && alternativeEnds != null && ofReturnValue.primary() != null) {
+                ofReturnValue = withoutExclusive(ofReturnValue);
+            }
             if (ofReturnValue.primary() != null) ofReturnValue = liftLocallyIndexed(ofReturnValue, Set.of());
             ofReturnValue = withLiftedIntoReturnValue(ofReturnValue, vd);
             oldFieldValues = oldFieldValue ? oldFieldValues(vd) : Map.of();

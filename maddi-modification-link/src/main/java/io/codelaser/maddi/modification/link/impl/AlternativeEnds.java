@@ -38,10 +38,18 @@ import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
 class AlternativeEnds {
     // settable for tests
     static boolean enabled = !Gate.isSet("NOALTERNATIVEENDS");
+    /*
+     Opt-in ALTERNATIVEFACES (#246): three more things that are about one alternative only. When the result is EMPTY, 'r.element ←
+     EMPTY.element' says nothing more, and nothing about the new object that it is otherwise. A method returns once: what two
+     return statements say is about two executions. And in the links of the returned value, 'rv.array[0] → EMPTY.element', a field of
+     the new object with another field of EMPTY, has no execution either. Settable for tests.
+     */
+    static boolean faces = Gate.isSet("ALTERNATIVEFACES");
     private static final boolean TRACE = Gate.isSet("ALTERNATIVEENDSTRACE");
     private static final int MAX_CHOICES = 256;
 
-    private record Edge(Variable a, Variable b) {
+    // same: 'a ← b', the two are one object
+    private record Edge(Variable a, Variable b, boolean same) {
     }
 
     private final MethodInfo methodInfo;
@@ -50,6 +58,8 @@ class AlternativeEnds {
     // per local, for each statement that assigns it: its alternatives, each with its edges
     private final Map<Variable, List<List<Set<Edge>>>> assignments = new LinkedHashMap<>();
     private final Set<Variable> inLoop = new HashSet<>();
+    // what is returned: an alternative per return statement, and per alternative of the value there
+    private final List<Set<Edge>> returned = new ArrayList<>();
 
     // a part of what a call returns, or a constructor makes, as its summary says: '.array ← e'
     private record Part(Variable result, List<String> path, LinkNature nature, Variable to) {
@@ -75,8 +85,12 @@ class AlternativeEnds {
     }
 
     private static Part part(Variable result, Link link) {
+        return part(result, link.from(), link.linkNature(), link.to());
+    }
+
+    private static Part part(Variable result, Variable of, LinkNature nature, Variable to) {
         List<String> path = new ArrayList<>();
-        for (Variable v = link.from(); ; ) {
+        for (Variable v = of; ; ) {
             if (v instanceof FieldReference fr && fr.scopeVariable() != null && !v.equals(Util.primary(v))) {
                 path.add(fr.fieldInfo().name());
                 v = fr.scopeVariable();
@@ -84,7 +98,7 @@ class AlternativeEnds {
                 path.add("[" + dv.indexExpression() + "]");
                 v = dv.arrayVariable();
             } else {
-                return new Part(result, path, link.linkNature(), link.to());
+                return new Part(result, path, nature, to);
             }
         }
     }
@@ -101,7 +115,9 @@ class AlternativeEnds {
         for (Links links : newLinks) {
             for (Link link : links) {
                 Variable from = Util.primary(link.from());
-                if (from instanceof LocalVariable && !(from instanceof MarkerVariable)
+                if (faces && from instanceof ReturnVariable) {
+                    ofLocal.computeIfAbsent(from, _ -> new ArrayList<>()).add(link);
+                } else if (from instanceof LocalVariable && !(from instanceof MarkerVariable)
                     && !(from instanceof ObjectCreationVariable)) {
                     ofLocal.computeIfAbsent(from, _ -> new ArrayList<>()).add(link);
                 } else {
@@ -110,11 +126,18 @@ class AlternativeEnds {
             }
         }
         ofLocal.forEach((local, links) -> {
+            boolean isReturned = local instanceof ReturnVariable;
             Set<Variable> whole = new LinkedHashSet<>();
             for (Link link : links) {
                 if (isWholeSource(local, link)) whole.add(Util.primary(link.to()));
             }
             if (whole.isEmpty()) {
+                if (isReturned) {
+                    Set<Edge> only = new LinkedHashSet<>();
+                    links.forEach(link -> add(only, link, true));
+                    returned.add(only);
+                    return;
+                }
                 links.forEach(link -> add(always, link));
                 return;
             }
@@ -125,15 +148,20 @@ class AlternativeEnds {
                     .forEach(s -> perSource.put(s, new LinkedHashSet<>()));
             for (Link link : links) {
                 Set<Edge> ofSource = perSource.get(Util.primary(link.to()));
-                if (ofSource != null) add(ofSource, link);
-                if (isWholeSource(local, link) ? ofSource == null : ofResult(local, link)) {
-                    add(made, link);
+                if (ofSource != null) add(ofSource, link, isReturned);
+                if (isWholeSource(local, link) ? ofSource == null
+                        : (isReturned || ofResult(local, link)) && !(faces && ofSource != null && sameFace(link))) {
+                    add(made, link, isReturned);
                 } else if (ofSource == null) {
                     add(always, link);
                 }
             }
             List<Set<Edge>> alternatives = new ArrayList<>(perSource.values());
             if (!made.isEmpty()) alternatives.add(made);
+            if (isReturned) {
+                returned.addAll(alternatives);
+                return;
+            }
             assignments.computeIfAbsent(local, _ -> new ArrayList<>()).add(alternatives);
             if (inLoop(statementIndex)) inLoop.add(local);
         });
@@ -144,19 +172,32 @@ class AlternativeEnds {
         return local.equals(link.from()) && link.linkNature().isAssignedFrom();
     }
 
+    // 'r.element ← EMPTY.element': what 'r ← EMPTY' says already
+    private static boolean sameFace(Link link) {
+        return !path(link.from()).isEmpty() && path(link.from()).equals(path(link.to()));
+    }
+
+    private static List<String> path(Variable v) {
+        return part(null, v, null, null).path;
+    }
+
     private static void add(Set<Edge> edges, Link link) {
+        add(edges, link, false);
+    }
+
+    private static void add(Set<Edge> edges, Link link, boolean ofReturned) {
         Variable a = Util.primary(link.from());
         Variable b = Util.primary(link.to());
         // what is returned is read by the caller only: it connects nothing here
-        if (a == null || b == null || a instanceof ReturnVariable || b instanceof ReturnVariable) return;
-        if (!a.equals(b)) edges.add(new Edge(a, b));
+        if (a == null || b == null || !ofReturned && (a instanceof ReturnVariable || b instanceof ReturnVariable)) return;
+        if (!a.equals(b)) edges.add(new Edge(a, b, isWholeSource(a, link) && b.equals(link.to())));
         addScope(edges, a);
         addScope(edges, b);
     }
 
     // a field of this is a primary of its own
     private static void addScope(Set<Edge> edges, Variable v) {
-        if (v instanceof FieldReference fr && fr.scopeVariable() instanceof This thisVar) edges.add(new Edge(v, thisVar));
+        if (v instanceof FieldReference fr && fr.scopeVariable() instanceof This thisVar) edges.add(new Edge(v, thisVar, false));
     }
 
     private boolean inLoop(String statementIndex) {
@@ -174,12 +215,19 @@ class AlternativeEnds {
 
     private static final class Groups {
         final Map<Variable, Variable> parent;
+        final Map<Variable, Variable> parentSame;
 
-        Groups(Map<Variable, Variable> parent) {
-            this.parent = new HashMap<>(parent);
+        Groups() {
+            parent = new HashMap<>();
+            parentSame = new HashMap<>();
         }
 
-        Variable find(Variable v) {
+        Groups(Groups groups) {
+            parent = new HashMap<>(groups.parent);
+            parentSame = new HashMap<>(groups.parentSame);
+        }
+
+        private static Variable find(Map<Variable, Variable> parent, Variable v) {
             Variable p = v;
             for (Variable q = parent.get(p); q != null; q = parent.get(p)) p = q;
             return p;
@@ -187,24 +235,36 @@ class AlternativeEnds {
 
         void add(Iterable<Edge> edges) {
             for (Edge e : edges) {
-                Variable a = find(e.a);
-                Variable b = find(e.b);
-                if (!a.equals(b)) parent.put(a, b);
+                join(parent, e);
+                if (e.same) join(parentSame, e);
             }
         }
 
+        private static void join(Map<Variable, Variable> parent, Edge e) {
+            Variable a = find(parent, e.a);
+            Variable b = find(parent, e.b);
+            if (!a.equals(b)) parent.put(a, b);
+        }
+
         boolean connected(Variable a, Variable b) {
-            return find(a).equals(find(b));
+            return find(parent, a).equals(find(parent, b));
+        }
+
+        boolean same(Variable a, Variable b) {
+            return find(parentSame, a).equals(find(parentSame, b));
         }
     }
 
     private Groups all;
     private List<Groups> choices;
+    // the same with what is returned
+    private Groups allReturned;
+    private List<Groups> choicesReturned;
 
     private void prepare() {
-        Groups base = new Groups(Map.of());
+        Groups base = new Groups();
         base.add(always);
-        all = new Groups(base.parent);
+        all = new Groups(base);
         List<List<Set<Edge>>> open = new ArrayList<>();
         int product = 1;
         for (Map.Entry<Variable, List<List<Set<Edge>>>> e : assignments.entrySet()) {
@@ -223,12 +283,26 @@ class AlternativeEnds {
             List<Groups> next = new ArrayList<>();
             for (Groups groups : choices) {
                 for (Set<Edge> alternative : alternatives) {
-                    Groups chosen = new Groups(groups.parent);
+                    Groups chosen = new Groups(groups);
                     chosen.add(alternative);
                     next.add(chosen);
                 }
             }
             choices = next;
+        }
+    }
+
+    private void prepareReturned() {
+        allReturned = new Groups(all);
+        returned.forEach(allReturned::add);
+        choicesReturned = new ArrayList<>();
+        if (choices.size() * returned.size() < 2 || choices.size() * returned.size() > MAX_CHOICES) return;
+        for (Groups groups : choices) {
+            for (Set<Edge> alternative : returned) {
+                Groups chosen = new Groups(groups);
+                chosen.add(alternative);
+                choicesReturned.add(chosen);
+            }
         }
     }
 
@@ -239,9 +313,30 @@ class AlternativeEnds {
         if (from == null || to == null || from.equals(to) || to instanceof LocalVariable || to instanceof ReturnVariable
             || to instanceof ObjectCreationVariable) return false;
         if (choices == null) prepare();
-        if (choices.size() == 1 || !all.connected(from, to)) return false;
-        if (choices.stream().anyMatch(c -> c.connected(from, to))) return false;
-        if (TRACE) System.out.println("ALTERNATIVEENDS " + methodInfo.fullyQualifiedName() + " " + link);
-        return true;
+        boolean exclusive = from instanceof ReturnVariable ? acrossFields(link, from, to) : exclusive(from, to);
+        if (exclusive && TRACE) System.out.println("ALTERNATIVEENDS " + methodInfo.fullyQualifiedName() + " " + link);
+        return exclusive;
+    }
+
+    private boolean exclusive(Variable from, Variable to) {
+        if (choices.size() > 1 && all.connected(from, to)) return choices.stream().noneMatch(c -> c.connected(from, to));
+        if (!faces || all.connected(from, to)) return false;
+        if (allReturned == null) prepareReturned();
+        return !choicesReturned.isEmpty() && allReturned.connected(from, to)
+               && choicesReturned.stream().noneMatch(c -> c.connected(from, to));
+    }
+
+    /*
+     'rv.array[0] → EMPTY.element': in one alternative the returned value is EMPTY, and its array is EMPTY's; in no other has it to
+     do with EMPTY. Real fields only: what a virtual field holds has to do with the other fields.
+     */
+    private boolean acrossFields(Link link, Variable rv, Variable to) {
+        if (!faces || Util.virtual(link.from()) || Util.virtual(link.to())) return false;
+        List<String> from = path(link.from());
+        List<String> of = path(link.to());
+        if (from.isEmpty() || of.isEmpty() || from.equals(of)) return false;
+        if (allReturned == null) prepareReturned();
+        return choicesReturned.stream().anyMatch(c -> c.same(rv, to))
+               && choicesReturned.stream().noneMatch(c -> c.connected(rv, to) && !c.same(rv, to));
     }
 }
