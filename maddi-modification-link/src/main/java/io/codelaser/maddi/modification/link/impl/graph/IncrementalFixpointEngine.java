@@ -979,6 +979,14 @@ public final class IncrementalFixpointEngine<V, L> {
      */
     public static volatile boolean fruitlessFree = Gate.isSet("FRUITLESSFREE");
 
+    /*
+     CodeLaser/maddi-mod#285, opt-in QUEUECHANGED: a derived link is composed with its neighbours when it is new or has a better
+     label, not each time only its witness is replaced. What it composes to, and the cost of those witnesses, depends on the
+     labels; its own witness is asked for in the check against cycles only. In the methods over the work ceiling a witness was
+     replaced 2 to 4 times per link that changed. Settable for tests.
+     */
+    public static volatile boolean QUEUE_CHANGED = Gate.isSet("QUEUECHANGED");
+
     private boolean fruitless(L first, L second) {
         if (split != null || DERIVED_LOOPS && loopLabel != null) return false;
         L combined = combine.apply(first, second);
@@ -2697,7 +2705,7 @@ public final class IncrementalFixpointEngine<V, L> {
                                     added ? "added" : "",
                                     improved ? "improved" : "",
                                     candidate.print(vertexPrinter));
-                            queue.addLast(next);
+                            if (added || !QUEUE_CHANGED) queue.addLast(next);
                             if (added) completeSymmetrically(next, fact.target(), fact, newFact, candidate, queue, optimize);
                         }
                     }
@@ -2836,7 +2844,7 @@ public final class IncrementalFixpointEngine<V, L> {
                                         added ? "added" : "",
                                         improved ? "improved" : "",
                                         next.print(vertexPrinter), candidate.print(vertexPrinter));
-                                queue.addLast(next);
+                                if (added || !QUEUE_CHANGED) queue.addLast(next);
                                 if (added) completeSymmetrically(next, source, newFact, fact, candidate, queue, optimize);
                             }
                         }

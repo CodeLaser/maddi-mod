@@ -123,7 +123,7 @@ public class TestSelfReferentialReassignment extends CommonTest {
         assertEquals("[-] --> loopOther←0:other,loopOther←this.root  MOD[]", mlv("loopOther"));
         assertEquals("[] --> last←this.root.next,last←this.root  MOD[]", mlv("last"));
         assertEquals("[] --> forLast←this.root.next,forLast←this.root  MOD[]", mlv("forLast"));
-        assertEquals("[] --> forDeclLast←$_ce0,forDeclLast←this.root  MOD[]", mlv("forDeclLast"));
+        assertEquals("[] --> forDeclLast←$_ce0,forDeclLast←this.root.next,forDeclLast←this.root  MOD[]", mlv("forDeclLast"));
         assertEquals("[] --> whileEquiv←$_ce0,whileEquiv←this.root.next,whileEquiv←this.root  MOD[]",
                 mlv("whileEquiv"));
     }
@@ -131,7 +131,8 @@ public class TestSelfReferentialReassignment extends CommonTest {
     @DisplayName("a loop walk that modifies: the modification reaches root")
     @Test
     public void loopsThatModify() {
-        assertEquals("[0:s∈this.root*.data.§es] --> -  MOD[this, this.root]", mlv("forModify"));
+        assertEquals("[0:s∈this.root*.next.data.§es,0:s∈this.root*.data.§es] --> -  MOD[this, this.root]",
+                mlv("forModify"));
         assertEquals("""
                 [0:ss.§$s~this.root*.map.§<$$>s[-1],0:ss.§$s∩this.root*.map.§<$$>s[-2]] --> -  MOD[this, this.root]\
                 """, mlv("walkAndModify"));
