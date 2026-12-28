@@ -60,10 +60,12 @@ public class TestAlternativeFaces extends CommonTest {
             """;
 
     private final boolean before = AlternativeEnds.faces;
+    private final boolean flowBefore = AlternativeEnds.flow;
 
     @AfterEach
     public void reset() {
         AlternativeEnds.faces = before;
+        AlternativeEnds.flow = flowBefore;
     }
 
     private Map<String, String> links(String pkg, boolean on) {
@@ -98,6 +100,7 @@ public class TestAlternativeFaces extends CommonTest {
     @DisplayName("without it, it does")
     @Test
     public void off() {
+        AlternativeEnds.flow = false; // FLOWENDS removes the same link
         Map<String, String> links = links("a.c", false);
         assertTrue(ofParameters(links.get("of2")).contains("0:e1→Reg.EMPTY.element"), links.get("of2"));
     }
