@@ -3300,14 +3300,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         /*
-         CodeLaser/maddi-mod#321, opt-in LOOPSTEP: a loop body is linked once, with the values from before the loop. In
+         CodeLaser/maddi-mod#321, on by default since 2026-12-28, opt-out NOLOOPSTEP: a loop body is linked once, with the values from before the loop. In
          'for (b = head; b != null; b = b.next) { b.i = 3; }' the object changed is head.next from the second round on, and
          nothing said so. A step, an assignment that gives a variable a value reached from its old one (reachedFrom), is linked before the body
          as well, as an alternative: b is head, or head.next. One step only: head.next.next is reached through the same fields.
          Also 'T next = b.next; ..; b = next'. Not when the body starts with the step: what follows sees the new value.
          Settable for tests.
          */
-        static boolean LOOP_STEP = Gate.isSet("LOOPSTEP");
+        static boolean LOOP_STEP = !Gate.isSet("NOLOOPSTEP");
 
         private void linkSteps(Statement loop, List<Block> blocks, VariableData vd) {
             if (!LOOP_STEP || NO_FORK) return;
