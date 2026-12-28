@@ -45,6 +45,8 @@ import io.codelaser.maddi.cst.api.statement.YieldStatement;
 import io.codelaser.maddi.cst.api.type.NullableState;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
+import io.codelaser.maddi.cst.api.variable.FieldReference;
+import io.codelaser.maddi.cst.api.variable.LocalVariable;
 import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.NullAnnotations;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
@@ -204,13 +206,41 @@ final class Types {
      and one without are not elements of the same array.
      */
     static boolean sameVariable(Variable read, Variable linked) {
-        if (read.equals(linked)) return true;
+        if (exactly(read, linked)) return true;
         if (!(read instanceof DependentVariable r) || !(linked instanceof DependentVariable l)) return false;
         Variable readArray = r.arrayVariable();
         Variable linkedArray = l.arrayVariable();
         if (readArray != null && linkedArray != null) return sameVariable(readArray, linkedArray);
         return readArray == null && linkedArray == null && r.arrayExpression().equals(l.arrayExpression());
     }
+
+    /*
+     The variable that the source names against the one of a link, index included. The links of a body that assigns a
+     parameter speak of a local of the same name (ParameterLocals, CodeLaser/maddi-mod#9); the source, and so the facts
+     read off it, speak of the parameter. No other local of the method has a parameter's name. Without it no read of
+     such a parameter carried its null: guava's AbstractInvocationHandler.invoke, 'if (args == null) args = NO_ARGS;
+     ... Object arg = args[0]; if (arg == null) return false;', was printed as 'val arg = args!![0]!!'
+     (CodeLaser/maddi-mod#336). Gate NOPARAMETERLOCALREADS.
+     */
+    static boolean exactly(Variable read, Variable linked) {
+        if (read.equals(linked)) return true;
+        if (PARAMETER_LOCAL_READS_OFF.get()) return false;
+        if (read instanceof ParameterInfo pi) {
+            return linked instanceof LocalVariable lv && pi.name().equals(lv.simpleName());
+        }
+        if (read instanceof DependentVariable r && linked instanceof DependentVariable l) {
+            return r.arrayVariable() != null && l.arrayVariable() != null
+                   && r.indexExpression().equals(l.indexExpression()) && exactly(r.arrayVariable(), l.arrayVariable());
+        }
+        return read instanceof FieldReference r && linked instanceof FieldReference l && r.fieldInfo() == l.fieldInfo()
+               && r.scopeVariable() != null && l.scopeVariable() != null && exactly(r.scopeVariable(), l.scopeVariable());
+    }
+
+    static boolean containsExactly(Set<Variable> known, Variable linked) {
+        return known.contains(linked) || known.stream().anyMatch(k -> exactly(k, linked));
+    }
+
+    private static final Switches.Gate PARAMETER_LOCAL_READS_OFF = Switches.gate("NOPARAMETERLOCALREADS");
 
     // a return, throw, yield, break or continue anywhere in the statement, outside lambdas and nested classes
     static boolean mayLeave(Statement statement) {

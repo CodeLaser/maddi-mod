@@ -689,12 +689,12 @@ final class MethodWalker {
             if (init instanceof LocalVariableCreation lvc) {
                 lvc.localVariableStream().filter(lv -> lv.equals(recipient))
                         .map(LocalVariable::assignmentExpression).filter(Objects::nonNull).forEach(values::add);
-            } else if (init instanceof Assignment a && recipient.equals(a.variableTarget()) && a.assignmentOperator() == null) {
+            } else if (init instanceof Assignment a && exactly(a.variableTarget(), recipient) && a.assignmentOperator() == null) {
                 values.add(a.value());
             }
         }
         for (Expression updater : fs.updaters()) {
-            if (NonNullFacts.unwrap(updater) instanceof Assignment a && recipient.equals(a.variableTarget())
+            if (NonNullFacts.unwrap(updater) instanceof Assignment a && exactly(a.variableTarget(), recipient)
                 && a.assignmentOperator() == null) {
                 values.add(a.value());
             }
@@ -708,7 +708,7 @@ final class MethodWalker {
             case LocalVariableCreation lvc -> lvc.localVariableStream().filter(lv -> lv.equals(recipient))
                     .map(LocalVariable::assignmentExpression).findFirst().orElse(null);
             case ReturnStatement rs -> recipient instanceof ReturnVariable ? rs.expression() : null;
-            default -> statement.expression() instanceof Assignment a && recipient.equals(a.variableTarget())
+            default -> statement.expression() instanceof Assignment a && exactly(a.variableTarget(), recipient)
                        && a.assignmentOperator() == null ? a.value() : null;
         };
     }
@@ -731,7 +731,7 @@ final class MethodWalker {
         switch (e) {
             case VariableExpression ve -> {
                 if (sameVariable(ve.variable(), source)) {
-                    return known.contains(source) ? Guard.GUARDED : Guard.UNGUARDED;
+                    return containsExactly(known, source) ? Guard.GUARDED : Guard.UNGUARDED;
                 }
                 // 'names()[0]': an element of a call's result is not seen through, as the call is not. The link
                 // engine names it by its evaluated form ('this.names[0]', the getter inlined), which no read in
@@ -752,7 +752,7 @@ final class MethodWalker {
             }
             case Assignment a -> {
                 if (a.assignmentOperator() != null) return Guard.OPAQUE;
-                if (source.equals(a.variableTarget())) {
+                if (exactly(a.variableTarget(), source)) {
                     return facts.nonNull(a.value(), known) ? Guard.GUARDED : Guard.UNGUARDED;
                 }
                 return guard(a.value(), source, known);
@@ -764,7 +764,7 @@ final class MethodWalker {
                 // a call that is not given the source cannot return it ('a == null ? Collections.emptyList() : a')
                 return Guard.ABSENT;
             }
-            case MethodCall _ when policy.callResults() && !KNOWN_ARGUMENTS_OFF.get() && known.contains(source) -> {
+            case MethodCall _ when policy.callResults() && !KNOWN_ARGUMENTS_OFF.get() && containsExactly(known, source) -> {
                 // Kotlin: a call given the source where it is known non-null returns no null of it. guava
                 // TypeResolver.TypeTable.resolveInternal: 'type = map.get(key); if (type == null) { ...; return ...; }
                 // return new TypeResolver(...).resolveType(type)' carried ImmutableMap.get's null into the return,
