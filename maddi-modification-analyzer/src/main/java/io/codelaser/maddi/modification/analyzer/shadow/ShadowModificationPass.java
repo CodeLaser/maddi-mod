@@ -911,10 +911,10 @@ public class ShadowModificationPass {
      'iterator().next()' modifies the iterator. It counted as a modification of the collection, also when iterator()
      makes a new iterator each time and next() only moves its position (guava's ImmutableCollection.asList). It counts
      when one of the methods and parameters that NewResult finds is modified: those that reach something that is not new.
-     The same for what the methods of an anonymous class modify, at its creation. CodeLaser/maddi-mod#332. Opt-in,
-     NEWRESULT.
+     The same for what the methods of an anonymous class modify, at its creation. CodeLaser/maddi-mod#332. Gate
+     NONEWRESULT.
      */
-    private static final boolean NEW_RESULT = Gate.isSet("NEWRESULT");
+    private static final boolean NEW_RESULT = !Gate.isSet("NONEWRESULT");
     private final NewResult newResult = new NewResult(new NewResult.Pass() {
         @Override
         public boolean inOrder(MethodInfo method) {

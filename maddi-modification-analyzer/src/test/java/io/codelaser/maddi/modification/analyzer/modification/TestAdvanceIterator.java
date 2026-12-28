@@ -464,7 +464,7 @@ public class TestAdvanceIterator extends CommonTest {
         String tooCautious = "AbstractItems.okElementReturned, AbstractItems.okRead, AliasColl.okFirst, GetColl.okFirst, ItemColl.okRead, LoopColl.okFirst, OuterColl.okFirst, PairColl.okFirst, PosColl.okCount, PosColl.okFirst, "
                              + "PosColl.okFirstLocal, RemColl.okFirst, Wrap.okFirst, Wrap.okIterator";
         assertEquals(missed, wrong(ao, "mod"));
-        assertEquals(Gate.isSet("NEWRESULT") ? "" : tooCautious, wrong(ao, "ok"));
+        assertEquals(Gate.isSet("NONEWRESULT") ? tooCautious : "", wrong(ao, "ok"));
     }
 
     private static String wrong(List<Info> ao, String prefix) {
@@ -517,6 +517,6 @@ public class TestAdvanceIterator extends CommonTest {
         String modified = ao.stream().filter(i -> i instanceof FieldInfo f && f.isStatic() && !f.isUnmodified())
                 .map(Info::simpleName).sorted().collect(Collectors.joining(", "));
         // without the rule, the modification of COUNTING is missed
-        assertEquals(Gate.isSet("NEWRESULT") ? "COUNTING" : "", modified);
+        assertEquals(Gate.isSet("NONEWRESULT") ? "" : "COUNTING", modified);
     }
 }
