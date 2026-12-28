@@ -494,7 +494,10 @@ final class NewResult {
                 doubt(called);
                 return;
             }
-            Frame inside = new Frame(m, new At(mc), frame, onThis ? frame.self : null);
+            // without parameters the caller does not matter; so 'iterator() { return asList().iterator(); }', which leads
+            // back to iterator(), asks a question that was asked before
+            boolean alone = m.parameters().isEmpty();
+            Frame inside = new Frame(m, alone ? null : new At(mc), alone ? null : frame, onThis ? frame.self : null);
             m.methodBody().visit((Element e) -> {
                 if (e instanceof Lambda || e instanceof LocalTypeDeclaration) return false;
                 if (e instanceof ReturnStatement rs) resolve(rs.expression(), inside, called, null);

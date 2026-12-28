@@ -172,6 +172,52 @@ public class TestAdvanceIterator extends CommonTest {
                     PairNew(E[] es) { this.es = es; }
                     PairIt<E> iterator() { return new PairArray<>(es); }
                 }
+                // iterator() leads back to iterator()
+                static abstract class LoopIt<E> { abstract E next(); }
+                static class LoopArray<E> extends LoopIt<E> {
+                    final E[] es; int n;
+                    LoopArray(E[] es) { this.es = es; }
+                    E next() { return es[n++]; }
+                }
+                static abstract class LoopColl<E> {
+                    abstract LoopIt<E> iterator();
+                    abstract LoopColl<E> asList();
+                    E okFirst() { return iterator().next(); }
+                }
+                static class LoopList<E> extends LoopColl<E> {
+                    final E[] es;
+                    LoopList(E[] es) { this.es = es; }
+                    LoopIt<E> iterator() { return new LoopArray<>(es); }
+                    LoopColl<E> asList() { return this; }
+                }
+                static class LoopSet<E> extends LoopColl<E> {
+                    final E[] es;
+                    LoopSet(E[] es) { this.es = es; }
+                    LoopIt<E> iterator() { return asList().iterator(); }
+                    LoopColl<E> asList() { return new LoopList<>(es); }
+                }
+                // ... and one of them removes
+                static abstract class LoopRemIt<E> { abstract E next(); }
+                static class LoopRemoving<E> extends LoopRemIt<E> {
+                    final List<E> els;
+                    LoopRemoving(List<E> els) { this.els = els; }
+                    E next() { return els.remove(0); }
+                }
+                static abstract class LoopRemColl<E> {
+                    abstract LoopRemIt<E> iterator();
+                    abstract LoopRemColl<E> asList();
+                    E modFirst() { return iterator().next(); }
+                }
+                static class LoopRemList<E> extends LoopRemColl<E> {
+                    final List<E> els = new ArrayList<>();
+                    LoopRemIt<E> iterator() { return new LoopRemoving<>(els); }
+                    LoopRemColl<E> asList() { return this; }
+                }
+                static class LoopRemSet<E> extends LoopRemColl<E> {
+                    final LoopRemList<E> list = new LoopRemList<>();
+                    LoopRemIt<E> iterator() { return asList().iterator(); }
+                    LoopRemColl<E> asList() { return list; }
+                }
                 // someone else holds the new iterator
                 static class Shares {
                     final Item[] es = { new Item() }; PosIt<Item> last; final List<PosIt<Item>> all = new ArrayList<>();
@@ -317,7 +363,7 @@ public class TestAdvanceIterator extends CommonTest {
         // iterator() is not abstract (CodeLaser/maddi-mod#317), and elements reached through the iterator's own field
         String missed = "AbstractItems.modElementHelper, DrainArray.modFirstHere, ItemColl.modElementLoop, "
                         + "ItemColl.modElementOfLocal";
-        String tooCautious = "AbstractItems.okElementReturned, AbstractItems.okRead, GetColl.okFirst, ItemColl.okRead, PairColl.okFirst, PosColl.okCount, PosColl.okFirst, "
+        String tooCautious = "AbstractItems.okElementReturned, AbstractItems.okRead, GetColl.okFirst, ItemColl.okRead, LoopColl.okFirst, PairColl.okFirst, PosColl.okCount, PosColl.okFirst, "
                              + "PosColl.okFirstLocal, RemColl.okFirst, Wrap.okFirst, Wrap.okIterator";
         assertEquals(missed, wrong(ao, "mod"));
         assertEquals(Gate.isSet("NEWRESULT") ? "" : tooCautious, wrong(ao, "ok"));
