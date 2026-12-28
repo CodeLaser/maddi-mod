@@ -109,6 +109,32 @@ class AlternativeEnds {
         }
     }
 
+    // '.m ← e', as said of a new object by the call or constructor that makes it, and as stored by a statement: by path and value
+    private final Set<Part> madeWith = new HashSet<>();
+    private final Set<Part> storedIn = new HashSet<>();
+
+    /**
+     #341: 'n = c ? q : new N(e)' has e in the new object only, 'n.m = e' in whatever n is. Whether 'field ← value' is of the
+     first kind only. A store of a local counts: it may be the value under another name.
+     */
+    boolean onlyMadeWith(Variable field, Variable value) {
+        List<String> path = path(field);
+        return madeWith.contains(new Part(null, path, null, value))
+               && storedIn.stream().noneMatch(p -> p.path.equals(path)
+                                                   && (p.to.equals(value) || Util.primary(p.to) instanceof LocalVariable));
+    }
+
+    private void storeOrMade(Link link) {
+        if (!link.linkNature().isIdenticalToOrAssignedFromTo()) return;
+        boolean fromLocal = Util.primary(link.from()) instanceof LocalVariable && !path(link.from()).isEmpty();
+        boolean toLocal = Util.primary(link.to()) instanceof LocalVariable && !path(link.to()).isEmpty();
+        if (fromLocal) {
+            boolean made = parts.contains(part(Util.primary(link.from()), link)) || partsOfStatement.contains(part(null, link));
+            (made ? madeWith : storedIn).add(new Part(null, path(link.from()), null, link.to()));
+        }
+        if (toLocal) storedIn.add(new Part(null, path(link.to()), null, link.from()));
+    }
+
     private static Part part(Variable result, Link link) {
         return part(result, link.from(), link.linkNature(), link.to());
     }
@@ -139,6 +165,7 @@ class AlternativeEnds {
         Map<Variable, List<Link>> ofLocal = new LinkedHashMap<>();
         for (Links links : newLinks) {
             for (Link link : links) {
+                storeOrMade(link);
                 Variable from = Util.primary(link.from());
                 if (faces && from instanceof ReturnVariable) {
                     ofLocal.computeIfAbsent(from, _ -> new ArrayList<>()).add(link);

@@ -1391,6 +1391,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             this.followGraph = new FollowGraph(linkGraph.graph());
             this.writeLinksAndModification = new WriteLinksAndModification(javaInspector, virtualFieldComputer,
                     followGraph, methodInfo, options.checkReuse() ? reuseMismatches::add : null);
+            this.writeLinksAndModification.alternativeEnds = alternativeEnds;
         }
 
         /** Its graph is no longer read: every computer made is closed, whatever became of it (CoreGraph.close). */
