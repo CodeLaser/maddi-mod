@@ -264,6 +264,11 @@ final class NewResult {
         return valuesOfLocals.computeIfAbsent(method, NewResult::valuesOfLocals).get(local.fullyQualifiedName());
     }
 
+    List<Expression> givenTo(MethodInfo method, LocalVariable local) {
+        List<Expression> values = values(method, local);
+        return values == null ? List.of() : values;
+    }
+
     private static Map<String, List<Expression>> valuesOfLocals(MethodInfo method) {
         Map<String, List<Expression>> map = new HashMap<>();
         Set<String> not = new HashSet<>();

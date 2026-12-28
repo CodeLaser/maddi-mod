@@ -91,7 +91,22 @@ public class TestAdvanceIterator extends CommonTest {
                     void modElementLoop() { PosIt<Item> it = iterator(); while (it.hasNext()) { Item item = it.next(); item.touch(); } }
                     void modElementArgument() { ItemColl.touchIt(iterator().next()); }
                     void modElementHelper() { ItemColl.touchFirst(iterator()); }
+                    void modElementAssigned() { PosIt<Item> it = iterator(); Item item; while (it.hasNext()) { item = it.next(); item.touch(); } }
+                    void modElementInList() { List<Item> l = new ArrayList<>(); l.add(iterator().next()); l.get(0).touch(); }
+                    void modElementInBox() { Box b = new Box(iterator().next()); b.item.touch(); }
+                    void modElementByBox() { Box b = new Box(iterator().next()); b.touchItem(); }
+                    void modElementTernary(Item other) { Item item = other == null ? iterator().next() : other; item.touch(); }
+                    void modElementLocalInList() { Item i = iterator().next(); List<Item> l = new ArrayList<>(); l.add(i); l.get(0).touch(); }
+                    void modElementLocalInBox() { Item i = iterator().next(); Box b = new Box(i); b.touchItem(); }
+                    void modElementLocalSetInBox() { Item i = iterator().next(); SetBox b = new SetBox(); b.set(i); b.touchItem(); }
+                    void modElementLocalInAnonymous() { Item i = iterator().next(); Runnable r = new Runnable() { public void run() { i.touch(); } }; r.run(); }
+                    void modElementLocalInLambda() { Item i = iterator().next(); Runnable r = () -> i.touch(); r.run(); }
+                    void modElementLocalInArray() { Item i = iterator().next(); Item[] a = { i }; a[0].touch(); }
+                    Item modElementReturned() { Item item = iterator().next(); item.i = 4; return item; }
+                    Item okElementReturned() { return iterator().next(); }
                 }
+                static class Box { final Item item; Box(Item item) { this.item = item; } void touchItem() { item.touch(); } }
+                static class SetBox { Item item; void set(Item item) { this.item = item; } void touchItem() { item.touch(); } }
                 static class Items extends AbstractItems {
                     final Item[] es = { new Item() };
                     PosIt<Item> iterator() { return new IndexIt<>(es); }
@@ -254,7 +269,7 @@ public class TestAdvanceIterator extends CommonTest {
         // iterator() is not abstract (CodeLaser/maddi-mod#317), and elements reached through the iterator's own field
         String missed = "AbstractItems.modElementHelper, DrainArray.modFirstHere, ItemColl.modElementLoop, "
                         + "ItemColl.modElementOfLocal";
-        String tooCautious = "AbstractItems.okRead, ItemColl.okRead, PosColl.okCount, PosColl.okFirst, "
+        String tooCautious = "AbstractItems.okElementReturned, AbstractItems.okRead, ItemColl.okRead, PosColl.okCount, PosColl.okFirst, "
                              + "PosColl.okFirstLocal, RemColl.okFirst, Wrap.okFirst, Wrap.okIterator";
         assertEquals(missed, wrong(ao, "mod"));
         assertEquals(Gate.isSet("NEWRESULT") ? "" : tooCautious, wrong(ao, "ok"));
