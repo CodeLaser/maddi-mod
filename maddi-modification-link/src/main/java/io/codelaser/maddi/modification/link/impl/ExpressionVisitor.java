@@ -1204,7 +1204,11 @@ public record ExpressionVisitor(Runtime runtime,
      with it went what it holds, so that 'all' modified no 'a'. With 'n = named(List.of(a)); all(n)' it did. Settable for tests.
      */
     static boolean NESTED_ARGUMENTS = Gate.isSet("NESTEDARGUMENTS");
-    private static final int NESTED_ARGUMENTS_DEPTH = 5;
+    // links looked at for one argument; past it, what was not found yet stays out, as without the gate
+    private static final int NESTED_ARGUMENTS_STEPS = 10_000;
+
+    private record Via(Variable variable, LinkNature nature) {
+    }
 
     private static Links argumentLinks(Result r) {
         Links links = r.links();
@@ -1214,32 +1218,38 @@ public record ExpressionVisitor(Runtime runtime,
         LinksImpl.Builder builder = new LinksImpl.Builder(kept);
         Set<List<Variable>> known = new HashSet<>();
         kept.forEach(l -> known.add(List.of(l.from(), l.to())));
-        boolean added = false;
+        Map<Variable, Set<Via>> start = new LinkedHashMap<>();
         for (Link link : links) {
             if (!LinkVariable.acceptForLinkedVariables(link.to())) {
-                added |= throughIntermediate(r, link.from(), link.linkNature(), link.to(), builder, known, 0);
+                start.computeIfAbsent(link.from(), _ -> new LinkedHashSet<>()).add(new Via(link.to(), link.linkNature()));
+            }
+        }
+        boolean added = false;
+        int steps = 0;
+        for (Map.Entry<Variable, Set<Via>> entry : start.entrySet()) {
+            // an intermediate value is reached along many paths: once per nature
+            Set<Via> seen = new HashSet<>(entry.getValue());
+            ArrayDeque<Via> todo = new ArrayDeque<>(entry.getValue());
+            while (!todo.isEmpty()) {
+                Via via = todo.removeFirst();
+                Links ofVia = r.extra().map().get(Util.primary(via.variable));
+                if (ofVia == null) continue;
+                for (Link next : ofVia) {
+                    if (++steps > NESTED_ARGUMENTS_STEPS) return added ? builder.build() : kept;
+                    if (!next.from().equals(via.variable) && !sameContent(next.from(), via.variable)) continue;
+                    LinkNature combined = via.nature.combine(next.linkNature());
+                    if (!combined.valid()) continue;
+                    if (!LinkVariable.acceptForLinkedVariables(next.to())) {
+                        Via further = new Via(next.to(), combined);
+                        if (seen.add(further)) todo.addLast(further);
+                    } else if (known.add(List.of(entry.getKey(), next.to()))) {
+                        builder.add(entry.getKey(), combined, next.to());
+                        added = true;
+                    }
+                }
             }
         }
         return added ? builder.build() : kept;
-    }
-
-    private static boolean throughIntermediate(Result r, Variable from, LinkNature nature, Variable via,
-                                               LinksImpl.Builder builder, Set<List<Variable>> known, int depth) {
-        Links ofVia = depth == NESTED_ARGUMENTS_DEPTH ? null : r.extra().map().get(Util.primary(via));
-        if (ofVia == null) return false;
-        boolean added = false;
-        for (Link next : ofVia) {
-            if (!next.from().equals(via) && !sameContent(next.from(), via)) continue;
-            LinkNature combined = nature.combine(next.linkNature());
-            if (!combined.valid()) continue;
-            if (!LinkVariable.acceptForLinkedVariables(next.to())) {
-                added |= throughIntermediate(r, from, combined, next.to(), builder, known, depth + 1);
-            } else if (known.add(List.of(from, next.to()))) {
-                builder.add(from, combined, next.to());
-                added = true;
-            }
-        }
-        return added;
     }
 
     // '$__rv1.§es' of a List<F<V>> and of a List<F<?>>: the target type of the outer call decides which
