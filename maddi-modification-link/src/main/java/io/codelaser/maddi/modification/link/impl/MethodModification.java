@@ -346,6 +346,9 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                 }
             }
         }
+        if (DISCLAIMED_FUNCTION && receiverDisclaimed && functionalReceiver != null && throughPassedFunction != null) {
+            passedToDisclaimedFunction(functionalReceiver, params, parameterPart);
+        }
         if (!receiverDisclaimed) parameterReceivers(params, modified);
         if (!receiverDisclaimed && objectPrimary != null && !NO_ELEMENT_FUNCTION
             && handsElementsToModifyingFunction(mc)) {
@@ -677,6 +680,32 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         }
         ParameterInfo own = InheritedModification.parameterReceiver(receiver, currentMethod);
         if (own != null) receiverOfHintedBelow.accept(own, callee);
+    }
+
+    /*
+     'void each(List<T> list, @IgnoreModifications Consumer<T> f) { for (T t : list) f.accept(t); }': what the function
+     does is not a modification by this method, so nothing is marked. What it does to its argument is still for the
+     caller that supplies the function (the book's §080): 'each(list, s -> s.setLength(0))' modifies the elements of
+     list. So the same entries as for a function that is not disclaimed. CodeLaser/maddi-mod#327, opt-in
+     DISCLAIMEDFUNCTION. Settable for tests.
+     */
+    public static boolean DISCLAIMED_FUNCTION = Gate.isSet("DISCLAIMEDFUNCTION");
+
+    private void passedToDisclaimedFunction(ParameterInfo function, List<Result> params,
+                                            java.util.function.Predicate<ParameterInfo> parameterPart) {
+        for (ParameterInfo pi : mc.methodInfo().parameters()) {
+            if (!parameterPart.test(pi) || !pi.isModified() || pi.isIgnoreModifications() || pi.isVarArgs()) continue;
+            Result rp = params.get(pi.index());
+            if (rp == null || rp.links() == null) continue;
+            if (rp.links().isEmpty() && rp.links().primary() instanceof ParameterInfo own
+                && own.methodInfo() == currentMethod) {
+                throughPassedFunction.accept(own, PassedFunction.entry(function.index(), pi.index()));
+            } else {
+                for (ParameterInfo owner : PassedFunction.elementOf(rp.links(), variableData, stage, currentMethod)) {
+                    throughPassedFunction.accept(owner, PassedFunction.elementEntry(function.index(), pi.index()));
+                }
+            }
+        }
     }
 
     /*
