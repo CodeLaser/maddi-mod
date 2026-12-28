@@ -2271,8 +2271,11 @@ class WriteLinksAndModification {
                 builder.add(link.from(), link.linkNature(), link.to(), link.mediated());
             }
         }
+        if (maxScopeAliasSteps > 0 && walk.steps > maxScopeAliasSteps) {
+            LOGGER.info("SCOPEALIASSTEPS {}, more than {}, writing {}", walk.steps, maxScopeAliasSteps, nameForLog(variable));
+        }
         if (overflows > 0) {
-            LOGGER.info("SCOPEALIAS {} links with more than {} spellings, the first {}, writing {}; {} links added",
+            LOGGER.info("SCOPEALIAS {} links with more than {} spellings, or too many steps, the first {}, writing {}; {} links added",
                     overflows, MAX_SCOPE_ALIASES, firstOverflow, nameForLog(variable), added.size());
         }
     }
@@ -2317,6 +2320,13 @@ class WriteLinksAndModification {
      */
     private static final boolean NO_SCOPE_ALIAS_MEMO = Gate.isSet("NOSCOPEALIASMEMO");
     static final int MAX_SCOPE_ALIASES = 512;
+    /*
+     CodeLaser/maddi-mod#334, opt-in SCOPEALIASSTEPS: in a group with a cycle ('move' and 'move.moves[0]' in
+     one group, of a method that returns an element of its array or an object with that array) no result is memoized, and every path is walked again, for every link: timefold's
+     buildTwoElemMove took hours. So the steps are counted as well, over all links of one variable; past the budget what is
+     not memoized has too many spellings. 0: no budget. Settable for tests.
+     */
+    static int maxScopeAliasSteps = Gate.isSet("SCOPEALIASSTEPS") ? 10_000 : 0;
 
     private record GroupInLocals(Set<Variable> members, boolean localsOnly) {
     }
@@ -2327,6 +2337,7 @@ class WriteLinksAndModification {
         final Set<Variable> overflowed = new HashSet<>();
         final Map<Variable, GroupInLocals> groupsInLocals = new HashMap<>(); // per representative
         int cuts;
+        int steps;
         boolean overflow;
     }
 
@@ -2390,7 +2401,7 @@ class WriteLinksAndModification {
         }
         Set<Variable> memoized = walk.memo.get(variable);
         if (memoized != null) return memoized;
-        if (walk.overflowed.contains(variable)) {
+        if (walk.overflowed.contains(variable) || maxScopeAliasSteps > 0 && ++walk.steps > maxScopeAliasSteps) {
             walk.overflow = true;
             return Set.of();
         }
