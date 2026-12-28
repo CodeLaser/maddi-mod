@@ -1190,6 +1190,7 @@ public record ExpressionVisitor(Runtime runtime,
                 variableCounter, currentMethod, variableData, stage)
                 .constructorCall(cc, object, params, mlvTranslated1);
         sourceMethodComputer.resultOfCall(created.links());
+        sourceMethodComputer.storedByCallee(mlvTranslated1, params);
         if (!NO_CONSTRUCTOR_ARGUMENTS) created = constructorArgumentsModified(cc, lv, created, params, mlvTranslated1,
                 variableData, stage);
         created = carried(created, extraModified, deepOnlyAmong(params, extraModified), params)
@@ -1199,11 +1200,11 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     /*
-     CodeLaser/maddi-mod#331, opt-in NESTEDARGUMENTS: 'all(named(List.of(a)))': the argument of 'all' is '$__rv1.§es ⊇ $__rv0.§es',
+     CodeLaser/maddi-mod#331, on by default since 2026-12-28, opt-out NONESTEDARGUMENTS: 'all(named(List.of(a)))': the argument of 'all' is '$__rv1.§es ⊇ $__rv0.§es',
      and '$__rv0.§es ∋ a' is known of the argument of 'named'. An intermediate value is not kept in the links of an argument;
      with it went what it holds, so that 'all' modified no 'a'. With 'n = named(List.of(a)); all(n)' it did. Settable for tests.
      */
-    static boolean NESTED_ARGUMENTS = Gate.isSet("NESTEDARGUMENTS");
+    static boolean NESTED_ARGUMENTS = !Gate.isSet("NONESTEDARGUMENTS");
     // links looked at for one argument; past it, what was not found yet stays out, as without the gate
     private static final int NESTED_ARGUMENTS_STEPS = 10_000;
 
@@ -1986,6 +1987,7 @@ public record ExpressionVisitor(Runtime runtime,
                 currentMethod, variableData, stage)
                 .methodCall(mc.methodInfo(), mc.concreteReturnType(), object, params, mlvTranslated2, mc.source());
         sourceMethodComputer.resultOfCall(r.links());
+        sourceMethodComputer.storedByCallee(mlvTranslated2, params);
         // the callee's summary says its result is a field of its receiver, or of an object reachable from it
         // ('getWrapper ≺ this.parent' when it walks a parent chain): genuine containment, which the containment
         // filter must keep for the local holding the result, as it does for a pattern binding. Unlike an accessor
