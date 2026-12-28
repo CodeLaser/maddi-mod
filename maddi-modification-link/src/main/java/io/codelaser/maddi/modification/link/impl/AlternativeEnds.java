@@ -122,6 +122,13 @@ class AlternativeEnds {
                                                && (p.to.equals(value) || Util.primary(p.to) instanceof LocalVariable));
     }
 
+    void traceStored(Link link, Variable through, Variable field) {
+        if (!TRACE) return;
+        List<String> path = path(field);
+        System.out.println("CHOICESTORE " + methodInfo.fullyQualifiedName() + " " + link + " also " + through + " stored "
+                           + storedIn.stream().filter(p -> p.path.equals(path)).map(p -> String.valueOf(p.to)).toList());
+    }
+
     // 'n.m ← e' and 'e → n.m'; in 'k.left ← n.m' n.m is read
     private void store(Link link) {
         if (link.linkNature().isAssignedFrom()) store(link.from(), link.to());

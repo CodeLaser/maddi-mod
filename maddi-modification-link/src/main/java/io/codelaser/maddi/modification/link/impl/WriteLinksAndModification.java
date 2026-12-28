@@ -2265,6 +2265,7 @@ class WriteLinksAndModification {
                                 fr.parameterizedType());
                         if (!Objects.equals(Util.primary(through), Util.primary(link.from()))
                             && !sameButForCasts(through, link.from())) {
+                            alternativeEnds.traceStored(link, through, fr);
                             added.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), through, link.mediated()));
                         }
                     }
