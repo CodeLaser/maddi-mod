@@ -59,9 +59,9 @@ public class TestIgnoreModificationsBodiless extends BookTest {
         Map<String, String> actual = verdicts("a.b.X", INPUT);
         assertVerdicts(actual,
                 "Explicit.visit(consumer) = @NotModified",
-                // no implementation and no disclaimer: in an open world the parameter is @Modified (maddi-mod#168)
-                "Abstract.visit(consumer) = @Modified",
-                "Abstract = !@Container",
+                // no explicit disclaimer: a parameter of function type has it implicitly (maddi-mod#160)
+                "Abstract.visit(consumer) = @NotModified",
+                "Abstract = @Container",
                 "AbstractExplicit.visit(consumer) = @NotModified",
                 "AbstractExplicit = @Container",
                 "Implementation.visit(consumer) = @NotModified",

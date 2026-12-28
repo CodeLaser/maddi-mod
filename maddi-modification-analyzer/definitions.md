@@ -184,9 +184,12 @@ the object it came from — `list.visit(sb -> sb.append("\n"))` marks `list` as 
 track the distinction between modification *of* hidden content and modification of accessible content beyond this
 (there is no `@Modified(hc=true)` on the receiving parameter); §080 states this limit explicitly.
 
-**Functional interfaces**: a parameter whose formal type is a functional interface from `java.util.function` is
-implicitly `@IgnoreModifications`. Without it, `visit(Consumer<T>)` would make every visitor-holding type a
-non-container, since `Consumer.accept` is modifying and modifies its parameter.
+**Function types**: a parameter of function type (`java.util.function`, `Runnable`, or an interface annotated
+`@FunctionalInterface` or extending one: `FunctionTypes.isLibraryFunctionType`) is implicitly `@IgnoreModifications`,
+on library and source methods alike, unless it is annotated `@Modified` (CodeLaser/maddi-mod#160). Without it,
+`visit(Consumer<T>)` would make every visitor-holding type a non-container, since `Consumer.accept` is modifying and
+modifies its parameter. Only the function itself is disclaimed. What it does to its argument still counts: against the
+caller that supplies the function when the argument is a parameter of the method, on the spot otherwise.
 
 ## Immutability (§050)
 

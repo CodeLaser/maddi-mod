@@ -33,6 +33,8 @@ import java.util.stream.Stream;
 
 import io.codelaser.maddi.cst.api.analysis.Message;
 import io.codelaser.maddi.cst.api.analysis.Value;
+import io.codelaser.maddi.modification.common.AnalysisHelper;
+import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 import io.codelaser.maddi.modification.link.impl.PassedFunction;
 import io.codelaser.maddi.cst.api.expression.BinaryOperator;
@@ -45,6 +47,7 @@ import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.statement.ReturnStatement;
+import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.api.variable.Variable;
@@ -200,6 +203,82 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
         };
     }
 
+    /*
+     CodeLaser/maddi-mod#326, gate NOIMPLLESSBYTYPE: what a method without implementations hands out may be the object's, as an
+     implementation to come may modify the object (#168). The return type says how much, as ShallowMethodAnalyzer has it
+     for a library method: 'T get()' hands out hidden content, 'List<String> list()' accessible content. As
+     @Independent, 'v.get().add("x")' was not a modification of v.
+     Null: the return type's immutability is still undecided
+     */
+    private static final boolean IMPLLESS_BY_TYPE = !Gate.isSet("NOIMPLLESSBYTYPE");
+    private final AnalysisHelper analysisHelper = new AnalysisHelper();
+
+    private Value.Independent independentByReturnType(MethodInfo methodInfo) {
+        if (methodInfo.isVoid() || methodInfo.typeInfo().isAnnotation()) return INDEPENDENT;
+        Value.Immutable immutable = analysisHelper.typeImmutableNullIfUndecided(methodInfo.returnType());
+        if (immutable != null && (immutable.isAtLeastImmutableHC() || !sourceInterface(methodInfo.returnType()))) {
+            return immutable.toCorrespondingIndependent();
+        }
+        Boolean circle = immutableInCircle(methodInfo.returnType(), new HashSet<>());
+        return circle == null ? null : circle ? ValueImpl.IndependentImpl.INDEPENDENT_HC : DEPENDENT;
+    }
+
+    /*
+     'interface Node { Node next(); }': Node is immutable if next() is independent, which it is if Node is immutable. As
+     with an implementation, nothing in the circle says otherwise: immutable, unless one of its interfaces has a method
+     that is modifying, is a setter (@GetSet: the type is @Mutable, whatever the method's own verdict), or hands out
+     something mutable. A verdict below @Immutable(hc=true) does not settle it: the first
+     pass gives one to a type whose methods are undecided, which goes up later.
+     Null: something outside the circle is undecided
+     */
+    private static boolean sourceInterface(ParameterizedType type) {
+        TypeInfo typeInfo = type.bestTypeInfo();
+        return type.arrays() == 0 && type.pointers() == 0 && typeInfo != null && typeInfo.isInterface()
+               && !typeInfo.compilationUnit().externalLibrary();
+    }
+
+    private Boolean immutableInCircle(ParameterizedType type, Set<TypeInfo> circle) {
+        Value.Immutable decided = analysisHelper.typeImmutableNullIfUndecided(type);
+        if (decided != null && decided.isAtLeastImmutableHC()) return true;
+        if (!sourceInterface(type)) return decided == null ? null : Boolean.FALSE;
+        TypeInfo typeInfo = type.bestTypeInfo();
+        Boolean result = true;
+        for (ParameterizedType argument : type.parameters()) {
+            result = and(result, immutableInCircle(argument, circle));
+        }
+        if (!circle.add(typeInfo)) return result;
+        for (ParameterizedType superInterface : typeInfo.interfacesImplemented()) {
+            result = and(result, immutableInCircle(superInterface, circle));
+        }
+        for (MethodInfo methodInfo : typeInfo.methods()) {
+            if (methodInfo.isStatic()) continue;
+            if (methodInfo.getSetField() != null && methodInfo.getSetField().setter()) return false;
+            Value.Bool nonModifying = methodInfo.analysis().getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+            result = and(result, nonModifying == null ? null : nonModifying.isTrue());
+            if (methodInfo.isVoid()) continue;
+            Value.Independent independent = methodInfo.analysis().getOrNull(INDEPENDENT_METHOD,
+                    ValueImpl.IndependentImpl.class);
+            boolean withoutImplementation = methodInfo.isAbstract() && !MethodReferenceImplementation.any(methodInfo)
+                    && methodInfo.analysis().getOrDefault(IMPLEMENTATIONS, ValueImpl.SetOfMethodInfoImpl.EMPTY).isEmpty();
+            result = and(result, withoutImplementation ? handsOutNothingMutable(methodInfo, circle)
+                    : independent == null ? null : Boolean.valueOf(!independent.isDependent()));
+        }
+        return result;
+    }
+
+    private Boolean handsOutNothingMutable(MethodInfo methodInfo, Set<TypeInfo> circle) {
+        if (contractResolution.resolve(methodInfo, INDEPENDENT_METHOD).decided()) {
+            return !methodInfo.analysis().getOrDefault(INDEPENDENT_METHOD, DEPENDENT).isDependent();
+        }
+        return immutableInCircle(methodInfo.returnType(), circle);
+    }
+
+    // false decides, whatever is undecided
+    private static Boolean and(Boolean a, Boolean b) {
+        if (Boolean.FALSE.equals(a) || Boolean.FALSE.equals(b)) return false;
+        return a == null || b == null ? null : Boolean.TRUE;
+    }
+
     // no implementation means we can completely ignore it
     private void doMethodWithoutImplementation(MethodInfo methodInfo) {
         if (methodInfo.typeInfo().isAnnotation()) {
@@ -214,7 +293,20 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
                 }
             }
         }
-        if (!methodInfo.analysis().haveAnalyzedValueFor(INDEPENDENT_METHOD)) {
+        if (IMPLLESS_BY_TYPE) {
+            if (!contractResolution.resolve(methodInfo, INDEPENDENT_METHOD).decided()) {
+                // every pass: the return type's verdict may still go up
+                Value.Independent independent = independentByReturnType(methodInfo);
+                if (independent == null) {
+                    UNDECIDED.debug("AMA: Undecided independent method without implementations {}", methodInfo);
+                } else if (TolerantWrite.setAllowControlledOverwrite(methodInfo.analysis(), INDEPENDENT_METHOD,
+                        independent, methodInfo)) {
+                    DECIDE.debug("AMA: Decide independent method without implementations {} = {}", methodInfo,
+                            independent);
+                    propertyChanges.incrementAndGet();
+                }
+            }
+        } else if (!methodInfo.analysis().haveAnalyzedValueFor(INDEPENDENT_METHOD)) {
             TolerantWrite.setOnce(methodInfo.analysis(), INDEPENDENT_METHOD, INDEPENDENT, methodInfo);
             DECIDE.debug("AMA: Decide independent method without implementations {}", methodInfo);
             propertyChanges.incrementAndGet();

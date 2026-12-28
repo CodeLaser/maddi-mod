@@ -3722,7 +3722,7 @@ X.method(java.util.Set,X.R) nonModifyingMethod=false independentMethod=@Dependen
 X.method(java.util.Set,X.R):0:in unmodifiedParameter=false independentParameter=@Dependent
 X.method(java.util.Set,X.R):1:rr unmodifiedParameter=false independentParameter=@Dependent
 X.R immutableType=@Mutable independentType=@Dependent
-X.R.embed(Object) nonModifyingMethod=true independentMethod=@Independent
+X.R.embed(Object) nonModifyingMethod=true independentMethod=@Independent(hc=true)
 X.R.embed(Object):0:t unmodifiedParameter=false independentParameter=@Dependent
 X.R.t() nonModifyingMethod=true independentMethod=@Independent(hc=true)
 == link TestStreamBasics e001bb0c

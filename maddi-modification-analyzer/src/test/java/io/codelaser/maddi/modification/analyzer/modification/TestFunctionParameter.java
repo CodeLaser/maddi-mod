@@ -96,31 +96,30 @@ public class TestFunctionParameter extends CommonTest {
                 .filter(t -> t.simpleName().matches("Plain|Explicit|Impl|Visitor"))
                 .map(t -> t.simpleName() + " " + t.analysis().getOrNull(PropertyImpl.CONTAINER_TYPE, ValueImpl.BoolImpl.class))
                 .sorted().collect(Collectors.joining("\n"));
-        boolean on = System.getenv("FUNCTIONPARAMETERIGNORED") != null;
         assertEquals("""
                 Explicit.visit:f @NotModified
-                Impl.visitAll:f %1$s
-                Plain.visit:f %1$s
-                Visitor.visitAll:f %1$s
+                Impl.visitAll:f @NotModified
+                Plain.visit:f @NotModified
+                Visitor.visitAll:f @NotModified
                 X.clears:clearedList @Modified
                 X.clearsIndirectly:clearedList @Modified
                 X.clearsOne:clearedList @Modified
                 X.contracted:f @Modified
-                X.each:f %1$s
+                X.each:f @NotModified
                 X.each:list @NotModified
-                X.handsOn:f %1$s
-                X.one:f %1$s
+                X.handsOn:f @NotModified
+                X.one:f @NotModified
                 X.one:list @NotModified
-                X.own:f %1$s
-                X.passesOn:f %1$s
+                X.own:f @NotModified
+                X.passesOn:f @NotModified
                 X.passesOn:list @NotModified
                 X.reads:list @NotModified
                 X.single:f @Modified
                 Explicit true
-                Impl %2$s
-                Plain %2$s
-                Visitor %2$s
-                counts true""".formatted(on ? "@NotModified" : "@Modified", on),
+                Impl true
+                Plain true
+                Visitor true
+                counts true""",
                 parameters + "\n" + containers + "\ncounts " + X.findUniqueMethod("counts", 0).isModifying());
     }
 }

@@ -5072,13 +5072,13 @@ public class ShadowModificationPass {
     }
 
     /*
-     opt-in, CodeLaser/maddi-mod#160, the book's §080: a parameter of function type ignores modifications, on every method,
-     unless it is annotated @Modified. ShallowMethodAnalyzer has it for library methods. So applying the function, or
+     CodeLaser/maddi-mod#160, gate NOFUNCTIONPARAMETERIGNORED, the book's §080: a parameter of function type ignores
+     modifications, on every method, unless it is annotated @Modified. ShallowMethodAnalyzer has it for library methods. So applying the function, or
      handing it on, does not modify the parameter. What the function does to its ARGUMENT is not ignored, and here it
      differs from an explicit @IgnoreModifications: for a parameter of the method it is up to the caller that supplies the
      function (PassedFunction); for anything else ('f.accept(this.list)', a captured function) nobody would see it
      */
-    private static final boolean FUNCTION_PARAMETER_IGNORED = Gate.isSet("FUNCTIONPARAMETERIGNORED");
+    private static final boolean FUNCTION_PARAMETER_IGNORED = !Gate.isSet("NOFUNCTIONPARAMETERIGNORED");
 
     private static boolean ignoredFunction(Object node) {
         Object o = node instanceof DeepOnly(Object inner) ? inner : node;
