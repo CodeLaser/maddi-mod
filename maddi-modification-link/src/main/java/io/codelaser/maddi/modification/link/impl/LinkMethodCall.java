@@ -737,11 +737,12 @@ public record LinkMethodCall(JavaInspector javaInspector,
     }
 
     /*
-     CodeLaser/maddi-mod#322, opt-in VARARGSSAMEELEMENTS: 'construct(Object... es) { return new Own<>(es); }' may summarise as
+     CodeLaser/maddi-mod#322, on by default since 2026-12-28, opt-out NOVARARGSSAMEELEMENTS:
+     'construct(Object... es) { return new Own<>(es); }' may summarise as
      'rv.array.§$s ← 0:es.§$s' too, the same elements rather than some of them. At 'construct(a, b)' that is 'rv.array.§$s ∋ a,
      rv.array.§$s ∋ b' as well; it was translated with b for the array ('rv.array.§$s ← b.§es'). Settable for tests.
      */
-    static boolean VARARGS_SAME_ELEMENTS = Gate.isSet("VARARGSSAMEELEMENTS");
+    static boolean VARARGS_SAME_ELEMENTS = !Gate.isSet("NOVARARGSSAMEELEMENTS");
 
     /*
      LEAF — the return value relates to the ELEMENTS of an expanded varargs parameter: each argument is one element.
