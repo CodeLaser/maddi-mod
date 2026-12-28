@@ -40,14 +40,14 @@ class AlternativeEnds {
     // settable for tests
     static boolean enabled = !Gate.isSet("NOALTERNATIVEENDS");
     /*
-     Opt-in ALTERNATIVEFACES (#246): three more things that are about one alternative only. When the result is EMPTY, 'r.element ←
+     On by default since 2026-12-28, opt-out NOALTERNATIVEFACES (#246): three more things that are about one alternative only. When the result is EMPTY, 'r.element ←
      EMPTY.element' says nothing more, and nothing about the new object that it is otherwise. A method returns once: what two
      return statements say is about two executions. And in the links of the returned value, 'rv.array[0] → EMPTY.element', a field of
      the new object with another field of EMPTY, has no execution either. For a shared object only, in a static field: the facts
      here are incomplete ('entries.forEach(e -> contents.add(e)); return this;'), and what is not seen of 'this' may be there
      (guava's ImmutableMultiset.Builder.addAll). Settable for tests.
      */
-    static boolean faces = Gate.isSet("ALTERNATIVEFACES");
+    static boolean faces = !Gate.isSet("NOALTERNATIVEFACES");
     private static final boolean TRACE = Gate.isSet("ALTERNATIVEENDSTRACE");
     private static final int MAX_CHOICES = 256;
 
