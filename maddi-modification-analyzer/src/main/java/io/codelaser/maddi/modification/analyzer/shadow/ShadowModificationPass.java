@@ -904,14 +904,114 @@ public class ShadowModificationPass {
     private static final boolean NO_SUMMARY_CALLS_ONLY = Gate.isSet("NOSUMMARYCALLSONLY");
     private final Map<MethodInfo, Set<MethodInfo>> callsAndCreations = new HashMap<>();
 
+    /*
+     'iterator().next()' modifies the iterator. It counted as a modification of the collection, also when iterator()
+     makes a new iterator each time and next() only moves its position (guava's ImmutableCollection.asList). It counts
+     when one of the methods and parameters that NewResult finds is modified: those that reach something that is not new.
+     The same for what the methods of an anonymous class modify, at its creation. CodeLaser/maddi-mod#332. Opt-in,
+     NEWRESULT.
+     */
+    private static final boolean NEW_RESULT = Gate.isSet("NEWRESULT");
+    private final NewResult newResult = new NewResult(new NewResult.Pass() {
+        @Override
+        public boolean inOrder(MethodInfo method) {
+            return method != null && orderMethods.contains(method);
+        }
+
+        @Override
+        public Set<MethodInfo> dispatch(MethodInfo method) {
+            Set<MethodInfo> all = new LinkedHashSet<>(implementationsOf(method));
+            all.addAll(overridingInOrder(method));
+            if (!Util.unionOverImplementations(method)) all.add(method);
+            else if (MethodReferenceImplementation.any(method)) return null;
+            all.removeIf(MethodInfo::isAbstract);
+            return orderMethods.containsAll(all) ? all : null;
+        }
+
+        @Override
+        public Set<MethodInfo> overriding(MethodInfo method) {
+            return overridingInOrder(method);
+        }
+
+        @Override
+        public boolean decidedElsewhere(MethodInfo callee, Expression receiver, MethodInfo in) {
+            ReceiverDeciders deciders = receiverDeciders(callee, receiver, in);
+            return deciders.modifies || !deciders.follow.isEmpty();
+        }
+
+        @Override
+        public boolean cannotBeModified(ParameterizedType type) {
+            return type != null && immutableForModification(type);
+        }
+
+        @Override
+        public boolean followsReturnLink(Link link, MethodInfo outer) {
+            return ShadowModificationPass.followsReturnLink(link, outer);
+        }
+    });
+
+    /*
+     'Item i = iterator().next(); i.touch()': the local's links do not lead to the collection. That iterator().next()
+     itself counted as a modification hid it. The local reaches what the call reaches when it is used directly. Not for
+     a result that is only tied to its owner by certain methods (an iterator, by remove()): passThroughInitializer.
+     */
+    private Set<Object> projectPartOfResult(MethodInfo mi, VariableData vd, LocalVariable lv) {
+        if (!(unwrap(lv.assignmentExpression()) instanceof MethodCall mc) || mc.methodInfo() == null) return Set.of();
+        Expression object = unwrap(mc.object());
+        if (!(object instanceof MethodCall)
+            && !(object instanceof VariableExpression ve && ve.variable() instanceof LocalVariable)) return Set.of();
+        MethodLinkedVariables mlv = mc.methodInfo().analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        if (mlv == null || mlv.ofReturnValue().stream().anyMatch(l -> l.linkNature().isIdenticalTo()
+                                                                      && !l.linkNature().pass().isEmpty())) {
+            return Set.of();
+        }
+        return projectReceiverChain(mi, vd, mc, null);
+    }
+
+    private Set<Object> beyondNew(MethodInfo mi, MethodCall mc) {
+        return !NEW_RESULT || mc.methodInfo().isStatic() || receiverDeciders(mc.methodInfo(), mc.object(), mi).modifies ? null
+                : newResult.causes(mi, mc.object(), mc.methodInfo());
+    }
+
+    /*
+     The methods that mi calls on new objects only, and those of the anonymous classes it makes, with what must be
+     modified for them to modify anything else.
+     */
+    private Map<MethodInfo, Set<Object>> beyondNew(MethodInfo mi) {
+        if (!NEW_RESULT) return Map.of();
+        Map<MethodInfo, Set<Object>> map = new LinkedHashMap<>();
+        Set<MethodInfo> otherwise = new HashSet<>();
+        mi.methodBody().visit(e -> {
+            if (e instanceof ConstructorCall cc && cc.anonymousClass() != null) {
+                for (MethodInfo own : cc.anonymousClass().methods()) {
+                    Set<Object> causes = newResult.causesOfAnonymous(mi, cc, own);
+                    if (causes != null) map.put(own, causes);
+                }
+            } else if (e instanceof MethodCall mc) {
+                Set<Object> causes = beyondNew(mi, mc);
+                if (causes == null) otherwise.add(mc.methodInfo());
+                else map.computeIfAbsent(mc.methodInfo(), _ -> new LinkedHashSet<>()).addAll(causes);
+            }
+            return true;
+        });
+        otherwise.forEach(map::remove);
+        return map;
+    }
+
     private List<Object> behindCalls(MethodInfo mi) {
         if (NO_SUMMARY_CALLS_ONLY || mi.methodBody() == null || mi.methodBody().isEmpty()) return null;
         Set<MethodInfo> callees = callsAndCreations.computeIfAbsent(mi, m -> computeCallsOnly(m, true));
-        if (callees.isEmpty()) return null;
+        if (callees.isEmpty()) return null; // or nothing in the analysis order is called: a seed too
+        Map<MethodInfo, Set<Object>> beyondNew = beyondNew(mi);
         List<Object> from = new ArrayList<>();
+        beyondNew.forEach((c, causes) -> {
+            if (!orderMethods.contains(c)) from.addAll(causes); // let through by computeCallsOnly
+        });
         for (MethodInfo c : callees) {
             if (c == mi) continue;
-            if (!c.isConstructor()) from.add(c);
+            if (beyondNew.containsKey(c)) from.addAll(beyondNew.get(c));
+            else if (!c.isConstructor()) from.add(c);
             from.addAll(c.parameters());
         }
         return from;
@@ -994,6 +1094,7 @@ public class ShadowModificationPass {
                 callees.add(callee);
             } else {
                 other[0] = callee == null || !callee.isConstructor() && callee.isModifying()
+                                             && !(anonymousClasses && e instanceof MethodCall mc && beyondNew(mi, mc) != null)
                            || callee.parameters().stream().anyMatch(p -> p.isModified()
                                 // a function handed to a library method may modify what it gets
                                 || p.parameterizedType().isFunctionalInterface());
@@ -1657,6 +1758,9 @@ public class ShadowModificationPass {
                     ReceiverDeciders deciders = receiverExempt ? ReceiverDeciders.NONE
                             : receiverDeciders(mc.methodInfo(), mc.object(), mi);
                     if (unwrap(mc.object()) instanceof ConstructorCall created) calledOnNewObject.add(created);
+                    // #332: 'iterator().next()' only modifies the new iterator, unless one of these is modified
+                    Set<Object> beyondNew = !NEW_RESULT || receiverExempt || deciders.modifies ? null
+                            : newResult.causes(mi, mc.object(), mc.methodInfo());
                     for (Object node : receiverExempt ? Set.<Object>of()
                             : projectReceiverChain(mi, vd, mc.object(), mc.methodInfo())) {
                         if (deciders.modifies) {
@@ -1665,7 +1769,9 @@ public class ShadowModificationPass {
                                     deciders.structurally);
                         }
                         for (MethodInfo override : deciders.follow) addEdge(override, node);
-                        if (cone == null) {
+                        if (beyondNew != null) {
+                            beyondNew.forEach(from -> addEdge(from, node));
+                        } else if (cone == null) {
                             addEdge(mc.methodInfo(), node);
                         } else {
                             for (MethodInfo implementation : cone) addEdge(implementation, node);
@@ -2970,6 +3076,7 @@ public class ShadowModificationPass {
                 }
                 default -> {
                     if (!NO_VIEW_LOCAL && v instanceof LocalVariable lv) out.addAll(projectViewLocal(mi, vd, lv));
+                    if (NEW_RESULT && v instanceof LocalVariable lv) out.addAll(projectPartOfResult(mi, vd, lv));
                     hiddenContentHolders(vd, v, containers);
                     VariableInfoContainer vic = vd.variableInfoContainerOrNull(v.fullyQualifiedName());
                     if (vic != null) {

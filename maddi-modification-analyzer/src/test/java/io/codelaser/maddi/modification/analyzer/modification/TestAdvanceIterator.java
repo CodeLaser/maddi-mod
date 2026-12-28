@@ -1,0 +1,269 @@
+/*
+ * maddi: a modification analyzer for duplication detection and immutability.
+ * Copyright 2020-2026, CodeLaser BV, https://github.com/CodeLaser/maddi
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.codelaser.maddi.modification.analyzer.modification;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.Test;
+
+import io.codelaser.maddi.cst.api.info.Info;
+import io.codelaser.maddi.cst.api.info.MethodInfo;
+import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.modification.analyzer.CommonTest;
+import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
+import io.codelaser.maddi.modification.link.impl.Gate;
+
+/**
+ * CodeLaser/maddi-mod#332, guava's {@code ImmutableCollection.asList}: {@code iterator().next()} modifies the iterator;
+ * it modifies the collection only when what {@code next()} modifies is the collection's too.
+ */
+public class TestAdvanceIterator extends CommonTest {
+
+    @Language("java")
+    private static final String INPUT = """
+            package a.b;
+            import java.util.*;
+            class X {
+                static class Item { int i; void touch() { i++; } }
+
+                // the iterator's own position
+                static abstract class PosIt<E> { abstract boolean hasNext(); abstract E next(); }
+                static class IndexIt<E> extends PosIt<E> {
+                    final E[] es; int position;
+                    IndexIt(E[] es) { this.es = es; }
+                    boolean hasNext() { return position < es.length; }
+                    E next() { return es[position++]; }
+                }
+                static abstract class PosColl<E> {
+                    abstract PosIt<E> iterator();
+                    E okFirst() { return iterator().next(); }
+                    E okFirstLocal() { PosIt<E> it = iterator(); return it.next(); }
+                    int okCount() { int n = 0; PosIt<E> it = iterator(); while (it.hasNext()) { it.next(); n++; } return n; }
+                }
+                static class PosArray<E> extends PosColl<E> {
+                    final E[] es;
+                    PosArray(E[] es) { this.es = es; }
+                    PosIt<E> iterator() { return new IndexIt<>(es); }
+                }
+                static class ItemColl {
+                    final Item[] es = { new Item() };
+                    PosIt<Item> iterator() { return new IndexIt<>(es); }
+                    int okRead() { return iterator().next().i; }
+                    void modElement() { iterator().next().touch(); }
+                    void modElementLocal() { Item item = iterator().next(); item.touch(); }
+                    void modElementLoop() { PosIt<Item> it = iterator(); while (it.hasNext()) { Item item = it.next(); item.touch(); } }
+                    void modElementOfLocal() { PosIt<Item> it = iterator(); it.next().touch(); }
+                    void modElementArgument() { touchIt(iterator().next()); }
+                    void modElementLocalArgument() { Item item = iterator().next(); touchIt(item); }
+                    void modElementField() { iterator().next().i = 3; }
+                    void modElementLocalField() { Item item = iterator().next(); item.i = 3; }
+                    void modElementHelper() { touchFirst(iterator()); }
+                    void modElementTwoLocals() { Item a = iterator().next(); Item b = a; b.touch(); }
+                    static void touchIt(Item item) { item.touch(); }
+                    static void touchFirst(PosIt<Item> it) { it.next().touch(); }
+                }
+
+                // the same with an abstract iterator()
+                static abstract class AbstractItems {
+                    abstract PosIt<Item> iterator();
+                    int okRead() { return iterator().next().i; }
+                    void modElement() { iterator().next().touch(); }
+                    void modElementLocal() { Item item = iterator().next(); item.touch(); }
+                    void modElementLoop() { PosIt<Item> it = iterator(); while (it.hasNext()) { Item item = it.next(); item.touch(); } }
+                    void modElementArgument() { ItemColl.touchIt(iterator().next()); }
+                    void modElementHelper() { ItemColl.touchFirst(iterator()); }
+                }
+                static class Items extends AbstractItems {
+                    final Item[] es = { new Item() };
+                    PosIt<Item> iterator() { return new IndexIt<>(es); }
+                }
+                // an element of a library collection is not new, its iterator is
+                static class Lib {
+                    final List<Item> items = new ArrayList<>(); final Map<String, Item> map = new HashMap<>();
+                    void modGet() { Item i = items.get(0); i.touch(); }
+                    void modMapGet() { Item i = map.get("a"); i.touch(); }
+                    void modNext() { Item i = items.iterator().next(); i.touch(); }
+                    void modNextLocal() { Iterator<Item> it = items.iterator(); Item i = it.next(); i.touch(); }
+                    void modRemove() { Iterator<Item> it = items.iterator(); it.next(); it.remove(); }
+                    void modSubList() { List<Item> l = items.subList(0, 1); l.clear(); }
+                    int okRead() { Iterator<Item> it = items.iterator(); return it.next().i; }
+                    void okCopy() { List<Item> l = new ArrayList<>(items); l.clear(); }
+                    void modCopy() { List<Item> l = new ArrayList<>(items); l.get(0).touch(); }
+                }
+                // someone else holds the new iterator
+                static class Shares {
+                    final Item[] es = { new Item() }; PosIt<Item> last; final List<PosIt<Item>> all = new ArrayList<>();
+                    PosIt<Item> kept() { PosIt<Item> it = new IndexIt<>(es); this.last = it; return it; }
+                    PosIt<Item> listed() { PosIt<Item> it = new IndexIt<>(es); all.add(it); return it; }
+                    PosIt<Item> assigned() { return last = new IndexIt<>(es); }
+                    PosIt<Item> lazy() { if (last == null) last = new IndexIt<>(es); return last; }
+                    void modKept() { kept().next(); }
+                    void modListed() { listed().next(); }
+                    void modAssigned() { assigned().next(); }
+                    void modLazy() { lazy().next(); }
+                    void modHere() { PosIt<Item> it = new IndexIt<>(es); last = it; it.next(); }
+                }
+
+                // next() takes the element out of the collection
+                static abstract class DrainIt<E> { abstract E next(); }
+                static class DrainList<E> extends DrainIt<E> {
+                    final List<E> els; int n;
+                    DrainList(List<E> els) { this.els = els; }
+                    E next() { n++; return els.remove(0); }
+                }
+                static abstract class DrainColl<E> {
+                    abstract DrainIt<E> iterator();
+                    E modFirst() { return iterator().next(); }
+                    E modFirstLocal() { DrainIt<E> it = iterator(); return it.next(); }
+                }
+                static class DrainArray<E> extends DrainColl<E> {
+                    final List<E> els = new ArrayList<>();
+                    DrainIt<E> iterator() { return new DrainList<>(els); }
+                    E modFirstHere() { return iterator().next(); }
+                }
+
+                // remove() reaches the collection, next() does not
+                static abstract class RemIt<E> { abstract E next(); abstract void remove(); }
+                static class RemList<E> extends RemIt<E> {
+                    final List<E> els; int pos;
+                    RemList(List<E> els) { this.els = els; }
+                    E next() { return els.get(pos++); }
+                    void remove() { els.remove(pos); }
+                }
+                static abstract class RemColl<E> {
+                    abstract RemIt<E> iterator();
+                    E okFirst() { return iterator().next(); }
+                    void modRemove() { iterator().remove(); }
+                    void modRemoveLocal() { RemIt<E> it = iterator(); it.remove(); }
+                }
+                static class RemArray<E> extends RemColl<E> {
+                    final List<E> els = new ArrayList<>();
+                    RemIt<E> iterator() { return new RemList<>(els); }
+                }
+
+                // the position is the collection's: an inner class, and a cursor object that is passed on
+                static abstract class CurIt { abstract int next(); }
+                static abstract class CurColl {
+                    abstract CurIt iterator();
+                    int modFirst() { return iterator().next(); }
+                }
+                static class Ring extends CurColl {
+                    int cursor;
+                    class RingIt extends CurIt { int next() { return cursor++; } }
+                    CurIt iterator() { return new RingIt(); }
+                }
+                static class Cursor { int at; void advance() { at++; } }
+                static abstract class CuIt { abstract int next(); }
+                static class CursorIt extends CuIt {
+                    final Cursor cursor;
+                    CursorIt(Cursor cursor) { this.cursor = cursor; }
+                    int next() { cursor.advance(); return 1; }
+                }
+                static abstract class CuColl {
+                    abstract CuIt iterator();
+                    int modFirst() { return iterator().next(); }
+                }
+                static class CuShared extends CuColl {
+                    final Cursor cursor = new Cursor();
+                    CuIt iterator() { return new CursorIt(cursor); }
+                }
+
+                // the iterator itself is the collection's
+                static abstract class KeptIt { abstract int next(); }
+                static class KeptCount extends KeptIt { int n; int next() { return n++; } }
+                static abstract class KeptColl {
+                    abstract KeptIt iterator();
+                    int modFirst() { return iterator().next(); }
+                }
+                static class Keeper extends KeptColl {
+                    final KeptIt it = new KeptCount();
+                    KeptIt iterator() { return it; }
+                }
+                // ... or the collection is its own iterator
+                static abstract class SelfIt { abstract SelfIt iterator(); abstract int next(); int modFirst() { return iterator().next(); } }
+                static class Self extends SelfIt { int n; SelfIt iterator() { return this; } int next() { return n++; } }
+                // no implementation known
+                static abstract class OpenIt { int n; int next() { return n++; } }
+                public static abstract class OpenColl { public abstract OpenIt iterator(); int modFirst() { return iterator().next(); } }
+
+                // an anonymous iterator, advancing a library iterator
+                static class Wrap<E> {
+                    final List<E> els = new ArrayList<>();
+                    Iterator<E> okIterator() {
+                        final Iterator<E> it = els.iterator();
+                        return new Iterator<E>() {
+                            public boolean hasNext() { return it.hasNext(); }
+                            public E next() { return it.next(); }
+                        };
+                    }
+                    E okFirst() { return okIterator().next(); }
+                }
+                // ... removing from it
+                static class WrapRemove<E> {
+                    final List<E> els = new ArrayList<>();
+                    Iterator<E> modIterator() {
+                        final Iterator<E> it = els.iterator();
+                        return new Iterator<E>() {
+                            public boolean hasNext() { return it.hasNext(); }
+                            public E next() { E e = it.next(); it.remove(); return e; }
+                        };
+                    }
+                    E modFirst() { return modIterator().next(); }
+                }
+                // ... counting in the collection
+                static class WrapCount<E> {
+                    final List<E> els = new ArrayList<>(); int count;
+                    Iterator<E> modIterator() {
+                        final Iterator<E> it = els.iterator();
+                        return new Iterator<E>() {
+                            public boolean hasNext() { return it.hasNext(); }
+                            public E next() { count++; return it.next(); }
+                        };
+                    }
+                    E modFirst() { return modIterator().next(); }
+                }
+            }
+            """;
+
+    @Test
+    public void test() {
+        TypeInfo X = javaInspector.parse("a.b.X", INPUT);
+        List<Info> ao = prepWork(X);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
+                .setModificationViaReachability(true).build()).analyze(ao);
+        // the name says what is expected; missed with and without the rule: what next() takes out of the collection when
+        // iterator() is not abstract (CodeLaser/maddi-mod#317), and elements reached through the iterator's own field
+        String missed = "AbstractItems.modElementHelper, DrainArray.modFirstHere, ItemColl.modElementLoop, "
+                        + "ItemColl.modElementOfLocal";
+        String tooCautious = "AbstractItems.okRead, ItemColl.okRead, PosColl.okCount, PosColl.okFirst, "
+                             + "PosColl.okFirstLocal, RemColl.okFirst, Wrap.okFirst, Wrap.okIterator";
+        assertEquals(missed, wrong(ao, "mod"));
+        assertEquals(Gate.isSet("NEWRESULT") ? "" : tooCautious, wrong(ao, "ok"));
+    }
+
+    private static String wrong(List<Info> ao, String prefix) {
+        return ao.stream().filter(i -> i instanceof MethodInfo mi && mi.name().matches(prefix + "[A-Z].*"))
+                .map(i -> (MethodInfo) i)
+                .filter(mi -> prefix.equals("ok") != mi.isNonModifying())
+                .map(mi -> mi.typeInfo().simpleName() + "." + mi.name()).sorted().collect(Collectors.joining(", "));
+    }
+}

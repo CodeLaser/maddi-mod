@@ -1,0 +1,673 @@
+/*
+ * maddi: a modification analyzer for duplication detection and immutability.
+ * Copyright 2020-2026, CodeLaser BV, https://github.com/CodeLaser/maddi
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.codelaser.maddi.modification.analyzer.shadow;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+import io.codelaser.maddi.cst.api.element.Element;
+import io.codelaser.maddi.cst.api.expression.Assignment;
+import io.codelaser.maddi.cst.api.expression.BinaryOperator;
+import io.codelaser.maddi.cst.api.expression.Cast;
+import io.codelaser.maddi.cst.api.expression.ConstantExpression;
+import io.codelaser.maddi.cst.api.expression.ConstructorCall;
+import io.codelaser.maddi.cst.api.expression.EnclosedExpression;
+import io.codelaser.maddi.cst.api.expression.Expression;
+import io.codelaser.maddi.cst.api.expression.InlineConditional;
+import io.codelaser.maddi.cst.api.expression.Lambda;
+import io.codelaser.maddi.cst.api.expression.MethodCall;
+import io.codelaser.maddi.cst.api.expression.MethodReference;
+import io.codelaser.maddi.cst.api.expression.TypeExpression;
+import io.codelaser.maddi.cst.api.expression.VariableExpression;
+import io.codelaser.maddi.cst.api.info.FieldInfo;
+import io.codelaser.maddi.cst.api.info.MethodInfo;
+import io.codelaser.maddi.cst.api.info.ParameterInfo;
+import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.api.statement.ExplicitConstructorInvocation;
+import io.codelaser.maddi.cst.api.statement.ExpressionAsStatement;
+import io.codelaser.maddi.cst.api.statement.ForEachStatement;
+import io.codelaser.maddi.cst.api.statement.LocalTypeDeclaration;
+import io.codelaser.maddi.cst.api.statement.LocalVariableCreation;
+import io.codelaser.maddi.cst.api.statement.ReturnStatement;
+import io.codelaser.maddi.cst.api.type.ParameterizedType;
+import io.codelaser.maddi.cst.api.variable.DependentVariable;
+import io.codelaser.maddi.cst.api.variable.FieldReference;
+import io.codelaser.maddi.cst.api.variable.LocalVariable;
+import io.codelaser.maddi.cst.api.variable.This;
+import io.codelaser.maddi.cst.api.variable.Variable;
+import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
+import io.codelaser.maddi.modification.prepwork.Util;
+import io.codelaser.maddi.modification.prepwork.variable.Link;
+import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
+
+/**
+ * {@code iterator().next()}, where {@code iterator()} makes a new iterator and {@code next()} only moves that iterator's
+ * position: nothing is modified but an object that the call itself made (CodeLaser/maddi-mod#332).
+ * <p>
+ * Answers, reading the source: which methods and parameters must be modifying for a call to modify anything else? The
+ * call's object is followed to where it is made, through calls, locals, parameters, and the fields of other new objects;
+ * the called method's body is then read with what is known of that object. The object is new only when nobody else can
+ * hold it: every other use of a variable on the way than calling a method on it, returning it, or putting it in a new
+ * object, is a doubt. In doubt the called method itself is among the answers: its modification counts, as it does
+ * without this rule.
+ */
+final class NewResult {
+
+    interface Pass {
+        boolean inOrder(MethodInfo method);
+
+        /** all known implementations of, and overrides in the analysis order of, the method; null: not all have a body here */
+        Set<MethodInfo> dispatch(MethodInfo method);
+
+        Set<MethodInfo> overriding(MethodInfo method);
+
+        /** the type of the receiver, or an override, says more about the call than the called method does */
+        boolean decidedElsewhere(MethodInfo callee, Expression receiver, MethodInfo in);
+
+        boolean cannotBeModified(ParameterizedType type);
+
+        boolean followsReturnLink(Link link, MethodInfo outer);
+    }
+
+    /** an element of the source, by identity */
+    private record At(Element element) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof At(Element e) && e == element;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(element);
+        }
+    }
+
+    /** the object made by the constructor call, evaluated in the frame */
+    private record Made(At by, Frame in) {
+        ConstructorCall call() {
+            return (ConstructorCall) by.element;
+        }
+
+        TypeInfo type() {
+            return call().anonymousClass() != null ? call().anonymousClass() : call().constructor().typeInfo();
+        }
+    }
+
+    /** the execution of a method: called from where, in which frame, on which new object; null for what is not known */
+    private record Frame(MethodInfo method, At site, Frame caller, Made self) {
+        int depth() {
+            return 1 + Math.max(caller == null ? 0 : caller.depth(), self == null ? 0 : self.in.depth());
+        }
+    }
+
+    private record Question(At expression, Frame frame, MethodInfo called) {
+    }
+
+    private record Source(Expression value, Frame frame) {
+    }
+
+    private static final int MAX_DEPTH = 9;
+    private static final int MAX_QUESTIONS = 1500;
+
+    private final Pass pass;
+
+    NewResult(Pass pass) {
+        this.pass = pass;
+    }
+
+    private static final class Doubt extends RuntimeException {
+        Doubt() {
+            super(null, null, false, false);
+        }
+    }
+
+    // the state of one answer
+    private MethodInfo asked;
+    private Set<Object> causes;
+    private Set<Question> seen;
+
+    /**
+     * @param in     the method in which the call is made
+     * @param object the object of the call
+     * @return the nodes that must be modified for the call to modify something that is not new; null when the called
+     * method itself is one of them
+     */
+    Set<Object> causes(MethodInfo in, Expression object, MethodInfo called) {
+        Expression e = strip(object);
+        if (!(e instanceof MethodCall || e instanceof ConstructorCall
+              || e instanceof VariableExpression ve && ve.variable() instanceof LocalVariable)) return null;
+        return answer(called, () -> resolve(e, new Frame(in, null, null, null), called, null));
+    }
+
+    /** the same for a method of an anonymous class, whenever it is called on the object made here */
+    Set<Object> causesOfAnonymous(MethodInfo in, ConstructorCall creation, MethodInfo own) {
+        return answer(own, () -> resolve(creation, new Frame(in, null, null, null), own, null));
+    }
+
+    private Set<Object> answer(MethodInfo called, Runnable question) {
+        asked = called;
+        causes = new LinkedHashSet<>();
+        seen = new HashSet<>();
+        try {
+            question.run();
+            return causes;
+        } catch (Doubt doubt) {
+            return null;
+        }
+    }
+
+    private void doubt(MethodInfo called) {
+        if (called == asked) throw new Doubt();
+        causes.add(called);
+    }
+
+    /** 'called' is called on the object that the expression stands for; 'via' is the call that it is an argument of */
+    private void resolve(Expression expression, Frame frame, MethodInfo called, Element via) {
+        Expression e = strip(expression);
+        if (!seen.add(new Question(new At(e), frame, called))) return;
+        if (seen.size() > MAX_QUESTIONS || frame.depth() > MAX_DEPTH) throw new Doubt();
+        switch (e) {
+            case ConstantExpression<?> _ -> {
+            }
+            case InlineConditional c -> {
+                resolve(c.ifTrue(), frame, called, via);
+                resolve(c.ifFalse(), frame, called, via);
+            }
+            case VariableExpression ve -> variable(ve.variable(), frame, called, via);
+            case MethodCall mc -> result(mc, frame, called);
+            case ConstructorCall cc when cc.anonymousClass() != null
+                                         || cc.constructor() != null && cc.arrayInitializer() == null ->
+                    onNew(new Made(new At(cc), frame), called);
+            default -> doubt(called);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ variables
+
+    private void variable(Variable variable, Frame frame, MethodInfo called, Element via) {
+        switch (variable) {
+            case This t when frame.self != null && inHierarchy(frame.self.type(), t.typeInfo()) -> onNew(frame.self, called);
+            case ParameterInfo pi -> {
+                Frame f = frame;
+                while (f != null && f.method != pi.methodInfo()) f = f.self == null ? null : f.self.in;
+                Expression argument = f == null || f.caller == null ? null : argument(f.site.element, pi);
+                if (argument == null || !heldHereOnly(f.method, pi, via, f.self)) doubt(called);
+                else resolve(argument, f.caller, called, f.site.element);
+            }
+            case LocalVariable lv -> {
+                Frame f = frame;
+                List<Expression> values = null;
+                while (f != null && (f.method == null || (values = values(f.method, lv)) == null)) {
+                    f = f.self == null ? null : f.self.in;
+                }
+                if (values == null || values.isEmpty() || !heldHereOnly(f.method, lv, via, f.self)) {
+                    doubt(called);
+                } else {
+                    for (Expression value : values) resolve(value, f, called, null);
+                }
+            }
+            case FieldReference fr when frame.self != null && ownField(fr, frame.self) -> {
+                List<Source> values = values(fr.fieldInfo(), frame.self);
+                if (values == null) doubt(called);
+                else for (Source s : values) resolve(s.value, s.frame, called, null);
+            }
+            default -> doubt(called);
+        }
+    }
+
+    private static boolean ownField(FieldReference fr, Made self) {
+        return !fr.fieldInfo().isStatic() && fr.scopeVariable() instanceof This t
+               && inHierarchy(self.type(), t.typeInfo()) && inHierarchy(self.type(), fr.fieldInfo().owner());
+    }
+
+    private static Expression argument(Element site, ParameterInfo pi) {
+        List<Expression> arguments = switch (site) {
+            case MethodCall mc -> mc.parameterExpressions();
+            case ConstructorCall cc -> cc.parameterExpressions();
+            case ExplicitConstructorInvocation eci -> eci.parameterExpressions();
+            default -> List.of();
+        };
+        return pi.isVarArgs() || pi.index() >= arguments.size() ? null : arguments.get(pi.index());
+    }
+
+    private final Map<MethodInfo, Map<String, List<Expression>>> valuesOfLocals = new IdentityHashMap<>();
+
+    /** what the local is given in this method; null when it is not a plain local of the method */
+    private List<Expression> values(MethodInfo method, LocalVariable local) {
+        if (method.methodBody() == null) return null;
+        return valuesOfLocals.computeIfAbsent(method, NewResult::valuesOfLocals).get(local.fullyQualifiedName());
+    }
+
+    private static Map<String, List<Expression>> valuesOfLocals(MethodInfo method) {
+        Map<String, List<Expression>> map = new HashMap<>();
+        Set<String> not = new HashSet<>();
+        method.methodBody().visit((Element e) -> {
+            switch (e) {
+                case ForEachStatement fe -> fe.initializer().localVariableStream()
+                        .forEach(lv -> not.add(lv.fullyQualifiedName()));
+                case LocalVariableCreation lvc -> lvc.localVariableStream().forEach(lv -> {
+                    // two of the same name: which one is meant is not looked at
+                    if (map.put(lv.fullyQualifiedName(), new ArrayList<>()) != null) not.add(lv.fullyQualifiedName());
+                    if (lv.assignmentExpression() != null && !lv.assignmentExpression().isEmpty()) {
+                        map.get(lv.fullyQualifiedName()).add(lv.assignmentExpression());
+                    }
+                });
+                default -> {
+                }
+            }
+            return true;
+        });
+        method.methodBody().visit((Element e) -> {
+            if (e instanceof Assignment a && a.variableTarget() instanceof LocalVariable lv) {
+                List<Expression> values = map.get(lv.fullyQualifiedName());
+                if (values != null) values.add(a.value());
+            }
+            return true;
+        });
+        not.forEach(name -> map.put(name, List.of()));
+        return map;
+    }
+
+    /**
+     * What the local or parameter holds is not handed to anything that may keep it. Putting it in a field of the new
+     * object 'self' is all right: the uses of that field are looked at as well.
+     */
+    private boolean heldHereOnly(MethodInfo method, Variable variable, Element via, Made self) {
+        return method.methodBody() != null && usesAreHarmless(List.of(method.methodBody()),
+                v -> v.equals(variable), via, self, true);
+    }
+
+    private boolean usesAreHarmless(List<? extends Element> code, Predicate<Variable> is, Element via, Made self,
+                                    boolean mayReturn) {
+        Set<Element> harmless = Collections.newSetFromMap(new IdentityHashMap<>());
+        boolean[] escapes = {false};
+        Consumer<Expression> mark = x -> {
+            if (x != null) harmless.add(strip(x));
+        };
+        visitAll(code, e -> {
+            if (escapes[0]) return false;
+            switch (e) {
+                case LocalTypeDeclaration _ -> escapes[0] = true;
+                case ReturnStatement rs when mayReturn -> markValue(rs.expression(), mark);
+                case MethodCall mc -> {
+                    mark.accept(mc.object());
+                    arguments(mc, mc.methodInfo(), mc.parameterExpressions(), via, mark);
+                }
+                case ConstructorCall cc -> arguments(cc, null, cc.parameterExpressions(), via, mark);
+                case ExplicitConstructorInvocation eci -> arguments(eci, null, eci.parameterExpressions(), via, mark);
+                case ExpressionAsStatement s when s.expression() instanceof MethodCall mc -> discarded.add(new At(mc));
+                case BinaryOperator op -> {
+                    mark.accept(op.lhs());
+                    mark.accept(op.rhs());
+                }
+                case Assignment a -> {
+                    mark.accept(a.target());
+                    if (self != null && a.variableTarget() instanceof FieldReference fr && ownField(fr, self)) {
+                        markValue(a.value(), mark);
+                    }
+                }
+                case VariableExpression ve -> {
+                    if (is.test(ve.variable())) {
+                        if (!harmless.contains(ve)) escapes[0] = true;
+                    } else if (ve.variable() instanceof FieldReference fr) {
+                        mark.accept(fr.scope());
+                    }
+                }
+                default -> {
+                }
+            }
+            return !escapes[0];
+        });
+        return !escapes[0];
+    }
+
+    private final Set<At> discarded = new HashSet<>();
+
+    private static void markValue(Expression value, Consumer<Expression> mark) {
+        if (value == null) return;
+        Expression e = strip(value);
+        if (e instanceof InlineConditional c) {
+            markValue(c.ifTrue(), mark);
+            markValue(c.ifFalse(), mark);
+        } else {
+            mark.accept(e);
+        }
+    }
+
+    // on the way to the object asked about, or 'checkNotNull(iterator);'
+    private void arguments(Element call, MethodInfo callee, List<Expression> arguments, Element via,
+                           Consumer<Expression> mark) {
+        if (call == via) {
+            arguments.forEach(a -> markValue(a, mark));
+        } else if (callee != null && discarded.contains(new At(call))) {
+            MethodLinkedVariables links = links(callee);
+            if (links == null) return;
+            for (int i = 0; i < arguments.size() && i < links.ofParameters().size(); i++) {
+                if (links.ofParameters().get(i).isEmpty()) mark.accept(arguments.get(i));
+            }
+        }
+    }
+
+    /** as Element.visit, and into anonymous classes */
+    private static void visitAll(List<? extends Element> code, Predicate<Element> visitor) {
+        for (Element element : code) {
+            element.visit(e -> {
+                if (!visitor.test(e)) return false;
+                if (e instanceof ConstructorCall cc && cc.anonymousClass() != null) {
+                    visitAll(code(cc.anonymousClass()), visitor);
+                }
+                return true;
+            });
+        }
+    }
+
+    private static List<Element> code(TypeInfo type) {
+        List<Element> all = new ArrayList<>();
+        type.constructorAndMethodStream().forEach(m -> {
+            if (m.methodBody() != null) all.add(m.methodBody());
+        });
+        type.fields().forEach(f -> {
+            if (f.initializer() != null) all.add(f.initializer());
+        });
+        return all;
+    }
+
+    // ------------------------------------------------------------------------------------------------ calls
+
+    /** the object is the result of a call */
+    private void result(MethodCall mc, Frame frame, MethodInfo called) {
+        MethodInfo maker = mc.methodInfo();
+        if (!pass.inOrder(maker)) {
+            // of a library method the links tell: 'iterator.§m ☷(remove) this.§m'
+            MethodLinkedVariables links = links(maker);
+            if (links == null) {
+                doubt(called);
+                return;
+            }
+            for (Link link : links.ofReturnValue()) {
+                // 'get ∈ this.§es': the result is not new, it is an element
+                if (!pass.followsReturnLink(link, called)) {
+                    if (link.from().equals(links.ofReturnValue().primary())) doubt(called);
+                    continue;
+                }
+                switch (Util.firstRealVariable(link.to())) {
+                    case This _ -> resolve(mc.object(), frame, called, null);
+                    case ParameterInfo pi when argument(mc, pi) != null ->
+                            resolve(argument(mc, pi), frame, called, mc);
+                    case null, default -> doubt(called);
+                }
+            }
+            return;
+        }
+        Expression object = strip(mc.object());
+        boolean onThis = object instanceof VariableExpression ve && ve.variable() instanceof This;
+        boolean asWritten = maker.isStatic() || object instanceof VariableExpression ve
+                                                && ve.variable() instanceof This t && t.writeSuper();
+        Set<MethodInfo> makers = asWritten ? Set.of(maker) : pass.dispatch(maker);
+        if (makers == null || makers.isEmpty()) {
+            doubt(called);
+            return;
+        }
+        for (MethodInfo m : makers) {
+            if (m.methodBody() == null || m.methodBody().isEmpty()) {
+                doubt(called);
+                return;
+            }
+            Frame inside = new Frame(m, new At(mc), frame, onThis ? frame.self : null);
+            m.methodBody().visit((Element e) -> {
+                if (e instanceof Lambda || e instanceof LocalTypeDeclaration) return false;
+                if (e instanceof ReturnStatement rs) resolve(rs.expression(), inside, called, null);
+                return true;
+            });
+        }
+    }
+
+    /** 'called' is called on a new object: what does it modify beyond that object? */
+    private void onNew(Made made, MethodInfo called) {
+        MethodInfo method = methodOf(made.type(), called);
+        if (method == null || made.in.depth() > MAX_DEPTH) {
+            doubt(called);
+            return;
+        }
+        Set<MethodInfo> code = ReachesField.onSameObject(method, pass::overriding);
+        if (code == null || constructors(made) == null) {
+            doubt(called);
+            return;
+        }
+        for (MethodInfo m : code) {
+            if (m.isAbstract()) continue; // its implementations are among the code
+            if (m.methodBody() == null || !pass.inOrder(m)) {
+                if (m.isModifying()) doubt(called);
+            } else {
+                modifiedBy(m, new Frame(m, null, null, made), called);
+            }
+        }
+    }
+
+    private static MethodInfo methodOf(TypeInfo type, MethodInfo called) {
+        for (TypeInfo t = type; t != null; t = t.parentClass() == null ? null : t.parentClass().typeInfo()) {
+            for (MethodInfo m : t.methods()) {
+                if ((m == called || m.overrides().contains(called)) && !m.isAbstract()) return m;
+            }
+        }
+        return null;
+    }
+
+    private void modifiedBy(MethodInfo method, Frame frame, MethodInfo called) {
+        method.methodBody().visit((Element e) -> {
+            switch (e) {
+                case Assignment a -> {
+                    Variable target = a.variableTarget();
+                    if (!(target instanceof LocalVariable || target instanceof ParameterInfo
+                          || target instanceof FieldReference fr && ownField(fr, frame.self))) doubt(called);
+                }
+                case MethodCall mc -> {
+                    MethodInfo callee = mc.methodInfo();
+                    causes.addAll(callee.parameters());
+                    if (pass.decidedElsewhere(callee, mc.object(), method)) doubt(called);
+                    if (callee.isStatic()) causes.add(callee);
+                    else if (!(strip(mc.object()) instanceof VariableExpression ve && ve.variable() instanceof This)
+                             && !callee.isIgnoreModification() && !callee.isFinalizer()
+                             && (pass.inOrder(callee) || callee.isModifying())
+                             && !pass.cannotBeModified(mc.object().parameterizedType())) {
+                        resolve(mc.object(), frame, callee, null);
+                    }
+                }
+                case ConstructorCall cc when cc.constructor() != null -> causes.addAll(cc.constructor().parameters());
+                case MethodReference mr -> {
+                    causes.add(mr.methodInfo());
+                    causes.addAll(mr.methodInfo().parameters());
+                }
+                default -> {
+                }
+            }
+            return true;
+        });
+    }
+
+    // ------------------------------------------------------------------------------------------------ new objects
+
+    private static boolean inHierarchy(TypeInfo type, TypeInfo ancestor) {
+        for (TypeInfo t = type; t != null; t = t.parentClass() == null ? null : t.parentClass().typeInfo()) {
+            if (t == ancestor) return true;
+        }
+        return false;
+    }
+
+    /** the constructors that run, with their frames; null when the object may be handed on during its construction */
+    private Map<MethodInfo, Frame> constructors(Made made) {
+        Map<MethodInfo, Frame> all = new LinkedHashMap<>();
+        MethodInfo constructor = made.call().constructor();
+        Element site = made.call();
+        Frame caller = made.in;
+        TypeInfo at = made.type();
+        while (true) {
+            if (constructor == null || constructor.typeInfo() != at) {
+                // an anonymous class has none of its own; an implicit super()
+                if (at.isJavaLangObject()) return all;
+                if (!all.isEmpty() || at != made.type() || made.call().anonymousClass() == null) {
+                    constructor = null;
+                }
+            }
+            for (FieldInfo f : at.fields()) {
+                if (!f.isStatic() && f.initializer() != null && handsOnThis(f.initializer())) return null;
+            }
+            MethodInfo runs = constructor != null && constructor.typeInfo() == at ? constructor : null;
+            TypeInfo parent = at.parentClass() == null ? null : at.parentClass().typeInfo();
+            if (runs == null) {
+                if (at == made.type() && made.call().anonymousClass() != null) {
+                    if (parent == null || parent.isJavaLangObject()) return all;
+                    at = parent; // the constructor, if known, is the parent's
+                    if (constructor == null) constructor = withoutParameters(at);
+                    if (constructor == null && !at.constructors().isEmpty()) return null;
+                    if (constructor == null) at = at.parentClass() == null ? null : at.parentClass().typeInfo();
+                    if (at == null || at.isJavaLangObject()) return all;
+                    continue;
+                }
+                runs = withoutParameters(at);
+                if (runs == null) {
+                    if (!at.constructors().isEmpty()) return null;
+                    if (parent == null || parent.isJavaLangObject()) return all;
+                    at = parent;
+                    continue;
+                }
+            }
+            if (runs.methodBody() == null) return runs.parameters().isEmpty() ? all : null; // a library type
+            if (all.containsKey(runs) || ReachesField.onSameObject(runs, pass::overriding) == null) return null;
+            Frame frame = new Frame(runs, new At(site), caller, made);
+            all.put(runs, frame);
+            ExplicitConstructorInvocation[] next = {null};
+            runs.methodBody().visit((Element e) -> {
+                if (e instanceof ExplicitConstructorInvocation eci) next[0] = eci;
+                return true;
+            });
+            if (next[0] != null) {
+                constructor = next[0].methodInfo();
+                site = next[0];
+                caller = frame;
+                at = constructor.typeInfo();
+                if (at.isJavaLangObject()) return all;
+            } else {
+                if (parent == null || parent.isJavaLangObject()) return all;
+                constructor = null;
+                at = parent;
+            }
+        }
+    }
+
+    private static MethodInfo withoutParameters(TypeInfo type) {
+        return type.constructors().stream().filter(c -> c.parameters().isEmpty()).findFirst().orElse(null);
+    }
+
+    private static boolean handsOnThis(Expression initializer) {
+        Set<Element> harmless = Collections.newSetFromMap(new IdentityHashMap<>());
+        boolean[] handsOn = {false};
+        initializer.visit((Element e) -> {
+            if (e instanceof MethodCall mc) harmless.add(strip(mc.object()));
+            if (e instanceof VariableExpression ve) {
+                if (ve.variable() instanceof This && !harmless.contains(ve)) handsOn[0] = true;
+                if (ve.variable() instanceof FieldReference fr && fr.scope() != null) harmless.add(strip(fr.scope()));
+            }
+            return !handsOn[0];
+        });
+        return handsOn[0];
+    }
+
+    private record Given(MethodInfo in, Expression value) {
+    }
+
+    // null: the field's object may come from, or go to, somewhere else
+    private final Map<FieldInfo, List<Given>> givenToField = new HashMap<>();
+
+    /** what the field of the new object is given; null when that is not known, or when others may hold it */
+    private List<Source> values(FieldInfo field, Made made) {
+        if (!givenToField.containsKey(field)) givenToField.put(field, givenTo(field));
+        List<Given> given = givenToField.get(field);
+        Map<MethodInfo, Frame> constructors = constructors(made);
+        if (given == null || constructors == null) return null;
+        List<Source> sources = new ArrayList<>();
+        for (Given g : given) {
+            if (g.in != null && g.in.isConstructor()) {
+                Frame frame = constructors.get(g.in);
+                if (frame != null) sources.add(new Source(g.value, frame));
+            } else {
+                sources.add(new Source(g.value, new Frame(g.in, null, null, made)));
+            }
+        }
+        return sources;
+    }
+
+    private List<Given> givenTo(FieldInfo field) {
+        TypeInfo owner = field.owner();
+        boolean anonymous = owner.simpleName().startsWith("$");
+        if (!field.isFinal() && !field.access().isPrivate() && !anonymous) return null;
+        if (!pass.inOrder(owner.constructorAndMethodStream().findFirst().orElse(null))) return null;
+        List<Given> given = new ArrayList<>();
+        if (field.initializer() != null && !field.initializer().isEmpty()) given.add(new Given(null, field.initializer()));
+        boolean[] elsewhere = {false};
+        Set<TypeInfo> types = new LinkedHashSet<>();
+        types.add(owner);
+        owner.primaryType().recursiveSubTypeStream().forEach(types::add);
+        Function<Assignment, Boolean> toField = a ->
+                a.variableTarget() instanceof FieldReference fr && fr.fieldInfo() == field;
+        for (TypeInfo type : types) {
+            type.constructorAndMethodStream().filter(m -> m.methodBody() != null).forEach(m ->
+                    m.methodBody().visit((Element e) -> {
+                        if (e instanceof Assignment a && toField.apply(a)) {
+                            if (type == owner && ((FieldReference) a.variableTarget()).scopeVariable() instanceof This) {
+                                given.add(new Given(m, a.value()));
+                            } else {
+                                elsewhere[0] = true;
+                            }
+                        }
+                        return true;
+                    }));
+        }
+        if (elsewhere[0]) return null;
+        List<Element> code = new ArrayList<>();
+        types.forEach(t -> code.addAll(code(t)));
+        // not private: a subclass elsewhere sees it
+        if (!field.access().isPrivate() && !anonymous && !owner.isFinal() && !owner.access().isPrivate()) return null;
+        return usesAreHarmless(code, v -> v instanceof FieldReference fr && fr.fieldInfo() == field, null, null, false)
+                ? given : null;
+    }
+
+    private static MethodLinkedVariables links(MethodInfo method) {
+        return method.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class);
+    }
+
+    private static Expression strip(Expression expression) {
+        Expression e = expression;
+        while (true) {
+            if (e instanceof EnclosedExpression enclosed) e = enclosed.expression();
+            else if (e instanceof Cast cast) e = cast.expression();
+            else return e;
+        }
+    }
+}
