@@ -70,10 +70,15 @@ import io.codelaser.maddi.modification.link.impl.LinkNatureImpl;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.prepwork.Util;
+import io.codelaser.maddi.modification.prepwork.variable.AppliedFunction;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
 import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
+import io.codelaser.maddi.modification.prepwork.variable.VariableData;
+import io.codelaser.maddi.modification.prepwork.variable.VariableInfoContainer;
+import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
+import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
 import java.util.Objects;
 
 /*
@@ -1014,7 +1019,55 @@ normal methods: does a modification to the return value imply any modification i
                 return worst == null ? null : worst.min(content);
             }
         }
-        return worstLinkToFields(links, pi.methodInfo(), cycleBreakingActive);
+        Independent worst = worstLinkToFields(links, pi.methodInfo(), cycleBreakingActive);
+        return FUNCTION_ARGUMENT_INDEPENDENCE ? handedToFunction(pi, links, worst, cycleBreakingActive) : worst;
+    }
+
+    /*
+     Opt-in FUNCTIONARGUMENTINDEPENDENCE, CodeLaser/maddi-mod#328, the book's §080: a function that the method applies to
+     a part of the object sees that part, as the caller of a getter does. 'void visit(Consumer<T> c) { c.accept(this.t); }'
+     exposes hidden content to c, which is @Independent(hc=true); 'c.accept(this.list)' makes c @Dependent. The link
+     'c ↗ $_afi' leads to the application, which knows its arguments.
+     */
+    private static final boolean FUNCTION_ARGUMENT_INDEPENDENCE = Gate.isSet("FUNCTIONARGUMENTINDEPENDENCE");
+
+    private Independent handedToFunction(ParameterInfo pi, Links links, Independent own, boolean cycleBreakingActive) {
+        Independent result = own;
+        boolean undecided = own == null;
+        for (Link link : links) {
+            if (!(link.to() instanceof AppliedFunction applied)
+                || !pi.equals(applied.sourceOfFunctionalInterface())) continue;
+            for (Links ofArgument : applied.linksOfArguments()) {
+                if (immutable(ofArgument.primary().parameterizedType())) continue;
+                List<Link> all = new ArrayList<>();
+                ofArgument.forEach(all::add);
+                if (ofArgument.primary() instanceof LocalVariable) {
+                    // 'for (T t : this.list) c.accept(t);': the loop's variable data knows where t comes from
+                    linksInBody(pi.methodInfo(), ofArgument.primary(), all);
+                } else {
+                    // the argument itself, 'c.accept(this.t)', has no link to itself
+                    all.add(new LinksImpl.LinkImpl(ofArgument.primary(), LinkNatureImpl.IS_ASSIGNED_FROM,
+                            ofArgument.primary(), false, false));
+                }
+                Independent ofThis = worstLinkToFields(all, pi.methodInfo(), cycleBreakingActive);
+                if (ofThis == null) {
+                    undecided = true;
+                } else {
+                    result = result == null ? ofThis : result.min(ofThis);
+                }
+            }
+        }
+        // dependent, whatever is still undecided
+        return undecided && (result == null || !result.isDependent()) ? null : result;
+    }
+
+    private static void linksInBody(MethodInfo methodInfo, Variable local, List<Link> links) {
+        for (Statement statement : FieldAnalyzerImpl.endsOfAllBlocks(methodInfo)) {
+            VariableData vd = VariableDataImpl.of(statement);
+            VariableInfoContainer vic = vd == null ? null : vd.variableInfoContainerOrNull(local.fullyQualifiedName());
+            Links ofLocal = vic == null ? null : vic.best().linkedVariables();
+            if (ofLocal != null) ofLocal.forEach(links::add);
+        }
     }
 
     private Independent doIndependentMethod(MethodInfo methodInfo, MethodLinkedVariables mlv,

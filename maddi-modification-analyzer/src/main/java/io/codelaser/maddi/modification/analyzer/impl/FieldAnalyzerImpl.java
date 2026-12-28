@@ -80,6 +80,11 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
         return analyzer.go(fieldInfo, cycleBreakingActive, waitForContentType);
     }
 
+    // also for the independence of a parameter: where a local of a nested block comes from (#328)
+    static List<Statement> endsOfAllBlocks(MethodInfo methodInfo) {
+        return InternalFieldAnalyzer.endsOfBlocks(methodInfo);
+    }
+
     private class InternalFieldAnalyzer {
         private boolean go(FieldInfo fieldInfo, boolean cycleBreakingActive, boolean waitForContentType) {
             LOGGER.debug("Do field {}", fieldInfo);
