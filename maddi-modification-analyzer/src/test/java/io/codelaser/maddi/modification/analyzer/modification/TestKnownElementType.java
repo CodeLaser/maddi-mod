@@ -80,9 +80,8 @@ public class TestKnownElementType extends CommonTest {
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
                 .setModificationViaReachability(true).build()).analyze(ao);
-        // the name says what is expected of the first parameter; without the gate, what is modified in a collection is missed
-        String expected = System.getenv("KNOWNELEMENTTYPE") != null ? "" : "modFirst, modInList, modSecond";
-        assertEquals(expected, ao.stream().filter(i -> i instanceof MethodInfo mi && mi.name().matches("(ok|mod)[A-Z].*"))
+        // the name says what is expected of the first parameter
+        assertEquals("", ao.stream().filter(i -> i instanceof MethodInfo mi && mi.name().matches("(ok|mod)[A-Z].*"))
                 .map(i -> (MethodInfo) i)
                 .filter(mi -> mi.name().startsWith("ok") != mi.parameters().getFirst().isUnmodified())
                 .map(MethodInfo::name).sorted().collect(Collectors.joining(", ")));
