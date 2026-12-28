@@ -1768,7 +1768,7 @@ C.extract(Object,Object) nonModifyingMethod=true independentMethod=@Independent(
 C.extract(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=U
 C.extract(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
 C.make(java.util.function.BiFunction) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=U
-C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(Q,Q,U)
+C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N(Q,Q,U)
 C.method() nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=U
 == functional link TestCollectorSpec e8a96ccb
 C immutableType=@Immutable(hc=true) independentType=@Independent
@@ -1852,7 +1852,7 @@ C.join(Object,Object) nonModifyingMethod=true independentMethod=@Independent nul
 C.join(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 C.join(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 C.make(java.util.function.BiFunction) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(U,U)
-C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(Q,Q,N(U,U))
+C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N(Q,Q,N(U,U))
 C.method() nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=N(U,U)
 == functional link TestStaticBiFunction 3daf6431
 C immutableType=@Immutable(hc=true) independentType=@Independent
@@ -1862,7 +1862,7 @@ C.extract(Object,Object) nonModifyingMethod=true independentMethod=@Independent 
 C.extract(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=U
 C.extract(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 C.make(java.util.function.BiFunction) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=U
-C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(Q,Q,U)
+C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N(Q,Q,U)
 C.method() nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=U
 == functional link TestStaticBiFunction 3f914e8b
 C immutableType=@FinalFields independentType=@Independent
@@ -1872,7 +1872,7 @@ C.join(Object,java.util.List) nonModifyingMethod=true independentMethod=@Indepen
 C.join(Object,java.util.List):0:x unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 C.join(Object,java.util.List):1:ys unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U)
 C.make(java.util.function.BiFunction) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N(U,U)
-C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(Q,Q(U),N(U,U))
+C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N(Q,Q(U),N(U,U))
 C.method() nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=N(U,U)
 == functional link TestStaticBiFunction 7eb9b844
 C immutableType=@Immutable(hc=true) independentType=@Independent
@@ -1882,7 +1882,7 @@ C.extract(Object,Object) nonModifyingMethod=true independentMethod=@Independent 
 C.extract(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 C.extract(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 C.make(java.util.function.BiFunction) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(U)
-C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(Q,Q,N(U))
+C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N(Q,Q,N(U))
 C.method() nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=N(U)
 == functional link TestStaticBiFunction 875c7b2e
 C immutableType=@Immutable(hc=true) independentType=@Independent
@@ -1892,7 +1892,7 @@ C.join(Object,Object) nonModifyingMethod=true independentMethod=@Independent nul
 C.join(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 C.join(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 C.make(java.util.function.BiFunction) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(U,U)
-C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(Q,Q,N(U,U))
+C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N(Q,Q,N(U,U))
 C.method() nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=N(U,U)
 == functional link TestStaticBiFunction b84381b1
 C immutableType=@Immutable(hc=true) independentType=@Independent
@@ -1902,7 +1902,7 @@ C.extract(Object,Object) nonModifyingMethod=true independentMethod=@Independent 
 C.extract(Object,Object):0:x unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 C.extract(Object,Object):1:y unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 C.make(java.util.function.BiFunction) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N(U))
-C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(Q,Q,N(N(U)))
+C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N(Q,Q,N(N(U)))
 C.method() nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=N(N(U))
 == functional link TestStaticBiFunction dc6df892
 C immutableType=@Immutable(hc=true) independentType=@Independent
@@ -1912,7 +1912,7 @@ C.join(Object,java.util.List) nonModifyingMethod=true independentMethod=@Indepen
 C.join(Object,java.util.List):0:x unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 C.join(Object,java.util.List):1:ys unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U)
 C.make(java.util.function.BiFunction) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(U,U)
-C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(Q,N(U),N(U,U))
+C.make(java.util.function.BiFunction):0:biFunction unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N(Q,N(U),N(U,U))
 C.method() nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=N(U,U)
 == functional link TestStream 0e03fc93
 C immutableType=@Immutable(hc=true) independentType=@Independent
@@ -2656,15 +2656,15 @@ X.Explicit immutableType=@Immutable(hc=true) independentType=@Independent(hc=tru
 X.Explicit.t unmodifiedField=true independentField=@Independent(hc=true) nullabilityField=U
 X.Explicit.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=U
 X.Explicit.visit(java.util.function.Consumer) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
-X.Explicit.visit(java.util.function.Consumer):0:consumer unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U)
+X.Explicit.visit(java.util.function.Consumer):0:consumer unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N(U)
 X.Implementation immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
 X.Implementation.t unmodifiedField=true independentField=@Independent(hc=true) nullabilityField=U
 X.Implementation.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=U
 X.Implementation.visit(java.util.function.Consumer) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
-X.Implementation.visit(java.util.function.Consumer):0:consumer unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U)
-X.Implemented immutableType=@Immutable(hc=true) independentType=@Independent
+X.Implementation.visit(java.util.function.Consumer):0:consumer unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N(U)
+X.Implemented immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
 X.Implemented.visit(java.util.function.Consumer) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
-X.Implemented.visit(java.util.function.Consumer):0:consumer unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U)
+X.Implemented.visit(java.util.function.Consumer):0:consumer unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=N(U)
 == hierarchy analyzer TestImmutable 8b95c123
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.Break immutableType=@Immutable(hc=true) independentType=@Independent

@@ -77,8 +77,7 @@ public class TestFunctionArgumentIndependence extends CommonTest {
             """;
 
     private static String level(String name) {
-        if (System.getenv("FUNCTIONARGUMENTINDEPENDENCE") == null || name.startsWith("ok")
-            || name.startsWith("gap")) return "@Independent";
+        if (name.startsWith("ok") || name.startsWith("gap")) return "@Independent";
         return name.startsWith("hc") ? "@Independent(hc=true)" : "@Dependent";
     }
 

@@ -1024,12 +1024,12 @@ normal methods: does a modification to the return value imply any modification i
     }
 
     /*
-     Opt-in FUNCTIONARGUMENTINDEPENDENCE, CodeLaser/maddi-mod#328, the book's §080: a function that the method applies to
+     CodeLaser/maddi-mod#328, gate NOFUNCTIONARGUMENTINDEPENDENCE, the book's §080: a function that the method applies to
      a part of the object sees that part, as the caller of a getter does. 'void visit(Consumer<T> c) { c.accept(this.t); }'
      exposes hidden content to c, which is @Independent(hc=true); 'c.accept(this.list)' makes c @Dependent. The link
      'c ↗ $_afi' leads to the application, which knows its arguments.
      */
-    private static final boolean FUNCTION_ARGUMENT_INDEPENDENCE = Gate.isSet("FUNCTIONARGUMENTINDEPENDENCE");
+    private static final boolean FUNCTION_ARGUMENT_INDEPENDENCE = !Gate.isSet("NOFUNCTIONARGUMENTINDEPENDENCE");
 
     private Independent handedToFunction(ParameterInfo pi, Links links, Independent own, boolean cycleBreakingActive) {
         Independent result = own;
