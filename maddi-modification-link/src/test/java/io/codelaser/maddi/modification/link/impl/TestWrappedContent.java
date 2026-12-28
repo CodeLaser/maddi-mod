@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * CodeLaser/maddi-mod#331: an object that wraps a container holds what the container holds, and an argument that is itself a
@@ -29,6 +30,8 @@ public class TestWrappedContent extends CommonTest {
                     Named(Iterable<E> it) { this.it = it; }
                     public Iterator<E> iterator() { return it.iterator(); }
                 }
+                record Two<E>(List<E> list, Set<E> set) { }
+                static <E> Two<E> two(List<E> list, Set<E> set) { return new Two<>(list, set); }
                 static void all(Iterable<? extends F<?>> fs) { }
                 static <E> Iterable<E> named(Iterable<E> it) { return new Named<>(it); }
                 static <V> void direct(F<V> a) { all(List.of(a)); }
@@ -73,6 +76,17 @@ public class TestWrappedContent extends CommonTest {
                 direct [$__rv.§es∋0:a]
                 nested [$__rv←oc,$__rv.§ts∋0:a,$__rv.it.§ts∋0:a]
                 created [$__c.§es∋0:a]""", links("a.b", true, true));
+    }
+
+    @DisplayName("a record of two containers: no elements in common")
+    @Test
+    public void two() {
+        ContentOfFields.wrapped = true;
+        TypeInfo X = javaInspector.parse("a.e.X", INPUT.replace("PACKAGE", "a.e"));
+        new PrepAnalyzer(runtime).doPrimaryType(X);
+        String links = new LinkComputerImpl(javaInspector).doMethod(X.findUniqueMethod("two", 2)).toString();
+        assertFalse(links.contains("∩"), links);
+        assertFalse(links.contains("⊇"), links);
     }
 
     @DisplayName("only the wrapper: the outer call does not see it")
