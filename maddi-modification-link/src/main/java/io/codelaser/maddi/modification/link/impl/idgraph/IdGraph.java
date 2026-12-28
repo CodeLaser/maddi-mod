@@ -1319,6 +1319,12 @@ public class IdGraph {
      LinkGraph.compute, from the statement's own links. Gate NOALTSOURCES.
      */
     private static final boolean NO_ALT_SOURCES = Gate.isSet("NOALTSOURCES");
+    /*
+     Opt-in ALTFIELDS: the same for a field with several values, 'r = range.intersection(other)' with a summary that says
+     'rv.lower ← this.lower, rv.lower ← 0:other.lower'. In one group, this.lower and other.lower were each other: guava's
+     ContiguousSet.create linked its parameter's lower bound to the constant Cut.BelowAll.INSTANCE. Settable for tests.
+     */
+    public static boolean ALT_FIELDS = Gate.isSet("ALTFIELDS");
     private final Set<Integer> multiValued = new HashSet<>();
 
     void markMultiValuedRecipients(List<IdLink> statementLinks) {
@@ -1327,7 +1333,7 @@ public class IdGraph {
         Map<Integer, Set<Integer>> sources = new LinkedHashMap<>();
         for (IdLink link : statementLinks) {
             if (link.linkNature().isAssignedFrom() && !isMarker(link.to())
-                && link.from() == t.primary(link.from())
+                && (link.from() == t.primary(link.from()) || ALT_FIELDS && t.kind(link.from()) == Kind.FIELD)
                 && !t.virtual(link.from()) && !t.virtual(link.to()) && !t.isPartOf(link.from(), link.to())) {
                 sources.computeIfAbsent(link.from(), _ -> new LinkedHashSet<>()).add(link.to());
             }
@@ -1366,6 +1372,23 @@ public class IdGraph {
             if (DEGRADE_ON_ALT_SOURCES_FOR_TESTING) {
                 throw new DegradedAnalysisException(DegradedAnalysisException.Reason.WORK_CEILING);
             }
+        }
+    }
+
+    // ALTFIELDS: the edges of a field with several values, copied in one round of the expansion onto the field of an alias
+    void markMultiValuedFields(List<IdEdge> mirrors) {
+        if (!ALT_FIELDS || NO_ALT_SOURCES || altSourcesOff) return;
+        Map<Integer, Set<Integer>> sources = new LinkedHashMap<>();
+        for (IdEdge edge : mirrors) {
+            if (edge.linkNature().isAssignedFrom() && t.kind(edge.from()) == Kind.FIELD && !isMarker(edge.to())
+                && !t.virtual(edge.from()) && !t.virtual(edge.to()) && !t.isPartOf(edge.from(), edge.to())) {
+                sources.computeIfAbsent(sharedVariables.translateForward(edge.from()), _ -> new LinkedHashSet<>())
+                        .add(sharedVariables.translateForward(edge.to()));
+            }
+        }
+        for (IdEdge edge : mirrors) {
+            Set<Integer> set = sources.get(sharedVariables.translateForward(edge.from()));
+            if (set != null && set.size() > 1 && !aliasingIsMoot(edge.from(), set)) multiValued.add(edge.from());
         }
     }
 

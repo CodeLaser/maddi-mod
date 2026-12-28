@@ -169,6 +169,7 @@ public record IdMakeGraph(VertexTable t, IdGraph graph, List<String> changes, bo
         }
         boolean change = false;
         for (IdEdge edge : directMirrors) graph.markDirect(edge.from(), edge.linkNature(), edge.to());
+        graph.markMultiValuedFields(newLinks);
         for (IdEdge edge : graph.inBatchOrder(newLinks, IdGraph.EDGE_ORDER_MIRRORS, IdEdge::from, IdEdge::linkNature,
                 IdEdge::to, statementIndex)) {
             boolean c = graph.mergeEdgeBi(edge.from(), edge.linkNature(), edge.to(), statementIndex);
