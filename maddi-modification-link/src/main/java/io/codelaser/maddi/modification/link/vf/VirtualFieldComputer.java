@@ -524,11 +524,32 @@ public class VirtualFieldComputer {
                     typeInfo.interfacesImplemented().stream());
             // only a container supertype that holds one of our own type parameters ('extends ArrayList<E>')
             List<TypeParameter> ours = typeInfo.typeParameters();
-            multiplicity = supers.filter(pt -> pt.typeInfo() != null && isContainer(pt) && holdsOneOf(pt, ours))
+            List<TypeParameter> set = SETTER_IN_SUBTYPE ? setByOwnMethods(typeInfo, ours) : List.of();
+            multiplicity = supers.filter(pt -> pt.typeInfo() != null
+                                               && (isContainer(pt) && holdsOneOf(pt, ours) || holdsOneOf(pt, set)))
                     .map(ParameterizedType::typeInfo)
                     .mapToInt(this::maxMultiplicityFromMethods).max().orElse(0);
         }
         return multiplicity;
+    }
+
+    /*
+     CodeLaser/maddi-mod#26, opt-in SETTERINSUBTYPE: 'interface P<T> { T first(); } interface M<T> extends P<T> { void set(T t); }'.
+     M's own methods return no T, and P is no container, so M had no hidden content and what 'm.set(x)' puts in was lost. A type
+     with a setter for one of its type parameters holds what the supertype with that parameter holds. Only a setter: a method that
+     returns nothing and takes the bare type parameter (one that returns the object, 'M<T> with(T t)', says enough itself).
+     timefold's 'Phase<Solution_>', the reason for isContainer (#113), takes a 'SolverScope<Solution_>'. Settable for tests.
+     */
+    static boolean SETTER_IN_SUBTYPE = io.codelaser.maddi.modification.link.impl.Gate.isSet("SETTERINSUBTYPE");
+
+    private static List<TypeParameter> setByOwnMethods(TypeInfo typeInfo, List<TypeParameter> ours) {
+        return typeInfo.methodStream()
+                .filter(m -> !m.isStatic() && m.isVoid())
+                .flatMap(m -> m.parameters().stream())
+                .map(pi -> pi.parameterizedType())
+                .filter(pt -> pt.arrays() == 0 && pt.typeParameter() != null && ours.contains(pt.typeParameter()))
+                .map(ParameterizedType::typeParameter)
+                .distinct().toList();
     }
 
     private static final boolean NO_INHERIT_MULTIPLICITY =
