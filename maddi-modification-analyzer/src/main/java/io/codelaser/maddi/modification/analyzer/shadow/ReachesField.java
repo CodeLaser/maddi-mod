@@ -27,6 +27,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -76,12 +77,28 @@ final class ReachesField {
      * @param overriding the methods that override a given one, in the code that is analysed
      */
     static Set<MethodInfo> onSameObject(MethodInfo method, Function<MethodInfo, Set<MethodInfo>> overriding) {
-        return onSameObject(method, overriding, _ -> false);
+        return onSameObject(method, overriding, _ -> false, (_, _) -> false);
     }
 
-    /** @param withoutThis the anonymous classes that are known not to use the object they are made in */
+    /**
+     * The 'this' of an enclosing type, in a method of an inner or anonymous class: another object than the method's.
+     * Not when the method's type is also a subtype of the enclosing one: which object is meant is then not looked at.
+     */
+    static boolean isOuter(MethodInfo method, This t) {
+        TypeInfo type = method.typeInfo();
+        if (type == t.typeInfo() || type.superTypesExcludingJavaLangObject().contains(t.typeInfo())) return false;
+        for (TypeInfo e = type.enclosingType(); e != null; e = e.enclosingType()) {
+            if (e == t.typeInfo()) return true;
+        }
+        return false;
+    }
+
+    /**
+     * @param withoutThis the anonymous classes that are known not to use the object they are made in
+     * @param other       a 'this' in the method that is not the method's object
+     */
     static Set<MethodInfo> onSameObject(MethodInfo method, Function<MethodInfo, Set<MethodInfo>> overriding,
-                                        Predicate<TypeInfo> withoutThis) {
+                                        Predicate<TypeInfo> withoutThis, BiPredicate<MethodInfo, This> other) {
         Set<MethodInfo> all = new LinkedHashSet<>();
         Deque<MethodInfo> todo = new ArrayDeque<>(List.of(method));
         boolean[] lost = {false};
@@ -100,12 +117,16 @@ final class ReachesField {
                                                  || cc.constructor() != null && cc.constructor().typeInfo().isInnerClass() ->
                             lost[0] = true;
                     case ReturnStatement rs -> markHarmless(rs.expression(), harmless);
+                    case MethodReference mr when isThis(mr.scope()) != null && other.test(m, (This) isThis(mr.scope()).variable()) ->
+                            markHarmless(mr.scope(), harmless);
+                    case MethodCall mc when isThis(mc.object()) != null && other.test(m, (This) isThis(mc.object()).variable()) ->
+                            markHarmless(mc.object(), harmless);
                     case MethodReference mr when isThis(mr.scope()) != null ->
                             follow(mr.methodInfo(), isThis(mr.scope()), mr.scope(), harmless, overriding, todo);
                     case MethodCall mc when isThis(mc.object()) != null ->
                             follow(mc.methodInfo(), isThis(mc.object()), mc.object(), harmless, overriding, todo);
-                    case VariableExpression ve when ve.variable() instanceof This -> {
-                        if (!harmless.contains(ve)) lost[0] = true;
+                    case VariableExpression ve when ve.variable() instanceof This t -> {
+                        if (!harmless.contains(ve) && !other.test(m, t)) lost[0] = true;
                     }
                     case VariableExpression ve when ve.variable() instanceof FieldReference fr ->
                             markHarmless(fr.scope(), harmless);

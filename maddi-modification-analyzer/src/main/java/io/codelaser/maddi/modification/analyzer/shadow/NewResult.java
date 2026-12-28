@@ -29,6 +29,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -409,8 +410,38 @@ final class NewResult {
      * object 'self' is all right: the uses of that field are looked at as well.
      */
     private boolean heldHereOnly(MethodInfo method, Variable variable, Element via, Made self) {
-        return method.methodBody() != null && usesAreHarmless(List.of(method.methodBody()),
-                v -> v.equals(variable), via, self, true);
+        if (method.methodBody() == null) return false;
+        Set<Variable> aliases = aliases(method, variable);
+        return usesAreHarmless(List.of(method.methodBody()), aliases::contains, via, self, true);
+    }
+
+    /** the variable, and the locals that it is assigned to: 'UnmodifiableIterator<T> result = (..) iterator;' */
+    private Set<Variable> aliases(MethodInfo method, Variable variable) {
+        Set<Variable> all = new HashSet<>(Set.of(variable));
+        boolean[] more = {true};
+        BiConsumer<LocalVariable, Expression> given = (lv, value) -> {
+            List<Expression> values = values(method, lv);
+            // empty: not a plain local
+            if (value != null && values != null && !values.isEmpty() && standsFor(value, all)) more[0] |= all.add(lv);
+        };
+        while (more[0]) {
+            more[0] = false;
+            method.methodBody().visit((Element e) -> {
+                if (e instanceof LocalVariableCreation lvc) {
+                    lvc.localVariableStream().forEach(lv -> given.accept(lv, lv.assignmentExpression()));
+                } else if (e instanceof Assignment a && a.variableTarget() instanceof LocalVariable lv) {
+                    given.accept(lv, a.value());
+                }
+                return true;
+            });
+        }
+        return all;
+    }
+
+    private static boolean standsFor(Expression value, Set<Variable> variables) {
+        Expression e = strip(value);
+        return e instanceof InlineConditional c && (standsFor(c.ifTrue(), variables) || standsFor(c.ifFalse(), variables))
+               || e instanceof VariableExpression ve && variables.contains(ve.variable());
     }
 
     private boolean usesAreHarmless(List<? extends Element> code, Predicate<Variable> is, Element via, Made self,
@@ -439,10 +470,13 @@ final class NewResult {
                 }
                 case Assignment a -> {
                     mark.accept(a.target());
-                    if (self != null && a.variableTarget() instanceof FieldReference fr && ownField(fr, self)) {
+                    if (self != null && a.variableTarget() instanceof FieldReference fr && ownField(fr, self)
+                        || a.variableTarget() instanceof LocalVariable lv && is.test(lv)) {
                         markValue(a.value(), mark);
                     }
                 }
+                case LocalVariableCreation lvc -> lvc.localVariableStream().filter(is)
+                        .forEach(lv -> markValue(lv.assignmentExpression(), mark));
                 case VariableExpression ve -> {
                     if (is.test(ve.variable())) {
                         if (!harmless.contains(ve)) escapes[0] = true;
@@ -583,7 +617,7 @@ final class NewResult {
             doubt(called);
             return;
         }
-        Set<MethodInfo> code = ReachesField.onSameObject(method, m -> overriding(made.type(), m), NewResult::withoutOuterObject);
+        Set<MethodInfo> code = ReachesField.onSameObject(method, m -> overriding(made.type(), m), NewResult::withoutOuterObject, ReachesField::isOuter);
         if (code == null || constructors(made, null) == null) {
             doubt(called);
             return;
@@ -626,7 +660,8 @@ final class NewResult {
                     causes.addAll(callee.parameters());
                     if (pass.decidedElsewhere(callee, mc.object(), method)) doubt(called);
                     if (callee.isStatic()) causes.add(callee);
-                    else if (!(strip(mc.object()) instanceof VariableExpression ve && ve.variable() instanceof This)
+                    else if (!(strip(mc.object()) instanceof VariableExpression ve && ve.variable() instanceof This t
+                               && !ReachesField.isOuter(method, t)) // that one is among the code: onSameObject
                              && !callee.isIgnoreModification() && !callee.isFinalizer()
                              && (pass.inOrder(callee) || callee.isModifying())
                              && !pass.cannotBeModified(mc.object().parameterizedType())) {
@@ -693,7 +728,7 @@ final class NewResult {
                 }
             }
             if (runs.methodBody() == null) return runs.parameters().isEmpty() ? all : null; // a library type
-            if (all.containsKey(runs) || ReachesField.onSameObject(runs, m -> overriding(made.type(), m), NewResult::withoutOuterObject) == null) return null;
+            if (all.containsKey(runs) || ReachesField.onSameObject(runs, m -> overriding(made.type(), m), NewResult::withoutOuterObject, ReachesField::isOuter) == null) return null;
             Frame frame = in == null ? null : frame(runs, new At(site), caller, made);
             all.put(runs, frame);
             ExplicitConstructorInvocation[] next = {null};

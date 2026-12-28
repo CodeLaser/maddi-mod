@@ -250,6 +250,72 @@ public class TestAdvanceIterator extends CommonTest {
                     LoopRemIt<E> iterator() { return asList().iterator(); }
                     LoopRemColl<E> asList() { return list; }
                 }
+                // guava's ImmutableList.listIterator: the anonymous iterator reads the list it was made in
+                static abstract class OuterIt<E> { int position; abstract E get(int i); E next() { return get(position++); } }
+                static abstract class OuterColl<E> { abstract OuterIt<E> iterator(); E okFirst() { return iterator().next(); } }
+                static class OuterList<E> extends OuterColl<E> {
+                    final List<E> els = new ArrayList<>();
+                    static int size(OuterList<?> list) { return list.els.size(); }
+                    E get(int i) { if (i >= size(this)) throw new NoSuchElementException(); return els.get(i); }
+                    OuterIt<E> iterator() { return new OuterIt<E>() { E get(int i) { return OuterList.this.get(i); } }; }
+                }
+                // ... or takes from it
+                static abstract class OuterRemColl<E> { abstract OuterIt<E> iterator(); E modFirst() { return iterator().next(); } }
+                static class OuterRemList<E> extends OuterRemColl<E> {
+                    final List<E> els = new ArrayList<>();
+                    E get(int i) { return els.remove(i); }
+                    OuterIt<E> iterator() { return new OuterIt<E>() { E get(int i) { return OuterRemList.this.get(i); } }; }
+                }
+                // ... or counts in it
+                static abstract class OuterCountColl<E> { abstract OuterIt<E> iterator(); E modFirst() { return iterator().next(); } }
+                static class OuterCountList<E> extends OuterCountColl<E> {
+                    final List<E> els = new ArrayList<>(); int count;
+                    OuterIt<E> iterator() { return new OuterIt<E>() { E get(int i) { count++; return els.get(i); } }; }
+                }
+                // each next to an iterator that is linked to its collection
+                static class OuterArrayIt<E> extends OuterIt<E> {
+                    final E[] es;
+                    OuterArrayIt(E[] es) { this.es = es; }
+                    E get(int i) { return es[i]; }
+                }
+                static class OuterArray<E> extends OuterColl<E> {
+                    final E[] es;
+                    OuterArray(E[] es) { this.es = es; }
+                    OuterIt<E> iterator() { return new OuterArrayIt<>(es); }
+                }
+                static class OuterRemArray<E> extends OuterRemColl<E> {
+                    final E[] es;
+                    OuterRemArray(E[] es) { this.es = es; }
+                    OuterIt<E> iterator() { return new OuterArrayIt<>(es); }
+                }
+                static class OuterCountArray<E> extends OuterCountColl<E> {
+                    final E[] es;
+                    OuterCountArray(E[] es) { this.es = es; }
+                    OuterIt<E> iterator() { return new OuterArrayIt<>(es); }
+                }
+                // guava's Iterators.unmodifiableIterator: the parameter gets a second name
+                static abstract class AliasColl<E> {
+                    abstract PosIt<E> make();
+                    static <E> PosIt<E> same(PosIt<E> it) { if (it instanceof IndexIt) { IndexIt<E> result = (IndexIt<E>) it; return result; } return it; }
+                    E okFirst() { return same(make()).next(); }
+                }
+                static class AliasArray<E> extends AliasColl<E> {
+                    final E[] es;
+                    AliasArray(E[] es) { this.es = es; }
+                    PosIt<E> make() { return new IndexIt<>(es); }
+                }
+                // ... by which it is kept
+                static abstract class AliasKeepColl<E> {
+                    PosIt<E> last;
+                    abstract PosIt<E> make();
+                    PosIt<E> keep(PosIt<E> it) { PosIt<E> second = it; PosIt<E> third; third = second; last = third; return it; }
+                    E modFirst() { return keep(make()).next(); }
+                }
+                static class AliasKeepArray<E> extends AliasKeepColl<E> {
+                    final E[] es;
+                    AliasKeepArray(E[] es) { this.es = es; }
+                    PosIt<E> make() { return new IndexIt<>(es); }
+                }
                 // someone else holds the new iterator
                 static class Shares {
                     final Item[] es = { new Item() }; PosIt<Item> last; final List<PosIt<Item>> all = new ArrayList<>();
@@ -394,7 +460,7 @@ public class TestAdvanceIterator extends CommonTest {
         // the name says what is expected; missed with and without the rule: what next() takes out of the collection when
         // iterator() is not abstract (CodeLaser/maddi-mod#317)
         String missed = "DrainArray.modFirstHere";
-        String tooCautious = "AbstractItems.okElementReturned, AbstractItems.okRead, GetColl.okFirst, ItemColl.okRead, LoopColl.okFirst, PairColl.okFirst, PosColl.okCount, PosColl.okFirst, "
+        String tooCautious = "AbstractItems.okElementReturned, AbstractItems.okRead, AliasColl.okFirst, GetColl.okFirst, ItemColl.okRead, LoopColl.okFirst, OuterColl.okFirst, PairColl.okFirst, PosColl.okCount, PosColl.okFirst, "
                              + "PosColl.okFirstLocal, RemColl.okFirst, Wrap.okFirst, Wrap.okIterator";
         assertEquals(missed, wrong(ao, "mod"));
         assertEquals(Gate.isSet("NEWRESULT") ? "" : tooCautious, wrong(ao, "ok"));
