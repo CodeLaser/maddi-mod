@@ -17,8 +17,10 @@
 
 package io.codelaser.maddi.modification.analyzer.shadow;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -112,8 +114,17 @@ final class NewResult {
         }
     }
 
-    /** the object made by the constructor call, evaluated in the frame */
-    private record Made(At by, Frame in) {
+    /** the object made by the constructor call, evaluated in the frame: in one of the frames, when paths are merged */
+    private static final class Made {
+        final At by;
+        final Joined<Frame> in = new Joined<>();
+        final int depth;
+
+        Made(At by, int depth) {
+            this.by = by;
+            this.depth = depth;
+        }
+
         ConstructorCall call() {
             return (ConstructorCall) by.element;
         }
@@ -123,20 +134,71 @@ final class NewResult {
         }
     }
 
-    /** the execution of a method: called from where, in which frame, on which new object; null for what is not known */
-    private record Frame(MethodInfo method, At site, Frame caller, Made self) {
-        int depth() {
-            return 1 + Math.max(caller == null ? 0 : caller.depth(), self == null ? 0 : self.in.depth());
+    /**
+     * The execution of a method: called from where, in which frames, on which new object; null for what is not known.
+     * Up to EXACT_DEPTH there is one frame for every call path. Beyond it, all paths to the same call share a frame, and
+     * all objects made by the same constructor call are one: each question is asked about all of them. That can only
+     * find more to be modified, and it makes the number of frames finite: guava's iterator() implementations lead back
+     * to each other through asList().iterator() and listIterator(int).
+     */
+    private static final class Frame {
+        final MethodInfo method;
+        final At site;
+        final Joined<Frame> callers = new Joined<>();
+        final Made self;
+        final int depth;
+
+        Frame(MethodInfo method, At site, Made self, int depth) {
+            this.method = method;
+            this.site = site;
+            this.self = self;
+            this.depth = depth;
         }
+    }
+
+    /** a set that tells those who read it about what is added later */
+    private static final class Joined<T> {
+        private final Set<T> members = new LinkedHashSet<>();
+        private final List<Consumer<T>> readers = new ArrayList<>();
+
+        void add(T t) {
+            if (members.add(t)) List.copyOf(readers).forEach(r -> r.accept(t));
+        }
+
+        void forEach(Consumer<T> reader) {
+            readers.add(reader);
+            List.copyOf(members).forEach(reader);
+        }
+    }
+
+    private record FrameKey(MethodInfo method, At site, Frame caller, Made self) {
+    }
+
+    private record MadeKey(At by, Frame in) {
+    }
+
+    private Frame frame(MethodInfo method, At site, Frame caller, Made self) {
+        int depth = 1 + Math.max(caller == null ? 0 : caller.depth, self == null ? 0 : self.depth);
+        boolean merge = depth > EXACT_DEPTH;
+        Frame frame = frames.computeIfAbsent(new FrameKey(method, site, merge ? null : caller, self),
+                _ -> new Frame(method, site, self, merge ? EXACT_DEPTH + 1 : depth));
+        if (caller != null) frame.callers.add(caller);
+        return frame;
+    }
+
+    private Made made(ConstructorCall by, Frame in) {
+        boolean merge = in.depth > EXACT_DEPTH;
+        At at = new At(by);
+        Made made = mades.computeIfAbsent(new MadeKey(at, merge ? null : in), _ -> new Made(at, in.depth));
+        made.in.add(in);
+        return made;
     }
 
     private record Question(At expression, Frame frame, MethodInfo called) {
     }
 
-    private record Source(Expression value, Frame frame) {
-    }
-
-    private static final int MAX_DEPTH = 12;
+    private static final int EXACT_DEPTH = System.getenv("NEWRESULTDEPTH") == null ? 6
+            : Integer.parseInt(System.getenv("NEWRESULTDEPTH"));
     private static final int MAX_QUESTIONS = 20_000;
 
     private final Pass pass;
@@ -162,6 +224,9 @@ final class NewResult {
     private Map<FieldInfo, Set<MethodInfo>> statics;
     private TypeInfo asker;
     private Set<Question> seen;
+    private Map<FrameKey, Frame> frames;
+    private Map<MadeKey, Made> mades;
+    private Deque<Runnable> todo;
 
     /**
      * @param in     the method in which the call is made
@@ -175,14 +240,14 @@ final class NewResult {
               || e instanceof VariableExpression ve && ve.variable() instanceof LocalVariable)) return null;
         asker = in.typeInfo();
         if (DEBUG) question = in.fullyQualifiedName();
-        return answer(called, () -> resolve(e, new Frame(in, null, null, null), called, null));
+        return answer(called, () -> resolve(e, frame(in, null, null, null), called, null));
     }
 
     /** the same for a method of an anonymous class, whenever it is called on the object made here */
     Set<Object> causesOfAnonymous(MethodInfo in, ConstructorCall creation, MethodInfo own) {
         asker = in.typeInfo();
         if (DEBUG) question = in.fullyQualifiedName();
-        return answer(own, () -> resolve(creation, new Frame(in, null, null, null), own, null));
+        return answer(own, () -> resolve(creation, frame(in, null, null, null), own, null));
     }
 
     private Set<Object> answer(MethodInfo called, Runnable ask) {
@@ -192,8 +257,12 @@ final class NewResult {
         at = "";
         causes = new LinkedHashSet<>();
         seen = new HashSet<>();
+        frames = new HashMap<>();
+        mades = new HashMap<>();
+        todo = new ArrayDeque<>();
         try {
             ask.run();
+            while (!todo.isEmpty()) todo.removeFirst().run();
             if (doubted) return null;
             statics.forEach((field, methods) -> methods.forEach(m -> pass.modifiesObjectIn(m, field)));
             return causes;
@@ -217,11 +286,15 @@ final class NewResult {
     private void resolve(Expression expression, Frame frame, MethodInfo called, Element via) {
         Expression e = strip(expression);
         if (!seen.add(new Question(new At(e), frame, called))) return;
-        if (seen.size() > MAX_QUESTIONS || frame.depth() > MAX_DEPTH) {
-            if (DEBUG) System.out.println("NEWRESULTDOUBT " + question + " | " + asked + " | " + called + " | [limit "
-                                          + (seen.size() > MAX_QUESTIONS ? "questions" : "depth") + "] | " + at);
+        if (seen.size() > MAX_QUESTIONS) {
+            if (DEBUG) System.out.println("NEWRESULTDOUBT " + question + " | " + asked + " | " + called
+                                          + " | [limit questions] | " + at);
             throw new Doubt();
         }
+        todo.addLast(() -> resolveNow(e, frame, called, via));
+    }
+
+    private void resolveNow(Expression e, Frame frame, MethodInfo called, Element via) {
         if (DEBUG) at = (frame.method == null ? "" : frame.method.fullyQualifiedName()) + " : " + e;
         switch (e) {
             case ConstantExpression<?> _ -> {
@@ -234,7 +307,7 @@ final class NewResult {
             case MethodCall mc -> result(mc, frame, called);
             case ConstructorCall cc when cc.anonymousClass() != null
                                          || cc.constructor() != null && cc.arrayInitializer() == null ->
-                    onNew(new Made(new At(cc), frame), called);
+                    onNew(made(cc, frame), called);
             default -> doubt(called);
         }
     }
@@ -244,36 +317,33 @@ final class NewResult {
     private void variable(Variable variable, Frame frame, MethodInfo called, Element via) {
         switch (variable) {
             case This t when frame.self != null && inHierarchy(frame.self.type(), t.typeInfo()) -> onNew(frame.self, called);
-            case ParameterInfo pi -> {
-                Frame f = frame;
-                while (f != null && f.method != pi.methodInfo()) f = f.self == null ? null : f.self.in;
-                Expression argument = f == null || f.caller == null ? null : argument(f.site.element, pi);
+            case ParameterInfo pi -> outwards(frame, f -> f.method == pi.methodInfo(), 0, f -> {
+                Expression argument = f == null || f.site == null ? null : argument(f.site.element, pi);
                 if (argument == null || !heldHereOnly(f.method, pi, via, f.self)) doubt(called);
-                else resolve(argument, f.caller, called, f.site.element);
-            }
-            case LocalVariable lv -> {
-                Frame f = frame;
-                List<Expression> values = null;
-                while (f != null && (f.method == null || (values = values(f.method, lv)) == null)) {
-                    f = f.self == null ? null : f.self.in;
-                }
-                if (values == null || values.isEmpty() || !heldHereOnly(f.method, lv, via, f.self)) {
-                    doubt(called);
-                } else {
-                    for (Expression value : values) resolve(value, f, called, null);
-                }
-            }
-            case FieldReference fr when frame.self != null && ownField(fr, frame.self) -> {
-                List<Source> values = values(fr.fieldInfo(), frame.self);
-                if (values == null) doubt(called);
-                else for (Source s : values) resolve(s.value, s.frame, called, null);
-            }
+                else f.callers.forEach(caller -> resolve(argument, caller, called, f.site.element));
+            });
+            case LocalVariable lv -> outwards(frame, f -> f.method != null && values(f.method, lv) != null, 0, f -> {
+                List<Expression> values = f == null ? List.of() : values(f.method, lv);
+                if (values.isEmpty() || !heldHereOnly(f.method, lv, via, f.self)) doubt(called);
+                else for (Expression value : values) resolve(value, f, called, null);
+            });
+            case FieldReference fr when frame.self != null && ownField(fr, frame.self) ->
+                    givenTo(fr.fieldInfo(), frame.self, called);
             // one object for all, of another class: not a part of the caller's object (guava's Iterators.ArrayItr.EMPTY)
             case FieldReference fr when fr.fieldInfo().isStatic() && fr.fieldInfo().isFinal()
                                         && fr.fieldInfo().owner().primaryType() != asker.primaryType() ->
                     statics.computeIfAbsent(fr.fieldInfo(), _ -> new LinkedHashSet<>()).add(called);
             default -> doubt(called);
         }
+    }
+
+    private static final int MAX_NESTING = 10;
+
+    /** the frame itself, or the one that made its object, an anonymous class, or the one that made that; null: none */
+    private void outwards(Frame frame, Predicate<Frame> test, int steps, Consumer<Frame> found) {
+        if (test.test(frame)) found.accept(frame);
+        else if (frame.self == null || steps == MAX_NESTING) found.accept(null);
+        else frame.self.in.forEach(in -> outwards(in, test, steps + 1, found));
     }
 
     private static boolean ownField(FieldReference fr, Made self) {
@@ -497,7 +567,7 @@ final class NewResult {
             // without parameters the caller does not matter; so 'iterator() { return asList().iterator(); }', which leads
             // back to iterator(), asks a question that was asked before
             boolean alone = m.parameters().isEmpty();
-            Frame inside = new Frame(m, alone ? null : new At(mc), alone ? null : frame, onThis ? frame.self : null);
+            Frame inside = frame(m, alone ? null : new At(mc), alone ? null : frame, onThis ? frame.self : null);
             m.methodBody().visit((Element e) -> {
                 if (e instanceof Lambda || e instanceof LocalTypeDeclaration) return false;
                 if (e instanceof ReturnStatement rs) resolve(rs.expression(), inside, called, null);
@@ -509,12 +579,12 @@ final class NewResult {
     /** 'called' is called on a new object: what does it modify beyond that object? */
     private void onNew(Made made, MethodInfo called) {
         MethodInfo method = methodOf(made.type(), called);
-        if (method == null || made.in.depth() > MAX_DEPTH) {
+        if (method == null) {
             doubt(called);
             return;
         }
         Set<MethodInfo> code = ReachesField.onSameObject(method, m -> overriding(made.type(), m), NewResult::withoutOuterObject);
-        if (code == null || constructors(made) == null) {
+        if (code == null || constructors(made, null) == null) {
             doubt(called);
             return;
         }
@@ -523,7 +593,7 @@ final class NewResult {
             if (m.methodBody() == null || !pass.inOrder(m)) {
                 if (m.isModifying()) doubt(called);
             } else {
-                modifiedBy(m, new Frame(m, null, null, made), called);
+                modifiedBy(m, frame(m, null, null, made), called);
             }
         }
     }
@@ -585,11 +655,11 @@ final class NewResult {
     }
 
     /** the constructors that run, with their frames; null when the object may be handed on during its construction */
-    private Map<MethodInfo, Frame> constructors(Made made) {
+    private Map<MethodInfo, Frame> constructors(Made made, Frame in) {
         Map<MethodInfo, Frame> all = new LinkedHashMap<>();
         MethodInfo constructor = made.call().constructor();
         Element site = made.call();
-        Frame caller = made.in;
+        Frame caller = in;
         TypeInfo at = made.type();
         while (true) {
             if (constructor == null || constructor.typeInfo() != at) {
@@ -624,7 +694,7 @@ final class NewResult {
             }
             if (runs.methodBody() == null) return runs.parameters().isEmpty() ? all : null; // a library type
             if (all.containsKey(runs) || ReachesField.onSameObject(runs, m -> overriding(made.type(), m), NewResult::withoutOuterObject) == null) return null;
-            Frame frame = new Frame(runs, new At(site), caller, made);
+            Frame frame = in == null ? null : frame(runs, new At(site), caller, made);
             all.put(runs, frame);
             ExplicitConstructorInvocation[] next = {null};
             runs.methodBody().visit((Element e) -> {
@@ -669,22 +739,22 @@ final class NewResult {
     // null: the field's object may come from, or go to, somewhere else
     private final Map<FieldInfo, List<Given>> givenToField = new HashMap<>();
 
-    /** what the field of the new object is given; null when that is not known, or when others may hold it */
-    private List<Source> values(FieldInfo field, Made made) {
+    /** 'called' is called on what the field of the new object is given */
+    private void givenTo(FieldInfo field, Made made, MethodInfo called) {
         if (!givenToField.containsKey(field)) givenToField.put(field, givenTo(field));
         List<Given> given = givenToField.get(field);
-        Map<MethodInfo, Frame> constructors = constructors(made);
-        if (given == null || constructors == null) return null;
-        List<Source> sources = new ArrayList<>();
-        for (Given g : given) {
-            if (g.in != null && g.in.isConstructor()) {
-                Frame frame = constructors.get(g.in);
-                if (frame != null) sources.add(new Source(g.value, frame));
-            } else {
-                sources.add(new Source(g.value, new Frame(g.in, null, null, made)));
-            }
+        // not known, or others may hold it
+        if (given == null || constructors(made, null) == null) {
+            doubt(called);
+            return;
         }
-        return sources;
+        made.in.forEach(in -> {
+            Map<MethodInfo, Frame> constructors = constructors(made, in);
+            for (Given g : given) {
+                Frame frame = g.in != null && g.in.isConstructor() ? constructors.get(g.in) : frame(g.in, null, null, made);
+                if (frame != null) resolve(g.value, frame, called, null);
+            }
+        });
     }
 
     private List<Given> givenTo(FieldInfo field) {
