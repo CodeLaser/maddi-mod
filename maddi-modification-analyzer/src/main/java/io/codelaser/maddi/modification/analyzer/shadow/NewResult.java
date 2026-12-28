@@ -40,6 +40,7 @@ import io.codelaser.maddi.cst.api.expression.ConstructorCall;
 import io.codelaser.maddi.cst.api.expression.EnclosedExpression;
 import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.expression.InlineConditional;
+import io.codelaser.maddi.cst.api.expression.InstanceOf;
 import io.codelaser.maddi.cst.api.expression.Lambda;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.expression.MethodReference;
@@ -94,6 +95,8 @@ final class NewResult {
         boolean cannotBeModified(ParameterizedType type);
 
         boolean followsReturnLink(Link link, MethodInfo outer);
+
+        void modifiesObjectIn(MethodInfo called, FieldInfo staticField);
     }
 
     /** an element of the source, by identity */
@@ -156,6 +159,8 @@ final class NewResult {
     private String question;
     private String at;
     private Set<Object> causes;
+    private Map<FieldInfo, Set<MethodInfo>> statics;
+    private TypeInfo asker;
     private Set<Question> seen;
 
     /**
@@ -168,12 +173,14 @@ final class NewResult {
         Expression e = strip(object);
         if (!(e instanceof MethodCall || e instanceof ConstructorCall
               || e instanceof VariableExpression ve && ve.variable() instanceof LocalVariable)) return null;
+        asker = in.typeInfo();
         if (DEBUG) question = in.fullyQualifiedName();
         return answer(called, () -> resolve(e, new Frame(in, null, null, null), called, null));
     }
 
     /** the same for a method of an anonymous class, whenever it is called on the object made here */
     Set<Object> causesOfAnonymous(MethodInfo in, ConstructorCall creation, MethodInfo own) {
+        asker = in.typeInfo();
         if (DEBUG) question = in.fullyQualifiedName();
         return answer(own, () -> resolve(creation, new Frame(in, null, null, null), own, null));
     }
@@ -181,12 +188,15 @@ final class NewResult {
     private Set<Object> answer(MethodInfo called, Runnable ask) {
         asked = called;
         doubted = false;
+        statics = new LinkedHashMap<>();
         at = "";
         causes = new LinkedHashSet<>();
         seen = new HashSet<>();
         try {
             ask.run();
-            return doubted ? null : causes;
+            if (doubted) return null;
+            statics.forEach((field, methods) -> methods.forEach(m -> pass.modifiesObjectIn(m, field)));
+            return causes;
         } catch (Doubt doubt) {
             return null;
         }
@@ -254,6 +264,10 @@ final class NewResult {
                 if (values == null) doubt(called);
                 else for (Source s : values) resolve(s.value, s.frame, called, null);
             }
+            // one object for all, of another class: not a part of the caller's object (guava's Iterators.ArrayItr.EMPTY)
+            case FieldReference fr when fr.fieldInfo().isStatic() && fr.fieldInfo().isFinal()
+                                        && fr.fieldInfo().owner().primaryType() != asker.primaryType() ->
+                    statics.computeIfAbsent(fr.fieldInfo(), _ -> new LinkedHashSet<>()).add(called);
             default -> doubt(called);
         }
     }
@@ -344,6 +358,7 @@ final class NewResult {
                 case ConstructorCall cc -> arguments(cc, null, cc.parameterExpressions(), via, mark);
                 case ExplicitConstructorInvocation eci -> arguments(eci, null, eci.parameterExpressions(), via, mark);
                 case ExpressionAsStatement s when s.expression() instanceof MethodCall mc -> discarded.add(new At(mc));
+                case InstanceOf io when io.patternVariable() == null -> mark.accept(io.expression());
                 case BinaryOperator op -> {
                     mark.accept(op.lhs());
                     mark.accept(op.rhs());
@@ -477,19 +492,25 @@ final class NewResult {
             doubt(called);
             return;
         }
-        Set<MethodInfo> code = ReachesField.onSameObject(method, pass::overriding);
+        Set<MethodInfo> code = ReachesField.onSameObject(method, m -> overriding(made.type(), m));
         if (code == null || constructors(made) == null) {
             doubt(called);
             return;
         }
         for (MethodInfo m : code) {
-            if (m.isAbstract()) continue; // its implementations are among the code
+            if (m.isAbstract()) continue; // the method that runs is among the code
             if (m.methodBody() == null || !pass.inOrder(m)) {
                 if (m.isModifying()) doubt(called);
             } else {
                 modifiedBy(m, new Frame(m, null, null, made), called);
             }
         }
+    }
+
+    // the class of a new object is known, so is the method that runs
+    private Set<MethodInfo> overriding(TypeInfo type, MethodInfo called) {
+        MethodInfo runs = methodOf(type, called);
+        return runs == null ? pass.overriding(called) : Set.of(runs);
     }
 
     private static MethodInfo methodOf(TypeInfo type, MethodInfo called) {
@@ -581,7 +602,7 @@ final class NewResult {
                 }
             }
             if (runs.methodBody() == null) return runs.parameters().isEmpty() ? all : null; // a library type
-            if (all.containsKey(runs) || ReachesField.onSameObject(runs, pass::overriding) == null) return null;
+            if (all.containsKey(runs) || ReachesField.onSameObject(runs, m -> overriding(made.type(), m)) == null) return null;
             Frame frame = new Frame(runs, new At(site), caller, made);
             all.put(runs, frame);
             ExplicitConstructorInvocation[] next = {null};

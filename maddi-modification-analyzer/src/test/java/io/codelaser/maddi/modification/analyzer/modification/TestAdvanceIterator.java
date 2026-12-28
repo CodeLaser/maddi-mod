@@ -124,6 +124,40 @@ public class TestAdvanceIterator extends CommonTest {
                     void okCopy() { List<Item> l = new ArrayList<>(items); l.clear(); }
                     void modCopy() { List<Item> l = new ArrayList<>(items); l.get(0).touch(); }
                 }
+                // the class of the new object says which method runs: here get(), elsewhere it modifies more
+                static abstract class GetIt<E> {
+                    int position;
+                    E next() { return get(position++); }
+                    abstract E get(int i);
+                }
+                static class GetArray<E> extends GetIt<E> {
+                    static final GetIt<Object> EMPTY = new GetArray<>(new Object[0]);
+                    final E[] es;
+                    GetArray(E[] es) { this.es = es; }
+                    E get(int i) { return es[i]; }
+                }
+                static class GetRemoving<E> extends GetIt<E> {
+                    final List<E> els;
+                    GetRemoving(List<E> els) { this.els = els; }
+                    E get(int i) { return els.remove(i); }
+                }
+                static abstract class GetColl<E> { abstract GetIt<E> iterator(); E okFirst() { return iterator().next(); } }
+                static class GetCollArray<E> extends GetColl<E> {
+                    final E[] es;
+                    GetCollArray(E[] es) { this.es = es; }
+                    GetIt<E> iterator() { return new GetArray<>(es); }
+                }
+                static abstract class GetRemColl<E> { abstract GetIt<E> iterator(); E modFirst() { return iterator().next(); } }
+                static class GetRemCollList<E> extends GetRemColl<E> {
+                    final List<E> els = new ArrayList<>();
+                    GetIt<E> iterator() { return new GetRemoving<>(els); }
+                }
+                // a static iterator of the collection's own class is its state
+                static abstract class StatColl { abstract PosIt<Object> iterator(); Object modFirst() { return iterator().next(); } }
+                static class StatOwn extends StatColl {
+                    static final PosIt<Object> ONE = new IndexIt<>(new Object[1]);
+                    PosIt<Object> iterator() { return ONE; }
+                }
                 // someone else holds the new iterator
                 static class Shares {
                     final Item[] es = { new Item() }; PosIt<Item> last; final List<PosIt<Item>> all = new ArrayList<>();
@@ -269,7 +303,7 @@ public class TestAdvanceIterator extends CommonTest {
         // iterator() is not abstract (CodeLaser/maddi-mod#317), and elements reached through the iterator's own field
         String missed = "AbstractItems.modElementHelper, DrainArray.modFirstHere, ItemColl.modElementLoop, "
                         + "ItemColl.modElementOfLocal";
-        String tooCautious = "AbstractItems.okElementReturned, AbstractItems.okRead, ItemColl.okRead, PosColl.okCount, PosColl.okFirst, "
+        String tooCautious = "AbstractItems.okElementReturned, AbstractItems.okRead, GetColl.okFirst, ItemColl.okRead, PosColl.okCount, PosColl.okFirst, "
                              + "PosColl.okFirstLocal, RemColl.okFirst, Wrap.okFirst, Wrap.okIterator";
         assertEquals(missed, wrong(ao, "mod"));
         assertEquals(Gate.isSet("NEWRESULT") ? "" : tooCautious, wrong(ao, "ok"));

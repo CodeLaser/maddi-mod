@@ -951,6 +951,11 @@ public class ShadowModificationPass {
         public boolean followsReturnLink(Link link, MethodInfo outer) {
             return ShadowModificationPass.followsReturnLink(link, outer);
         }
+
+        @Override
+        public void modifiesObjectIn(MethodInfo called, FieldInfo staticField) {
+            if (isFieldNode(staticField)) addEdge(called, staticField);
+        }
     });
 
     /*
