@@ -122,15 +122,22 @@ class AlternativeEnds {
                                                && (p.to.equals(value) || Util.primary(p.to) instanceof LocalVariable));
     }
 
+    // 'n.m ← e' and 'e → n.m'; in 'k.left ← n.m' n.m is read
     private void store(Link link) {
-        if (!link.linkNature().isIdenticalToOrAssignedFromTo()) return;
-        if (Util.primary(link.from()) instanceof LocalVariable local && !path(link.from()).isEmpty()
-            && !parts.contains(part(local, link)) && !partsOfStatement.contains(part(null, link))) {
-            storedIn.add(new Part(null, path(link.from()), null, link.to()));
+        if (link.linkNature().isAssignedFrom()) store(link.from(), link.to());
+        else if (link.linkNature() == LinkNatureImpl.IS_ASSIGNED_TO) store(link.to(), link.from());
+    }
+
+    private void store(Variable field, Variable value) {
+        List<String> path = path(field);
+        if (path.isEmpty() || !(Util.primary(field) instanceof LocalVariable local)) return;
+        // not what a call or a constructor in this statement says of its result, seen from either end
+        for (Set<Part> made : List.of(parts, partsOfStatement)) {
+            for (Part p : made) {
+                if ((p.result == null || p.result.equals(local)) && p.path.equals(path) && p.to.equals(value)) return;
+            }
         }
-        if (Util.primary(link.to()) instanceof LocalVariable && !path(link.to()).isEmpty()) {
-            storedIn.add(new Part(null, path(link.to()), null, link.from()));
-        }
+        storedIn.add(new Part(null, path, null, value));
     }
 
     private static Part part(Variable result, Link link) {
