@@ -118,6 +118,18 @@ public class TestAdvanceIterator extends CommonTest {
                     final Item[] es = { new Item() };
                     PosIt<Item> iterator() { return new IndexIt<>(es); }
                 }
+                // guava's Ordering.min(Iterable): the helper knows the elements as T only
+                static class Generic {
+                    static <T> T min(Iterator<T> it, Comparator<T> c) {
+                        T min = it.next();
+                        while (it.hasNext()) { T t = it.next(); if (c.compare(t, min) < 0) min = t; }
+                        return min;
+                    }
+                    final List<Item> items = new ArrayList<>();
+                    Item okMin(Comparator<Item> c) { return min(items.iterator(), c); }
+                    static void touchAll(Iterator<Item> it) { while (it.hasNext()) it.next().touch(); }
+                    void modAll() { touchAll(items.iterator()); }
+                }
                 // an element of a library collection is not new, its iterator is
                 static class Lib {
                     final List<Item> items = new ArrayList<>(); final Map<String, Item> map = new HashMap<>();

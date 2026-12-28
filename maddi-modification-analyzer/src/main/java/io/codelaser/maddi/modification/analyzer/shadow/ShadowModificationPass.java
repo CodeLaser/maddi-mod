@@ -2506,7 +2506,8 @@ public class ShadowModificationPass {
                         successors.computeIfAbsent(content, k -> new HashSet<>()).add(new Content(own));
                     }
                 }
-                if (!pi.isVarArgs() && pi.index() < argumentExpressions.size()) {
+                // a callee that knows its elements as T only cannot modify them ('Ordering.min(Iterator<E>)')
+                if (!pi.isVarArgs() && pi.index() < argumentExpressions.size() && knowsItsContent(pi.parameterizedType())) {
                     for (Object node : ownersOfView(mi, vd, argumentExpressions.get(pi.index()))) {
                         addEdge(content, deepOnly(unwrap(node)));
                     }
