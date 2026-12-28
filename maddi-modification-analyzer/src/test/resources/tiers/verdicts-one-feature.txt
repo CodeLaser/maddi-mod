@@ -1710,11 +1710,11 @@ CC.Plugin.<init>(String):0:url unmodifiedParameter=true independentParameter=@In
 CC.Plugin.touch() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 == functional analyzer TestVerdicts 9f26e3d9
 RA immutableType=@FinalFields independentType=@Dependent
-RA.executor unmodifiedField=true independentField=@Dependent nullabilityField=Q
+RA.executor unmodifiedField=true independentField=@Dependent nullabilityField=N
 RA.<init>(java.util.concurrent.Executor):0:executor unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=Q
 RA.builder() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 RA.defaultExecutor() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-RA.executor() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=Q
+RA.executor() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
 RA.orDefault(Object,java.util.function.Supplier) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=U
 RA.orDefault(Object,java.util.function.Supplier):0:value unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=Q
 RA.orDefault(Object,java.util.function.Supplier):1:supplier unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U)
