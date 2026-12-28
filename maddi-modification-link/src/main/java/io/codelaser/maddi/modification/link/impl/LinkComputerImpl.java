@@ -2148,6 +2148,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return result;
         }
 
+        void storedByCallee(MethodLinkedVariables callee, List<Result> arguments) {
+            if (alternativeEnds != null) alternativeEnds.stored(callee, arguments);
+        }
+
         void resultOfCall(Links links) {
             if (alternativeEnds != null) alternativeEnds.result(links);
         }

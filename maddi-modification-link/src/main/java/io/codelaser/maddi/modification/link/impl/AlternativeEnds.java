@@ -23,6 +23,7 @@ import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
+import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
 import io.codelaser.maddi.modification.prepwork.variable.ObjectCreationVariable;
 import io.codelaser.maddi.modification.prepwork.variable.ReturnVariable;
 
@@ -83,6 +84,23 @@ class AlternativeEnds {
             Part part = part(links.primary(), link);
             parts.add(part);
             partsOfStatement.add(new Part(null, part.path, part.nature, part.to));
+        }
+    }
+
+    /**
+     What a callee stores of its arguments in a static field, 'store(e)' with '0:e → EMPTY.array'. It is not among the links of the
+     statement, and is no alternative.
+     */
+    void stored(MethodLinkedVariables callee, List<Result> arguments) {
+        if (!faces) return;
+        for (int i = 0; i < Math.min(callee.ofParameters().size(), arguments.size()); i++) {
+            Links ofArgument = arguments.get(i).links();
+            if (ofArgument == null || ofArgument.primary() == null) continue;
+            Variable argument = Util.primary(ofArgument.primary());
+            for (Link link : callee.ofParameters().get(i)) {
+                Variable to = Util.primary(link.to());
+                if (argument != null && isShared(to)) always.add(new Edge(argument, to, false));
+            }
         }
     }
 
