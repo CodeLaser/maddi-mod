@@ -38,7 +38,11 @@ import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
  * SwitchPatternHelper.findNestedLastStatement: a lambda with two results ('return x' and 'return null') passed to
  * Optional.map, whose links LinkFunctionalInterface added per result. 'find ∩ null' in some JVMs, 'find ≈ null,
  * find.§$ ≺ null' in others (3 of 8). A single JVM cannot show the order dependence, only the outcome: without the fix,
- * this test fails in about a third of the JVMs it runs in.
+ * this test failed in about a third of the JVMs it ran in.
+ * <p>
+ * Since BATCHUPDATE is the default (CodeLaser/maddi-mod#285) the outcome is 'find ≈ null, find.§t ≺ null', in every JVM (12 of 12,
+ * 2026-12-28). It looks like the second value above, but it is not a matter of order any more. Before changing this
+ * expectation, run the test in 8 separate JVMs or more: a value that varies is a regression of #103.
  */
 public class TestSaltedSetOrder extends CommonTest {
 
@@ -78,6 +82,6 @@ public class TestSaltedSetOrder extends CommonTest {
                 .setMaxIterations(30).build()).analyze(ao);
         MethodInfo m = t.findUniqueMethod("find", 1);
         Object mlv = m.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class);
-        assertEquals("[-] --> find∩$_ce6", String.valueOf(mlv));
+        assertEquals("[-] --> find≈$_ce6,find.§t≺$_ce6", String.valueOf(mlv));
     }
 }
