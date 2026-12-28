@@ -158,6 +158,20 @@ public class TestAdvanceIterator extends CommonTest {
                     static final PosIt<Object> ONE = new IndexIt<>(new Object[1]);
                     PosIt<Object> iterator() { return ONE; }
                 }
+                // next() makes an object of an anonymous class, that does not get the iterator
+                static abstract class View<E> { abstract E get(); }
+                static abstract class PairIt<E> { abstract View<E> next(); }
+                static class PairArray<E> extends PairIt<E> {
+                    final E[] es; int n;
+                    PairArray(E[] es) { this.es = es; }
+                    View<E> next() { final E e = es[n++]; return new View<E>() { E get() { return e; } }; }
+                }
+                static abstract class PairColl<E> { abstract PairIt<E> iterator(); E okFirst() { return iterator().next().get(); } }
+                static class PairNew<E> extends PairColl<E> {
+                    final E[] es;
+                    PairNew(E[] es) { this.es = es; }
+                    PairIt<E> iterator() { return new PairArray<>(es); }
+                }
                 // someone else holds the new iterator
                 static class Shares {
                     final Item[] es = { new Item() }; PosIt<Item> last; final List<PosIt<Item>> all = new ArrayList<>();
@@ -303,7 +317,7 @@ public class TestAdvanceIterator extends CommonTest {
         // iterator() is not abstract (CodeLaser/maddi-mod#317), and elements reached through the iterator's own field
         String missed = "AbstractItems.modElementHelper, DrainArray.modFirstHere, ItemColl.modElementLoop, "
                         + "ItemColl.modElementOfLocal";
-        String tooCautious = "AbstractItems.okElementReturned, AbstractItems.okRead, GetColl.okFirst, ItemColl.okRead, PosColl.okCount, PosColl.okFirst, "
+        String tooCautious = "AbstractItems.okElementReturned, AbstractItems.okRead, GetColl.okFirst, ItemColl.okRead, PairColl.okFirst, PosColl.okCount, PosColl.okFirst, "
                              + "PosColl.okFirstLocal, RemColl.okFirst, Wrap.okFirst, Wrap.okIterator";
         assertEquals(missed, wrong(ao, "mod"));
         assertEquals(Gate.isSet("NEWRESULT") ? "" : tooCautious, wrong(ao, "ok"));

@@ -136,8 +136,8 @@ final class NewResult {
     private record Source(Expression value, Frame frame) {
     }
 
-    private static final int MAX_DEPTH = 9;
-    private static final int MAX_QUESTIONS = 1500;
+    private static final int MAX_DEPTH = 12;
+    private static final int MAX_QUESTIONS = 20_000;
 
     private final Pass pass;
 
@@ -217,7 +217,11 @@ final class NewResult {
     private void resolve(Expression expression, Frame frame, MethodInfo called, Element via) {
         Expression e = strip(expression);
         if (!seen.add(new Question(new At(e), frame, called))) return;
-        if (seen.size() > MAX_QUESTIONS || frame.depth() > MAX_DEPTH) throw new Doubt();
+        if (seen.size() > MAX_QUESTIONS || frame.depth() > MAX_DEPTH) {
+            if (DEBUG) System.out.println("NEWRESULTDOUBT " + question + " | " + asked + " | " + called + " | [limit "
+                                          + (seen.size() > MAX_QUESTIONS ? "questions" : "depth") + "] | " + at);
+            throw new Doubt();
+        }
         if (DEBUG) at = (frame.method == null ? "" : frame.method.fullyQualifiedName()) + " : " + e;
         switch (e) {
             case ConstantExpression<?> _ -> {
@@ -424,6 +428,20 @@ final class NewResult {
         }
     }
 
+    /** an anonymous class that mentions no object but its own, and what it captures */
+    private static boolean withoutOuterObject(TypeInfo anonymous) {
+        boolean[] mentions = {false};
+        visitAll(code(anonymous), e -> {
+            if (e instanceof LocalTypeDeclaration
+                || e instanceof ConstructorCall cc && cc.anonymousClass() == null && cc.constructor() != null
+                   && cc.constructor().typeInfo().isInnerClass()
+                || e instanceof VariableExpression ve && ve.variable().variableStreamDescend()
+                        .anyMatch(v -> v instanceof This t && !inHierarchy(anonymous, t.typeInfo()))) mentions[0] = true;
+            return !mentions[0];
+        });
+        return !mentions[0];
+    }
+
     private static List<Element> code(TypeInfo type) {
         List<Element> all = new ArrayList<>();
         type.constructorAndMethodStream().forEach(m -> {
@@ -492,7 +510,7 @@ final class NewResult {
             doubt(called);
             return;
         }
-        Set<MethodInfo> code = ReachesField.onSameObject(method, m -> overriding(made.type(), m));
+        Set<MethodInfo> code = ReachesField.onSameObject(method, m -> overriding(made.type(), m), NewResult::withoutOuterObject);
         if (code == null || constructors(made) == null) {
             doubt(called);
             return;
@@ -602,7 +620,7 @@ final class NewResult {
                 }
             }
             if (runs.methodBody() == null) return runs.parameters().isEmpty() ? all : null; // a library type
-            if (all.containsKey(runs) || ReachesField.onSameObject(runs, m -> overriding(made.type(), m)) == null) return null;
+            if (all.containsKey(runs) || ReachesField.onSameObject(runs, m -> overriding(made.type(), m), NewResult::withoutOuterObject) == null) return null;
             Frame frame = new Frame(runs, new At(site), caller, made);
             all.put(runs, frame);
             ExplicitConstructorInvocation[] next = {null};
