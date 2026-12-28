@@ -138,16 +138,16 @@ public class TestBook080HiddenContent extends BookTest {
     public void test() throws IOException {
         Map<String, String> actual = verdicts("a.b.X", INPUT);
         assertVerdicts(actual,
-                // DEVIATION, as in §050: the book says @Container, and @Independent(hc=true) on the consumer; the
-                // Consumer parameter of a source method is not @IgnoreModifications implicitly
-                "ImmutableOne = @Immutable(hc=true) !@Container",
+                // the consumer is @IgnoreModifications implicitly (CodeLaser/maddi-mod#160)
+                "ImmutableOne = @Immutable(hc=true) @Container",
                 "ImmutableOne.<init>(t) = @Independent(hc=true)",
                 "ImmutableOne.first() = @NotModified @Independent(hc=true)",
                 "ImmutableOne.visit() = @NotModified",
-                "ImmutableOne.visit(consumer) = @Modified @Independent",
+                // DEVIATION: the book says @Independent(hc=true) on the consumer
+                "ImmutableOne.visit(consumer) = @NotModified @Independent",
                 // DEVIATION: the book's generic forEach is @NotModified, with @Independent(hc=true) on the consumer
                 "Lists.forEach() = @Modified",
-                "Lists.forEach(consumer) = @Modified @Independent",
+                "Lists.forEach(consumer) = @NotModified @Independent",
                 "X.print(list) = @NotModified",
                 // DEVIATION: the book says @Modified; on a NonEmptyList it says @Modified(hc=true), as computed
                 "X.addNewLine(list) = @Modified(hc=true)",

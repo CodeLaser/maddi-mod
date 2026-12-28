@@ -26,7 +26,9 @@ controlled upward overwrites only. Absence means undecided.
 After the walk, `AbstractMethodAnalyzerImpl` runs over every method whose verdict is the union over its
 implementations (abstract methods, and throw-only placeholders for modification): modification, structural
 modification, independence, downcasts, unmodifiable view and the eventual properties, each folded over
-`IMPLEMENTATIONS`. A method without implementations is decided once, on the first pass. `ContractResolution` is
+`IMPLEMENTATIONS`. A method without implementations is decided on the first pass, except for its independence:
+that follows from its return type (`List<String> list()` is `@Dependent`, `T get()` `@Independent(hc=true)`), whose
+immutability may still go up, so it is read again every pass (CodeLaser/maddi-mod#326). `ContractResolution` is
 the one place that decides whether an authored contract on a bodiless method, or on one it overrides, settles a
 property; a decided contract is never second-guessed by the fold. Then the type analyzers run a second time over
 all types, because the fold may have decided what they were waiting for.

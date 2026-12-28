@@ -248,17 +248,17 @@ public class TestBook050Immutability extends BookTest {
                 "ExtendsEmptyClass = @Immutable(hc=true) @Container",
                 "HasSize = @Immutable(hc=true) @Container",
                 "HasSize.isEmpty() = @NotModified",
-                // DEVIATION, here and on One and OneWithOne: the book says @Container, the Consumer parameter of
-                // visit being @IgnoreModifications implicitly; that convention is applied in the annotated APIs only
-                "NonEmptyImmutableList = @Immutable(hc=true) !@Container",
-                "NonEmptyImmutableList.visit(consumer) = @Modified",
+                // here and on One and OneWithOne: the Consumer parameter of visit is @IgnoreModifications implicitly
+                // (CodeLaser/maddi-mod#160)
+                "NonEmptyImmutableList = @Immutable(hc=true) @Container",
+                "NonEmptyImmutableList.visit(consumer) = @NotModified",
                 "NonEmptyImmutableList.isEmpty() = @NotModified",
                 "NonEmptyList = @FinalFields @Container",
-                "One = @Mutable !@Container",
+                "One = @Mutable @Container",
                 "One.first() = @NotModified",
                 "One.setFirst() = @Modified",
                 "One.visit() = @NotModified",
-                "OneWithOne = @FinalFields !@Container",
+                "OneWithOne = @FinalFields @Container",
                 "OneWithOne.first() = @NotModified",
                 "OneWithOne.setFirst() = @Modified",
                 // DEVIATION: the book says @NotModified

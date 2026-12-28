@@ -381,7 +381,7 @@ PP.Task.create(Runnable,Object):1:result unmodifiedParameter=true independentPar
 == analyzer TestContracts bdedcbac
 TO immutableType=@Immutable(hc=true) independentType=@Independent
 TO.call(TO.Function,TO.Cut) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
-TO.call(TO.Function,TO.Cut):0:f unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(Q,N)
+TO.call(TO.Function,TO.Cut):0:f unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(Q,N)
 TO.call(TO.Function,TO.Cut):1:c unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 TO.Cut immutableType=@Immutable independentType=@Independent
 TO.Cut.compareTo(TO.Cut) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
@@ -760,7 +760,7 @@ X.Carrier immutableType=@Immutable(hc=true) independentType=@Independent(hc=true
 X.Carrier.t unmodifiedField=true independentField=@Independent(hc=true) nullabilityField=U
 X.Carrier.<init>(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=U
 X.Carrier.apply(java.util.function.Function) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=U
-X.Carrier.apply(java.util.function.Function):0:f unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U,U)
+X.Carrier.apply(java.util.function.Function):0:f unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U,U)
 X.Carrier.get() nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=U
 X.Factory immutableType=@Immutable(hc=true) independentType=@Independent
 X.Factory.of(Object,Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(U,U)
@@ -779,7 +779,7 @@ X.Pair._2 unmodifiedField=true independentField=@Independent(hc=true) nullabilit
 X.Pair.<init>(Object,Object):0:_1 unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=U
 X.Pair.<init>(Object,Object):1:_2 unmodifiedParameter=true independentParameter=@Independent(hc=true) nullabilityParameter=U
 X.Pair.apply(java.util.function.BiFunction) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=U
-X.Pair.apply(java.util.function.BiFunction):0:f unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U,U,U)
+X.Pair.apply(java.util.function.BiFunction):0:f unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U,U,U)
 X.Pair.compareTo(X.Pair) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.Pair.compareTo(X.Pair):0:o unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U,U)
 X.Pair.concat(X.Pair) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(U,U)
@@ -1000,7 +1000,7 @@ X.Plain immutableType=@FinalFields independentType=@Dependent
 X.Plain.t unmodifiedField=false independentField=@Dependent nullabilityField=N
 X.Plain.<init>(StringBuilder):0:t unmodifiedParameter=false independentParameter=@Dependent nullabilityParameter=N
 X.Plain.apply(java.util.function.Function) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=U
-X.Plain.apply(java.util.function.Function):0:f unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N,U)
+X.Plain.apply(java.util.function.Function):0:f unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N,U)
 == analyzer TestImmutable 753cfdbd
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.M immutableType=@Mutable independentType=@Independent
@@ -3382,7 +3382,7 @@ X.ParseOptionsBuilder immutableType=@FinalFields independentType=@Dependent
 X.ParseOptionsBuilder.setDetailedSources(boolean) nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N
 X.ParseOptionsBuilder.setDetailedSources(boolean):0:detailedSources unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.ParseOptionsBuilder.setInvalidated(X.Invalidated) nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N
-X.ParseOptionsBuilder.setInvalidated(X.Invalidated):0:invalidated unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
+X.ParseOptionsBuilder.setInvalidated(X.Invalidated):0:invalidated unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 == link TestShallowPrefix 9cb8701a
 C immutableType=@Immutable(hc=true) independentType=@Independent
 C.oneInstance(Object,Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N(U,U))
