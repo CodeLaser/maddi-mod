@@ -2069,7 +2069,7 @@ class WriteLinksAndModification {
     /*
      CodeLaser/maddi-mod#341, opt-in CHOICESTORE: 'N n = c ? q : new N(); n.m = e;': the local is q in one alternative, so e may be in q.m.
      Said for a parameter that is stored, with what the local was assigned from only, not with all the owners that ownerNames
-     'all' finds. Not for 'r = pick(e)', EMPTY or a new object with e: that is no store in r (AlternativeEnds.onlyMadeWith).
+     'all' finds. Not for 'r = pick(e)', EMPTY or a new object with e: that is no store in r (AlternativeEnds.isStored).
      Settable for tests.
      */
     static boolean choiceStore = Gate.isSet("CHOICESTORE");
@@ -2259,7 +2259,7 @@ class WriteLinksAndModification {
                 && !(fr.scopeVariable() instanceof FieldReference) && !Util.virtual(link.from())) {
                 Variable scope = followGraph.graph().translateForward(fr.scopeVariable());
                 if (choiceStore && alternativeEnds != null && variable instanceof ParameterInfo && !allOwners(variable)
-                    && !alternativeEnds.onlyMadeWith(fr, link.from())) {
+                    && alternativeEnds.isStored(fr, link.from())) {
                     for (Variable owner : choicesOf(scope)) {
                         Variable through = runtime.newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(owner),
                                 fr.parameterizedType());

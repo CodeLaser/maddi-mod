@@ -109,30 +109,28 @@ class AlternativeEnds {
         }
     }
 
-    // '.m ← e', as said of a new object by the call or constructor that makes it, and as stored by a statement: by path and value
-    private final Set<Part> madeWith = new HashSet<>();
+    // 'n.m = e', a statement that stores in a field of a local: by path and value
     private final Set<Part> storedIn = new HashSet<>();
 
     /**
-     #341: 'n = c ? q : new N(e)' has e in the new object only, 'n.m = e' in whatever n is. Whether 'field ← value' is of the
-     first kind only. A store of a local counts: it may be the value under another name.
+     #341: 'n.m = e' has e in whatever n is, 'n = c ? q : new N(e)' in the new object only. Whether a statement stores the value in
+     that field. A store of a local counts: it may be the value under another name.
      */
-    boolean onlyMadeWith(Variable field, Variable value) {
+    boolean isStored(Variable field, Variable value) {
         List<String> path = path(field);
-        return madeWith.contains(new Part(null, path, null, value))
-               && storedIn.stream().noneMatch(p -> p.path.equals(path)
-                                                   && (p.to.equals(value) || Util.primary(p.to) instanceof LocalVariable));
+        return storedIn.stream().anyMatch(p -> p.path.equals(path)
+                                               && (p.to.equals(value) || Util.primary(p.to) instanceof LocalVariable));
     }
 
-    private void storeOrMade(Link link) {
+    private void store(Link link) {
         if (!link.linkNature().isIdenticalToOrAssignedFromTo()) return;
-        boolean fromLocal = Util.primary(link.from()) instanceof LocalVariable && !path(link.from()).isEmpty();
-        boolean toLocal = Util.primary(link.to()) instanceof LocalVariable && !path(link.to()).isEmpty();
-        if (fromLocal) {
-            boolean made = parts.contains(part(Util.primary(link.from()), link)) || partsOfStatement.contains(part(null, link));
-            (made ? madeWith : storedIn).add(new Part(null, path(link.from()), null, link.to()));
+        if (Util.primary(link.from()) instanceof LocalVariable local && !path(link.from()).isEmpty()
+            && !parts.contains(part(local, link)) && !partsOfStatement.contains(part(null, link))) {
+            storedIn.add(new Part(null, path(link.from()), null, link.to()));
         }
-        if (toLocal) storedIn.add(new Part(null, path(link.to()), null, link.from()));
+        if (Util.primary(link.to()) instanceof LocalVariable && !path(link.to()).isEmpty()) {
+            storedIn.add(new Part(null, path(link.to()), null, link.from()));
+        }
     }
 
     private static Part part(Variable result, Link link) {
@@ -165,7 +163,7 @@ class AlternativeEnds {
         Map<Variable, List<Link>> ofLocal = new LinkedHashMap<>();
         for (Links links : newLinks) {
             for (Link link : links) {
-                storeOrMade(link);
+                store(link);
                 Variable from = Util.primary(link.from());
                 if (faces && from instanceof ReturnVariable) {
                     ofLocal.computeIfAbsent(from, _ -> new ArrayList<>()).add(link);
