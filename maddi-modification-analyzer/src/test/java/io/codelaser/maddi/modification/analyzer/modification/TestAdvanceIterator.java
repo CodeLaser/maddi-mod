@@ -119,7 +119,20 @@ public class TestAdvanceIterator extends CommonTest {
                     PosIt<Item> iterator() { return new IndexIt<>(es); }
                 }
                 // guava's Ordering.min(Iterable): the helper knows the elements as T only
+                static abstract class Order<T> {
+                    abstract int compare(T a, T b);
+                    <E extends T> E min(Iterator<E> it) {
+                        E min = it.next();
+                        while (it.hasNext()) { E e = it.next(); if (compare(e, min) < 0) min = e; }
+                        return min;
+                    }
+                    final List<T> ts = new ArrayList<>();
+                    T okMinBound() { return min(ts.iterator()); }
+                }
+                static class ByHash<T> extends Order<T> { int compare(T a, T b) { return Integer.compare(System.identityHashCode(a), System.identityHashCode(b)); } }
                 static class Generic {
+                    static <T extends Item> void touchBound(Iterator<T> it) { while (it.hasNext()) it.next().touch(); }
+                    void modBound() { touchBound(items.iterator()); }
                     static <T> T min(Iterator<T> it, Comparator<T> c) {
                         T min = it.next();
                         while (it.hasNext()) { T t = it.next(); if (c.compare(t, min) < 0) min = t; }

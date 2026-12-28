@@ -4530,7 +4530,13 @@ public class ShadowModificationPass {
         return type.parameters().isEmpty() || type.parameters().stream().anyMatch(p ->
                 p.typeParameter() == null ? p.bestTypeInfo() != null && (knowsItsContent(p)
                         || KNOWN_ELEMENT_TYPE && !analysisHelper.typeImmutable(p).isAtLeastImmutableHC())
-                        : p.typeParameter().typeBounds().stream().anyMatch(b -> !b.isJavaLangObject()));
+                        : boundIsKnown(p.typeParameter(), new HashSet<>()));
+    }
+
+    // '<E extends Item>' gives access to an Item, '<E extends T>' to what T gives access to (guava's Ordering.min)
+    private static boolean boundIsKnown(TypeParameter typeParameter, Set<TypeParameter> seen) {
+        return seen.add(typeParameter) && typeParameter.typeBounds().stream().anyMatch(b ->
+                b.typeParameter() == null || b.arrays() > 0 ? !b.isJavaLangObject() : boundIsKnown(b.typeParameter(), seen));
     }
 
     private static void contentMembers(VariableData vd, Links argument, List<Variable> out) {
