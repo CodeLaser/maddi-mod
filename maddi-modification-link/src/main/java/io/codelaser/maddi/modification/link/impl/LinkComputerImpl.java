@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.link.impl;
 
+import io.codelaser.maddi.modification.common.AnalysisHelper;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
 import io.codelaser.maddi.modification.link.vf.CanonicalVirtuals;
 import static io.codelaser.maddi.modification.link.impl.ExpressionVisitor.EMPTY;
@@ -24,6 +25,8 @@ import io.codelaser.maddi.cst.api.analysis.Codec;
 import io.codelaser.maddi.cst.api.analysis.Property;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.element.Element;
+import io.codelaser.maddi.cst.api.expression.EnclosedExpression;
+import io.codelaser.maddi.cst.api.expression.Cast;
 import io.codelaser.maddi.cst.api.expression.And;
 import io.codelaser.maddi.cst.api.expression.Assignment;
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
@@ -3173,6 +3176,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                            && !assignedIn(blocks).isEmpty()) {
                     linkTry(ts, blocks, vd, vds);
                 } else {
+                    if (statement instanceof LoopStatement) linkSteps(statement, blocks, vd);
                     for (Block block : blocks) {
                         VariableData subVd = doBlock(block, vd);
                         if (subVd != null) vds.add(subVd);
@@ -3264,6 +3268,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             PendingUpdaters updaters = pendingUpdaters.remove(statement);
             graph.enterAlternatives();
             try {
+                if (statement instanceof LoopStatement) linkSteps(statement, blocks, vd);
                 if (blocks.isEmpty()) {
                     // an empty for body: the updaters are the whole alternative
                     commitUpdaters(statement, updaters);
@@ -3292,6 +3297,95 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             if (none) ends.add(before);
             setAsideExited(ends, exited, exitedVds);
             graph.join(ends, statement.source().index());
+        }
+
+        /*
+         CodeLaser/maddi-mod#321, on by default since 2026-12-28, opt-out NOLOOPSTEP: a loop body is linked once, with the values from before the loop. In
+         'for (b = head; b != null; b = b.next) { b.i = 3; }' the object changed is head.next from the second round on, and
+         nothing said so. A step, an assignment that gives a variable a value reached from its old one (reachedFrom), is linked before the body
+         as well, as an alternative: b is head, or head.next. One step only: head.next.next is reached through the same fields.
+         Also 'T next = b.next; ..; b = next'. Not when the body starts with the step: what follows sees the new value.
+         Settable for tests.
+         */
+        static boolean LOOP_STEP = !Gate.isSet("NOLOOPSTEP");
+
+        private void linkSteps(Statement loop, List<Block> blocks, VariableData vd) {
+            if (!LOOP_STEP || NO_FORK) return;
+            List<Assignment> steps = steps(loop, blocks);
+            if (steps.isEmpty()) return;
+            Graph graph = linkGraph.graph();
+            Graph.State start = graph.snapshot();
+            List<Graph.State> states = new ArrayList<>();
+            TranslationMap replaceConstants = replaceConstants(vd, Stage.EVALUATION);
+            String index = loop.source().index() + ".s"; // its own index, as the updaters have
+            for (Assignment step : steps) {
+                if (!states.isEmpty()) graph.restore(start.copy());
+                Expression sorted = javaInspector.runtime().sortAndSimplify(true, step);
+                Result r = expressionVisitor.visit(sorted, vd, Stage.EVALUATION).copyLinksToExtra();
+                linkGraph.compute(index, r.extra().map(), r.erase(), Set.of(), replaceConstants, Map.of());
+                states.add(graph.detach());
+            }
+            states.add(start);
+            graph.join(states, index);
+        }
+
+        private List<Assignment> steps(Statement loop, List<Block> blocks) {
+            Map<Variable, Expression> declared = new HashMap<>();
+            List<Assignment> assignments = new ArrayList<>();
+            for (Block block : blocks) {
+                Element first = block.isEmpty() ? null : block.statements().getFirst().expression();
+                block.visit(e -> {
+                    if (e instanceof Lambda || e instanceof ConstructorCall cc && cc.anonymousClass() != null) return false;
+                    if (e instanceof LocalVariableCreation lvc) {
+                        lvc.localVariableStream().forEach(lv -> declared.put(lv, lv.assignmentExpression()));
+                    }
+                    if (e instanceof ForEachStatement fe) declared.put(fe.initializer().localVariable(), null);
+                    if (e instanceof Assignment a && a != first) assignments.add(a);
+                    return true;
+                });
+            }
+            if (loop instanceof ForStatement fs) {
+                for (Expression updater : fs.updaters()) if (updater instanceof Assignment a) assignments.add(a);
+            }
+            List<Assignment> steps = new ArrayList<>();
+            for (Assignment a : assignments) {
+                Variable target = a.variableTarget();
+                if (!(target instanceof LocalVariable || target instanceof ParameterInfo) || declared.containsKey(target)
+                    || a.assignmentOperator() != null
+                    || target.parameterizedType().isPrimitiveExcludingVoid()
+                    || new AnalysisHelper().typeImmutable(target.parameterizedType()).isImmutable()) continue;
+                Expression value = a.value();
+                Assignment step = a;
+                if (value instanceof VariableExpression ve && declared.get(ve.variable()) != null) {
+                    value = declared.get(ve.variable());
+                    step = javaInspector.runtime().newAssignment(a.target(), value);
+                }
+                if (reachedFrom(value, target)) steps.add(step);
+            }
+            return steps;
+        }
+
+        // 'b.next', 'b.getNext()', '(T) b.next'. Not a call with arguments: 'r = r.append(x)' makes a value, and
+        // 'ld = ld.body().apply(ld)' applies a function (TestModificationLoopTransform).
+        private static boolean reachedFrom(Expression value, Variable variable) {
+            return switch (value) {
+                case Cast cast -> reachedFrom(cast.expression(), variable);
+                case EnclosedExpression ee -> reachedFrom(ee.inner(), variable);
+                case MethodCall mc -> mc.parameterExpressions().isEmpty()
+                                      && (variable.equals(variableOf(mc.object())) || reachedFrom(mc.object(), variable));
+                case VariableExpression ve -> ve.variable() instanceof FieldReference fr && !fr.isStatic()
+                                              && (variable.equals(variableOf(fr.scope())) || reachedFrom(fr.scope(), variable));
+                case null, default -> false;
+            };
+        }
+
+        private static Variable variableOf(Expression e) {
+            return switch (e) {
+                case VariableExpression ve -> ve.variable();
+                case Cast cast -> variableOf(cast.expression());
+                case EnclosedExpression ee -> variableOf(ee.inner());
+                case null, default -> null;
+            };
         }
 
         // the states of the alternatives that leave are not joined into 'ends', unless all of them leave

@@ -153,8 +153,7 @@ public class TestBook080HiddenContent extends BookTest {
                 // addNewLine2 is the addNewLine of the contrast with replace, on a NonEmptyList
                 "X.addNewLine2(list) = @Modified(hc=true)",
                 "X.replace(list) = @Modified",
-                // DEVIATION: the book says @Modified, the step back to the elements through a call
-                "X.useAddNewLine(input) = @NotModified",
+                "X.useAddNewLine(input) = @Modified",
                 "X.useReplace(input) = @NotModified",
                 "Strings.addToStrings() = @Modified",
                 "Strings.addToStrings(list) = @NotModified",
