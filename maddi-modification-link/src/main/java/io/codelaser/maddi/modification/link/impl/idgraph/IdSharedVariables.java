@@ -57,7 +57,7 @@ public class IdSharedVariables {
     }
 
     private final VertexTable t;
-    // LinkedHashMaps: derivedFaceKeyed/faceKeyed take the FIRST match while iterating — insertion order
+    // LinkedHashMaps: derivedFacesKeyed/faceKeyed take the FIRST match while iterating — insertion order
     // (statement-deterministic) must decide, not hash order (TestModificationBasics m∩copy flickered)
     private Map<String, IdSharedVariable> sharedVariablesByName = new LinkedHashMap<>();
     private Map<Integer, IdSharedVariable> memberToGroup = new LinkedHashMap<>();
@@ -790,7 +790,10 @@ public class IdSharedVariables {
         // groups the return with 'p', so a field assignment keyed on the sibling ('p.f ← 0:x') belongs to the
         // return, rehomed onto the return's face ('create2.f ← 0:x').
         Collection<Integer> primaryFaces = allShared(primary);
+        List<DerivedFace> derivedFaces = null;
         for (IdSharedVariable sv : new LinkedHashSet<>(memberToGroup.values())) {
+            // the group's assignment maps, made for the first member that is spelled on the primary: most groups have none
+            boolean mapsMade = false;
             // The group's recorded 'a ← b' assignments form a directed chain; follow it transitively: emit 'm ← t'
             // for every t reachable from m along ←, and its reverse.
             Map<Integer, List<Integer>> fwd = new HashMap<>();
@@ -799,14 +802,6 @@ public class IdSharedVariables {
             // MEDIATED only when NO unmediated path reaches it
             Map<Integer, List<Integer>> fwdU = new HashMap<>();
             Map<Integer, List<Integer>> bwdU = new HashMap<>();
-            for (IdSharedVariable.Assignment a : sv.assignments()) {
-                fwd.computeIfAbsent(a.from(), k -> new ArrayList<>()).add(a.to());
-                bwd.computeIfAbsent(a.to(), k -> new ArrayList<>()).add(a.from());
-                if (!mediatedHop.test(a.from(), a.to())) {
-                    fwdU.computeIfAbsent(a.from(), k -> new ArrayList<>()).add(a.to());
-                    bwdU.computeIfAbsent(a.to(), k -> new ArrayList<>()).add(a.from());
-                }
-            }
             Collection<Integer> emitters = sv.variables();
             Set<Integer> detachedHere = detachedFroms(sv, primary);
             if (!detachedHere.isEmpty()) {
@@ -819,7 +814,21 @@ public class IdSharedVariables {
                 int faceM = faceKeyed(m, primary, primaryFaces);
                 boolean derivedFace = faceM == NONE;
                 // every derived spelling of 'm', not the first: see derivedFacesKeyed
-                for (int emitM : faceM != NONE ? Set.of(faceM) : derivedFacesKeyed(m, primary)) {
+                if (derivedFace && derivedFaces == null) derivedFaces = derivedFacesOf(primary);
+                Set<Integer> spellings = derivedFace ? derivedFacesKeyed(m, derivedFaces) : Set.of(faceM);
+                if (spellings.isEmpty()) continue;
+                if (!mapsMade) {
+                    mapsMade = true;
+                    for (IdSharedVariable.Assignment a : sv.assignments()) {
+                        fwd.computeIfAbsent(a.from(), k -> new ArrayList<>()).add(a.to());
+                        bwd.computeIfAbsent(a.to(), k -> new ArrayList<>()).add(a.from());
+                        if (!mediatedHop.test(a.from(), a.to())) {
+                            fwdU.computeIfAbsent(a.from(), k -> new ArrayList<>()).add(a.to());
+                            bwdU.computeIfAbsent(a.to(), k -> new ArrayList<>()).add(a.from());
+                        }
+                    }
+                }
+                for (int emitM : spellings) {
                 // Chain through method-internal locals only when reconstructing the return value (the whole
                 // return, or one of its faces) or a parameter (gate NOPDEEP); for a plain local stay shallow.
                 int emitPrimary = t.primary(emitM);
@@ -984,14 +993,14 @@ public class IdSharedVariables {
      */
     private static final boolean FIRST_DERIVED_FACE = Gate.isSet("FIRSTDERIVEDFACE");
 
-    private Set<Integer> derivedFacesKeyed(int m, int primary) {
-        if (Gate.isSet("NODF")) return Set.of();
-        Set<Integer> result = new LinkedHashSet<>();
-        derivedFaceKeyed(m, primary, result);
-        return result;
+    // 'part', a part of the primary, was assigned from 'source': what is part of the source has a spelling on the primary
+    private record DerivedFace(int source, int part) {
     }
 
-    private void derivedFaceKeyed(int m, int primary, Set<Integer> result) {
+    // the same for all members of all groups: made once per primary
+    private List<DerivedFace> derivedFacesOf(int primary) {
+        if (Gate.isSet("NODF")) return List.of();
+        Set<DerivedFace> result = new LinkedHashSet<>();
         // the candidates are the members that are PARTS of the primary, in first-membership order (membersByPrefix)
         for (int pf : membersRootedAt(primary)) {
             if (pf == primary) continue;
@@ -999,28 +1008,32 @@ public class IdSharedVariables {
                 int root = t.primary(s);
                 // an array access on an EXPRESSION base has no primary variable — nothing to rehome the slot onto
                 if (root == NONE) continue;
-                List<Integer> sourceFaces;
                 if (root == s) {
                     // whole-object source: its own faces rehome directly onto pf
-                    sourceFaces = List.of(s);
+                    result.add(new DerivedFace(s, pf));
                 } else {
-                    sourceFaces = new ArrayList<>();
                     for (int sibling : allShared(root)) {
-                        sourceFaces.add(t.rehome(s, root, sibling));
-                    }
-                }
-                for (int sFace : sourceFaces) {
-                    // m may BE the face itself — the emit loop's emitM != t guard prevents self-links
-                    if (t.isPartOf(sFace, m)) {
-                        result.add(t.rehome(m, sFace, pf));
-                        if (FIRST_DERIVED_FACE) return;
+                        result.add(new DerivedFace(t.rehome(s, root, sibling), pf));
                     }
                 }
             }
         }
+        return List.copyOf(result);
     }
 
-    // The inverse of derivedFaceKeyed, for modification expansion: 'key' (ldIn.variables[1], modified through a
+    private Set<Integer> derivedFacesKeyed(int m, List<DerivedFace> derivedFaces) {
+        Set<Integer> result = new LinkedHashSet<>();
+        for (DerivedFace face : derivedFaces) {
+            // m may BE the face itself — the emit loop's emitM != t guard prevents self-links
+            if (t.isPartOf(face.source, m)) {
+                result.add(t.rehome(m, face.source, face.part));
+                if (FIRST_DERIVED_FACE) break;
+            }
+        }
+        return result;
+    }
+
+    // The inverse of derivedFacesKeyed, for modification expansion: 'key' (ldIn.variables[1], modified through a
     // functional-interface call) is not itself a group member — the DV on the recipient never existed as a graph
     // vertex. Its base pf (ldIn.variables) IS a member; rehome the key onto the source-chain sibling faces
     // ($__rv124.variables[1]) and return THEIR groups' members ({matrix, 0:ld.variables[1], ...}): they denote the

@@ -204,6 +204,7 @@ class WriteLinksAndModification {
         receiverStructurallyModified = new HashSet<>();
         respelledModified.clear();
         respelledStructural.clear();
+        sameLastStep.clear();
         linkedCauses = new HashMap<>();
         modifiedNow = Map.of();
         structurallyModifiedNow = Map.of();
@@ -1350,8 +1351,22 @@ class WriteLinksAndModification {
         if (NO_RESPELL_TEMP || modified.isEmpty() || !(v instanceof FieldReference || v instanceof DependentVariable)) {
             return null;
         }
+        if (NO_SIBLING_FILTER) return modifiedAsGroupSibling(v, modified, null);
+        List<Variable> candidates = sameLastStep(modified).get(lastStep(v));
+        Set<MethodInfo> causes = candidates == null ? null : modifiedAsGroupSibling(v, modified, candidates);
+        if (SIBLING_CHECK && !Objects.equals(causes, modifiedAsGroupSibling(v, modified, null))) {
+            throw new IllegalStateException("SIBLINGCHECK " + v + " in " + methodInfo + ": " + candidates);
+        }
+        return causes;
+    }
+
+    private Set<MethodInfo> modifiedAsGroupSibling(Variable v, Map<Variable, Set<MethodInfo>> modified,
+                                                   List<Variable> candidates) {
         for (Variable scope : Util.scopeVariables(v)) {
+            Set<Variable> bases = candidates == null ? null : bases(v, scope, candidates);
+            if (bases != null && bases.isEmpty()) continue;
             for (Variable member : followGraph.graph().allShared(scope)) {
+                if (bases != null && !(member instanceof This) && !bases.contains(member)) continue;
                 if (member.equals(scope) || member instanceof SharedVariable
                     || Util.primary(member) instanceof IntermediateVariable) continue;
                 Variable respelled = reroot(v, scope, member);
@@ -1361,6 +1376,60 @@ class WriteLinksAndModification {
             }
         }
         return null;
+    }
+
+    /*
+     CodeLaser/maddi-mod#285: a group can have hundreds of members, few variables are modified, and spelling 'v' through a
+     member makes new variables with their names. So the other way round: only the members that a modified variable has in
+     the place of 'scope', going down the same fields and indices, are tried. A field of 'this' is named without its scope,
+     whichever 'this' it is: those members are always tried. Gate NOSIBLINGFILTER; SIBLINGCHECK=1 compares the two.
+     */
+    private static final boolean NO_SIBLING_FILTER = Gate.isSet("NOSIBLINGFILTER");
+    private static final boolean SIBLING_CHECK = Gate.isSet("SIBLINGCHECK");
+
+    private record SameLastStep(int size, Map<String, List<Variable>> variables) {
+    }
+
+    // per map of modified variables of this statement; variables are only ever added to those
+    private final Map<Map<Variable, Set<MethodInfo>>, SameLastStep> sameLastStep = new IdentityHashMap<>();
+
+    private Map<String, List<Variable>> sameLastStep(Map<Variable, Set<MethodInfo>> modified) {
+        SameLastStep known = sameLastStep.get(modified);
+        if (known == null || known.size != modified.size()) {
+            Map<String, List<Variable>> variables = new HashMap<>();
+            for (Variable m : modified.keySet()) {
+                String step = lastStep(m);
+                if (step != null) variables.computeIfAbsent(step, _ -> new ArrayList<>()).add(m);
+            }
+            known = new SameLastStep(modified.size(), variables);
+            sameLastStep.put(modified, known);
+        }
+        return known.variables;
+    }
+
+    private static String lastStep(Variable v) {
+        if (v instanceof FieldReference fr) return fr.fieldInfo().name();
+        return v instanceof DependentVariable ? "[]" : null;
+    }
+
+    private static Variable scopeOrArray(Variable v) {
+        if (v instanceof FieldReference fr) return fr.scopeVariable();
+        return v instanceof DependentVariable dv ? dv.arrayVariable() : null;
+    }
+
+    // what the candidates have in the place of 'scope' in 'v'
+    private static Set<Variable> bases(Variable v, Variable scope, List<Variable> candidates) {
+        Set<Variable> bases = new HashSet<>();
+        for (Variable candidate : candidates) {
+            Variable walk = v;
+            Variable base = candidate;
+            while (walk != null && base != null && !walk.equals(scope)) {
+                base = Objects.equals(lastStep(walk), lastStep(base)) ? scopeOrArray(base) : null;
+                walk = scopeOrArray(walk);
+            }
+            if (walk != null && base != null) bases.add(base);
+        }
+        return bases;
     }
 
     private Variable reroot(Variable v, Variable root, Variable member) {

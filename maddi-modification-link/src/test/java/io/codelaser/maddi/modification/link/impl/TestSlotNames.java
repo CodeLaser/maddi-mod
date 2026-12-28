@@ -20,11 +20,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class TestSlotNames extends CommonTest {
 
     private final boolean slotNames = IdGraph.SLOT_NAMES;
+    private final boolean batchUpdate = IdGraph.BATCH_UPDATE;
     private final boolean created = ExportCollapse.CREATED_ASSIGNED_ONLY;
 
     @AfterEach
     public void reset() {
         IdGraph.SLOT_NAMES = slotNames;
+        IdGraph.BATCH_UPDATE = batchUpdate;
         ExportCollapse.CREATED_ASSIGNED_ONLY = created;
     }
 
@@ -84,6 +86,8 @@ public class TestSlotNames extends CommonTest {
     @DisplayName("without it, no direct link; the links to created objects reduced: through the Cut that the result contains")
     @Test
     public void headWithout() {
+        // renamed together, the vertices keep the link without it as well
+        IdGraph.BATCH_UPDATE = false;
         String links = links("a.d", "head", true, false);
         assertFalse(links.contains("head.range.upper.§c←0:to"), links);
         // ExportCollapse.containedThroughPart

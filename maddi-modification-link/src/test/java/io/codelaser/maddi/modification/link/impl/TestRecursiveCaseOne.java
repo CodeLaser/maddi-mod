@@ -56,10 +56,11 @@ public class TestRecursiveCaseOne extends CommonTest {
         // by identity (gate SUPPRESSBYPAIR: one of the two, another one in leaf2 than in leaf and leaf1)
         // leaf2 no longer has 'leaf2.kids.§es→0:n.kids.§es' next to its '≡' (which implies it): the loop variable 'k'
         // leaves with its block (#253 BLOCKENDGROUPS; Bart, 12-20)
+        // BATCHUPDATE (#285, 12-27): the links between the two 'kids.§es' are picked differently, 'leaf2.kids←0:n.kids' implies them
         String expected = """
-                leaf=[-] --> leaf←0:n,leaf∈0:n.kids.§es,leaf.kids.§es≤0:n.kids.§es,leaf.kids.§es←0:n.kids.§es,leaf.kids.§m☷0:n.kids.§m
-                leaf2=[-] --> leaf2.kids≤0:n.kids,leaf2.kids≡0:n.kids,leaf2.kids←0:n.kids,leaf2←0:n,leaf2∈0:n.kids.§es,leaf2.kids.§es≤0:n.kids.§es,leaf2.kids.§es≡0:n.kids.§es,leaf2.kids.§es←0:n.kids.§es,leaf2.kids.§m≡0:n.kids.§m
-                leaf1=[-] --> leaf1←0:n,leaf1∈0:n.kids.§es,leaf1.kids.§es≤0:n.kids.§es,leaf1.kids.§es←0:n.kids.§es,leaf1.kids.§m☷0:n.kids.§m
+                leaf=[-] --> leaf←0:n,leaf∈0:n.kids.§es,leaf.kids.§es∋0:n,leaf.kids.§es←0:n.kids.§es,leaf.kids.§es→0:n.kids.§es,leaf.kids.§m☷0:n.kids.§m
+                leaf2=[-] --> leaf2.kids≤0:n.kids,leaf2.kids←0:n.kids,leaf2.kids≻0:n.kids.§es,leaf2←0:n,leaf2∈0:n.kids.§es,leaf2.kids.§es≺0:n.kids,leaf2.kids.§es≺0:n,leaf2.kids.§es≤0:n.kids.§es,leaf2.kids.§m≡0:n.kids.§m
+                leaf1=[-] --> leaf1←0:n,leaf1∈0:n.kids.§es,leaf1.kids.§es∋0:n,leaf1.kids.§es←0:n.kids.§es,leaf1.kids.§es→0:n.kids.§es,leaf1.kids.§m☷0:n.kids.§m
                 """;
         assertEquals(expected, sb.toString());
     }

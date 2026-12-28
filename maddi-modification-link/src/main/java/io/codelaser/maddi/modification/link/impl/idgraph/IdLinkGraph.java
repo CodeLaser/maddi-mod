@@ -112,6 +112,13 @@ public class IdLinkGraph {
                                       Set<Integer> computed) {
         graph.newStatement();
         Set<Integer> toRemove = graph.withIndexSpellings(assigned);
+        oldValues.clear();
+        if (IdGraph.OLD_VALUES) {
+            for (int v : assigned) {
+                List<Integer> values = graph.valuesOf(v);
+                if (!values.isEmpty()) oldValues.put(v, values);
+            }
+        }
         graph.dropDetached(toRemove);
         graph.evictReassignedSources(toRemove, statementIndex);
         graph.dropReassignedFaces(toRemove, statementIndex);
@@ -168,6 +175,7 @@ public class IdLinkGraph {
                 }
             }
         }
+        graph.startUpdate();
         for (IdLink link : graph.inBatchOrder(statementLinks, IdGraph.EDGE_ORDER_LINKS, IdLink::from,
                 IdLink::linkNature, IdLink::to, statementIndex)) {
             graph.addStatementLink(link.from(), link.linkNature(), link.to(), statementIndex, link.mediated());
@@ -190,7 +198,9 @@ public class IdLinkGraph {
             makeGraph.changedEnds().clear();
             makeGraph.recording()[0] = cycleProtection == 30;
             change = makeGraph.expandGraph(statementIndex, modifiedInThisEvaluation);
+            graph.endRound();
         }
+        graph.endUpdate();
     }
 
     /*
@@ -216,6 +226,49 @@ public class IdLinkGraph {
      on a right-hand side, and every other entry about them, is the OLD value: respell those on a sibling of n's
      group. n's own left-hand faces ('n.§m' as a from) are the NEW value and stay.
      */
+    // see IdGraph.valuesOf
+    private final Map<Integer, List<Integer>> oldValues = new java.util.HashMap<>();
+
+    private List<Integer> oldValuesOf(int target) {
+        int alias = graph.survivingAlias(target);
+        return alias == VertexTable.NONE ? oldValues.getOrDefault(target, List.of()) : List.of(alias);
+    }
+
+    // the links with 'target', in what they say about its old value, replaced by each of the values it can have been
+    private IdLinks respell(IdLinks links, int target, List<Integer> values, boolean toOnly) {
+        IdLinks.Builder builder = new IdLinks.Builder(t, links.primary());
+        Set<List<Object>> seen = new HashSet<>();
+        for (IdLink l : links.links()) {
+            for (int value : values) {
+                int from = !toOnly && t.isPartOf(target, l.from()) ? t.rehome(l.from(), target, value) : l.from();
+                int to = t.isPartOf(target, l.to()) ? t.rehome(l.to(), target, value) : l.to();
+                if (from != to && seen.add(List.of(from, l.linkNature(), to))) builder.add(from, l.linkNature(), to, l.mediated());
+            }
+        }
+        return builder.build();
+    }
+
+    // the same for all entries: an entry of the old value becomes one of each value; 'own' is about the new value
+    private Map<Integer, IdLinks> respellAll(Map<Integer, IdLinks> newLinks, int target, List<Integer> values, int own) {
+        Map<Integer, IdLinks> res = new LinkedHashMap<>();
+        for (Map.Entry<Integer, IdLinks> e : newLinks.entrySet()) {
+            int key = e.getKey();
+            if (key == own) {
+                res.put(key, respell(e.getValue(), target, values, own == target));
+            } else if (!t.isPartOf(target, key)) {
+                res.merge(key, respell(e.getValue(), target, values, false), IdLinks::merge);
+            } else {
+                for (int value : values) {
+                    int primary = t.isPartOf(target, e.getValue().primary())
+                            ? t.rehome(e.getValue().primary(), target, value) : e.getValue().primary();
+                    IdLinks links = respell(e.getValue(), target, List.of(value), false);
+                    res.merge(t.rehome(key, target, value), new IdLinks(primary, links.links()), IdLinks::merge);
+                }
+            }
+        }
+        return res;
+    }
+
     private Map<Integer, IdLinks> respellSelfReassignment(Map<Integer, IdLinks> newLinks) {
         if (Gate.isSet("NOOLDVALUE")) return newLinks;
         Map<Integer, IdLinks> res = newLinks;
@@ -228,7 +281,11 @@ public class IdLinkGraph {
             }
             if (!selfAssigned) continue;
             int alias = graph.survivingAlias(target);
-            if (alias == VertexTable.NONE) continue;
+            if (alias == VertexTable.NONE) {
+                List<Integer> values = oldValuesOf(target);
+                if (!values.isEmpty()) res = respellAll(res, target, values, target);
+                continue;
+            }
             IntUnaryOperator oldValue = v -> t.rehome(v, target, alias);
             Map<Integer, IdLinks> next = new LinkedHashMap<>();
             for (Map.Entry<Integer, IdLinks> e : res.entrySet()) {
@@ -308,6 +365,16 @@ public class IdLinkGraph {
         // 'node = node.next': respell the old value on a sibling of target's group (#72, 4a)
         int oldValueAlias = Gate.isSet("NOOLDVALUE") ? VertexTable.NONE : graph.survivingAlias(target);
         IntUnaryOperator oldValue = oldValueAlias == VertexTable.NONE ? null : v -> t.rehome(v, tgt, oldValueAlias);
+        if (oldValue == null && !Gate.isSet("NOOLDVALUE")) {
+            List<Integer> values = oldValuesOf(target);
+            IdLinks assignment = skip;
+            if (!values.isEmpty() && newLinks.values().stream().filter(links -> links != assignment).flatMap(IdLinks::stream)
+                    .anyMatch(l -> t.isPartOf(tgt, l.from()) || t.isPartOf(tgt, l.to()))) {
+                Map<Integer, IdLinks> others = new LinkedHashMap<>(newLinks);
+                others.values().remove(skip);
+                newLinks = respellAll(others, target, values, source);
+            }
+        }
         Map<Integer, IdLinks> res = new LinkedHashMap<>();
         for (Map.Entry<Integer, IdLinks> entry : newLinks.entrySet()) {
             if (skip != entry.getValue()) {
