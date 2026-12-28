@@ -37,11 +37,13 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
+import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.analyzer.CycleBreakingStrategy;
 import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
 import io.codelaser.maddi.modification.analyzer.TypeImmutableAnalyzer;
 import io.codelaser.maddi.modification.analyzer.TypeIndependentAnalyzer;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
+import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.common.util.TolerantWrite;
 
 /*
@@ -195,8 +197,8 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
         List<TypeInfo> supersByVerdict = new ArrayList<>();
         for (ParameterizedType superType : typeInfo.parentAndInterfacesImplemented()) {
             TypeInfo st = superType.typeInfo();
-            if (walkInterfaces && isSourceInterface(st)) {
-                collectSourceInterfaces(st, walkedInterfaces, supersByVerdict);
+            if (walkInterfaces && isWalkedInterface(st)) {
+                collectWalkedInterfaces(st, walkedInterfaces, supersByVerdict);
             } else if (!supersByVerdict.contains(st)) {
                 supersByVerdict.add(st);
             }
@@ -243,7 +245,8 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
             immFromHierarchy = immutableSuperBroken.min(immFromHierarchy);
         }
         if (!walkedInterfaces.isEmpty()) {
-            Boolean inherited = inheritedAbstractMethodsNonModifying(typeInfo, walkedInterfaces);
+            Boolean inherited = inheritedAbstractMethodsNonModifying(typeInfo, walkedInterfaces,
+                    contractResolution);
             if (dbg) {
                 System.out.println("ECTYPE " + typeInfo.fullyQualifiedName() + " walked="
                                    + walkedInterfaces.stream().map(TypeInfo::simpleName).toList()
@@ -293,18 +296,50 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
         return noHiddenContent ? IMMUTABLE : IMMUTABLE_HC;
     }
 
-    private static boolean isSourceInterface(TypeInfo typeInfo) {
-        return typeInfo != null && typeInfo.isInterface() && !typeInfo.compilationUnit().externalLibrary();
+    // CodeLaser/maddi-mod#320, gate NOLIBRARYFUNCTIONWALK: a functional interface of a library is walked as well.
+    // Any Function may modify itself in 'apply', so Function is not immutable; but an object of a class that implements
+    // 'apply' runs only that implementation. The interfaces of java.util.function have no verdict to read, and each
+    // capped its implementations
+    static final boolean LIBRARY_FUNCTION_WALK = !Gate.isSet("NOLIBRARYFUNCTIONWALK");
+
+    static boolean isWalkedInterface(TypeInfo typeInfo) {
+        return typeInfo != null && typeInfo.isInterface()
+               && (!typeInfo.compilationUnit().externalLibrary() || isWalkedLibraryFunction(typeInfo));
+    }
+
+    // one with an immutable verdict (Comparable, Comparator) caps nothing, and keeps it
+    private static boolean isWalkedLibraryFunction(TypeInfo typeInfo) {
+        if (!LIBRARY_FUNCTION_WALK || !typeInfo.isFunctionalInterface()) return false;
+        Immutable immutable = typeInfo.analysis().getOrNull(IMMUTABLE_TYPE, ValueImpl.ImmutableImpl.class);
+        return immutable == null || !immutable.isAtLeastImmutableHC();
+    }
+
+    // Behind a library's functional interface, the type's own implementation must be non-modifying. What it modifies
+    // need not be a field of the type, which the fields would tell: a Runnable modifies what it captured. (A lambda's
+    // method overrides nothing: ownMethodCounts has it)
+    private static Boolean ownImplementationsNonModifying(TypeInfo typeInfo, Set<TypeInfo> walked) {
+        if (walked.stream().noneMatch(t -> t.compilationUnit().externalLibrary())) return true;
+        Boolean result = true;
+        for (MethodInfo method : typeInfo.methods()) {
+            if (method.isAbstract() || method.overrides().stream().noneMatch(o -> walked.contains(o.typeInfo()))) continue;
+            Value.Bool nonModifying = method.analysis().getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+            if (nonModifying == null) {
+                result = null;
+            } else if (nonModifying.isFalse()) {
+                return false;
+            }
+        }
+        return result;
     }
 
     /** The source interfaces reachable from {@code start} through interface edges only (walked), and the
      *  non-source supertypes met on the way, which are read as verdicts. */
-    private static void collectSourceInterfaces(TypeInfo start, Set<TypeInfo> walked, List<TypeInfo> byVerdict) {
+    static void collectWalkedInterfaces(TypeInfo start, Set<TypeInfo> walked, List<TypeInfo> byVerdict) {
         if (!walked.add(start)) return;
         for (ParameterizedType pt : start.interfacesImplemented()) {
             TypeInfo st = pt.typeInfo();
-            if (isSourceInterface(st)) {
-                collectSourceInterfaces(st, walked, byVerdict);
+            if (isWalkedInterface(st)) {
+                collectWalkedInterfaces(st, walked, byVerdict);
             } else if (st != null && !byVerdict.contains(st)) {
                 byVerdict.add(st);
             }
@@ -323,9 +358,9 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
      * implements or re-declares. For each of those, only the implementations inside {@code typeInfo}'s cone
      * ({@code typeInfo} and its subtypes) can execute on an instance of {@code typeInfo}, so the fold is restricted
      * to them. A method something on the path overrides is covered: a re-declaration is folded by its own type,
-     * and an implementation counts through the fields it touches, like every other concrete method.
-     * Static interface fields are not instance state and are ignored. Default methods do not enter a type verdict
-     * (own concrete methods do not either).
+     * and an implementation counts in the verdict of the type that declares it, like every other concrete method
+     * ({@link #ownMethodCounts}). Static interface fields are not instance state and are ignored. An inherited default
+     * method does not enter a type verdict.
      * <p>
      * Two cases keep the method's OWN verdict, i.e. the old rule for that one method: a CONTRACTED method (an
      * authored {@code @Modified}/{@code @NotModified} is authority, not a fold to redo), and a method with no
@@ -335,8 +370,10 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
      * @return TRUE when every such method is non-modifying in the cone, FALSE when one is modifying, null when one
      * is still undecided.
      */
-    private Boolean inheritedAbstractMethodsNonModifying(TypeInfo typeInfo, Set<TypeInfo> walked) {
-        Boolean result = true;
+    static Boolean inheritedAbstractMethodsNonModifying(TypeInfo typeInfo, Set<TypeInfo> walked,
+                                                        ContractResolution contractResolution) {
+        Boolean result = ownImplementationsNonModifying(typeInfo, walked);
+        if (result != null && !result) return false;
         for (TypeInfo anInterface : walked) {
             for (MethodInfo abstractMethod : anInterface.methods()) {
                 if (!abstractMethod.isAbstract() || abstractMethod.isStatic()) continue;
@@ -544,6 +581,34 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
         return result;
     }
 
+    // The book's consequence of rule 1 (050), "all methods in an immutable type must be @NotModified". The fields do not tell everything a method modifies: an inner class modifies its outer object, an anonymous
+    // one what it captured. Both are references the object holds, without a FieldInfo to carry the modification.
+    // Gate NOOWNMETHODS: the fields and the abstract methods only, as before
+    private static final boolean OWN_METHODS_COUNT = !Gate.isSet("NOOWNMETHODS");
+
+    // static methods count through the static fields
+    private static boolean ownMethodCounts(TypeInfo typeInfo, MethodInfo methodInfo) {
+        return !methodInfo.isAbstract() && !methodInfo.isStatic() && !writesAreNoModification(typeInfo, methodInfo);
+    }
+
+    // A concrete method that is overridden takes the modifications of its overrides too (Util.dispatchUnion, a throw-only
+    // placeholder): fernflower's PooledConstant.resolve is empty, a subclass's is not. That is the subclass's own
+    // verdict; here it would cap every other subclass. When an override modifies, whether the body does is not known
+    private static Boolean modifyingByOverride(MethodInfo methodInfo) {
+        if (!Util.dispatchUnion(methodInfo) && !Util.unionOverImplementations(methodInfo)) return false;
+        Boolean result = false;
+        for (MethodInfo override : methodInfo.analysis().getOrDefault(IMPLEMENTATIONS,
+                ValueImpl.SetOfMethodInfoImpl.EMPTY).methodInfoSet()) {
+            Value.Bool nonModifying = override.analysis().getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+            if (nonModifying == null) {
+                result = null;
+            } else if (nonModifying.isFalse()) {
+                return true;
+            }
+        }
+        return result;
+    }
+
     private Boolean loopOverFieldsAndMethods(TypeInfo typeInfo, boolean abstractMethods, AfterMark afterMark) {
         // fields should be private, or immutable for the type to be immutable
         // fields should not be @Modified nor assigned to
@@ -607,10 +672,16 @@ public class TypeImmutableAnalyzerImpl extends CommonAnalyzerImpl implements Typ
             }
         }
         for (MethodInfo methodInfo : typeInfo.methods()) {
-            if (methodInfo.isAbstract() == abstractMethods) {
+            if (methodInfo.isAbstract() == abstractMethods
+                || OWN_METHODS_COUNT && afterMark.isNone() && ownMethodCounts(typeInfo, methodInfo)) {
                 // a @Mark / @Only(before=) method modifies only before the mark
                 if (afterMark.methods().contains(methodInfo)) continue;
                 Bool nonModifying = methodInfo.analysis().getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
+                if (nonModifying != null && nonModifying.isFalse() && !methodInfo.isAbstract()) {
+                    Boolean byOverride = modifyingByOverride(methodInfo);
+                    if (byOverride == null) isImmutable = null;
+                    if (byOverride == null || byOverride) continue;
+                }
                 if (nonModifying == null) {
                     isImmutable = null;
                 } else if (nonModifying.isFalse()) {

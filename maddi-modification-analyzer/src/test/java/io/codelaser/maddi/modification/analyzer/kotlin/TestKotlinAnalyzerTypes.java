@@ -136,11 +136,13 @@ public class TestKotlinAnalyzerTypes extends CommonKotlinAnalyzerTest {
      Companion state: kotlinc puts the companion's `private var next` on Ids as a static field, and so does the front
      end (CodeLaser/maddi#73; it was an instance field of the Companion, which made the Companion @Mutable and Ids @FinalFields).
      Ids also has the static initializer that assigns `next = 0`, where the Java twin writes a field initializer.
+     nextId() modifies the static state of its enclosing type: the Companion is @FinalFields, no longer immutable, and
+     Ids, which exposes it in a field, @Dependent (TestOwnMethods).
      */
     @Test
     public void companionState() {
         a.assertSameAsJava("Ids", "<init>", "Companion", "next");
-        assertEquals("type Ids: @Mutable @Independent", a.kotlin("Ids").lines().findFirst().orElseThrow());
+        assertEquals("type Ids: @Mutable @Dependent", a.kotlin("Ids").lines().findFirst().orElseThrow());
         a.assertSameAsJava("Ids.Companion");
     }
 }

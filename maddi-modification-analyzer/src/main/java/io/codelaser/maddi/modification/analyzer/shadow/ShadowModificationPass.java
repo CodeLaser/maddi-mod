@@ -50,6 +50,7 @@ import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.common.defaults.InheritedModification;
 import io.codelaser.maddi.modification.common.AnalysisHelper;
+import io.codelaser.maddi.modification.common.FunctionTypes;
 import io.codelaser.maddi.modification.common.util.Culprits;
 import io.codelaser.maddi.modification.common.util.OwnStaticState;
 import io.codelaser.maddi.modification.link.impl.AbandonedMethod;
@@ -939,6 +940,14 @@ public class ShadowModificationPass {
         return !callees.isEmpty();
     }
 
+    /*
+     A function that the body hands on counts as called, as the methods of an anonymous class do: the target of a method
+     reference, what the body of a lambda calls, the methods of a local class. Without it, guava's
+     'transformEntries(fromMultimap.asMap(), this::transform)' kept its summary's entry of the first round as a seed, and
+     with it every method that comes back to asMap(). Gate NOFUNCTIONCALLSONLY.
+     */
+    private static final boolean FUNCTION_CALLS_ONLY = !Gate.isSet("NOFUNCTIONCALLSONLY");
+
     /** The methods of the analysis order that the body calls; empty when something else in it may modify. */
     private Set<MethodInfo> computeCallsOnly(MethodInfo mi, boolean anonymousClasses) {
         if (!anonymousClasses && bodyIsOpaque(mi)) return Set.of();
@@ -950,6 +959,14 @@ public class ShadowModificationPass {
             if (e instanceof Assignment a) {
                 other[0] = !(a.variableTarget() instanceof LocalVariable || a.variableTarget() instanceof ParameterInfo);
                 return !other[0];
+            } else if (FUNCTION_CALLS_ONLY && e instanceof Lambda) {
+                return true; // its body is visited
+            } else if (FUNCTION_CALLS_ONLY && e instanceof MethodReference mr) {
+                callee = mr.methodInfo();
+                ReceiverDeciders deciders = receiverDeciders(callee, mr.scope(), mi);
+                if (deciders.modifies) other[0] = true;
+                callees.addAll(deciders.follow);
+                if (other[0]) return false;
             } else if (e instanceof MethodCall mc) {
                 callee = mc.methodInfo();
                 // a hint on the receiver's type, or an override below the callee, may say otherwise (#178, #312)
@@ -957,19 +974,13 @@ public class ShadowModificationPass {
                 if (deciders.modifies) other[0] = true;
                 callees.addAll(deciders.follow);
                 if (other[0]) return false;
-            } else if (e instanceof LocalTypeDeclaration) {
-                other[0] = true;
-                return false;
+            } else if (e instanceof LocalTypeDeclaration ltd) {
+                other[0] = !FUNCTION_CALLS_ONLY || !addOwnMethods(ltd.typeInfo(), callees);
+                return false; // its methods have their own nodes
             } else if (e instanceof ConstructorCall cc) {
-                if (cc.anonymousClass() != null) {
-                    // its fields' initializers run here, and are not looked at
-                    List<MethodInfo> own = cc.anonymousClass().constructorAndMethodStream().toList();
-                    if (!orderMethods.containsAll(own) || cc.anonymousClass().fields().stream()
-                            .anyMatch(f -> f.initializer() != null && !f.initializer().isEmpty())) {
-                        other[0] = true;
-                        return false;
-                    }
-                    callees.addAll(own);
+                if (cc.anonymousClass() != null && !addOwnMethods(cc.anonymousClass(), callees)) {
+                    other[0] = true;
+                    return false;
                 }
                 callee = cc.constructor();
                 if (callee == null) return true; // a new array
@@ -990,6 +1001,15 @@ public class ShadowModificationPass {
             return !other[0];
         });
         return other[0] ? Set.of() : callees;
+    }
+
+    // false when it cannot be done: the fields' initializers run at the creation, and are not looked at
+    private boolean addOwnMethods(TypeInfo typeInfo, Set<MethodInfo> callees) {
+        List<MethodInfo> own = typeInfo.constructorAndMethodStream().toList();
+        if (!orderMethods.containsAll(own) || typeInfo.fields().stream()
+                .anyMatch(f -> f.initializer() != null && !f.initializer().isEmpty())) return false;
+        callees.addAll(own);
+        return true;
     }
 
     /** #25: is the structural twin of a modification property decided TRUE? Absent, it falls back to the deep one. */
@@ -1335,6 +1355,22 @@ public class ShadowModificationPass {
         return ANY_ROOT;
     }
 
+    // a method of a local or anonymous class, or a lambda, that modifies a parameter it captured is modifying, as it is
+    // for a captured local; NOCAPTUREDPARAMETER=1 restores the previous reading
+    private static final boolean CAPTURED_PARAMETER = !Gate.isSet("NOCAPTUREDPARAMETER");
+
+    /**
+     * CodeLaser/maddi-mod#324. Not for a parameter that ignores modifications: by annotation, or by the book's
+     * convention for a parameter of function type that is not annotated {@code @Modified} (080, function-types).
+     * Applying the function one was given is not a modification of the object that holds it. The parameter itself
+     * keeps its computed verdict (#160).
+     */
+    private static boolean capturedParameterCounts(MethodInfo mi, ParameterInfo pi) {
+        return CAPTURED_PARAMETER && declaredIn(mi, pi.methodInfo())
+               && !pi.isIgnoreModifications()
+               && !functionParameter(pi);
+    }
+
     /** @param structural the summary's modification of {@code v} is structural (#25), not of its hidden content only */
     private void seedVariable(MethodInfo mi, Variable v, boolean skipReceiverRooted, boolean structural) {
         // #59: a deep-only entry is an element's modification ('products.get(k).put(...)': 'p ∈ this.products'). The
@@ -1352,6 +1388,8 @@ public class ShadowModificationPass {
                 if (!(skipReceiverRooted && fr.scopeIsRecursivelyThis())) seedFieldReference(mi, fr, structural);
             }
             case ParameterInfo pi -> {
+                // a parameter of the enclosing method is captured, as a local of it is (below): the object holds it
+                if (capturedParameterCounts(mi, pi)) seed(mi, structural);
                 // own parameter of a walkable body: re-derived via E1/boundary seeds/assignment walk;
                 // ANOTHER method's parameter is cross-method local evidence with no other channel
                 if (skipReceiverRooted && pi.methodInfo().equals(mi)) return;
@@ -5005,7 +5043,8 @@ public class ShadowModificationPass {
      */
     private Set<Object> closure(Set<Object> from, Map<Object, Object> cause, boolean structural) {
         Set<Object> reached = new HashSet<>(from);
-        Deque<Object> todo = new ArrayDeque<>(from);
+        if (FUNCTION_PARAMETER_IGNORED) reached.removeIf(ShadowModificationPass::ignoredFunction);
+        Deque<Object> todo = new ArrayDeque<>(reached);
         while (!todo.isEmpty()) {
             Object node = todo.poll();
             // an immutable-typed node cannot transmit modification: its object graph cannot change,
@@ -5022,6 +5061,7 @@ public class ShadowModificationPass {
                 // both of its ends, whichever comes last
                 if (next instanceof FieldOfResult both
                     && !(reached.contains(both.called) && reached.contains(both.field))) continue;
+                if (FUNCTION_PARAMETER_IGNORED && ignoredFunction(next)) continue;
                 if (!deepOnly.contains(next) && reached.add(next)) {
                     if (cause != null) cause.put(next, node);
                     todo.add(next);
@@ -5029,6 +5069,25 @@ public class ShadowModificationPass {
             }
         }
         return reached;
+    }
+
+    /*
+     opt-in, CodeLaser/maddi-mod#160, the book's §080: a parameter of function type ignores modifications, on every method,
+     unless it is annotated @Modified. ShallowMethodAnalyzer has it for library methods. So applying the function, or
+     handing it on, does not modify the parameter. What the function does to its ARGUMENT is not ignored, and here it
+     differs from an explicit @IgnoreModifications: for a parameter of the method it is up to the caller that supplies the
+     function (PassedFunction); for anything else ('f.accept(this.list)', a captured function) nobody would see it
+     */
+    private static final boolean FUNCTION_PARAMETER_IGNORED = Gate.isSet("FUNCTIONPARAMETERIGNORED");
+
+    private static boolean ignoredFunction(Object node) {
+        Object o = node instanceof DeepOnly(Object inner) ? inner : node;
+        return o instanceof ParameterInfo pi && functionParameter(pi);
+    }
+
+    private static boolean functionParameter(ParameterInfo pi) {
+        return FunctionTypes.isLibraryFunctionType(pi.parameterizedType())
+               && pi.annotations().stream().noneMatch(ShadowModificationPass::isModifiedAnnotation);
     }
 
     private boolean immutableTyped(Object node) {

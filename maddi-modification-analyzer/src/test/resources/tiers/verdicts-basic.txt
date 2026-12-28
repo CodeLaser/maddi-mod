@@ -164,7 +164,7 @@ VL.LocalSet.iterator() nonModifyingMethod=true independentMethod=@Independent(hc
 VL.LocalSet.size() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 VL.NullMarked immutableType=@Immutable independentType=@Independent
 VL.Nullable immutableType=@Immutable independentType=@Independent
-VL.Pred immutableType=@FinalFields independentType=@Independent
+VL.Pred immutableType=@Immutable(hc=true) independentType=@Independent
 VL.Pred.test(Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 VL.Pred.test(Object):0:p unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=-
 == analyzer TestCallResults 24fff63e
@@ -386,7 +386,7 @@ TO.call(TO.Function,TO.Cut):1:c unmodifiedParameter=true independentParameter=@I
 TO.Cut immutableType=@Immutable independentType=@Independent
 TO.Cut.compareTo(TO.Cut) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 TO.Cut.compareTo(TO.Cut):0:that unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
-TO.Eq immutableType=@FinalFields independentType=@Independent
+TO.Eq immutableType=@Immutable(hc=true) independentType=@Independent
 TO.Eq.test(Object,Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 TO.Eq.test(Object,Object):0:t unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=-
 TO.Eq.test(Object,Object):1:u unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=-

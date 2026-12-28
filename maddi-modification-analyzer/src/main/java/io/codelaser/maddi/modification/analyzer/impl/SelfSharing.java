@@ -18,8 +18,10 @@
 package io.codelaser.maddi.modification.analyzer.impl;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -47,10 +49,10 @@ import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
  * fields; no modifying method; a field of another type is private and unmodified, or of an immutable type; and what
  * its methods share with it is immutable, or of a type in the circle, which is then checked too. Only types of one
  * primary type are assumed. Anything undecided is a "no": the verdicts then remain as they were.
- * Opt-in, SELFSHARING.
+ * On by default; NOSELFSHARING switches it off.
  */
 final class SelfSharing {
-    static final boolean ENABLED = Gate.isSet("SELFSHARING");
+    static final boolean ENABLED = !Gate.isSet("NOSELFSHARING");
     private static final int MAX_TYPES = 40;
     // SELFSHARINGDEBUG=<part of a type's name>: which check says no
     private static final String DEBUG = Gate.get("SELFSHARINGDEBUG");
@@ -62,18 +64,21 @@ final class SelfSharing {
     }
 
     private final AnalysisHelper analysisHelper;
+    private final ContractResolution contractResolution;
     private final TypeInfo primaryType;
     private final Set<TypeInfo> assumed = new HashSet<>();
     private final Deque<TypeInfo> todo = new ArrayDeque<>();
 
-    private SelfSharing(AnalysisHelper analysisHelper, TypeInfo primaryType) {
+    private SelfSharing(AnalysisHelper analysisHelper, ContractResolution contractResolution, TypeInfo primaryType) {
         this.analysisHelper = analysisHelper;
+        this.contractResolution = contractResolution;
         this.primaryType = primaryType;
     }
 
     /** @param type of the object that a method of {@code inType} shares with its fields */
-    static boolean immutableButForItself(ParameterizedType type, TypeInfo inType, AnalysisHelper analysisHelper) {
-        SelfSharing s = new SelfSharing(analysisHelper, inType.primaryType());
+    static boolean immutableButForItself(ParameterizedType type, TypeInfo inType, AnalysisHelper analysisHelper,
+                                         ContractResolution contractResolution) {
+        SelfSharing s = new SelfSharing(analysisHelper, contractResolution, inType.primaryType());
         s.start = type.detailedString();
         if (!s.immutableOrAssumed(type)) return false;
         while (!s.todo.isEmpty()) {
@@ -94,6 +99,25 @@ final class SelfSharing {
         return immutable != null && immutable.isAtLeastImmutableHC() || assume(type);
     }
 
+    // as TypeImmutableAnalyzerImpl: a source interface's own verdict folds over all its implementations, so guava's
+    // Range would answer for every other Predicate that modifies; only what runs on a 'type' object counts
+    private boolean supertypesAllow(TypeInfo type) {
+        Set<TypeInfo> walked = new LinkedHashSet<>();
+        List<TypeInfo> byVerdict = new ArrayList<>();
+        for (ParameterizedType superType : type.parentAndInterfacesImplemented()) {
+            TypeInfo st = superType.typeInfo();
+            if (TypeImmutableAnalyzerImpl.INTERFACE_WALK && TypeImmutableAnalyzerImpl.isWalkedInterface(st)) {
+                TypeImmutableAnalyzerImpl.collectWalkedInterfaces(st, walked, byVerdict);
+            } else if (!superType.isJavaLangObject()) {
+                byVerdict.add(st);
+            }
+        }
+        for (TypeInfo st : byVerdict) if (!immutableSuper(st)) return no("supertype " + st);
+        Boolean inherited = TypeImmutableAnalyzerImpl.inheritedAbstractMethodsNonModifying(type, walked,
+                contractResolution);
+        return inherited != null && inherited || no("interfaces " + walked + " " + inherited);
+    }
+
     private boolean assume(TypeInfo type) {
         if (type == null || type.primaryType() != primaryType) return false;
         if (assumed.add(type)) todo.add(type);
@@ -108,9 +132,7 @@ final class SelfSharing {
                     ValueImpl.BoolImpl.class);
             if (nonModifying == null || nonModifying.isFalse()) return no("modifying=" + nonModifying + " " + method);
         }
-        for (ParameterizedType superType : type.parentAndInterfacesImplemented()) {
-            if (!superType.isJavaLangObject() && !immutableSuper(superType.typeInfo())) return no("supertype " + superType);
-        }
+        if (!supertypesAllow(type)) return false;
         for (FieldInfo field : type.fields()) {
             if (field.isIgnoreModifications() || immutableOrAssumed(field.type())) continue;
             Value.Bool unmodified = field.analysis().getOrNull(PropertyImpl.UNMODIFIED_FIELD, ValueImpl.BoolImpl.class);
@@ -151,7 +173,7 @@ final class SelfSharing {
     }
 
     private static List<Iterable<Link>> linksOf(MethodLinkedVariables mlv) {
-        List<Iterable<Link>> all = new java.util.ArrayList<>(mlv.ofParameters());
+        List<Iterable<Link>> all = new ArrayList<>(mlv.ofParameters());
         if (mlv.ofReturnValue() != null) all.add(mlv.ofReturnValue());
         return all;
     }
