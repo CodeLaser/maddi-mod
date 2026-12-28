@@ -78,6 +78,11 @@ public class TestAdvanceIterator extends CommonTest {
                     void modElementLocalField() { Item item = iterator().next(); item.i = 3; }
                     void modElementHelper() { touchFirst(iterator()); }
                     void modElementTwoLocals() { Item a = iterator().next(); Item b = a; b.touch(); }
+                    int okCountLocal() { PosIt<Item> it = new IndexIt<>(es); return it.next().i; }
+                    static int countAll(PosIt<Item> it) { int n = 0; while (it.hasNext()) { it.next(); n++; } return n; }
+                    int okCountHelper() { return countAll(iterator()); }
+                    void okOther() { PosIt<Item> it = new IndexIt<>(new Item[] { new Item() }); it.next().touch(); }
+                    void modElementHelperLocal() { PosIt<Item> it = iterator(); touchFirst(it); }
                     static void touchIt(Item item) { item.touch(); }
                     static void touchFirst(PosIt<Item> it) { it.next().touch(); }
                 }
@@ -91,6 +96,8 @@ public class TestAdvanceIterator extends CommonTest {
                     void modElementLoop() { PosIt<Item> it = iterator(); while (it.hasNext()) { Item item = it.next(); item.touch(); } }
                     void modElementArgument() { ItemColl.touchIt(iterator().next()); }
                     void modElementHelper() { ItemColl.touchFirst(iterator()); }
+                    void modElementHelperLocal() { PosIt<Item> it = iterator(); ItemColl.touchFirst(it); }
+                    int okCountHelper() { return ItemColl.countAll(iterator()); }
                     void modElementAssigned() { PosIt<Item> it = iterator(); Item item; while (it.hasNext()) { item = it.next(); item.touch(); } }
                     void modElementInList() { List<Item> l = new ArrayList<>(); l.add(iterator().next()); l.get(0).touch(); }
                     void modElementInBox() { Box b = new Box(iterator().next()); b.item.touch(); }
@@ -360,9 +367,8 @@ public class TestAdvanceIterator extends CommonTest {
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
                 .setModificationViaReachability(true).build()).analyze(ao);
         // the name says what is expected; missed with and without the rule: what next() takes out of the collection when
-        // iterator() is not abstract (CodeLaser/maddi-mod#317), and elements reached through the iterator's own field
-        String missed = "AbstractItems.modElementHelper, DrainArray.modFirstHere, ItemColl.modElementLoop, "
-                        + "ItemColl.modElementOfLocal";
+        // iterator() is not abstract (CodeLaser/maddi-mod#317)
+        String missed = "DrainArray.modFirstHere";
         String tooCautious = "AbstractItems.okElementReturned, AbstractItems.okRead, GetColl.okFirst, ItemColl.okRead, LoopColl.okFirst, PairColl.okFirst, PosColl.okCount, PosColl.okFirst, "
                              + "PosColl.okFirstLocal, RemColl.okFirst, Wrap.okFirst, Wrap.okIterator";
         assertEquals(missed, wrong(ao, "mod"));

@@ -2506,6 +2506,11 @@ public class ShadowModificationPass {
                         successors.computeIfAbsent(content, k -> new HashSet<>()).add(new Content(own));
                     }
                 }
+                if (!pi.isVarArgs() && pi.index() < argumentExpressions.size()) {
+                    for (Object node : ownersOfView(mi, vd, argumentExpressions.get(pi.index()))) {
+                        addEdge(content, deepOnly(unwrap(node)));
+                    }
+                }
             }
             if (!invokedOnly && pi.index() < argumentExpressions.size()) {
                 fieldContentAtCall(mi, vd, pi, argumentExpressions.get(pi.index()), links, targets);
@@ -3180,6 +3185,7 @@ public class ShadowModificationPass {
                     if (!NO_VIEW_LOCAL && v instanceof LocalVariable lv) out.addAll(projectViewLocal(mi, vd, lv));
                     if (NEW_RESULT && v instanceof LocalVariable lv) out.addAll(projectPartOfResult(mi, lv, vd));
                     hiddenContentHolders(vd, v, containers);
+                    arraysOfHolder(vd, v, containers);
                     VariableInfoContainer vic = vd.variableInfoContainerOrNull(v.fullyQualifiedName());
                     if (vic != null) {
                         boolean before = readBefore != null && readBefore.equals(v.simpleName());
@@ -3825,6 +3831,12 @@ public class ShadowModificationPass {
                  by #138's element-owner links, transitively, each hop on the face the result is an element of: a map value's owners are not its keys' ('ranges.computeIfAbsent(c, ..).addAll(..)' does not
                  modify where c came from). Gate NOELEMENTOWNERREACH.
                  */
+                if (container instanceof VariableExpression cve) {
+                    for (Variable array : arraysBehind(vd, cve.variable(), faceSlice(link.to()))) {
+                        project(mi, vd, array).forEach(node ->
+                                out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
+                    }
+                }
                 if (!NO_ELEMENT_OWNER_REACH && container instanceof VariableExpression cve) {
                     for (Variable owner : elementOwnersTransitively(vd, cve.variable(), faceSlice(link.to()))) {
                         project(mi, vd, owner).forEach(node ->
@@ -4282,6 +4294,65 @@ public class ShadowModificationPass {
             }
         }
         return out;
+    }
+
+    /*
+     CodeLaser/maddi-mod#333: 'PosIt<Item> it = new IndexIt<>(es)' has 'it.§es ← this.es': the elements that 'it' hands
+     out are those of the array. In 'it.next().touch()', and 'Item item = it.next(); item.touch()' with 'item ← it.§e',
+     the walk came to 'it' and no further. The array, deep-only as for any element. Gate NOARRAYOFHOLDER.
+     */
+    private static final boolean NO_ARRAY_OF_HOLDER = Gate.isSet("NOARRAYOFHOLDER");
+
+    /*
+     #333, 'touchFirst(iterator())', where touchFirst modifies an element: 'iterator.§m ≡ this.§m' or '☷(remove)' says
+     that the result is a view of the object it was asked of, so its elements are that object's. From the parameter's
+     content only: that touchFirst advances the iterator says nothing about the collection. Gate NOCONTENTOFVIEW.
+     */
+    private static final boolean NO_CONTENT_OF_VIEW = Gate.isSet("NOCONTENTOFVIEW");
+
+    private Set<Object> ownersOfView(MethodInfo mi, VariableData vd, Expression argument) {
+        if (NO_CONTENT_OF_VIEW || !(unwrap(argument) instanceof MethodCall mc) || mc.methodInfo() == null
+            || mc.object() == null || immutableForModification(mc.parameterizedType())) return Set.of();
+        MethodLinkedVariables mlv = mc.methodInfo().analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        if (mlv == null || mlv.ofReturnValue().primary() == null) return Set.of();
+        String resultFqn = mlv.ofReturnValue().primary().fullyQualifiedName();
+        for (Link link : mlv.ofReturnValue()) {
+            if (link.linkNature().isIdenticalTo() && resultModificationFace(link.from(), resultFqn)
+                && Util.isVirtualModification(link.to()) && Util.firstRealVariable(link.to()) instanceof This thisVar
+                && mc.methodInfo().typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo())) {
+                return projectReceiverChain(mi, vd, mc.object(), null);
+            }
+        }
+        return Set.of();
+    }
+
+    private static List<Variable> arraysBehind(VariableData vd, Variable holder, String slice) {
+        VariableInfoContainer vic = NO_ARRAY_OF_HOLDER || slice == null ? null
+                : vd.variableInfoContainerOrNull(holder.fullyQualifiedName());
+        Links links = vic == null ? null : vic.best().linkedVariables();
+        if (links == null) return List.of();
+        return links.stream().filter(l -> l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM
+                                          && Util.virtual(l.from()) && !Util.isVirtualModification(l.from())
+                                          && holder.equals(Util.firstRealVariable(l.from()))
+                                          && slice.equals(faceSlice(l.from()))
+                                          && !Util.virtual(l.to()) && l.to().parameterizedType().arrays() > 0)
+                .map(Link::to).toList();
+    }
+
+    // v is what another variable holds in its hidden content
+    private static void arraysOfHolder(VariableData vd, Variable v, List<Variable> containers) {
+        VariableInfoContainer vic = NO_ARRAY_OF_HOLDER ? null : vd.variableInfoContainerOrNull(v.fullyQualifiedName());
+        Links links = vic == null ? null : vic.best().linkedVariables();
+        if (links == null) return;
+        links.stream().filter(l -> l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM && l.from().equals(v)
+                                   && Util.virtual(l.to()) && !Util.isVirtualModification(l.to()))
+                .forEach(l -> {
+                    Variable holder = Util.firstRealVariable(l.to());
+                    if (holder != null && !holder.equals(v)) {
+                        containers.addAll(arraysBehind(vd, holder, faceSlice(l.to())));
+                    }
+                });
     }
 
     // #310: 's = lists.stream().map(l -> l.get(0))' gives 's.§$s ∈ 0:lists.§$ss': elements of the elements
