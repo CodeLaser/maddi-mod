@@ -1205,7 +1205,10 @@ public class IdSharedVariables {
      Opt-in LEFTBEHIND: a source whose recipient was reassigned stays in the group, alone and without a record, and the group keeps the
      edges of the recipient that left: 'eff.lower ← 0:range.lower', 'eff.lower ← INSTANCE', then 'eff = ..', and
      '0:range.lower → group' was read as '0:range.lower → INSTANCE' (guava's ContiguousSet.create). A member is a recipient only
-     when a record says so. Settable for tests.
+     when a record says so. Not for primitives: no modification travels through them, so the wrong direction does no harm, while leaving
+     the link out can: the engine keeps one label per pair, and 'x → group' may have replaced a true 'x ← constant', which then comes
+     and goes between the rounds of a recursive group (TestRecursiveGroupReproduces). For objects that can still happen in
+     principle; the corpora have no such group. Settable for tests.
      */
     public static boolean LEFT_BEHIND = Gate.isSet("LEFTBEHIND");
 
@@ -1214,7 +1217,12 @@ public class IdSharedVariables {
         if (sv == null) return false;
         boolean appearsAsFrom = sv.assignments().stream().anyMatch(a -> a.from() == variable);
         boolean appearsAsTo = sv.assignments().stream().anyMatch(a -> a.to() == variable);
-        return (appearsAsTo || LEFT_BEHIND) && !appearsAsFrom;
+        return (appearsAsTo || LEFT_BEHIND && !isPrimitive(variable)) && !appearsAsFrom;
+    }
+
+    private boolean isPrimitive(int variable) {
+        int type = t.type(variable);
+        return type != VertexTable.NONE && t.arrays(type) == 0 && t.typeFlag(type, VertexTable.T_PRIMITIVE);
     }
 
     public int translateForward(int variable) {
