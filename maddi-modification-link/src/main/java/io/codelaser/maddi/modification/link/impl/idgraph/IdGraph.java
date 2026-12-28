@@ -607,7 +607,7 @@ public class IdGraph {
     The BFS closes the raw dirt over every mechanism that can carry knowledge between variables during
     extraction: closure facts (rows), structural containment (a vertex change affects all its scope
     prefixes; a variable change affects vertices spelled through it — the C index), shared-variable groups
-    (reconstruction + faceKeyed/derivedFaceKeyed rehoming, reached via group co-members and the
+    (reconstruction + faceKeyed/derivedFacesKeyed rehoming, reached via group co-members and the
     members-rooted-at-prefix table), and VMI groups (§m folds). Closure of the dirt over this web is what
     makes per-variable reuse sound: RedundantLinks' cross-variable guard edges come from links, links stay
     within a web, so every web is either entirely reused or entirely recomputed.
@@ -1193,6 +1193,28 @@ public class IdGraph {
 
     // another member of 'variable's shared group: it survives clearing 'variable' (a reassignment) and stands for
     // the same object until then. Null when 'variable' is in no group, or alone in it.
+    /*
+     CodeLaser/maddi-mod#325: what a variable that is about to be reassigned can hold, when no other member of
+     its group can stand for it: 'c = b ? r : s' has its two values as plain edges and is in no group (markMultiValuedRecipients), and
+     'c = c.self()' became 'c ← c'. Asked before the statement removes the edges of what it assigns.
+     On by default since 2026-12-27, opt-out NOOLDVALUES. Settable for tests.
+     */
+    public static boolean OLD_VALUES = !Gate.isSet("NOOLDVALUES");
+
+    List<Integer> valuesOf(int variable) {
+        if (survivingAlias(variable) != VertexTable.NONE) return List.of();
+        Set<Integer> values = new java.util.TreeSet<>(t::compare);
+        for (Map.Entry<Integer, LinkNature> e : engine.edges(sharedVariables.translateForward(variable))) {
+            int to = e.getKey();
+            if (!e.getValue().isAssignedFrom() || t.virtual(to) || isMarker(to)) continue;
+            // any name of the value will do, but not that of a group, nor one that goes with this statement
+            expandRepToMembers(to).filter(m -> t.kind(m) != Kind.SHARED && t.kind(m) != Kind.INTERMEDIATE
+                                               && t.kind(m) != Kind.RETURN && !t.isPartOf(variable, m))
+                    .min(t::compare).ifPresent(values::add);
+        }
+        return List.copyOf(values);
+    }
+
     public int survivingAlias(int variable) {
         return sharedVariables.allShared(variable).stream()
                 .filter(v -> v != variable && t.kind(v) != Kind.INTERMEDIATE)
@@ -1467,6 +1489,21 @@ public class IdGraph {
                 plainThisBatch.add(from);
             }
         }
+    }
+
+    // see IncrementalFixpointEngine.startBatch. BATCHUPDATE=recompute or last: variants, for comparison. Settable for tests
+    public static boolean BATCH_UPDATE = !Gate.isSet("NOBATCHUPDATE");
+
+    void startUpdate() {
+        if (BATCH_UPDATE) engine.startBatch();
+    }
+
+    void endRound() {
+        if (BATCH_UPDATE) engine.flushBatch();
+    }
+
+    void endUpdate() {
+        if (BATCH_UPDATE) engine.endBatch();
     }
 
     /** After the batch given to {@link #inBatchOrder} has entered. */
@@ -1770,6 +1807,15 @@ public class IdGraph {
                 rename.put(entry.getKey(), t.rehome(entry.getKey(), variable, sharedVariable));
             }
             engine.renameVertices(rename, statementIndex);
+            engine.addVertex(sharedVariable);
+            return;
+        }
+        if (engine.batching()) {
+            Map<Integer, Integer> rename = new LinkedHashMap<>();
+            for (var entry : forwardLinksList) {
+                rename.put(entry.getKey(), t.rehome(entry.getKey(), variable, sharedVariable));
+            }
+            engine.renameInBatch(rename, statementIndex);
             engine.addVertex(sharedVariable);
             return;
         }

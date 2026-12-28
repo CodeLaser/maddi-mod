@@ -1,5 +1,6 @@
 package io.codelaser.maddi.modification.link.impl.graph;
 
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 
@@ -22,6 +23,11 @@ public final class Fact<V, L> implements Comparable<Fact<V, L>> {
 
     public Fact(V source, V target, L label) {
         assert !source.equals(target);
+        this(source, target, label, true);
+    }
+
+    // 'source' and 'target' can be the same only for the moment between a rename and the check of its result
+    private Fact(V source, V target, L label, boolean checked) {
         this.source = source;
         this.target = target;
         this.label = label;
@@ -35,6 +41,13 @@ public final class Fact<V, L> implements Comparable<Fact<V, L>> {
         int h = a * 0x9E3779B9 + b;
         h *= 0x85EBCA6B;
         return h ^ h >>> 15;
+    }
+
+    /** This fact with other names for its ends, itself when they keep theirs; the ends can become one, ask before using it. */
+    Fact<V, L> rename(Map<V, V> renamed) {
+        V s = renamed.getOrDefault(source, source);
+        V t = renamed.getOrDefault(target, target);
+        return s.equals(source) && t.equals(target) ? this : new Fact<>(s, t, label, false);
     }
 
     public V source() {

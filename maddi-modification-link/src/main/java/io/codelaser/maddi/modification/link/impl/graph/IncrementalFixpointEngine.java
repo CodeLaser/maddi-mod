@@ -1656,7 +1656,222 @@ public final class IncrementalFixpointEngine<V, L> {
         }
     }
 
+    /*
+     CodeLaser/maddi-mod#285, on by default since 2026-12-27, opt-out NOBATCHUPDATE: between startBatch and endBatch, edges and renames change the raw edges only,
+     and the closure follows once per round of the expansion, or earlier when something reads it. After a join, whose alternatives each named the same
+     fields their own way, the next statement renames a hundred vertices one by one, and each rename repaired a closure
+     that the next one changed again: 97% of the work of guava's LinkedListMultimap.addNode. Only without
+     combination labels (they have LAZY) and without a tap.
+     */
+    private boolean batching;
+    private final Map<Fact<V, L>, String> batchEdges = new LinkedHashMap<>();
+    private final Map<V, V> batchRenamed = new LinkedHashMap<>();
+    private String batchStatement;
+    // what was reported as a change in this batch: a rename takes a link away that the next round of the expansion adds again
+    private final Set<List<Object>> batchReported = new HashSet<>();
+
+    public void startBatch() {
+        batching = split == null && tap == null;
+    }
+
+    public void endBatch() {
+        flushBatch();
+        batchReported.clear();
+        batching = false;
+    }
+
+    public boolean batching() {
+        return batching;
+    }
+
+    private int addInBatch(V from, V to, L label, String statementIndex) {
+        L rawNow = graph.isKnown(from) ? graph.edges(from).get(to) : null;
+        L merged = BATCH_LAST || rawNow == null ? label : best.apply(rawNow, label);
+        if (merged.equals(rawNow)) return 0;
+        graph.addSymmetricEdge(from, to, merged, reverse.apply(merged));
+        Fact<V, L> f = new Fact<>(from, to, merged);
+        batchEdges.remove(f); // equality is on the ends: the last label
+        batchEdges.put(f, statementIndex);
+        // as without a batch: news is what the derived links, up to date at the start of the round, do not say
+        L stored = closure.label(from, to);
+        if (stored != null && best.apply(stored, merged).equals(stored)) return 0;
+        return batchReported.add(List.of(from, to, merged)) ? 1 : 0;
+    }
+
+    /** Vertices take another name, in a batch: their raw edges move, joined where two meet. */
+    public void renameInBatch(Map<V, V> rename, String statementIndex) {
+        batchStatement = statementIndex;
+        List<Fact<V, L>> moved = new ArrayList<>();
+        Set<V> old = new HashSet<>();
+        for (Map.Entry<V, V> e : rename.entrySet()) {
+            if (e.getKey().equals(e.getValue()) || !graph.isKnown(e.getKey())) continue;
+            old.add(e.getKey());
+            for (Map.Entry<V, L> edge : graph.successors(e.getKey())) {
+                V to = rename.getOrDefault(edge.getKey(), edge.getKey());
+                if (!e.getValue().equals(to)) moved.add(new Fact<>(e.getValue(), to, edge.getValue()));
+            }
+        }
+        graph.removeVertices(old);
+        batchEdges.keySet().removeIf(f -> old.contains(f.source()) || old.contains(f.target()));
+        for (V target : rename.values()) graph.addVertex(target);
+        for (V v : old) {
+            V target = rename.get(v);
+            batchRenamed.replaceAll((_, now) -> now.equals(v) ? target : now);
+            // a name that came back and goes again: the derived links are those of the first time
+            batchRenamed.putIfAbsent(v, target);
+        }
+        batchRenamed.entrySet().removeIf(e -> e.getKey().equals(e.getValue()));
+        for (Fact<V, L> f : moved) addInBatch(f.source(), f.target(), f.label(), statementIndex);
+    }
+
+    private static final boolean BATCH_RECOMPUTE = "recompute".equals(Gate.get("BATCHUPDATE"));
+
+    /*
+     BATCHUPDATE=recompute: what removeVertices, the edges under the new name and the recomputation around it do for one rename
+     (IdGraph.transformToSharedVariable), once for all of them.
+     */
+    private void recomputeRenamed(Map<V, V> renamed, Map<Fact<V, L>, String> edges) {
+        Set<V> old = renamed.keySet();
+        Map<V, V> reborn = new LinkedHashMap<>(renamed);
+        reborn.keySet().retainAll(pendingDead);
+        if (implicit != null) {
+            touchImplicitPartners(old);
+            recordGhostRows(old);
+        }
+        // a name that came back in this batch: the derived links under it are those of the vertex that was renamed
+        materializeWitnessOrphans(old);
+        touched.addAll(closure.removeVertices(old));
+        touched.addAll(old);
+        List<Fact<V, L>> seeds = new ArrayList<>();
+        edges.forEach((f, at) -> {
+            Fact<V, L> r = new Fact<>(f.target(), f.source(), reverse.apply(f.label()));
+            witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, at));
+            witnessIndex.putIfBetter(r, new Witness.DirectWitness<>(r, at));
+            seeds.add(f);
+            seeds.add(r);
+        });
+        Set<V> affected = new HashSet<>(renamed.values());
+        affected.retainAll(graph.vertices());
+        Set<V> remove = new HashSet<>(affected);
+        while (true) {
+            List<Fact<V, L>> removedFacts = closure.removeFacts(remove, _ -> true);
+            removedFacts.forEach(this::touch);
+            Set<V> extra = witnessIndex.removeFacts(remove, removedFacts);
+            if (!remove.addAll(extra)) break;
+        }
+        for (V u : remove) {
+            for (var edge : graph.successors(u)) {
+                Fact<V, L> f = new Fact<>(u, edge.getKey(), edge.getValue());
+                Fact<V, L> r = new Fact<>(edge.getKey(), u, reverse.apply(edge.getValue()));
+                witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, batchStatement));
+                witnessIndex.putIfBetter(r, new Witness.DirectWitness<>(r, batchStatement));
+                seeds.add(f);
+                seeds.add(r);
+            }
+        }
+        incrementalUpdate(seeds, batchStatement);
+        reborn.forEach(this::ghostOfNewValue);
+    }
+
+    private static final boolean BATCH_LAST = "last".equals(Gate.get("BATCHUPDATE"));
+
+    /** The derived links follow what the batch changed until now. */
+    public void flushBatch() {
+        if (batchEdges.isEmpty() && batchRenamed.isEmpty()) return;
+        Map<Fact<V, L>, String> edges = new LinkedHashMap<>(batchEdges);
+        Map<V, V> renamed = new LinkedHashMap<>(batchRenamed);
+        batchEdges.clear();
+        batchRenamed.clear();
+        if (WORK_OPS) op = renamed.isEmpty() ? "batch" : "batch, renamed";
+        if (BATCH_RECOMPUTE && !renamed.isEmpty()) {
+            recomputeRenamed(renamed, edges);
+            return;
+        }
+        List<Fact<V, L>> moved = renamed.isEmpty() ? List.of() : renameClosure(renamed);
+        List<Fact<V, L>> seeds = new ArrayList<>();
+        edges.forEach((f, at) -> {
+            Fact<V, L> r = new Fact<>(f.target(), f.source(), reverse.apply(f.label()));
+            witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, at));
+            witnessIndex.putIfBetter(r, new Witness.DirectWitness<>(r, at));
+            seeds.add(f);
+            seeds.add(r);
+        });
+        // '~' loses to the statement each edge has by now (WitnessIndex.putIfBetter)
+        incrementalUpdate(seeds, "~", moved);
+        renamed.forEach((v, now) -> {
+            if (pendingDead.contains(v)) ghostOfNewValue(v, now);
+        });
+    }
+
+    // the removed 'v' has the links of its new value 'now' too, and with 'now' what two vertices with the same links have
+    private void ghostOfNewValue(V v, V now) {
+        for (Map.Entry<V, L> e : List.copyOf(closure.successors(now) instanceof Collection<Map.Entry<V, L>> c ? c : List.of())) {
+            L back = reverse.apply(e.getValue());
+            addGhost(v, e.getKey(), e.getValue());
+            addGhost(e.getKey(), v, back);
+            L both = combine.apply(e.getValue(), back);
+            if (both != null && derivable(both)) {
+                addGhost(now, v, both);
+                addGhost(v, now, reverse.apply(both));
+            }
+        }
+    }
+
+    /*
+     What the implicit '∩' remembers of removed vertices goes along. Not when the name itself is that of a removed vertex, a
+     reassigned variable: the two values overlap through it. 's = s.finish(x)', where 'finish' returns 'this', overlaps with
+     what the old s was an element of (TestCastElementReassigned), and no link says so any more. The name stays with the removed
+     ones, and gets the links of the new value as well.
+     */
+    private void renameOverlaps(Map<V, V> allRenamed) {
+        Map<V, V> renamed = new HashMap<>(allRenamed);
+        renamed.keySet().removeAll(pendingDead);
+        if (!ghostRows.isEmpty()) {
+            Map<V, Map<V, L>> before = ghostRows;
+            ghostRows = new HashMap<>();
+            before.forEach((v, row) -> row.forEach((to, label) -> {
+                V from = renamed.getOrDefault(v, v);
+                V now = renamed.getOrDefault(to, to);
+                if (!from.equals(now)) addGhost(from, now, label);
+            }));
+        }
+        if (frozenGroups.stream().anyMatch(g -> !Collections.disjoint(g, renamed.keySet()))) {
+            List<List<V>> groups = new ArrayList<>();
+            for (List<V> g : frozenGroups) {
+                List<V> now = g.stream().map(v -> renamed.getOrDefault(v, v)).distinct().sorted(vertexComparator).toList();
+                if (now.size() >= 2 && !groups.contains(now)) groups.add(now);
+            }
+            frozenGroups = groups;
+        }
+        refreshedAt = -1;
+    }
+
+    /*
+     The derived links and their witnesses take the new names; what two names held of the same pair is joined. The links that
+     are new or better for a pair are returned: only they can compose into something new.
+     */
+    private List<Fact<V, L>> renameClosure(Map<V, V> renamed) {
+        List<Fact<V, L>> moving = closure.factStream()
+                .filter(f -> renamed.containsKey(f.source()) || renamed.containsKey(f.target())).toList();
+        touched.addAll(closure.removeVertices(renamed.keySet()));
+        touched.addAll(renamed.keySet());
+        witnessIndex.rename(renamed, batchStatement);
+        renameOverlaps(renamed);
+        List<Fact<V, L>> changed = new ArrayList<>();
+        for (Fact<V, L> f : moving) {
+            Fact<V, L> now = f.rename(renamed);
+            if (now.source().equals(now.target()) || witnessIndex.get(now) == null) continue;
+            if (closure.add(now.source(), now.target(), now.label())) {
+                touch(now);
+                changed.add(new Fact<>(now.source(), now.target(), closure.label(now.source(), now.target())));
+            }
+        }
+        changed.sort(factOrder().thenComparing(f -> String.valueOf(f.label())));
+        return changed;
+    }
+
     private void clean() {
+        if (batching) flushBatch();
         if (!stale) return;
         stale = false;
         Set<V> around = staleAround;
@@ -2029,6 +2244,7 @@ public final class IncrementalFixpointEngine<V, L> {
 
     private int addSymmetricEdge0(V from, V to, L label, String statementIndex) {
         if (tap != null) tap.addSymmetricEdge(from, to, label, statementIndex);
+        if (batching) return addInBatch(from, to, label, statementIndex);
         if (WORK_OPS) op = "addEdge@" + statementIndex;
         assert valid.test(label) : "invalid label " + label + " on edge " + from + " -> " + to
                                    + " at statement " + statementIndex;
@@ -2322,13 +2538,18 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     private int incrementalUpdate(Collection<Fact<V, L>> seeds, String statementIndex) {
-        if (twins == null) return incrementalUpdate0(seeds, statementIndex);
+        return incrementalUpdate(seeds, statementIndex, List.of());
+    }
+
+    // 'moved': links that are in the closure already, with a witness, and still have to be composed (renameClosure)
+    private int incrementalUpdate(Collection<Fact<V, L>> seeds, String statementIndex, List<Fact<V, L>> moved) {
+        if (twins == null) return incrementalUpdate0(seeds, statementIndex, moved);
         long start = System.nanoTime();
         twinClasses(seeds);
         long middle = System.nanoTime();
         twins.classNanos += middle - start;
         try {
-            int added = incrementalUpdate0(seeds, statementIndex);
+            int added = incrementalUpdate0(seeds, statementIndex, moved);
             twins.updateNanos += System.nanoTime() - middle;
             twinCheck();
             return added;
@@ -2338,7 +2559,7 @@ public final class IncrementalFixpointEngine<V, L> {
         }
     }
 
-    private int incrementalUpdate0(Collection<Fact<V, L>> seeds, String statementIndex) {
+    private int incrementalUpdate0(Collection<Fact<V, L>> seeds, String statementIndex, List<Fact<V, L>> moved) {
         // canonical seed order at THE single entry point: derivation follows the FIFO queue, and
         // derived-fact survival is order-sensitive, so iteration order of the caller's collection
         // (several were per-JVM salted: Set.of pairs, toUnmodifiableSet re-adds) must not leak into
@@ -2355,6 +2576,8 @@ public final class IncrementalFixpointEngine<V, L> {
         int newFacts = 0;
         Deque<Fact<V, L>> queue = STRONG_FIRST ? new StrongFirstQueue() : new ArrayDeque<>();
         Deque<Fact<V, L>> queueCopy = new ArrayDeque<>();
+        queue.addAll(moved);
+        queueCopy.addAll(moved);
         for (Fact<V, L> fact : sortedSeeds) {
             boolean added = closure.add(fact.source(), fact.target(), fact.label());
             if (reachImplicit() && (fact.label().equals(reachDown) || fact.label().equals(reverse.apply(reachDown)))) {

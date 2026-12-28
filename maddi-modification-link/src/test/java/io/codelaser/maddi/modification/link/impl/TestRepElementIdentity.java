@@ -180,8 +180,8 @@ public class TestRepElementIdentity extends CommonTest {
     @Test
     public void selfHolding() {
         Assumptions.assumeTrue(!Gate.isSet("NOELEMSIB"));
-        assertEquals("[0:a*[0][0]∈0:a*[0],0:a*[0][1]∈0:a*[0]] --> selfHolding∈0:a*,selfHolding←0:a*[0],"
-                     + "selfHolding∋0:a*[0][0],selfHolding∋0:a*[0][1],selfHolding[0]∈0:a*,selfHolding[1]∈0:a*,selfHolding.§m≡0:a*[0].§m  MOD[a.b.C.selfHolding(Object[]):0:a]",
+        assertEquals("[0:a*[0][0]∈0:a*[0],0:a*[0][1]∈0:a*[0]] --> selfHolding←0:a*,selfHolding←0:a*[0],"
+                     + "selfHolding∋0:a*[0][0],selfHolding∋0:a*[0][1],selfHolding[0]∈0:a*,selfHolding[1]∈0:a*,selfHolding.§m≡0:a*.§m,selfHolding.§m≡0:a*[0].§m  MOD[a.b.C.selfHolding(Object[]):0:a]",
                 mlv("selfHolding"));
     }
 

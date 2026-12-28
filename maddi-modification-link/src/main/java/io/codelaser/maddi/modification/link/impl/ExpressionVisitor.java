@@ -11,6 +11,7 @@ import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.codelaser.maddi.modification.common.AnalysisHelper;
 import io.codelaser.maddi.modification.common.getset.ApplyGetSetTranslation;
 import io.codelaser.maddi.cst.api.analysis.PropertyValueMap;
 import io.codelaser.maddi.cst.api.analysis.Value;
@@ -1295,11 +1296,59 @@ public record ExpressionVisitor(Runtime runtime,
             if (objectM == null) continue;
             VirtualFields vf = virtualFieldComputer.compute(v.parameterizedType(), false).virtualFields();
             if (vf == null || vf.mutable() == null) continue;
+            if (CAPTURED_ARRAY_READ && arrayOnlyRead(anonymous, v)) continue;
             FieldReference capturedM = runtime.newFieldReference(vf.mutable(), runtime.newVariableExpression(v),
                     vf.mutable().type());
             builder.add(objectM, LinkNatureImpl.makeIdenticalTo(null), capturedM);
         }
         return new Result(builder.build(), LinkedVariablesImpl.EMPTY);
+    }
+
+    /*
+     CodeLaser/maddi-mod#285: an iterator over an array, 'new Iterator<Integer>() { int i; next() { return elements[i++]; } }',
+     modifies its own counter only, and with the array's '§m' in the new object each 'next()' modified the array. So not when
+     the anonymous class does nothing with the array but read its length and its elements, and those are immutable all
+     the way down: the user of an iterator over a T[] may modify the elements it returns. On by default
+     since 2026-12-27, opt-out NOCAPTUREDARRAYREAD. Settable for tests.
+     */
+    static boolean CAPTURED_ARRAY_READ = !Gate.isSet("NOCAPTUREDARRAYREAD");
+
+    private static boolean arrayOnlyRead(TypeInfo anonymous, Variable array) {
+        if (array.parameterizedType().arrays() == 0) return false;
+        ParameterizedType element = array.parameterizedType().copyWithOneFewerArrays();
+        if (!element.isPrimitiveExcludingVoid()
+            && !new AnalysisHelper().typeImmutable(element).isImmutable()) return false;
+        boolean[] otherUse = {false};
+        java.util.function.Predicate<Element> uses = new java.util.function.Predicate<>() {
+            @Override
+            public boolean test(Element e) {
+                if (otherUse[0]) return false;
+                if (e instanceof Assignment a && a.variableTarget() instanceof DependentVariable dv
+                    && array.equals(dv.arrayVariable())) {
+                    otherUse[0] = true;
+                } else if (e instanceof ArrayLength al && isArray(al.scope())) {
+                    return false;
+                } else if (e instanceof VariableExpression ve) {
+                    if (ve.variable() instanceof DependentVariable dv && isArray(dv.arrayExpression())) {
+                        dv.indexExpression().visit(this);
+                        return false;
+                    }
+                    if (isArray(ve)) otherUse[0] = true;
+                }
+                return !otherUse[0];
+            }
+
+            private boolean isArray(Expression e) {
+                return e instanceof VariableExpression ve && array.equals(ve.variable());
+            }
+        };
+        anonymous.recursiveSubTypeStream().forEach(t -> {
+            t.constructorAndMethodStream().filter(mi -> mi.methodBody() != null)
+                    .forEach(mi -> mi.methodBody().visit(uses));
+            t.fields().stream().filter(f -> f.initializer() != null && !f.initializer().isEmpty())
+                    .forEach(f -> f.initializer().visit(uses));
+        });
+        return !otherUse[0];
     }
 
     /*

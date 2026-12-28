@@ -1,6 +1,7 @@
 package io.codelaser.maddi.modification.link.impl.graph;
 
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -15,6 +16,12 @@ public sealed interface Witness<V, L>
 
     String print(Function<V, String> vertexPrinter);
 
+    /**
+     * This derivation with other names for some vertices; itself when it mentions none of them, null when what it
+     * derives has become one vertex. An edge with another name is one of the statement of the rename. {@code done}: by identity, the derivations share their parts.
+     */
+    Witness<V, L> rename(Map<V, V> renamed, String statementIndex, Map<Witness<V, L>, Witness<V, L>> done);
+
     record DirectWitness<V, L>(Fact<V, L> fact, String statementIndex) implements Witness<V, L> {
 
         @Override
@@ -25,6 +32,12 @@ public sealed interface Witness<V, L>
         @Override
         public Set<Fact<V, L>> support() {
             return Set.of(fact);
+        }
+
+        @Override
+        public Witness<V, L> rename(Map<V, V> renamed, String nowAt, Map<Witness<V, L>, Witness<V, L>> done) {
+            Fact<V, L> now = fact.rename(renamed);
+            return now == fact ? this : now.source().equals(now.target()) ? null : new DirectWitness<>(now, nowAt);
         }
     }
 
@@ -79,6 +92,25 @@ public sealed interface Witness<V, L>
                 support = s;
             }
             return support;
+        }
+
+        @Override
+        public Witness<V, L> rename(Map<V, V> renamed, String statementIndex, Map<Witness<V, L>, Witness<V, L>> done) {
+            if (done.containsKey(this)) return done.get(this);
+            Witness<V, L> leftNow = leftWitness.rename(renamed, statementIndex, done);
+            Witness<V, L> rightNow = rightWitness.rename(renamed, statementIndex, done);
+            Fact<V, L> l = left.rename(renamed);
+            Fact<V, L> r = right.rename(renamed);
+            Witness<V, L> now;
+            if (leftNow == leftWitness && rightNow == rightWitness && l == left && r == right) now = this;
+            else if (l.source().equals(r.target())) now = null;
+            // one half says nothing any more: the other is the derivation
+            else if (l.source().equals(l.target())) now = rightNow;
+            else if (r.source().equals(r.target())) now = leftNow;
+            else if (leftNow == null || rightNow == null) now = null;
+            else now = new CompositeWitness<>(leftNow, rightNow, l, r, inferred);
+            done.put(this, now);
+            return now;
         }
 
         @Override
