@@ -737,6 +737,13 @@ public record LinkMethodCall(JavaInspector javaInspector,
     }
 
     /*
+     CodeLaser/maddi-mod#322, opt-in VARARGSSAMEELEMENTS: 'construct(Object... es) { return new Own<>(es); }' may summarise as
+     'rv.array.§$s ← 0:es.§$s' too, the same elements rather than some of them. At 'construct(a, b)' that is 'rv.array.§$s ∋ a,
+     rv.array.§$s ∋ b' as well; it was translated with b for the array ('rv.array.§$s ← b.§es'). Settable for tests.
+     */
+    static boolean VARARGS_SAME_ELEMENTS = Gate.isSet("VARARGSSAMEELEMENTS");
+
+    /*
      LEAF — the return value relates to the ELEMENTS of an expanded varargs parameter: each argument is one element.
      'mutableListOf(vararg elements: T)' summarises as 'rv.§ts ⊆ elements.§ts'; at 'mutableListOf(a, b)' the result
      contains each argument, 'rv.§ts ∋ a, rv.§ts ∋ b'. Before CodeLaser/maddi#78 the parameter was mapped to the LAST argument, as if
@@ -752,7 +759,9 @@ public record LinkMethodCall(JavaInspector javaInspector,
         // argument's face ('l.§m ≡ 1:b.§mT'): replacing a slot of the view modified b. Gate NOVARARGSARRAYFACE.
         if (!NO_VARARGS_ARRAY_FACE && Util.isVirtualModificationField(fr.fieldInfo())) return true;
         LinkNature nature = link.linkNature();
-        if (nature != LinkNatureImpl.IS_SUBSET_OF && nature != LinkNatureImpl.IS_SUPERSET_OF) return false;
+        if (nature != LinkNatureImpl.IS_SUBSET_OF && nature != LinkNatureImpl.IS_SUPERSET_OF
+            && !(VARARGS_SAME_ELEMENTS && fr.parameterizedType().arrays() == 1
+                 && (nature.isIdenticalToOrAssignedFromTo() || nature == LinkNatureImpl.SHARES_ELEMENTS))) return false;
         Variable from = link.from().equals(rvPrimary) ? newPrimary : tm.translateVariableRecursively(link.from());
         for (Variable element : elements) {
             if (Util.acceptModificationLink(from, element)) {
