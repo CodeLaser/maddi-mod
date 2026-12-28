@@ -1210,12 +1210,20 @@ public class IdSharedVariables {
     // and x also has 'x ← optional.§x', the rep carries 'rep ← optional.§x' — an edge that belongs to the recipient
     // (x, and whatever x flows into, e.g. the return), NOT to the source 'alternative'. So a pure source must not
     // inherit the rep's incoming edges; its own extraction stays empty. Returns false for non-collapsed variables.
+    /*
+     Opt-in LEFTBEHIND: a source whose recipient was reassigned stays in the group, alone and without a record, and the group keeps the
+     edges of the recipient that left: 'eff.lower ← 0:range.lower', 'eff.lower ← INSTANCE', then 'eff = ..', and
+     '0:range.lower → group' was read as '0:range.lower → INSTANCE' (guava's ContiguousSet.create). A member is a recipient only
+     when a record says so. Settable for tests.
+     */
+    public static boolean LEFT_BEHIND = Gate.isSet("LEFTBEHIND");
+
     public boolean isPureAssignmentSource(int variable) {
         IdSharedVariable sv = memberToGroup.get(variable);
         if (sv == null) return false;
         boolean appearsAsFrom = sv.assignments().stream().anyMatch(a -> a.from() == variable);
         boolean appearsAsTo = sv.assignments().stream().anyMatch(a -> a.to() == variable);
-        return appearsAsTo && !appearsAsFrom;
+        return (appearsAsTo || LEFT_BEHIND) && !appearsAsFrom;
     }
 
     public int translateForward(int variable) {
