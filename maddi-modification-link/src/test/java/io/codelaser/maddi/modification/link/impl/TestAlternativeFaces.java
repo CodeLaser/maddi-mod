@@ -42,6 +42,15 @@ public class TestAlternativeFaces extends CommonTest {
                 static class Sing<E> extends I<E> { final E element; Sing(E e) { element = e; } }
                 static class M { int i; }
                 static class N { M m; N next; N(M m) { this.m = m; } }
+                static class B<E> {
+                    java.util.List<E> contents = new java.util.ArrayList<>();
+                    B<E> add(E e) { contents.add(e); return this; }
+                    B<E> addAll(Iterable<E> es) {
+                        if (es instanceof java.util.List<E> list) list.forEach(e -> contents.add(e));
+                        else for (E e : es) add(e);
+                        return this;
+                    }
+                }
                 static N stored(boolean c, M e, N q) {
                     if (c) return q;
                     q.m = e;
@@ -91,6 +100,18 @@ public class TestAlternativeFaces extends CommonTest {
     public void off() {
         Map<String, String> links = links("a.c", false);
         assertTrue(ofParameters(links.get("of2")).contains("0:e1→Reg.EMPTY.element"), links.get("of2"));
+    }
+
+    @DisplayName("a builder returns itself, and keeps what it is given")
+    @Test
+    public void builder() {
+        for (String pkg : new String[]{"a.f", "a.g"}) {
+            AlternativeEnds.faces = "a.f".equals(pkg);
+            TypeInfo X = javaInspector.parse(pkg + ".X", INPUT.replace("PACKAGE", pkg));
+            new PrepAnalyzer(runtime).doPrimaryType(X);
+            String links = new LinkComputerImpl(javaInspector).doMethod(X.findSubType("B").findUniqueMethod("addAll", 1)).toString();
+            assertTrue(ofParameters(links).contains("this.contents"), links);
+        }
     }
 
     @DisplayName("what the method stores itself stays")

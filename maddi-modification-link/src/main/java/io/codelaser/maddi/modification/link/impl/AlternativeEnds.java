@@ -42,7 +42,9 @@ class AlternativeEnds {
      Opt-in ALTERNATIVEFACES (#246): three more things that are about one alternative only. When the result is EMPTY, 'r.element ←
      EMPTY.element' says nothing more, and nothing about the new object that it is otherwise. A method returns once: what two
      return statements say is about two executions. And in the links of the returned value, 'rv.array[0] → EMPTY.element', a field of
-     the new object with another field of EMPTY, has no execution either. Settable for tests.
+     the new object with another field of EMPTY, has no execution either. For a shared object only, in a static field: the facts
+     here are incomplete ('entries.forEach(e -> contents.add(e)); return this;'), and what is not seen of 'this' may be there
+     (guava's ImmutableMultiset.Builder.addAll). Settable for tests.
      */
     static boolean faces = Gate.isSet("ALTERNATIVEFACES");
     private static final boolean TRACE = Gate.isSet("ALTERNATIVEENDSTRACE");
@@ -150,7 +152,7 @@ class AlternativeEnds {
                 Set<Edge> ofSource = perSource.get(Util.primary(link.to()));
                 if (ofSource != null) add(ofSource, link, isReturned);
                 if (isWholeSource(local, link) ? ofSource == null
-                        : (isReturned || ofResult(local, link)) && !(faces && ofSource != null && sameFace(link))) {
+                        : (isReturned || ofResult(local, link)) && !(faces && ofSource != null && isShared(Util.primary(link.to())) && sameFace(link))) {
                     add(made, link, isReturned);
                 } else if (ofSource == null) {
                     add(always, link);
@@ -175,6 +177,10 @@ class AlternativeEnds {
     // 'r.element ← EMPTY.element': what 'r ← EMPTY' says already
     private static boolean sameFace(Link link) {
         return !path(link.from()).isEmpty() && path(link.from()).equals(path(link.to()));
+    }
+
+    private static boolean isShared(Variable v) {
+        return v instanceof FieldReference fr && fr.isStatic();
     }
 
     private static List<String> path(Variable v) {
@@ -320,7 +326,7 @@ class AlternativeEnds {
 
     private boolean exclusive(Variable from, Variable to) {
         if (choices.size() > 1 && all.connected(from, to)) return choices.stream().noneMatch(c -> c.connected(from, to));
-        if (!faces || all.connected(from, to)) return false;
+        if (!faces || !isShared(to) || all.connected(from, to)) return false;
         if (allReturned == null) prepareReturned();
         return !choicesReturned.isEmpty() && allReturned.connected(from, to)
                && choicesReturned.stream().noneMatch(c -> c.connected(from, to));
@@ -331,7 +337,7 @@ class AlternativeEnds {
      do with EMPTY. Real fields only: what a virtual field holds has to do with the other fields.
      */
     private boolean acrossFields(Link link, Variable rv, Variable to) {
-        if (!faces || Util.virtual(link.from()) || Util.virtual(link.to())) return false;
+        if (!faces || !isShared(to) || Util.virtual(link.from()) || Util.virtual(link.to())) return false;
         List<String> from = path(link.from());
         List<String> of = path(link.to());
         if (from.isEmpty() || of.isEmpty() || from.equals(of)) return false;
