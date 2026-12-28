@@ -2067,12 +2067,12 @@ class WriteLinksAndModification {
     }
 
     /*
-     CodeLaser/maddi-mod#341, opt-in CHOICESTORE: 'N n = c ? q : new N(); n.m = e;': the local is q in one alternative, so e may be in q.m.
+     CodeLaser/maddi-mod#341, on by default since 2026-12-28, opt-out NOCHOICESTORE: 'N n = c ? q : new N(); n.m = e;': the local is q in one alternative, so e may be in q.m.
      Said for a parameter that is stored, with what the local was assigned from only, not with all the owners that ownerNames
      'all' finds. Not for 'r = pick(e)', EMPTY or a new object with e: that is no store in r (AlternativeEnds.isStored).
      Settable for tests.
      */
-    static boolean choiceStore = Gate.isSet("CHOICESTORE");
+    static boolean choiceStore = !Gate.isSet("NOCHOICESTORE");
 
     AlternativeEnds alternativeEnds; // of the method; null when off
 

@@ -123,7 +123,7 @@ public class TestOldFieldValueInBlocks extends CommonTest {
                 ofParam [0:p.latest*←$_ce0, -] --> -
                 clearedInIf [0:t→this.seq.latest*.nt, -] --> -
                 overwritten [-] --> -
-                guava [0:t→this*.task] --> -
+                guava [0:t→this*.task,0:t→this.seq.latest*.nt] --> -
                 guavaNoAssign [0:t→this.seq.latest*.nt,0:t→this*.task] --> -
                 """, summaries("a.c", false));
     }
