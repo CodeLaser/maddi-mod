@@ -265,6 +265,7 @@ final class NewResult {
             ask.run();
             while (!todo.isEmpty()) todo.removeFirst().run();
             if (doubted) return null;
+            if (DEBUG) System.out.println("NEWRESULTANSWER " + question + " | " + asked + " | causes " + causes + " | constants " + statics);
             statics.forEach((field, methods) -> methods.forEach(m -> pass.modifiesObjectIn(m, field)));
             return causes;
         } catch (Doubt doubt) {
@@ -333,9 +334,21 @@ final class NewResult {
             // one object for all, of another class: not a part of the caller's object (guava's Iterators.ArrayItr.EMPTY)
             case FieldReference fr when fr.fieldInfo().isStatic() && fr.fieldInfo().isFinal()
                                         && fr.fieldInfo().owner().primaryType() != asker.primaryType() ->
-                    statics.computeIfAbsent(fr.fieldInfo(), _ -> new LinkedHashSet<>()).add(called);
+                    statics.computeIfAbsent(fr.fieldInfo(), _ -> new LinkedHashSet<>()).add(runsOn(fr.fieldInfo(), called));
             default -> doubt(called);
         }
+    }
+
+    /** the constant's object is known from 'X INSTANCE = new X()', 'F DEFAULT = q -> null': so is the method that runs */
+    private static MethodInfo runsOn(FieldInfo constant, MethodInfo called) {
+        MethodInfo runs = constant.initializer() == null ? null : switch (strip(constant.initializer())) {
+            case Lambda lambda when called.isAbstract() -> lambda.methodInfo();
+            case ConstructorCall cc when cc.anonymousClass() != null -> methodOf(cc.anonymousClass(), called);
+            case ConstructorCall cc when cc.constructor() != null && cc.arrayInitializer() == null ->
+                    methodOf(cc.constructor().typeInfo(), called);
+            default -> null;
+        };
+        return runs == null ? called : runs;
     }
 
     private static final int MAX_NESTING = 10;

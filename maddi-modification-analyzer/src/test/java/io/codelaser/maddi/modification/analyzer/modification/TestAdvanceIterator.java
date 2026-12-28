@@ -25,6 +25,7 @@ import java.util.stream.Collectors;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
 
+import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -471,5 +472,51 @@ public class TestAdvanceIterator extends CommonTest {
                 .map(i -> (MethodInfo) i)
                 .filter(mi -> prefix.equals("ok") != mi.isNonModifying())
                 .map(mi -> mi.typeInfo().simpleName() + "." + mi.name()).sorted().collect(Collectors.joining(", "));
+    }
+
+    // guava's Closer: another implementation than the constant's modifies
+    @Language("java")
+    private static final String CONSTANTS = """
+            package a.b;
+            class X {
+                final Holder h = new Holder();
+                int plain() { h.touch(); return Closing.plain().close(1); }
+                int counting() { h.touch(); return Closing.counting().close(1); }
+                int fn() { h.touch(); return FnClosing.create().close("a"); }
+            }
+            class Holder { int i; void touch() { i++; } }
+            abstract class Rule { abstract int apply(int i); }
+            class PlainRule extends Rule { int apply(int i) { return i; } }
+            class CountingRule extends Rule { int n; int apply(int i) { return n += i; } }
+            final class Closing {
+                private static final Rule PLAIN = new PlainRule();
+                private static final Rule COUNTING = new CountingRule();
+                final Rule rule;
+                Closing(Rule rule) { this.rule = rule; }
+                static Closing plain() { return new Closing(PLAIN); }
+                static Closing counting() { return new Closing(COUNTING); }
+                int close(int i) { return rule.apply(i); }
+            }
+            interface Fn { int apply(String s); }
+            class CountingFn implements Fn { int n; public int apply(String s) { return ++n; } }
+            final class FnClosing {
+                private static final Fn FN = s -> s.length();
+                final Fn fn;
+                FnClosing(Fn fn) { this.fn = fn; }
+                static FnClosing create() { return new FnClosing(FN); }
+                int close(String s) { return fn.apply(s); }
+            }
+            """;
+
+    @Test
+    public void constants() {
+        TypeInfo X = javaInspector.parse("a.b.X", CONSTANTS);
+        List<Info> ao = prepAnalyzer.doPrimaryTypes(java.util.Set.copyOf(X.compilationUnit().types()));
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
+                .setModificationViaReachability(true).build()).analyze(ao);
+        String modified = ao.stream().filter(i -> i instanceof FieldInfo f && f.isStatic() && !f.isUnmodified())
+                .map(Info::simpleName).sorted().collect(Collectors.joining(", "));
+        // without the rule, the modification of COUNTING is missed
+        assertEquals(Gate.isSet("NEWRESULT") ? "COUNTING" : "", modified);
     }
 }
