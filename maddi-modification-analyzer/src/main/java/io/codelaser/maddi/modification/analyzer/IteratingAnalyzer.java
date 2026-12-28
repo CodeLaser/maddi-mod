@@ -267,8 +267,16 @@ public interface IteratingAnalyzer {
      */
     default void analyze(List<Info> analysisOrder, G<Info> dependencyGraph,
                          Set<Info> initialDirty, Consumer<Info> beforeFirstRecompute) {
-        analyze(analysisOrder, dependencyGraph);
+        analyze(analysisOrder, DependencyGraph.of(dependencyGraph), initialDirty, beforeFirstRecompute);
     }
+
+    /**
+     * As {@link #analyze(List, io.codelaser.maddi.graph.G, java.util.Set, java.util.function.Consumer)}, on any
+     * implementation of the graph (CodeLaser/maddi-mod#338); null for an analysis without one. The other methods with
+     * a graph end up here.
+     */
+    void analyze(List<Info> analysisOrder, DependencyGraph dependencyGraph,
+                 Set<Info> initialDirty, Consumer<Info> beforeFirstRecompute);
 
     /** Findings (warnings/errors about the analyzed code) collected across all iterations; empty before analyze(). */
     List<Message> messages();
