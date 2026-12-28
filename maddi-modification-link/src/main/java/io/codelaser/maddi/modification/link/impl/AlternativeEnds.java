@@ -142,6 +142,9 @@ class AlternativeEnds {
         for (Set<Part> made : List.of(parts, partsOfStatement)) {
             for (Part p : made) {
                 if ((p.result == null || p.result.equals(local)) && p.path.equals(path) && p.to.equals(value)) return;
+                // 'bal(ln.color(1))': a part of the result is ln.color(1).e; nothing is stored in what color returned
+                if (local instanceof IntermediateVariable && p.to.equals(field) && p.path.equals(path(value))
+                    && (p.result == null || p.result.equals(Util.primary(value)))) return;
             }
         }
         storedIn.add(new Part(null, path, null, value));

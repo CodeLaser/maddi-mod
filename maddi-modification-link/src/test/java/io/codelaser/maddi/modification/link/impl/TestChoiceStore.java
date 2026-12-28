@@ -9,6 +9,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,6 +27,12 @@ public class TestChoiceStore extends CommonTest {
                 static N G;
                 N f;
                 static N pick(boolean c, M e, N q) { return c ? q : new N(e); }
+                static void fill(N n, M v) { n.m = v; }
+                static M fillAndReturn(N n, M v) { n.m = v; return v; }
+                static M same(M v) { return v; }
+                static void inCallee(boolean c, M e, N q) { N n = c ? q : new N(); fill(n, e); }
+                static void inCalleeReturned(boolean c, M e, N q) { N n = c ? q : new N(); M w = fillAndReturn(n, e); }
+                static void ofCallee(boolean c, M e, N q) { N n = c ? q : new N(); n.m = same(e); }
                 static void orNew(boolean c, M e, N q) { N n = c ? q : new N(); n.m = e; }
                 static void orOther(boolean c, M e, N q, N p) { N n = c ? q : p; n.m = e; }
                 static void ifElse(boolean c, M e, N q) { N n; if (c) n = q; else n = new N(); n.m = e; }
@@ -37,6 +44,8 @@ public class TestChoiceStore extends CommonTest {
                 static void storedOther(boolean c, M e, M x, N q) { N n = pick(c, e, q); n.m = x; }
             }
             """;
+
+    private static final Set<String> HELPERS = Set.of("pick", "fill", "fillAndReturn", "same");
 
     private final boolean before = WriteLinksAndModification.choiceStore;
 
@@ -52,7 +61,7 @@ public class TestChoiceStore extends CommonTest {
         // as in a full analysis: the new object is an alternative of its own
         LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector,
                 new LinkComputer.Options.Builder().setRecurse(true).setTrackObjectCreations(true).build());
-        return X.methods().stream().filter(m -> !"pick".equals(m.name()))
+        return X.methods().stream().filter(m -> !HELPERS.contains(m.name()))
                 .map(m -> m.name() + " " + linkComputer.doMethod(m).ofParameters())
                 .collect(Collectors.joining("\n", "", "\n"));
     }
@@ -61,6 +70,9 @@ public class TestChoiceStore extends CommonTest {
     @Test
     public void on() {
         assertEquals("""
+                inCallee [-, 1:e→2:q.m, -]
+                inCalleeReturned [-, 1:e→2:q.m, -]
+                ofCallee [-, 1:e→2:q.m, -]
                 orNew [-, 1:e→2:q.m, -]
                 orOther [-, 1:e→2:q.m,1:e→3:p.m, -, -]
                 ifElse [-, 1:e→2:q.m, -]
@@ -77,6 +89,9 @@ public class TestChoiceStore extends CommonTest {
     @Test
     public void off() {
         assertEquals("""
+                inCallee [-, -, -]
+                inCalleeReturned [-, -, -]
+                ofCallee [-, -, -]
                 orNew [-, -, -]
                 orOther [-, -, -, -]
                 ifElse [-, -, -]
