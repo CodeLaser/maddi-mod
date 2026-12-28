@@ -228,6 +228,11 @@ public class TestDetektCorpus {
         // parameter now run in the constructor, which stores what they build from it. RuleSetProvider follows its
         // implementations. ValuesWithReasonDefault is unstable across runs (636/637; @FinalFields at the 641 baseline,
         // @Immutable(hc=true) in one of three runs since), inside the tolerance -- not counted as a mover.
-        CensusRatchet.noWorseThanAtLeast("detekt immutable types", summary.immutableTypes(), 636);
+        // 636 -> 645 (2026-12-28, maddi-mod#336): 647 before maddi 87edcbd22, which runs the reachability pass for Kotlin
+        // by default, as for Java. With the pass, counting nested types: Config.$0 and AbstractYamlConfigValidator up; down are
+        // Builder (its build() is @Dependent, as ReportsSpecBuilder's hands out its own mutable collection),
+        // ClassloaderAware (closeLoaderIfNeeded() closes the class loader) and InstanceOfCheckForExceptionKt (a
+        // constant passed to a library function without annotated API; probably too cautious, not traced).
+        CensusRatchet.noWorseThanAtLeast("detekt immutable types", summary.immutableTypes(), 645);
     }
 }
