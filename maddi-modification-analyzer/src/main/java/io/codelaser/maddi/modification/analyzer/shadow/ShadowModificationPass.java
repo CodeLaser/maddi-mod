@@ -961,7 +961,32 @@ public class ShadowModificationPass {
     private record PartOfNew(MethodInfo called, Object owner) {
     }
 
-    private record BothModified(PartOfNew part) {
+    /** one of the causes is modified, that NewResult found for calling 'called' */
+    private record BeyondNew(Set<MethodInfo> called, Set<Object> causes) {
+    }
+
+    /** reached when 'by', and one of the methods called, are */
+    private record BothModified(Object by, Set<MethodInfo> called) {
+    }
+
+    private Object bothModified(Object by, Set<MethodInfo> called) {
+        BothModified both = new BothModified(by, called);
+        successors.computeIfAbsent(by, _ -> new HashSet<>()).add(both);
+        called.forEach(m -> successors.computeIfAbsent(m, _ -> new HashSet<>()).add(both));
+        return both;
+    }
+
+    // a cause counts together with the called method only: never more than without the rule. Null: no causes
+    private Object beyondNewNode(Set<Object> causes, Set<MethodInfo> called) {
+        if (causes.isEmpty()) return null;
+        BeyondNew beyond = new BeyondNew(called, causes);
+        causes.forEach(c -> successors.computeIfAbsent(c, _ -> new HashSet<>()).add(beyond));
+        return bothModified(beyond, called);
+    }
+
+    private static Set<MethodInfo> calledImplementations(MethodCall mc) {
+        List<MethodInfo> cone = ReceiverLevel.coneImplementations(mc.methodInfo(), mc.object().parameterizedType());
+        return cone == null ? Set.of(mc.methodInfo()) : Set.copyOf(cone);
     }
 
     private Set<Object> projectPartOfResult(MethodInfo mi, LocalVariable lv, VariableData vd) {
@@ -970,10 +995,7 @@ public class ShadowModificationPass {
             if (!(unwrap(value) instanceof MethodCall mc) || beyondNew(mi, mc) == null) continue;
             for (Object owner : projectReceiverChain(mi, vd, mc.object(), mc.methodInfo())) {
                 PartOfNew part = new PartOfNew(mc.methodInfo(), owner);
-                BothModified both = new BothModified(part);
-                successors.computeIfAbsent(part, _ -> new HashSet<>()).add(both);
-                successors.computeIfAbsent(mc.methodInfo(), _ -> new HashSet<>()).add(both);
-                addEdge(both, owner);
+                addEdge(bothModified(part, calledImplementations(mc)), owner);
                 out.add(part);
             }
         }
@@ -1080,12 +1102,13 @@ public class ShadowModificationPass {
         Map<MethodInfo, Set<Object>> beyondNew = beyondNew(mi);
         List<Object> from = new ArrayList<>();
         beyondNew.forEach((c, causes) -> {
-            if (!orderMethods.contains(c)) from.addAll(causes); // let through by computeCallsOnly
+            Object beyond = beyondNewNode(causes, Set.of(c));
+            // a library method: let through by computeCallsOnly
+            if (beyond != null && (callees.contains(c) || !orderMethods.contains(c))) from.add(beyond);
         });
         for (MethodInfo c : callees) {
             if (c == mi) continue;
-            if (beyondNew.containsKey(c)) from.addAll(beyondNew.get(c));
-            else if (!c.isConstructor()) from.add(c);
+            if (!beyondNew.containsKey(c) && !c.isConstructor()) from.add(c);
             from.addAll(c.parameters());
         }
         return from;
@@ -1834,6 +1857,7 @@ public class ShadowModificationPass {
                     if (unwrap(mc.object()) instanceof ConstructorCall created) calledOnNewObject.add(created);
                     // #332: 'iterator().next()' only modifies the new iterator, unless one of these is modified
                     Set<Object> beyondNew = receiverExempt ? null : beyondNew(mi, mc);
+                    Object beyond = beyondNew == null ? null : beyondNewNode(beyondNew, calledImplementations(mc));
                     for (Object node : receiverExempt ? Set.<Object>of()
                             : projectReceiverChain(mi, vd, mc.object(), mc.methodInfo())) {
                         if (deciders.modifies) {
@@ -1843,7 +1867,7 @@ public class ShadowModificationPass {
                         }
                         for (MethodInfo override : deciders.follow) addEdge(override, node);
                         if (beyondNew != null) {
-                            beyondNew.forEach(from -> addEdge(from, node));
+                            if (beyond != null) addEdge(beyond, node);
                         } else if (cone == null) {
                             addEdge(mc.methodInfo(), node);
                         } else {
@@ -5249,8 +5273,8 @@ public class ShadowModificationPass {
                 // both of its ends, whichever comes last
                 if (next instanceof FieldOfResult both
                     && !(reached.contains(both.called) && reached.contains(both.field))) continue;
-                if (next instanceof BothModified(PartOfNew part)
-                    && !(reached.contains(part) && reached.contains(part.called))) continue;
+                if (next instanceof BothModified(Object by, Set<MethodInfo> called)
+                    && !(reached.contains(by) && called.stream().anyMatch(reached::contains))) continue;
                 if (FUNCTION_PARAMETER_IGNORED && ignoredFunction(next)) continue;
                 if (!deepOnly.contains(next) && reached.add(next)) {
                     if (cause != null) cause.put(next, node);

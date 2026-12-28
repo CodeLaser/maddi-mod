@@ -61,6 +61,7 @@ import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.LocalVariable;
 import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.api.variable.Variable;
+import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
@@ -149,6 +150,11 @@ final class NewResult {
 
     // the state of one answer
     private MethodInfo asked;
+    // NEWRESULTDEBUG: print every reason to doubt, instead of stopping at the first
+    private static final boolean DEBUG = Gate.isSet("NEWRESULTDEBUG");
+    private boolean doubted;
+    private String question;
+    private String at;
     private Set<Object> causes;
     private Set<Question> seen;
 
@@ -162,28 +168,38 @@ final class NewResult {
         Expression e = strip(object);
         if (!(e instanceof MethodCall || e instanceof ConstructorCall
               || e instanceof VariableExpression ve && ve.variable() instanceof LocalVariable)) return null;
+        if (DEBUG) question = in.fullyQualifiedName();
         return answer(called, () -> resolve(e, new Frame(in, null, null, null), called, null));
     }
 
     /** the same for a method of an anonymous class, whenever it is called on the object made here */
     Set<Object> causesOfAnonymous(MethodInfo in, ConstructorCall creation, MethodInfo own) {
+        if (DEBUG) question = in.fullyQualifiedName();
         return answer(own, () -> resolve(creation, new Frame(in, null, null, null), own, null));
     }
 
-    private Set<Object> answer(MethodInfo called, Runnable question) {
+    private Set<Object> answer(MethodInfo called, Runnable ask) {
         asked = called;
+        doubted = false;
+        at = "";
         causes = new LinkedHashSet<>();
         seen = new HashSet<>();
         try {
-            question.run();
-            return causes;
+            ask.run();
+            return doubted ? null : causes;
         } catch (Doubt doubt) {
             return null;
         }
     }
 
     private void doubt(MethodInfo called) {
-        if (called == asked) throw new Doubt();
+        if (DEBUG) System.out.println("NEWRESULTDOUBT " + question + " | " + asked + " | " + called + " | "
+                                      + StackWalker.getInstance().walk(f -> f.skip(1).limit(1)
+                .map(x -> x.getMethodName() + ":" + x.getLineNumber()).toList()) + " | " + at);
+        if (called == asked) {
+            if (!DEBUG) throw new Doubt();
+            doubted = true;
+        }
         causes.add(called);
     }
 
@@ -192,6 +208,7 @@ final class NewResult {
         Expression e = strip(expression);
         if (!seen.add(new Question(new At(e), frame, called))) return;
         if (seen.size() > MAX_QUESTIONS || frame.depth() > MAX_DEPTH) throw new Doubt();
+        if (DEBUG) at = (frame.method == null ? "" : frame.method.fullyQualifiedName()) + " : " + e;
         switch (e) {
             case ConstantExpression<?> _ -> {
             }
