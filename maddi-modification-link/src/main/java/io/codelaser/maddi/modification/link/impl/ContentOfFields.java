@@ -1,6 +1,8 @@
 package io.codelaser.maddi.modification.link.impl;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -8,6 +10,7 @@ import io.codelaser.maddi.cst.api.info.TypeParameter;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.Variable;
+import io.codelaser.maddi.modification.link.vf.VirtualFieldComputer;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 
@@ -75,5 +78,26 @@ class ContentOfFields {
 
     static List<FieldInfo> fields(TypeInfo typeInfo) {
         return typeInfo.isInterface() || typeInfo.compilationUnit().externalLibrary() ? List.of() : typeInfo.fields();
+    }
+
+    /*
+     CodeLaser/maddi-mod#331, opt-in WRAPPEDCONTENT: 'class Named<E> implements Iterable<E> { final Iterable<E> it; }' holds what 'it'
+     holds: at 'new Named<>(it)' the content of the new object includes that of its field, 'n.§es ⊇ n.it.§es'. Without it a
+     modification of the elements of the wrapper does not reach those of what it wraps. Settable for tests.
+     */
+    static boolean wrapped = Gate.isSet("WRAPPEDCONTENT");
+
+    /** For the content of a type, the content of each of its fields that is a container of the same type parameter. */
+    static Map<FieldInfo, FieldInfo> wrappedIn(VirtualFieldComputer virtualFieldComputer, TypeInfo typeInfo, FieldInfo content) {
+        if (content == null || content.type().typeParameter() == null || content.type().arrays() != 1) return Map.of();
+        Map<FieldInfo, FieldInfo> result = new LinkedHashMap<>();
+        for (FieldInfo field : fields(typeInfo)) {
+            if (field.isStatic() || Util.virtual(field) || field.type().typeInfo() == null || field.type().arrays() > 0
+                || field.type().parameters().isEmpty()) continue;
+            FieldInfo inner = virtualFieldComputer.compute(field.type(), false).virtualFields().hiddenContent();
+            if (inner != null && inner.type().arrays() == 1
+                && content.type().typeParameter().equals(inner.type().typeParameter())) result.put(field, inner);
+        }
+        return result;
     }
 }

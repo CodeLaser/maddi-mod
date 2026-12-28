@@ -1175,10 +1175,7 @@ public record ExpressionVisitor(Runtime runtime,
                 .map(e -> visit(e, variableData, stage))
                 .toList();
         if (linkComputerOptions.trackObjectCreations() && !params.isEmpty()) {
-            List<Links> links = params.stream()
-                    .map(r -> r.links().primary() == null ? r.links()
-                            : r.links().removeIfTo(v -> !LinkVariable.acceptForLinkedVariables(v)))
-                    .toList();
+            List<Links> links = params.stream().map(ExpressionVisitor::argumentLinks).toList();
             LinkComputer.ListOfLinks list = new LinkComputerImpl.ListOfLinksImpl(links);
             // LAST-WRITE-WINS, not TolerantWrite: ListOfLinks equality is primary-only, so
             // first-arrival retention froze whichever derivation (precise vs incomplete-context
@@ -1198,7 +1195,89 @@ public record ExpressionVisitor(Runtime runtime,
         created = carried(created, extraModified, deepOnlyAmong(params, extraModified), params)
                 .addVariablesRepresentingConstant(params)
                 .addVariablesRepresentingConstant(object);
-        return linkInnerClassToOuterInstance(cc, created);
+        return linkInnerClassToOuterInstance(cc, linkToWrappedContent(cc, created));
+    }
+
+    /*
+     CodeLaser/maddi-mod#331, opt-in NESTEDARGUMENTS: 'all(named(List.of(a)))': the argument of 'all' is '$__rv1.§es ⊇ $__rv0.§es',
+     and '$__rv0.§es ∋ a' is known of the argument of 'named'. An intermediate value is not kept in the links of an argument;
+     with it went what it holds, so that 'all' modified no 'a'. With 'n = named(List.of(a)); all(n)' it did. Settable for tests.
+     */
+    static boolean NESTED_ARGUMENTS = Gate.isSet("NESTEDARGUMENTS");
+    private static final int NESTED_ARGUMENTS_DEPTH = 5;
+
+    private static Links argumentLinks(Result r) {
+        Links links = r.links();
+        if (links.primary() == null) return links;
+        Links kept = links.removeIfTo(v -> !LinkVariable.acceptForLinkedVariables(v));
+        if (!NESTED_ARGUMENTS || kept.size() == links.size()) return kept;
+        LinksImpl.Builder builder = new LinksImpl.Builder(kept);
+        Set<List<Variable>> known = new HashSet<>();
+        kept.forEach(l -> known.add(List.of(l.from(), l.to())));
+        boolean added = false;
+        for (Link link : links) {
+            if (!LinkVariable.acceptForLinkedVariables(link.to())) {
+                added |= throughIntermediate(r, link.from(), link.linkNature(), link.to(), builder, known, 0);
+            }
+        }
+        return added ? builder.build() : kept;
+    }
+
+    private static boolean throughIntermediate(Result r, Variable from, LinkNature nature, Variable via,
+                                               LinksImpl.Builder builder, Set<List<Variable>> known, int depth) {
+        Links ofVia = depth == NESTED_ARGUMENTS_DEPTH ? null : r.extra().map().get(Util.primary(via));
+        if (ofVia == null) return false;
+        boolean added = false;
+        for (Link next : ofVia) {
+            if (!next.from().equals(via) && !sameContent(next.from(), via)) continue;
+            LinkNature combined = nature.combine(next.linkNature());
+            if (!combined.valid()) continue;
+            if (!LinkVariable.acceptForLinkedVariables(next.to())) {
+                added |= throughIntermediate(r, from, combined, next.to(), builder, known, depth + 1);
+            } else if (known.add(List.of(from, next.to()))) {
+                builder.add(from, combined, next.to());
+                added = true;
+            }
+        }
+        return added;
+    }
+
+    // '$__rv1.§es' of a List<F<V>> and of a List<F<?>>: the target type of the outer call decides which
+    private static boolean sameContent(Variable v, Variable w) {
+        return v instanceof FieldReference a && w instanceof FieldReference b
+               && Util.virtual(a.fieldInfo()) && Util.virtual(b.fieldInfo())
+               && !Util.isVirtualModification(a) && !Util.isVirtualModification(b)
+               && a.scopeVariable() != null && a.scopeVariable().equals(b.scopeVariable())
+               && a.scopeVariable() instanceof LocalVariable
+               && a.fieldInfo().type().arrays() == b.fieldInfo().type().arrays();
+    }
+
+    // #331, see ContentOfFields.wrapped
+    private Result linkToWrappedContent(ConstructorCall cc, Result created) {
+        if (!ContentOfFields.wrapped || created.links() == null || created.links().primary() == null) return created;
+        TypeInfo typeInfo = cc.constructor().typeInfo();
+        FieldInfo formal = virtualFieldComputer.compute(typeInfo.asParameterizedType(), false).virtualFields().hiddenContent();
+        Map<FieldInfo, FieldInfo> wrapped = ContentOfFields.wrappedIn(virtualFieldComputer, typeInfo, formal);
+        if (wrapped.isEmpty()) return created;
+        Variable newObject = created.links().primary();
+        Links.Builder builder = new LinksImpl.Builder(newObject);
+        FieldReference content = runtime.newFieldReference(formal, runtime.newVariableExpression(newObject), formal.type());
+        wrapped.forEach((field, inner) -> {
+            FieldReference inObject = runtime.newFieldReference(field, runtime.newVariableExpression(newObject), field.type());
+            builder.add(content, LinkNatureImpl.IS_SUPERSET_OF,
+                    runtime.newFieldReference(inner, runtime.newVariableExpression(inObject), inner.type()));
+            // 'n.it ← it' is known: directly, for what follows links one by one (argumentLinks)
+            for (Link link : created.links()) {
+                if (link.from().equals(inObject) && link.linkNature().isAssignedFrom()) {
+                    builder.add(content, LinkNatureImpl.IS_SUPERSET_OF,
+                            runtime.newFieldReference(inner, runtime.newVariableExpression(link.to()), inner.type()));
+                }
+            }
+        });
+        Links formalLinks = builder.build();
+        VirtualFieldComputer.VfTm vfTm = virtualFieldComputer.compute(cc.parameterizedType(), true);
+        Links concrete = vfTm.formalToConcrete() == null ? formalLinks : formalLinks.translate(vfTm.formalToConcrete());
+        return created.with(created.links().merge(concrete));
     }
 
     /*
@@ -1885,10 +1964,7 @@ public record ExpressionVisitor(Runtime runtime,
                 .map(e -> visit(e, variableData, stage))
                 .toList();
         if (linkComputerOptions.trackObjectCreations() && !params.isEmpty()) {
-            List<Links> links = params.stream()
-                    .map(r -> r.links().primary() == null ? r.links()
-                            : r.links().removeIfTo(v -> !LinkVariable.acceptForLinkedVariables(v)))
-                    .toList();
+            List<Links> links = params.stream().map(ExpressionVisitor::argumentLinks).toList();
             LinkComputer.ListOfLinks list = new LinkComputerImpl.ListOfLinksImpl(links);
             // LAST-WRITE-WINS, not TolerantWrite: see the constructor-call twin above
             writeArgumentLinks(mc.analysis(), list);
