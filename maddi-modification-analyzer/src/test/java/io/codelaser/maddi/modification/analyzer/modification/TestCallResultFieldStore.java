@@ -91,10 +91,9 @@ public class TestCallResultFieldStore extends CommonTest {
      is then assigned from 'this.lazy' and from the 'new Props()' it stores there; the call still stands for the
      field (gate NOCALLRESULTCREATION: it did not, and the parameters stored through the lazy getter came out
      independent, found by the run-time check of the tier inputs).
-     OPEN: the local form, 'Props p = getLazy(); p.after = value'. There 'p ← oc:.., p ← this.lazy' makes p a
-     recipient of alternatives (linkgraph Graph), which keeps it out of this.lazy's group, so the store stays on p and
-     value reads independent. Without object-creation tracking the summary has one source and the store reaches
-     this.lazy.after. Pinned as it is.
+     The local form, 'Props p = getLazy(); p.after = value': there 'p ← oc:.., p ← this.lazy' makes p a recipient of
+     alternatives (linkgraph Graph), which keeps it out of this.lazy's group. The store is said of this.lazy.after too
+     since CodeLaser/maddi-mod#341 (gate NOCHOICESTORE: it stayed on p, and value read independent).
      */
     @Test
     public void withReachability() {
@@ -108,7 +107,7 @@ public class TestCallResultFieldStore extends CommonTest {
             assertEquals("@Dependent", independence(parameter(X, m)), m);
         }
         assertEquals(creation ? "@Dependent" : "@Independent", independence(parameter(X, "setNoCopyLazy")), "setNoCopyLazy");
-        assertEquals("@Independent", independence(parameter(X, "setNoCopyLazyLocal")), "setNoCopyLazyLocal (OPEN)");
+        assertEquals("@Dependent", independence(parameter(X, "setNoCopyLazyLocal")), "setNoCopyLazyLocal");
     }
 
     private static ParameterInfo parameter(TypeInfo X, String method) {

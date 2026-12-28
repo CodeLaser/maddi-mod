@@ -83,8 +83,8 @@ public class TestOwnerNames extends CommonTest {
                 after [-] --> -
                 twoLocals [-] --> -
                 twoFields [-] --> -
-                alternatives [-, -, -, -] --> -
-                altFields [-, -] --> -
+                alternatives [0:k→1:a*.key,0:k→2:b*.key, -, -, -] --> -
+                altFields [0:k→this.other*.key,0:k→this.root*.key, -] --> -
                 oneOf [-, -] --> -
                 maybe [-, -] --> -
                 readAlt [-, -, -] --> readAlt≺0:a,readAlt≺1:b
@@ -115,8 +115,8 @@ public class TestOwnerNames extends CommonTest {
                 after [0:k→this.root*.key] --> -
                 twoLocals [0:k→this*.root.key] --> -
                 twoFields [-] --> -
-                alternatives [-, -, -, -] --> -
-                altFields [-, -] --> -
+                alternatives [0:k→1:a*.key,0:k→2:b*.key, -, -, -] --> -
+                altFields [0:k→this.other*.key,0:k→this.root*.key, -] --> -
                 oneOf [0:k→this*.root.key,0:k→this*.other.key, -] --> -
                 maybe [0:k→this*.root.key, -] --> -
                 readAlt [-, -, -] --> readAlt≺0:a,readAlt≺1:b

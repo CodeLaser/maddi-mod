@@ -2066,6 +2066,27 @@ class WriteLinksAndModification {
         return ownersOf(scope, false);
     }
 
+    /*
+     CodeLaser/maddi-mod#341, on by default since 2026-12-28, opt-out NOCHOICESTORE: 'N n = c ? q : new N(); n.m = e;': the local is q in one alternative, so e may be in q.m.
+     Said for a parameter that is stored, with what the local was assigned from only, not with all the owners that ownerNames
+     'all' finds. Not for 'r = pick(e)', EMPTY or a new object with e: that is no store in r (AlternativeEnds.isStored).
+     Settable for tests.
+     */
+    static boolean choiceStore = !Gate.isSet("NOCHOICESTORE");
+
+    AlternativeEnds alternativeEnds; // of the method; null when off
+
+    private List<Variable> choicesOf(Variable scope) {
+        return shortestNames(closure(scope, true).stream()
+                .filter(e -> e.getValue() == IS_ASSIGNED_FROM)
+                .map(Map.Entry::getKey)
+                .filter(v -> !Util.virtual(v) && !rootedInLocal(v) && LinkVariable.acceptForLinkedVariables(v)
+                             && !(v instanceof ReturnVariable) && !LinkComputerImpl.isFaceOfObjectCreation(v)
+                             && !(Util.primary(v) instanceof SharedVariable)
+                             && !(Util.primary(v) instanceof IntermediateVariable)
+                             && !(Util.primary(v) instanceof MarkerVariable)).toList());
+    }
+
     // content: rather the content that the object is, 'this.ref.§v' after 'ref.set(n)'
     private List<Variable> ownersOf(Variable scope, boolean content) {
         List<Map.Entry<Variable, LinkNature>> closure = closure(scope, true);
@@ -2237,6 +2258,18 @@ class WriteLinksAndModification {
             if (link.linkNature().isIdenticalToOrAssignedFromTo() && fr.scopeVariable() != null
                 && !(fr.scopeVariable() instanceof FieldReference) && !Util.virtual(link.from())) {
                 Variable scope = followGraph.graph().translateForward(fr.scopeVariable());
+                if (choiceStore && alternativeEnds != null && variable instanceof ParameterInfo && !allOwners(variable)
+                    && alternativeEnds.isStored(fr, link.from())) {
+                    for (Variable owner : choicesOf(scope)) {
+                        Variable through = runtime.newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(owner),
+                                fr.parameterizedType());
+                        if (!Objects.equals(Util.primary(through), Util.primary(link.from()))
+                            && !sameButForCasts(through, link.from())) {
+                            alternativeEnds.traceStored(link, through, fr);
+                            added.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), through, link.mediated()));
+                        }
+                    }
+                }
                 if (allOwners(variable)) {
                     List<Variable> throughOwners = ownersOf(scope).stream().map(owner -> (Variable) runtime
                             .newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(owner),

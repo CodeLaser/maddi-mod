@@ -109,6 +109,47 @@ class AlternativeEnds {
         }
     }
 
+    // 'n.m = e', a statement that stores in a field of a local: by path and value
+    private final Set<Part> storedIn = new HashSet<>();
+
+    /**
+     #341: 'n.m = e' has e in whatever n is, 'n = c ? q : new N(e)' in the new object only. Whether a statement stores the value in
+     that field. A store of a local counts: it may be the value under another name.
+     */
+    boolean isStored(Variable field, Variable value) {
+        List<String> path = path(field);
+        return storedIn.stream().anyMatch(p -> p.path.equals(path)
+                                               && (p.to.equals(value) || Util.primary(p.to) instanceof LocalVariable));
+    }
+
+    void traceStored(Link link, Variable through, Variable field) {
+        if (!TRACE) return;
+        List<String> path = path(field);
+        System.out.println("CHOICESTORE " + methodInfo.fullyQualifiedName() + " " + link + " also " + through + " stored "
+                           + storedIn.stream().filter(p -> p.path.equals(path)).map(p -> String.valueOf(p.to)).toList());
+    }
+
+    // 'n.m ← e' and 'e → n.m'; in 'k.left ← n.m' n.m is read
+    private void store(Link link) {
+        if (link.linkNature().isAssignedFrom()) store(link.from(), link.to());
+        else if (link.linkNature() == LinkNatureImpl.IS_ASSIGNED_TO) store(link.to(), link.from());
+    }
+
+    private void store(Variable field, Variable value) {
+        List<String> path = path(field);
+        if (path.isEmpty() || !(Util.primary(field) instanceof LocalVariable local)) return;
+        // not what a call or a constructor in this statement says of its result, seen from either end
+        for (Set<Part> made : List.of(parts, partsOfStatement)) {
+            for (Part p : made) {
+                if ((p.result == null || p.result.equals(local)) && p.path.equals(path) && p.to.equals(value)) return;
+                // 'bal(ln.color(1))': a part of the result is ln.color(1).e; nothing is stored in what color returned
+                if (local instanceof IntermediateVariable && p.to.equals(field) && p.path.equals(path(value))
+                    && (p.result == null || p.result.equals(Util.primary(value)))) return;
+            }
+        }
+        storedIn.add(new Part(null, path, null, value));
+    }
+
     private static Part part(Variable result, Link link) {
         return part(result, link.from(), link.linkNature(), link.to());
     }
@@ -139,6 +180,7 @@ class AlternativeEnds {
         Map<Variable, List<Link>> ofLocal = new LinkedHashMap<>();
         for (Links links : newLinks) {
             for (Link link : links) {
+                store(link);
                 Variable from = Util.primary(link.from());
                 if (faces && from instanceof ReturnVariable) {
                     ofLocal.computeIfAbsent(from, _ -> new ArrayList<>()).add(link);
