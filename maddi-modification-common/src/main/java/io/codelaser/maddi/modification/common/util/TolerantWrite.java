@@ -343,7 +343,9 @@ public final class TolerantWrite {
                         }
                         return downgraded;
                     }
-                    LOGGER.warn("Keeping {}={}, refusing downgrade to {} on {}", property.key(), current, value, context);
+                    LOGGER.warn("{} stays {} on {}, although this pass computes the weaker {}: a decided value is not "
+                                + "weakened between passes, so it may be too optimistic",
+                            property.key(), current, context, value);
                     if (propBefore != null) {
                         LOGGER.info("PROPTRACE refused {} {}: {} -> {}", context, property.key(), propBefore, value);
                     }

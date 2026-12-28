@@ -76,6 +76,12 @@ final class ReachesField {
      * @param overriding the methods that override a given one, in the code that is analysed
      */
     static Set<MethodInfo> onSameObject(MethodInfo method, Function<MethodInfo, Set<MethodInfo>> overriding) {
+        return onSameObject(method, overriding, _ -> false);
+    }
+
+    /** @param withoutThis the anonymous classes that are known not to use the object they are made in */
+    static Set<MethodInfo> onSameObject(MethodInfo method, Function<MethodInfo, Set<MethodInfo>> overriding,
+                                        Predicate<TypeInfo> withoutThis) {
         Set<MethodInfo> all = new LinkedHashSet<>();
         Deque<MethodInfo> todo = new ArrayDeque<>(List.of(method));
         boolean[] lost = {false};
@@ -87,6 +93,9 @@ final class ReachesField {
                 if (lost[0]) return false;
                 switch (e) {
                     case LocalTypeDeclaration _ -> lost[0] = true;
+                    case ConstructorCall cc when cc.anonymousClass() != null && withoutThis.test(cc.anonymousClass()) -> {
+                        // made here, but it does not get the object
+                    }
                     case ConstructorCall cc when cc.anonymousClass() != null
                                                  || cc.constructor() != null && cc.constructor().typeInfo().isInnerClass() ->
                             lost[0] = true;

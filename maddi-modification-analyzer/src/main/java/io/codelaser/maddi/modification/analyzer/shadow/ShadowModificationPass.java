@@ -24,6 +24,7 @@ import io.codelaser.maddi.cst.api.expression.IntConstant;
 import io.codelaser.maddi.cst.api.expression.AnnotationExpression;
 import io.codelaser.maddi.cst.api.expression.ArrayInitializer;
 import io.codelaser.maddi.cst.api.expression.Assignment;
+import io.codelaser.maddi.cst.api.expression.BinaryOperator;
 import io.codelaser.maddi.cst.api.expression.Cast;
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
 import io.codelaser.maddi.cst.api.expression.EnclosedExpression;
@@ -36,8 +37,10 @@ import io.codelaser.maddi.cst.api.expression.TypeExpression;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.*;
 import io.codelaser.maddi.cst.api.statement.Block;
+import io.codelaser.maddi.cst.api.statement.ExpressionAsStatement;
 import io.codelaser.maddi.cst.api.statement.IfElseStatement;
 import io.codelaser.maddi.cst.api.statement.LocalTypeDeclaration;
+import io.codelaser.maddi.cst.api.statement.ReturnStatement;
 import io.codelaser.maddi.cst.api.statement.Statement;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
@@ -904,14 +907,213 @@ public class ShadowModificationPass {
     private static final boolean NO_SUMMARY_CALLS_ONLY = Gate.isSet("NOSUMMARYCALLSONLY");
     private final Map<MethodInfo, Set<MethodInfo>> callsAndCreations = new HashMap<>();
 
+    /*
+     'iterator().next()' modifies the iterator. It counted as a modification of the collection, also when iterator()
+     makes a new iterator each time and next() only moves its position (guava's ImmutableCollection.asList). It counts
+     when one of the methods and parameters that NewResult finds is modified: those that reach something that is not new.
+     The same for what the methods of an anonymous class modify, at its creation. CodeLaser/maddi-mod#332. Opt-in,
+     NEWRESULT.
+     */
+    private static final boolean NEW_RESULT = Gate.isSet("NEWRESULT");
+    private final NewResult newResult = new NewResult(new NewResult.Pass() {
+        @Override
+        public boolean inOrder(MethodInfo method) {
+            return method != null && orderMethods.contains(method);
+        }
+
+        @Override
+        public Set<MethodInfo> dispatch(MethodInfo method) {
+            Set<MethodInfo> all = new LinkedHashSet<>(implementationsOf(method));
+            all.addAll(overridingInOrder(method));
+            if (!Util.unionOverImplementations(method)) all.add(method);
+            else if (MethodReferenceImplementation.any(method)) return null;
+            all.removeIf(MethodInfo::isAbstract);
+            return orderMethods.containsAll(all) ? all : null;
+        }
+
+        @Override
+        public Set<MethodInfo> overriding(MethodInfo method) {
+            return overridingInOrder(method);
+        }
+
+        @Override
+        public boolean decidedElsewhere(MethodInfo callee, Expression receiver, MethodInfo in) {
+            ReceiverDeciders deciders = receiverDeciders(callee, receiver, in);
+            return deciders.modifies || !deciders.follow.isEmpty();
+        }
+
+        @Override
+        public boolean cannotBeModified(ParameterizedType type) {
+            return type != null && immutableForModification(type);
+        }
+
+        @Override
+        public boolean followsReturnLink(Link link, MethodInfo outer) {
+            return ShadowModificationPass.followsReturnLink(link, outer);
+        }
+
+        @Override
+        public void modifiesObjectIn(MethodInfo called, FieldInfo staticField) {
+            if (isFieldNode(staticField)) addEdge(called, staticField);
+        }
+    });
+
+    /*
+     'Item i = iterator().next(); i.touch()': the local's links do not lead to the collection. That iterator().next()
+     itself counted as a modification of the collection hid it. Where NewResult takes that away, the collection is
+     modified when both the local is and next() is modifying: never more than before.
+     */
+    private record PartOfNew(MethodInfo called, Object owner) {
+    }
+
+    /** one of the causes is modified, that NewResult found for calling 'called' */
+    private record BeyondNew(Set<MethodInfo> called, Set<Object> causes) {
+    }
+
+    /** reached when 'by', and one of the methods called, are */
+    private record BothModified(Object by, Set<MethodInfo> called) {
+    }
+
+    private Object bothModified(Object by, Set<MethodInfo> called) {
+        BothModified both = new BothModified(by, called);
+        successors.computeIfAbsent(by, _ -> new HashSet<>()).add(both);
+        called.forEach(m -> successors.computeIfAbsent(m, _ -> new HashSet<>()).add(both));
+        return both;
+    }
+
+    // a cause counts together with the called method only: never more than without the rule. Null: no causes
+    private Object beyondNewNode(Set<Object> causes, Set<MethodInfo> called) {
+        if (causes.isEmpty()) return null;
+        BeyondNew beyond = new BeyondNew(called, causes);
+        causes.forEach(c -> successors.computeIfAbsent(c, _ -> new HashSet<>()).add(beyond));
+        return bothModified(beyond, called);
+    }
+
+    private static Set<MethodInfo> calledImplementations(MethodCall mc) {
+        List<MethodInfo> cone = ReceiverLevel.coneImplementations(mc.methodInfo(), mc.object().parameterizedType());
+        return cone == null ? Set.of(mc.methodInfo()) : Set.copyOf(cone);
+    }
+
+    private Set<Object> projectPartOfResult(MethodInfo mi, LocalVariable lv, VariableData vd) {
+        Set<Object> out = new LinkedHashSet<>();
+        for (Expression value : newResult.givenTo(mi, lv)) {
+            if (!(unwrap(value) instanceof MethodCall mc) || beyondNew(mi, mc) == null) continue;
+            for (Object owner : projectReceiverChain(mi, vd, mc.object(), mc.methodInfo())) {
+                PartOfNew part = new PartOfNew(mc.methodInfo(), owner);
+                addEdge(bothModified(part, calledImplementations(mc)), owner);
+                out.add(part);
+            }
+        }
+        return out;
+    }
+
+    // null: the call modifies its object as before
+    private Set<Object> beyondNew(MethodInfo mi, MethodCall mc) {
+        if (!NEW_RESULT || mc.methodInfo().isStatic() || !resultIsFollowed(mi, mc)
+            || receiverDeciders(mc.methodInfo(), mc.object(), mi).modifies) return null;
+        return newResult.causes(mi, mc.object(), mc.methodInfo());
+    }
+
+    /*
+     'l.add(iterator().next()); l.get(0).touch()', 'new Box(iterator().next()).touchItem()': that these modify an element
+     of the collection is not always seen, and that next() counted made up for it. So it goes on counting when the
+     object handed out can be modified, unless what happens to it is followed: a call on it, or a field of it
+     (projectReceiverChain), its return to the caller, or a local (projectPartOfResult) of which the same is true, or
+     that is handed to a method that does not keep it.
+     */
+    private final Map<MethodInfo, Set<Expression>> followedResults = new HashMap<>();
+
+    private boolean resultIsFollowed(MethodInfo mi, MethodCall mc) {
+        ParameterizedType type = mc.parameterizedType();
+        if (type == null || type.isVoid() || immutableForModification(type)
+            || type.isTypeParameter() && type.arrays() == 0 && type.typeParameter().typeBounds().isEmpty()) return true;
+        return followedResults.computeIfAbsent(mi, m -> {
+            Set<Expression> followed = Collections.newSetFromMap(new IdentityHashMap<>());
+            Map<Expression, String> toLocal = new IdentityHashMap<>();
+            Set<String> lost = new HashSet<>();
+            m.methodBody().visit(e -> {
+                if (e instanceof MethodCall call) {
+                    MethodLinkedVariables links = call.methodInfo().analysis().getOrNull(
+                            MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class);
+                    for (int i = 0; links != null && i < Math.min(links.ofParameters().size(),
+                            call.parameterExpressions().size()); i++) {
+                        Expression argument = unwrap(call.parameterExpressions().get(i));
+                        if (argument instanceof VariableExpression && links.ofParameters().get(i).isEmpty()) {
+                            followed.add(argument);
+                        }
+                    }
+                }
+                switch (e) {
+                    case MethodCall call when call.object() != null -> followed.add(unwrap(call.object()));
+                    case VariableExpression ve when ve.variable() instanceof FieldReference fr && fr.scope() != null ->
+                            followed.add(unwrap(fr.scope()));
+                    case Assignment a when a.variableTarget() instanceof LocalVariable lv -> {
+                        followed.add(unwrap(a.target()));
+                        toLocal.put(unwrap(a.value()), lv.fullyQualifiedName());
+                    }
+                    case BinaryOperator op -> {
+                        followed.add(unwrap(op.lhs()));
+                        followed.add(unwrap(op.rhs()));
+                    }
+                    case VariableExpression ve when ve.variable() instanceof LocalVariable lv -> {
+                        if (!followed.contains(ve)) lost.add(lv.fullyQualifiedName());
+                    }
+                    case LocalVariableCreation lvc -> lvc.localVariableStream()
+                            .filter(lv -> lv.assignmentExpression() != null)
+                            .forEach(lv -> toLocal.put(unwrap(lv.assignmentExpression()), lv.fullyQualifiedName()));
+                    case ReturnStatement rs when rs.expression() != null -> followed.add(unwrap(rs.expression()));
+                    case ExpressionAsStatement st -> followed.add(unwrap(st.expression()));
+                    default -> {
+                    }
+                }
+                return true;
+            });
+            toLocal.forEach((value, local) -> {
+                if (!lost.contains(local)) followed.add(value);
+            });
+            return followed;
+        }).contains(mc);
+    }
+
+    /*
+     The methods that mi calls on new objects only, and those of the anonymous classes it makes, with what must be
+     modified for them to modify anything else.
+     */
+    private Map<MethodInfo, Set<Object>> beyondNew(MethodInfo mi) {
+        if (!NEW_RESULT) return Map.of();
+        Map<MethodInfo, Set<Object>> map = new LinkedHashMap<>();
+        Set<MethodInfo> otherwise = new HashSet<>();
+        mi.methodBody().visit(e -> {
+            if (e instanceof ConstructorCall cc && cc.anonymousClass() != null) {
+                for (MethodInfo own : cc.anonymousClass().methods()) {
+                    Set<Object> causes = newResult.causesOfAnonymous(mi, cc, own);
+                    if (causes != null) map.put(own, causes);
+                }
+            } else if (e instanceof MethodCall mc) {
+                Set<Object> causes = beyondNew(mi, mc);
+                if (causes == null) otherwise.add(mc.methodInfo());
+                else map.computeIfAbsent(mc.methodInfo(), _ -> new LinkedHashSet<>()).addAll(causes);
+            }
+            return true;
+        });
+        otherwise.forEach(map::remove);
+        return map;
+    }
+
     private List<Object> behindCalls(MethodInfo mi) {
         if (NO_SUMMARY_CALLS_ONLY || mi.methodBody() == null || mi.methodBody().isEmpty()) return null;
         Set<MethodInfo> callees = callsAndCreations.computeIfAbsent(mi, m -> computeCallsOnly(m, true));
-        if (callees.isEmpty()) return null;
+        if (callees.isEmpty()) return null; // or nothing in the analysis order is called: a seed too
+        Map<MethodInfo, Set<Object>> beyondNew = beyondNew(mi);
         List<Object> from = new ArrayList<>();
+        beyondNew.forEach((c, causes) -> {
+            Object beyond = beyondNewNode(causes, Set.of(c));
+            // a library method: let through by computeCallsOnly
+            if (beyond != null && (callees.contains(c) || !orderMethods.contains(c))) from.add(beyond);
+        });
         for (MethodInfo c : callees) {
             if (c == mi) continue;
-            if (!c.isConstructor()) from.add(c);
+            if (!beyondNew.containsKey(c) && !c.isConstructor()) from.add(c);
             from.addAll(c.parameters());
         }
         return from;
@@ -994,6 +1196,7 @@ public class ShadowModificationPass {
                 callees.add(callee);
             } else {
                 other[0] = callee == null || !callee.isConstructor() && callee.isModifying()
+                                             && !(anonymousClasses && e instanceof MethodCall mc && beyondNew(mi, mc) != null)
                            || callee.parameters().stream().anyMatch(p -> p.isModified()
                                 // a function handed to a library method may modify what it gets
                                 || p.parameterizedType().isFunctionalInterface());
@@ -1657,6 +1860,9 @@ public class ShadowModificationPass {
                     ReceiverDeciders deciders = receiverExempt ? ReceiverDeciders.NONE
                             : receiverDeciders(mc.methodInfo(), mc.object(), mi);
                     if (unwrap(mc.object()) instanceof ConstructorCall created) calledOnNewObject.add(created);
+                    // #332: 'iterator().next()' only modifies the new iterator, unless one of these is modified
+                    Set<Object> beyondNew = receiverExempt ? null : beyondNew(mi, mc);
+                    Object beyond = beyondNew == null ? null : beyondNewNode(beyondNew, calledImplementations(mc));
                     for (Object node : receiverExempt ? Set.<Object>of()
                             : projectReceiverChain(mi, vd, mc.object(), mc.methodInfo())) {
                         if (deciders.modifies) {
@@ -1665,7 +1871,9 @@ public class ShadowModificationPass {
                                     deciders.structurally);
                         }
                         for (MethodInfo override : deciders.follow) addEdge(override, node);
-                        if (cone == null) {
+                        if (beyondNew != null) {
+                            if (beyond != null) addEdge(beyond, node);
+                        } else if (cone == null) {
                             addEdge(mc.methodInfo(), node);
                         } else {
                             for (MethodInfo implementation : cone) addEdge(implementation, node);
@@ -2296,6 +2504,12 @@ public class ShadowModificationPass {
                 for (Object node : targets) {
                     if (unwrap(node) instanceof ParameterInfo own && own != pi) {
                         successors.computeIfAbsent(content, k -> new HashSet<>()).add(new Content(own));
+                    }
+                }
+                // a callee that knows its elements as T only cannot modify them ('Ordering.min(Iterator<E>)')
+                if (!pi.isVarArgs() && pi.index() < argumentExpressions.size() && knowsItsContent(pi.parameterizedType())) {
+                    for (Object node : ownersOfView(mi, vd, argumentExpressions.get(pi.index()))) {
+                        addEdge(content, deepOnly(unwrap(node)));
                     }
                 }
             }
@@ -2970,7 +3184,9 @@ public class ShadowModificationPass {
                 }
                 default -> {
                     if (!NO_VIEW_LOCAL && v instanceof LocalVariable lv) out.addAll(projectViewLocal(mi, vd, lv));
+                    if (NEW_RESULT && v instanceof LocalVariable lv) out.addAll(projectPartOfResult(mi, lv, vd));
                     hiddenContentHolders(vd, v, containers);
+                    arraysOfHolder(vd, v, containers);
                     VariableInfoContainer vic = vd.variableInfoContainerOrNull(v.fullyQualifiedName());
                     if (vic != null) {
                         boolean before = readBefore != null && readBefore.equals(v.simpleName());
@@ -3616,6 +3832,12 @@ public class ShadowModificationPass {
                  by #138's element-owner links, transitively, each hop on the face the result is an element of: a map value's owners are not its keys' ('ranges.computeIfAbsent(c, ..).addAll(..)' does not
                  modify where c came from). Gate NOELEMENTOWNERREACH.
                  */
+                if (container instanceof VariableExpression cve) {
+                    for (Variable array : arraysBehind(vd, cve.variable(), faceSlice(link.to()))) {
+                        project(mi, vd, array).forEach(node ->
+                                out.add(accessibleReach(written, unwrap(node)) ? unwrap(node) : deepOnly(node)));
+                    }
+                }
                 if (!NO_ELEMENT_OWNER_REACH && container instanceof VariableExpression cve) {
                     for (Variable owner : elementOwnersTransitively(vd, cve.variable(), faceSlice(link.to()))) {
                         project(mi, vd, owner).forEach(node ->
@@ -4075,6 +4297,65 @@ public class ShadowModificationPass {
         return out;
     }
 
+    /*
+     CodeLaser/maddi-mod#333: 'PosIt<Item> it = new IndexIt<>(es)' has 'it.§es ← this.es': the elements that 'it' hands
+     out are those of the array. In 'it.next().touch()', and 'Item item = it.next(); item.touch()' with 'item ← it.§e',
+     the walk came to 'it' and no further. The array, deep-only as for any element. Gate NOARRAYOFHOLDER.
+     */
+    private static final boolean NO_ARRAY_OF_HOLDER = Gate.isSet("NOARRAYOFHOLDER");
+
+    /*
+     #333, 'touchFirst(iterator())', where touchFirst modifies an element: 'iterator.§m ≡ this.§m' or '☷(remove)' says
+     that the result is a view of the object it was asked of, so its elements are that object's. From the parameter's
+     content only: that touchFirst advances the iterator says nothing about the collection. Gate NOCONTENTOFVIEW.
+     */
+    private static final boolean NO_CONTENT_OF_VIEW = Gate.isSet("NOCONTENTOFVIEW");
+
+    private Set<Object> ownersOfView(MethodInfo mi, VariableData vd, Expression argument) {
+        if (NO_CONTENT_OF_VIEW || !(unwrap(argument) instanceof MethodCall mc) || mc.methodInfo() == null
+            || mc.object() == null || immutableForModification(mc.parameterizedType())) return Set.of();
+        MethodLinkedVariables mlv = mc.methodInfo().analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        if (mlv == null || mlv.ofReturnValue().primary() == null) return Set.of();
+        String resultFqn = mlv.ofReturnValue().primary().fullyQualifiedName();
+        for (Link link : mlv.ofReturnValue()) {
+            if (link.linkNature().isIdenticalTo() && resultModificationFace(link.from(), resultFqn)
+                && Util.isVirtualModification(link.to()) && Util.firstRealVariable(link.to()) instanceof This thisVar
+                && mc.methodInfo().typeInfo().isEqualToOrInnerClassOf(thisVar.typeInfo())) {
+                return projectReceiverChain(mi, vd, mc.object(), null);
+            }
+        }
+        return Set.of();
+    }
+
+    private static List<Variable> arraysBehind(VariableData vd, Variable holder, String slice) {
+        VariableInfoContainer vic = NO_ARRAY_OF_HOLDER || slice == null ? null
+                : vd.variableInfoContainerOrNull(holder.fullyQualifiedName());
+        Links links = vic == null ? null : vic.best().linkedVariables();
+        if (links == null) return List.of();
+        return links.stream().filter(l -> l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM
+                                          && Util.virtual(l.from()) && !Util.isVirtualModification(l.from())
+                                          && holder.equals(Util.firstRealVariable(l.from()))
+                                          && slice.equals(faceSlice(l.from()))
+                                          && !Util.virtual(l.to()) && l.to().parameterizedType().arrays() > 0)
+                .map(Link::to).toList();
+    }
+
+    // v is what another variable holds in its hidden content
+    private static void arraysOfHolder(VariableData vd, Variable v, List<Variable> containers) {
+        VariableInfoContainer vic = NO_ARRAY_OF_HOLDER ? null : vd.variableInfoContainerOrNull(v.fullyQualifiedName());
+        Links links = vic == null ? null : vic.best().linkedVariables();
+        if (links == null) return;
+        links.stream().filter(l -> l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM && l.from().equals(v)
+                                   && Util.virtual(l.to()) && !Util.isVirtualModification(l.to()))
+                .forEach(l -> {
+                    Variable holder = Util.firstRealVariable(l.to());
+                    if (holder != null && !holder.equals(v)) {
+                        containers.addAll(arraysBehind(vd, holder, faceSlice(l.to())));
+                    }
+                });
+    }
+
     // #310: 's = lists.stream().map(l -> l.get(0))' gives 's.§$s ∈ 0:lists.§$ss': elements of the elements
     private static final boolean NO_NESTED_ELEMENT_OWNER = Gate.isSet("NONESTEDELEMENTOWNER");
 
@@ -4249,7 +4530,13 @@ public class ShadowModificationPass {
         return type.parameters().isEmpty() || type.parameters().stream().anyMatch(p ->
                 p.typeParameter() == null ? p.bestTypeInfo() != null && (knowsItsContent(p)
                         || KNOWN_ELEMENT_TYPE && !analysisHelper.typeImmutable(p).isAtLeastImmutableHC())
-                        : p.typeParameter().typeBounds().stream().anyMatch(b -> !b.isJavaLangObject()));
+                        : boundIsKnown(p.typeParameter(), new HashSet<>()));
+    }
+
+    // '<E extends Item>' gives access to an Item, '<E extends T>' to what T gives access to (guava's Ordering.min)
+    private static boolean boundIsKnown(TypeParameter typeParameter, Set<TypeParameter> seen) {
+        return seen.add(typeParameter) && typeParameter.typeBounds().stream().anyMatch(b ->
+                b.typeParameter() == null || b.arrays() > 0 ? !b.isJavaLangObject() : boundIsKnown(b.typeParameter(), seen));
     }
 
     private static void contentMembers(VariableData vd, Links argument, List<Variable> out) {
@@ -5069,6 +5356,8 @@ public class ShadowModificationPass {
                 // both of its ends, whichever comes last
                 if (next instanceof FieldOfResult both
                     && !(reached.contains(both.called) && reached.contains(both.field))) continue;
+                if (next instanceof BothModified(Object by, Set<MethodInfo> called)
+                    && !(reached.contains(by) && called.stream().anyMatch(reached::contains))) continue;
                 if (FUNCTION_PARAMETER_IGNORED && ignoredFunction(next)) continue;
                 if (!deepOnly.contains(next) && reached.add(next)) {
                     if (cause != null) cause.put(next, node);

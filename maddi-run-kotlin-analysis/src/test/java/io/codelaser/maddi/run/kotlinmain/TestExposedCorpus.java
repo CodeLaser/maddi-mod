@@ -147,8 +147,15 @@ public class TestExposedCorpus {
         // counts, graded by the type argument the holder wrote, `Map<IsolationLevel, Int>`, a mutable type: @Dependent.
         // Coarse but safe: what is handed out is an r2dbc IsolationLevel (no annotated API), not the map. Nothing else
         // moved in an FPDUMP A/B but 15 fields and 6 more types to @Dependent, all still immutable or @FinalFields as before.
+        //
+        // Immutable types 224 -> 220 (2026-12-28, maddi-mod#336): since the rule that NOOWNMETHODS switches off became the
+        // default, the count was 200 without the reachability pass and 220 with it (225 either way with NOOWNMETHODS).
+        // maddi 87edcbd22 runs the pass for Kotlin by default, as for Java: 20 dialect and provider types are back, 674
+        // methods are no longer @Modified, 298 newly are. Of the types still lost, some are right (the companions of
+        // DatabaseApi and TransactionManager); the two SchemaUtils are doubtful and not traced. OracleVectorBinder and
+        // SqlServerVectorBinder went because of Method.invoke.
         CensusRatchet.noWorseThan("exposed placeholders", summary.placeholders(), 0);
         CensusRatchet.noWorseThan("exposed elements isolated by prep", summary.prepErrors(), 0);
-        CensusRatchet.noWorseThanAtLeast("exposed immutable types", summary.immutableTypes(), 224);
+        CensusRatchet.noWorseThanAtLeast("exposed immutable types", summary.immutableTypes(), 220);
     }
 }
