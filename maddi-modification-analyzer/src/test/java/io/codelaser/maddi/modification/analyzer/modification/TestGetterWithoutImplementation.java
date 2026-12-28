@@ -18,7 +18,6 @@
 package io.codelaser.maddi.modification.analyzer.modification;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -42,7 +41,8 @@ public class TestGetterWithoutImplementation extends CommonTest {
     @Language("java")
     private static final String INPUT = """
             package a.b;
-            import io.codelaser.maddi.annotation.NotModified;
+            import io.codelaser.maddi.annotation.*;
+            import io.codelaser.maddi.annotation.method.GetSet;
             import java.util.*;
             import java.util.function.*;
             class X {
@@ -68,6 +68,7 @@ public class TestGetterWithoutImplementation extends CommonTest {
                 interface NodeList { @NotModified NodeList next(); @NotModified List<String> list(); }
                 interface LeftModifying { @NotModified RightModifying right(); void set(int i); }
                 interface RightModifying { @NotModified LeftModifying left(); }
+                interface Setter { @GetSet String getS(); @GetSet @Fluent Setter setS(String s); }
                 static <T, R> R okApply(Bare<T> val, Function<T, R> f) { return f.apply(val.get()); }
                 static void modDirect(Bare<List<String>> v) { v.get().add("x"); }
                 static void modThrough(Bare<List<String>> v) { okApply(v, e -> e.add("x")); }
@@ -80,7 +81,6 @@ public class TestGetterWithoutImplementation extends CommonTest {
 
     @Test
     public void test() {
-        assumeTrue(System.getenv("IMPLLESSBYTYPE") != null, "opt-in rule");
         TypeInfo X = javaInspector.parse("a.b.X", INPUT);
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
@@ -103,6 +103,8 @@ public class TestGetterWithoutImplementation extends CommonTest {
                 NodeList.next @Dependent
                 Right.left @Independent(hc=true)
                 RightModifying.left @Dependent
+                Setter.getS @Independent
+                Setter.setS @Dependent
                 Single.get @Independent(hc=true)""", ao.stream()
                 .filter(i -> i instanceof MethodInfo mi && mi.typeInfo().isInterface())
                 .map(i -> i.typeInfo().simpleName() + "." + i.simpleName() + " " + i.analysis().getOrNull(
@@ -116,6 +118,7 @@ public class TestGetterWithoutImplementation extends CommonTest {
                 NodeList @FinalFields
                 Right @Immutable(hc=true)
                 RightModifying @FinalFields
+                Setter @Mutable
                 Single @Immutable(hc=true)""", ao.stream()
                 .filter(i -> i instanceof TypeInfo ti && ti.isInterface())
                 .map(i -> i.simpleName() + " " + i.analysis().getOrNull(PropertyImpl.IMMUTABLE_TYPE,

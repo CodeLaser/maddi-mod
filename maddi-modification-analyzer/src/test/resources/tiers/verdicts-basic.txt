@@ -352,7 +352,7 @@ C.viaMaybe() nonModifyingMethod=true independentMethod=@Independent nullabilityM
 == analyzer TestContracts 6487a1a5
 JD immutableType=@Immutable(hc=true) independentType=@Independent
 JD.Fwd immutableType=@FinalFields independentType=@Dependent
-JD.Fwd.delegate() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N(U,U)
+JD.Fwd.delegate() nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N(U,U)
 JD.Fwd.replace(Object,Object) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 JD.Fwd.replace(Object,Object):0:key unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 JD.Fwd.replace(Object,Object):1:value unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
@@ -390,8 +390,8 @@ TO.Eq immutableType=@Immutable(hc=true) independentType=@Independent
 TO.Eq.test(Object,Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 TO.Eq.test(Object,Object):0:t unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=-
 TO.Eq.test(Object,Object):1:u unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=-
-TO.Function immutableType=@FinalFields independentType=@Independent
-TO.Function.apply(Object) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=U
+TO.Function immutableType=@FinalFields independentType=@Independent(hc=true)
+TO.Function.apply(Object) nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=U
 TO.Function.apply(Object):0:input unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=Q
 TO.Nullable immutableType=@Immutable independentType=@Independent
 == analyzer TestContracts cf1179e4
@@ -1792,8 +1792,8 @@ TR.extract(TR.Mapper,String):0:mapper unmodifiedParameter=false independentParam
 TR.extract(TR.Mapper,String):1:json unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 TR.fill(TR.Mapper) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 TR.fill(TR.Mapper):0:mapper unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
-TR.Mapper immutableType=@FinalFields independentType=@Independent
-TR.Mapper.read(String,TR.TypeRef) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=U
+TR.Mapper immutableType=@FinalFields independentType=@Independent(hc=true)
+TR.Mapper.read(String,TR.TypeRef) nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=U
 TR.Mapper.read(String,TR.TypeRef):0:json unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 TR.Mapper.read(String,TR.TypeRef):1:type unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U)
 TR.TypeRef immutableType=@Immutable(hc=true) independentType=@Independent
@@ -3378,10 +3378,10 @@ C.method5(java.util.List):0:x unmodifiedParameter=true independentParameter=@Ind
 == link TestShallowFunctional a33cd52c
 X immutableType=@Immutable(hc=true) independentType=@Independent
 X.Invalidated immutableType=@FinalFields independentType=@Independent(hc=true)
-X.ParseOptionsBuilder immutableType=@FinalFields independentType=@Independent
-X.ParseOptionsBuilder.setDetailedSources(boolean) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+X.ParseOptionsBuilder immutableType=@FinalFields independentType=@Dependent
+X.ParseOptionsBuilder.setDetailedSources(boolean) nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N
 X.ParseOptionsBuilder.setDetailedSources(boolean):0:detailedSources unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
-X.ParseOptionsBuilder.setInvalidated(X.Invalidated) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+X.ParseOptionsBuilder.setInvalidated(X.Invalidated) nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N
 X.ParseOptionsBuilder.setInvalidated(X.Invalidated):0:invalidated unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
 == link TestShallowPrefix 9cb8701a
 C immutableType=@Immutable(hc=true) independentType=@Independent
@@ -3722,7 +3722,7 @@ X.method(java.util.Set,X.R) nonModifyingMethod=true independentMethod=@Independe
 X.method(java.util.Set,X.R):0:in unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 X.method(java.util.Set,X.R):1:rr unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N(N))
 X.R immutableType=@Immutable(hc=true) independentType=@Independent(hc=true)
-X.R.embed(Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(U)
+X.R.embed(Object) nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=N(U)
 X.R.embed(Object):0:t unmodifiedParameter=true independentParameter=@Independent(hc=true, hcReturnValue=true) nullabilityParameter=U
 X.R.t() nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=U
 == link TestStreamBasics e001bb0c
@@ -3830,7 +3830,7 @@ Table.column(Object):0:c unmodifiedParameter=false independentParameter=@Indepen
 Table.get(Object,Object) nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=U
 Table.get(Object,Object):0:r unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=U
 Table.get(Object,Object):1:c unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=U
-Table.put(Object,Object,Object) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=U
+Table.put(Object,Object,Object) nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=U
 Table.put(Object,Object,Object):0:r unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 Table.put(Object,Object,Object):1:c unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
 Table.put(Object,Object,Object):2:v unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U

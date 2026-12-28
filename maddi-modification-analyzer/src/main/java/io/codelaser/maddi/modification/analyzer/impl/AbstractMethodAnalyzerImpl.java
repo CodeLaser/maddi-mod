@@ -204,13 +204,13 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
     }
 
     /*
-     opt-in, CodeLaser/maddi-mod#326: what a method without implementations hands out may be the object's, as an
+     CodeLaser/maddi-mod#326, gate NOIMPLLESSBYTYPE: what a method without implementations hands out may be the object's, as an
      implementation to come may modify the object (#168). The return type says how much, as ShallowMethodAnalyzer has it
      for a library method: 'T get()' hands out hidden content, 'List<String> list()' accessible content. As
      @Independent, 'v.get().add("x")' was not a modification of v.
      Null: the return type's immutability is still undecided
      */
-    private static final boolean IMPLLESS_BY_TYPE = Gate.isSet("IMPLLESSBYTYPE");
+    private static final boolean IMPLLESS_BY_TYPE = !Gate.isSet("NOIMPLLESSBYTYPE");
     private final AnalysisHelper analysisHelper = new AnalysisHelper();
 
     private Value.Independent independentByReturnType(MethodInfo methodInfo) {
@@ -226,7 +226,8 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
     /*
      'interface Node { Node next(); }': Node is immutable if next() is independent, which it is if Node is immutable. As
      with an implementation, nothing in the circle says otherwise: immutable, unless one of its interfaces has a method
-     that is modifying, or hands out something mutable. A verdict below @Immutable(hc=true) does not settle it: the first
+     that is modifying, is a setter (@GetSet: the type is @Mutable, whatever the method's own verdict), or hands out
+     something mutable. A verdict below @Immutable(hc=true) does not settle it: the first
      pass gives one to a type whose methods are undecided, which goes up later.
      Null: something outside the circle is undecided
      */
@@ -251,6 +252,7 @@ public class AbstractMethodAnalyzerImpl extends CommonAnalyzerImpl implements Ab
         }
         for (MethodInfo methodInfo : typeInfo.methods()) {
             if (methodInfo.isStatic()) continue;
+            if (methodInfo.getSetField() != null && methodInfo.getSetField().setter()) return false;
             Value.Bool nonModifying = methodInfo.analysis().getOrNull(NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class);
             result = and(result, nonModifying == null ? null : nonModifying.isTrue());
             if (methodInfo.isVoid()) continue;

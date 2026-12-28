@@ -580,8 +580,8 @@ X.Holder.token unmodifiedField=false independentField=@Independent nullabilityFi
 X.Holders immutableType=@FinalFields independentType=@Dependent
 X.Holders.holder unmodifiedField=false independentField=@Dependent nullabilityField=N
 X.Holders.holder() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
-X.Path immutableType=@FinalFields independentType=@Independent
-X.Path.tokens() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N(N)
+X.Path immutableType=@FinalFields independentType=@Dependent
+X.Path.tokens() nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N(N)
 X.Token immutableType=@FinalFields independentType=@Dependent
 X.Token.ids unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
 X.Token.getIds() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(N)
@@ -601,17 +601,17 @@ C.method4(Object[]):0:x unmodifiedParameter=true independentParameter=@Independe
 C.method5(Object[]) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q(N(N(U)))
 C.method5(Object[]):0:x unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q(U)
 == array link TestStaticValuesGetSet 71fac4a8
-X immutableType=@Mutable independentType=@Independent
+X immutableType=@Mutable independentType=@Dependent
 X.s unmodifiedField=true independentField=@Independent nullabilityField=Q
 X.w unmodifiedField=true independentField=@Independent nullabilityField=Q
 X.objects unmodifiedField=true independentField=@Independent nullabilityField=Q(N)
 X.integers unmodifiedField=true independentField=@Independent nullabilityField=Q(N)
-X.get(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
+X.get(int) nonModifyingMethod=true independentMethod=@Independent(hc=true) nullabilityMethod=N
 X.get(int):0:i unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.getI(int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.getI(int):0:i unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.getS() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
-X.set(int,Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
+X.set(int,Object) nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
 X.set(int,Object):0:i unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.set(int,Object):1:o unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
 X.set2(int,Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
@@ -620,7 +620,7 @@ X.set2(int,Object):1:o unmodifiedParameter=false independentParameter=@Independe
 X.set3(Object,int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 X.set3(Object,int):0:o unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
 X.set3(Object,int):1:i unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
-X.setI(int,int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
+X.setI(int,int) nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
 X.setI(int,int):0:i unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.setI(int,int):1:o unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.setI2(int,int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
@@ -629,7 +629,7 @@ X.setI2(int,int):1:o unmodifiedParameter=true independentParameter=@Independent 
 X.setI3(int,int) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 X.setI3(int,int):0:o unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.setI3(int,int):1:i unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
-X.setS(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
+X.setS(String) nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N
 X.setS(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.setS2(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
 X.setS2(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
@@ -1275,16 +1275,16 @@ NC.product(java.util.List):0:lists unmodifiedParameter=true independentParameter
 NC.wild(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 NC.wild(java.util.List):0:list unmodifiedParameter=true independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N(N(U))
 NC.wrapper() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N(U),N)
-NC.Explicit immutableType=@FinalFields independentType=@Independent
-NC.Explicit.get() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N(Q)
-NC.Fluent immutableType=@FinalFields independentType=@Independent
-NC.Fluent.toResponse() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N(N)
+NC.Explicit immutableType=@FinalFields independentType=@Independent(hc=true)
+NC.Explicit.get() nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=N(Q)
+NC.Fluent immutableType=@FinalFields independentType=@Independent(hc=true)
+NC.Fluent.toResponse() nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=N(N)
 NC.Handler immutableType=@FinalFields independentType=@Independent
 NC.Handler.onComplete(NC.Response) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
 NC.Handler.onComplete(NC.Response):0:response unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(U)
 NC.Holder immutableType=@FinalFields independentType=@Independent(hc=true)
-NC.Lenient immutableType=@FinalFields independentType=@Independent
-NC.Lenient.get() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N(U)
+NC.Lenient immutableType=@FinalFields independentType=@Independent(hc=true)
+NC.Lenient.get() nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=N(U)
 NC.Maker immutableType=@Immutable(hc=true) independentType=@Independent
 NC.Maker.make(Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 NC.Maker.make(Object):0:m unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
@@ -1433,8 +1433,8 @@ X.readOnly(java.util.List) nonModifyingMethod=true independentMethod=@Independen
 X.readOnly(java.util.List):0:helpers unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 X.viaInterface(java.util.Map) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(N)
 X.viaInterface(java.util.Map):0:map unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N(N,N)
-X.Container immutableType=@FinalFields independentType=@Independent
-X.Container.variableInfo() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+X.Container immutableType=@FinalFields independentType=@Dependent
+X.Container.variableInfo() nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N
 X.H immutableType=@FinalFields independentType=@Dependent
 X.H.paths unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
 X.H.getPaths() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(N)
@@ -1797,17 +1797,17 @@ C.toUnmod(java.util.List):0:in unmodifiedParameter=true independentParameter=@In
 C immutableType=@Mutable independentType=@Dependent
 C.list unmodifiedField=false independentField=@Dependent nullabilityField=Q(N)
 C.method(C.VariableData) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=-
-C.method(C.VariableData):0:vd unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
+C.method(C.VariableData):0:vd unmodifiedParameter=false independentParameter=@Dependent nullabilityParameter=N
 C.VariableData immutableType=@Mutable independentType=@Dependent
 C.VariableData.map unmodifiedField=false independentField=@Dependent nullabilityField=Q(N,N)
-C.VariableData.variableInfoStream() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N(N)
-C.VariableData.variableInfoStream2() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N(N)
+C.VariableData.variableInfoStream() nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N(N)
+C.VariableData.variableInfoStream2() nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N(N)
 C.VariableInfo immutableType=@FinalFields independentType=@Independent
 C.VariableInfo.links() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
 C.VariableInfo.variableName() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
-C.VariableInfoContainer immutableType=@FinalFields independentType=@Independent
+C.VariableInfoContainer immutableType=@FinalFields independentType=@Dependent
 C.VariableInfoContainer.name() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
-C.VariableInfoContainer.variableInfo() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+C.VariableInfoContainer.variableInfo() nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N
 == functional link TestConsumers e5716fe7
 C immutableType=@Immutable(hc=true) independentType=@Independent
 C.call(C.Builder) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=-
@@ -2332,8 +2332,8 @@ TF immutableType=@Immutable(hc=true) independentType=@Independent
 TF.ComparatorFactory immutableType=@Immutable(hc=true) independentType=@Independent
 TF.ComparatorFactory.createComparator(Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q(U)
 TF.ComparatorFactory.createComparator(Object):0:solution unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=U
-TF.ConstraintFactory immutableType=@FinalFields independentType=@Independent
-TF.ConstraintFactory.forEach(Class) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N(U)
+TF.ConstraintFactory immutableType=@FinalFields independentType=@Independent(hc=true)
+TF.ConstraintFactory.forEach(Class) nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=N(U)
 TF.ConstraintFactory.forEach(Class):0:sourceClass unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(U)
 TF.Impl immutableType=@Immutable(hc=true) independentType=@Independent
 TF.Impl.createComparator(Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q(U)
@@ -3183,10 +3183,10 @@ Try.TryDataImpl.withException(Throwable) nonModifyingMethod=true independentMeth
 Try.TryDataImpl.withException(Throwable):0:exception3 unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 == hierarchy link Test1 c0e866f8
 C immutableType=@Immutable(hc=true) independentType=@Independent
-C.CMParSeq immutableType=@FinalFields independentType=@Independent
+C.CMParSeq immutableType=@FinalFields independentType=@Dependent
 C.CMParSeq.size() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
-C.CMParSeq.template() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
-C.CMParSeq.toList() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N(U)
+C.CMParSeq.template() nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=N
+C.CMParSeq.toList() nonModifyingMethod=false independentMethod=@Dependent nullabilityMethod=N(U)
 C.Expression immutableType=@Immutable(hc=true) independentType=@Independent
 C.Operator immutableType=@Immutable(hc=true) independentType=@Independent
 C.ParSeqs immutableType=@FinalFields independentType=@Dependent
@@ -3246,17 +3246,17 @@ X.P immutableType=@Mutable independentType=@Independent(hc=true)
 X.P.f unmodifiedField=true independentField=@Independent(hc=true) nullabilityField=Q
 == hierarchy link TestVirtualFieldTranslationMap 137327ea
 E immutableType=@Immutable(hc=true) independentType=@Independent
-E.OneSize immutableType=@FinalFields independentType=@Independent
-E.P1 immutableType=@FinalFields independentType=@Independent
-E.P1.k() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=U
-E.P1.v() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=U
-E.P2 immutableType=@FinalFields independentType=@Independent
-E.P2.s() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=U
-E.P2.t() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=U
-E.Quad immutableType=@FinalFields independentType=@Independent
-E.Same immutableType=@FinalFields independentType=@Independent
-E.Sub immutableType=@FinalFields independentType=@Independent
-E.Sub.sub() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=U
+E.OneSize immutableType=@FinalFields independentType=@Independent(hc=true)
+E.P1 immutableType=@FinalFields independentType=@Independent(hc=true)
+E.P1.k() nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=U
+E.P1.v() nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=U
+E.P2 immutableType=@FinalFields independentType=@Independent(hc=true)
+E.P2.s() nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=U
+E.P2.t() nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=U
+E.Quad immutableType=@FinalFields independentType=@Independent(hc=true)
+E.Same immutableType=@FinalFields independentType=@Independent(hc=true)
+E.Sub immutableType=@FinalFields independentType=@Independent(hc=true)
+E.Sub.sub() nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=U
 == if-else-alternatives analyzer TestFieldAnalyzerFinalField 9b3776e3
 C immutableType=@FinalFields independentType=@Dependent
 C.set unmodifiedField=true independentField=@Dependent nullabilityField=N(N)
@@ -3368,7 +3368,7 @@ X.Execution immutableType=@Mutable independentType=@Dependent
 X.Execution.id unmodifiedField=true independentField=@Independent nullabilityField=N
 X.Execution.label unmodifiedField=true independentField=@Independent nullabilityField=Q
 X.Execution.names unmodifiedField=true independentField=@Dependent nullabilityField=N(N)
-X.Execution.job() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=U
+X.Execution.job() nonModifyingMethod=false independentMethod=@Independent(hc=true) nullabilityMethod=U
 X.Execution.names() nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(N)
 == inner-class link TestLanguageConstructs 9f513f6a
 C immutableType=@Mutable independentType=@Independent(hc=true)
