@@ -2321,12 +2321,12 @@ class WriteLinksAndModification {
     private static final boolean NO_SCOPE_ALIAS_MEMO = Gate.isSet("NOSCOPEALIASMEMO");
     static final int MAX_SCOPE_ALIASES = 512;
     /*
-     CodeLaser/maddi-mod#334, opt-in SCOPEALIASSTEPS: in a group with a cycle ('move' and 'move.moves[0]' in
+     CodeLaser/maddi-mod#334, on by default since 2026-12-28, opt-out NOSCOPEALIASSTEPS: in a group with a cycle ('move' and 'move.moves[0]' in
      one group, of a method that returns an element of its array or an object with that array) no result is memoized, and every path is walked again, for every link: timefold's
      buildTwoElemMove took hours. So the steps are counted as well, over all links of one variable; past the budget what is
      not memoized has too many spellings. 0: no budget. Settable for tests.
      */
-    static int maxScopeAliasSteps = Gate.isSet("SCOPEALIASSTEPS") ? 10_000 : 0;
+    static int maxScopeAliasSteps = Gate.isSet("NOSCOPEALIASSTEPS") ? 0 : 10_000;
 
     private record GroupInLocals(Set<Variable> members, boolean localsOnly) {
     }
