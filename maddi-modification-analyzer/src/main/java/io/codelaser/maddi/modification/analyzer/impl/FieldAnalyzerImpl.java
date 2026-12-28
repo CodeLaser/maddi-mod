@@ -86,10 +86,10 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
     }
 
     /*
-     Opt-in WHOLEFIELDINCONTENT, CodeLaser/maddi-mod#329: a type that puts the object of a field into a collection of the
+     CodeLaser/maddi-mod#329, gate NOWHOLEFIELDINCONTENT: a type that puts the object of a field into a collection of the
      caller, or takes it from one, shares that object, as with a getter or setter.
      */
-    private static final boolean WHOLE_FIELD_IN_CONTENT = Gate.isSet("WHOLEFIELDINCONTENT");
+    private static final boolean WHOLE_FIELD_IN_CONTENT = !Gate.isSet("NOWHOLEFIELDINCONTENT");
 
     private class InternalFieldAnalyzer {
         private boolean go(FieldInfo fieldInfo, boolean cycleBreakingActive, boolean waitForContentType) {
@@ -641,15 +641,17 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
             return computeIndependent(other, links, degraded, cycleBreakingActive, visited);
         }
 
+        // from the side of the callers ('passed'), 'x.list ≤ this.map' says no more than that x is in the map: only an
+        // element counts (fernflower's JADNameProvider.Holder.names)
+        private static boolean isMemberOrPart(LinkNature nature, boolean passed) {
+            return LinkNatureImpl.IS_ELEMENT_OF.equals(nature)
+                   || !passed && (LinkNatureImpl.IS_FIELD_OF.equals(nature) || LinkNatureImpl.IS_IN_OBJECT_GRAPH.equals(nature));
+        }
+
         /*
          The least independence over the links that expose the field. 'passed': the links are those of created objects
          (linksOfCreatedObjects). Null: wait.
          */
-        private static boolean isMemberOrPart(LinkNature nature) {
-            return LinkNatureImpl.IS_ELEMENT_OF.equals(nature) || LinkNatureImpl.IS_FIELD_OF.equals(nature)
-                   || LinkNatureImpl.IS_IN_OBJECT_GRAPH.equals(nature);
-        }
-
         private Value.Independent gradeLinks(FieldInfo fieldInfo, Links links, Value.Independent independentOfType,
                                              boolean cycleBreakingActive, boolean passed, Set<FieldInfo> visited) {
             TypeInfo owner = fieldInfo.owner();
@@ -730,7 +732,7 @@ public class FieldAnalyzerImpl extends CommonAnalyzerImpl implements FieldAnalyz
                         // field, and the type, @Independent
                         toIndependent = independentOfType;
                     } else if (contentLink && WHOLE_FIELD_IN_CONTENT && link.from().equals(links.primary())
-                               && isMemberOrPart(link.linkNature())) {
+                               && isMemberOrPart(link.linkNature(), passed)) {
                         // 'all.add(this.list)', 'this.list ∈ 0:all.§ess': the list itself, not its elements (#329)
                         toIndependent = independentOfType;
                     } else if (contentLink) {

@@ -62,13 +62,22 @@ public class TestFieldInCollectionOfCaller extends CommonTest {
                     public void addTo(List<List<String>> all) { all.add(new ArrayList<>(l)); } }
                 static class OkImmutable { private final String s; OkImmutable(String s) { this.s = s; }
                     public void addTo(List<String> all) { all.add(s); } }
+                // the object itself, not its field
+                static class OkRegisters { private final List<String> l; OkRegisters(List<String> l) { this.l = new ArrayList<>(l); }
+                    public void register(List<OkRegisters> all) { all.add(this); } }
+                static class OkCreated { private final List<String> l; private OkCreated(List<String> l) { this.l = new ArrayList<>(l); }
+                    static void create(Map<String, OkCreated> all) { all.put("k", new OkCreated(List.of("a"))); } }
+                // the field, in another object: hands out the list
+                record Box(List<String> in) { }
+                static class DepBoxed { private final List<String> l; DepBoxed(List<String> l) { this.l = new ArrayList<>(l); }
+                    public void addTo(List<Box> all) { all.add(new Box(l)); } }
                 // hidden content
                 static class HcAdd<T> { private final T t; HcAdd(T t) { this.t = t; }
                     public void addTo(List<T> all) { all.add(t); } }
             }
             """;
 
-    // what the type should be; without the gate, what goes through a collection is missed
+    // the name says what the type should be
     private static String expected(String name) {
         if (name.startsWith("Ok")) return "@Immutable(hc=true) @Independent"; // the classes can be extended
         if (name.startsWith("Hc")) return "@Immutable(hc=true) @Independent(hc=true)";
@@ -81,12 +90,7 @@ public class TestFieldInCollectionOfCaller extends CommonTest {
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
                 .setModificationViaReachability(true).build()).analyze(ao);
-        String missed = System.getenv("WHOLEFIELDINCONTENT") != null ? "" : """
-                DepAdd @Immutable(hc=true) @Independent
-                DepOf @Immutable(hc=true) @Independent
-                DepPut @Immutable(hc=true) @Independent
-                DepTaken @Immutable(hc=true) @Independent""";
-        assertEquals(missed, X.subTypes().stream().filter(t -> !expected(t.simpleName()).equals(verdict(t)))
+        assertEquals("", X.subTypes().stream().filter(t -> !t.simpleName().equals("Box")).filter(t -> !expected(t.simpleName()).equals(verdict(t)))
                 .map(t -> t.simpleName() + " " + verdict(t)).sorted().collect(Collectors.joining("\n")));
     }
 
