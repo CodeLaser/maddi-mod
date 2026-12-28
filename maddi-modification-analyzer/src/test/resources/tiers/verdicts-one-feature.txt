@@ -256,7 +256,7 @@ FC.NAMES unmodifiedField=true independentField=@Independent nullabilityField=N(N
 FC.plus unmodifiedField=true independentField=@Independent nullabilityField=N(N)
 FC.count() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 FC.intern(String[]) nonModifyingMethod=true independentMethod=@Dependent nullabilityMethod=N(Q)
-FC.intern(String[]):0:input unmodifiedParameter=false independentParameter=@Dependent nullabilityParameter=N(Q)
+FC.intern(String[]):0:input unmodifiedParameter=false independentParameter=@Independent(dependentReturnValue=true) nullabilityParameter=N(Q)
 FC.makeNames() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N(Q)
 == array analyzer TestNullGraph 8ae254c8
 W immutableType=@FinalFields independentType=@Independent
