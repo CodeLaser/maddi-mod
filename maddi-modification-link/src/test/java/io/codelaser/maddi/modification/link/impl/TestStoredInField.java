@@ -37,6 +37,10 @@ public class TestStoredInField extends CommonTest {
                 Object onlyRead() { N n = add(); return n.value; }
                 void comesFrom(boolean b, Object o) { N n = either(b); n.value = o; }
                 void reassigned(Object o) { N n = add(); n = new N(); n.value = o; }
+                void moved(Object o) { N n = new N(); tail.next = n; tail = n; n.value = o; }
+                void writtenFirst(Object o) { N n = new N(); n.value = o; tail.next = n; tail = n; }
+                void movedReassigned(Object o) { N n = new N(); tail.next = n; tail = n; n = new N(); n.value = o; }
+                Object movedOnlyRead() { N n = new N(); tail.next = n; tail = n; return n.value; }
             }
             """;
 
@@ -69,6 +73,10 @@ public class TestStoredInField extends CommonTest {
                 onlyRead [this, this.head]
                 comesFrom []
                 reassigned [this, this.head]
+                moved [this, this.tail, this.tail.next]
+                writtenFirst [this, this.tail]
+                movedReassigned [this, this.tail]
+                movedOnlyRead [this, this.tail]
                 """, modified("a.b", true));
     }
 
@@ -81,6 +89,10 @@ public class TestStoredInField extends CommonTest {
                 onlyRead [this, this.head]
                 comesFrom []
                 reassigned [this, this.head]
+                moved [this, this.tail]
+                writtenFirst [this, this.tail]
+                movedReassigned [this, this.tail]
+                movedOnlyRead [this, this.tail]
                 """, modified("a.c", false));
     }
 }

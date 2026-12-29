@@ -254,6 +254,11 @@ class WriteLinksAndModification {
         structurallyModifiedElementOf = NO_STRUCTURAL_CO_ELEMENT ? Map.of()
                 : modifiedElementOf(expandedStructurallyModifiedDuringEvaluation);
 
+        if (storedInField) {
+            storedBeforeThis(statement, vd, expandedModifiedDuringEvaluation,
+                    expandedStructurallyModifiedDuringEvaluation.keySet());
+        }
+
         RedundantLinks redundantLinks = new RedundantLinks();
         Map<Link, Variable> flipOwner = new HashMap<>();
         if ("eager".equals(io.codelaser.maddi.modification.link.impl.idgraph.IdGraph.MIRROR_MARK)) {
@@ -330,6 +335,7 @@ class WriteLinksAndModification {
             unmarkedDeepOnly = addNotYetKnown(vd, expandedModifiedDuringEvaluation.keySet(),
                     expandedStructurallyModifiedDuringEvaluation.keySet(), unmarkedModifications, unmarkedDeepOnly);
         }
+        if (storedInField) rememberStores(statement, vd, builtNewLinkedVariables);
         Map<Variable, Set<MethodInfo>> causesOfStored = Map.of();
         if (storedInField && !expandedModifiedDuringEvaluation.isEmpty()) {
             causesOfStored = fieldsStoredIn(vd, expandedModifiedDuringEvaluation, builtNewLinkedVariables,
@@ -757,16 +763,60 @@ class WriteLinksAndModification {
                 if (link.linkNature() == IS_ASSIGNED_TO && link.from().equals(m) && link.to() instanceof FieldReference fr
                     && !Util.virtual(fr) && !rootedInLocal(fr) && !vd.isKnown(fr.fullyQualifiedName())
                     && LinkVariable.acceptForLinkedVariables(fr) && canBeModified(fr)) {
-                    result.merge(fr, entry.getValue(), (a, b) -> {
-                        Set<MethodInfo> union = new HashSet<>(a);
-                        union.addAll(b);
-                        return union;
-                    });
+                    result.merge(fr, entry.getValue(), WriteLinksAndModification::union);
                     if (structurally.contains(m)) storedStructurally.add(fr);
                 }
             }
         }
         return result;
+    }
+
+    private static Set<MethodInfo> union(Set<MethodInfo> a, Set<MethodInfo> b) {
+        Set<MethodInfo> union = new HashSet<>(a);
+        union.addAll(b);
+        return union;
+    }
+
+    /*
+     The same, 'tail.next = n; tail = n; n.value = o': after 'tail = n', tail.next is a field of another object, and n → tail.next is
+     gone. What a local's object was stored in is remembered until the local gets another object. A local that gets one in
+     a branch forgets it as well: 'if (b) n = new N(); n.value = o' is still missed.
+     */
+    private final Map<Variable, Set<Variable>> storedEarlier = new HashMap<>();
+    // of this statement: the fields that hold, or held, an object that is modified now, with the causes
+    private final Map<Variable, Set<MethodInfo>> storedBeforeNow = new HashMap<>();
+    private final Set<Variable> storedBeforeStructurally = new HashSet<>();
+
+    private void storedBeforeThis(Statement statement, VariableData vd, Map<Variable, Set<MethodInfo>> modified,
+                                  Set<Variable> structurally) {
+        storedBeforeNow.clear();
+        storedBeforeStructurally.clear();
+        if (storedEarlier.isEmpty() || modified.isEmpty()) return;
+        for (Map.Entry<Variable, Set<Variable>> entry : storedEarlier.entrySet()) {
+            Variable local = entry.getKey();
+            Set<MethodInfo> causes = modified.get(local);
+            if (causes == null || !vd.isKnown(local.fullyQualifiedName())
+                || assignedInThisStatement(statement, vd.variableInfo(local))) continue;
+            for (Variable field : entry.getValue()) {
+                storedBeforeNow.merge(field, causes, WriteLinksAndModification::union);
+                if (structurally.contains(local)) storedBeforeStructurally.add(field);
+            }
+        }
+    }
+
+    private void rememberStores(Statement statement, VariableData vd, Map<Variable, Links> links) {
+        String index = statement.source().index();
+        storedEarlier.keySet().removeIf(local -> vd.isKnown(local.fullyQualifiedName())
+                                                 && vd.variableInfo(local).assignments().contains(index));
+        links.forEach((v, ofV) -> {
+            if (!(v instanceof io.codelaser.maddi.cst.api.variable.LocalVariable) || Util.virtual(v)) return;
+            for (Link link : ofV) {
+                if (link.linkNature() == IS_ASSIGNED_TO && link.from().equals(v) && link.to() instanceof FieldReference fr
+                    && !Util.virtual(fr) && !rootedInLocal(fr) && canBeModified(fr)) {
+                    storedEarlier.computeIfAbsent(v, _ -> new HashSet<>()).add(fr);
+                }
+            }
+        });
     }
 
     // CodeLaser/maddi-mod#342: 'r.value = null; r = e;' in a loop: r may be e, a parameter or a field that the variable data
@@ -1247,11 +1297,17 @@ class WriteLinksAndModification {
                 return u;
             });
         }
+        // #351: only the verdict: the links of this variable are those of the object that it holds now
+        Set<MethodInfo> storedBefore = storedBeforeNow.get(variable);
+        if (storedBefore != null && !Util.NO_VARIABLE_CAUSES) {
+            linkedCauses.merge(variable, storedBefore.isEmpty() ? Set.of(methodInfo) : storedBefore,
+                    WriteLinksAndModification::union);
+        }
         boolean unmodified =
                 variable.isIgnoreModifications()
                 || objectField(variable)
                 ||
-                !previouslyModified.contains(variable) && !modifiedInEval;
+                !previouslyModified.contains(variable) && !modifiedInEval && storedBefore == null;
         // #25: the structural twin, the same decision over the structural view of the evaluation and without the
         // element link (∋): a variable linked to a modified one only as the container of that element is modified in
         // its hidden content, not itself. Never false where unmodified is true.
@@ -1262,7 +1318,8 @@ class WriteLinksAndModification {
                     || !notLinkedToModifiedVirtualModification(variable, structurallyModifiedInThisEvaluation)
                     || !notLinkedToModified(builder, structurallyModifiedInThisEvaluation, true));
         boolean structurallyUnmodified = unmodified
-                || !previouslyStructurallyModified.contains(variable) && !structurallyModifiedInEval;
+                || !previouslyStructurallyModified.contains(variable) && !structurallyModifiedInEval
+                   && !storedBeforeStructurally.contains(variable);
         if (RESPELL_SCOPE && !unmodified && modifiedInEval) {
             for (Variable r : scopeRespellings(variable)) {
                 respelledModified.add(r);
