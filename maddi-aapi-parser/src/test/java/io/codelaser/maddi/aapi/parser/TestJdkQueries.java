@@ -66,7 +66,17 @@ public class TestJdkQueries extends CommonTest {
             + "getUserPrincipalLookupService",
             "java.nio.file.attribute.BasicFileAttributes:isDirectory,isSymbolicLink,size",
             "java.nio.file.attribute.PosixFileAttributes:permissions", "java.nio.file.attribute.FileTime:toMillis",
-            "javax.crypto.Mac:clone,getAlgorithm,getMacLength"})
+            "javax.crypto.Mac:clone,getAlgorithm,getMacLength,getProvider",
+            "java.nio.charset.CharsetDecoder:replacement,malformedInputAction,unmappableCharacterAction,"
+            + "isAutoDetecting,isCharsetDetected,detectedCharset",
+            "java.nio.charset.CharsetEncoder:charset,replacement,isLegalReplacement,maxBytesPerChar",
+            "java.nio.file.FileSystem:provider", "java.util.jar.Manifest:write",
+            "java.util.concurrent.locks.ReentrantLock:getWaitQueueLength,hasWaiters",
+            "java.util.concurrent.locks.ReadWriteLock:readLock,writeLock",
+            "java.util.concurrent.locks.ReentrantReadWriteLock:getWaitQueueLength,hasWaiters,readLock,writeLock",
+            "java.util.concurrent.locks.AbstractQueuedSynchronizer:getQueuedThreads,getExclusiveQueuedThreads,"
+            + "getSharedQueuedThreads,getFirstQueuedThread,getWaitingThreads,getWaitQueueLength,hasContended,"
+            + "hasQueuedPredecessors,hasWaiters,isQueued,owns"})
     public void queries(String line) throws ClassNotFoundException {
         String[] parts = line.split(":");
         for (String name : parts[1].split(",")) {
@@ -83,7 +93,9 @@ public class TestJdkQueries extends CommonTest {
             "java.util.concurrent.atomic.LongAdder:add,sumThenReset",
             "java.util.concurrent.locks.ReentrantLock:lock,unlock", "java.util.jar.Manifest:read,clear",
             "java.nio.channels.FileChannel:write,truncate", "java.nio.file.FileSystem:close",
-            "java.nio.charset.CharsetDecoder:reset", "javax.crypto.Mac:update,reset"})
+            "java.nio.charset.CharsetDecoder:reset,onMalformedInput", "java.nio.charset.CharsetEncoder:reset,canEncode",
+            "java.util.concurrent.locks.ReentrantLock:newCondition", "java.nio.channels.FileChannel:map",
+            "javax.crypto.Mac:update,reset,init,doFinal"})
     public void modifying(String line) throws ClassNotFoundException {
         String[] parts = line.split(":");
         for (String name : parts[1].split(",")) {
