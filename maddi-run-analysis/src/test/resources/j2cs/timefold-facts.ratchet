@@ -293,6 +293,9 @@
 # 2026-12-29, maddi 1115f11e8 and 21457c851 (an assignment gets the implicit conversions a declaration does): 332 ->
 # 331 errors, DefaultShadowVariableSessionFactory's inverseFunction; measured at maddi 21457c851, maddi-mod 00d01199a,
 # everything else unchanged.
+# 2026-12-29, maddi 6462fe2e8 and 38aa1fcb4 (a function that C#'s variance does not widen is cast where it goes into a
+# generic method): 331 -> 330 errors, ConstraintCollectors.countDistinct(ConstantLambdaUtils.identity()); measured at
+# maddi 81f66d434, maddi-mod f4af0eadc, everything else unchanged.
 types	1583
 printerCrashes	0
 syntaxErrors	0
@@ -300,4 +303,4 @@ syntaxCleanFiles	1565
 compilingFiles	1407
 unmappedJdkUses	81
 nullableWarnings	150
-errors	331
+errors	330
