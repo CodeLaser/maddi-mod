@@ -92,6 +92,18 @@ public class TestElementsOfCopy extends CommonTest {
                 static void modCopyLocal(List<F> a) { List<F> n = new ArrayList<>(a); all(n); }
                 static void modCopyOf(List<F> a) { all(List.copyOf(a)); }
                 static void modCopyOfList(List<F> a) { List<List<F>> l = List.of(a); for (List<F> k : l) all(new ArrayList<>(k)); }
+                // lists of lists: without a copy, with one, and with the lists in a parameter or a local
+                static void modListsDirect(List<List<F>> ls) { for (List<F> k : ls) all(k); }
+                static void modLists(List<List<F>> ls) { for (List<F> k : ls) all(new ArrayList<>(k)); }
+                static void modListsLocal(List<List<F>> ls) { for (List<F> k : ls) { List<F> n = new ArrayList<>(k); all(n); } }
+                static void modListsGet(List<List<F>> ls) { all(new ArrayList<>(ls.get(0))); }
+                static void modInListDirect(List<F> a) { List<List<F>> l = List.of(a); for (List<F> k : l) all(k); }
+                static void modInListLoop(List<F> a) { List<List<F>> l = List.of(a); for (List<F> k : l) for (F f : k) f.sub(); }
+                static void modInListClear(List<F> a) { List<List<F>> l = List.of(a); for (List<F> k : l) k.clear(); }
+                static void okInListRead(List<F> a) { List<List<F>> l = List.of(a); for (List<F> k : l) read(k); }
+                static void okInListOther(List<F> a, F b) { Map<F, List<F>> m = new HashMap<>(); m.put(b, a); for (F f : m.keySet()) f.sub(); }
+                static void okListsClear(List<List<F>> ls) { for (List<F> k : ls) clear(new ArrayList<>(k)); }
+                static void okListsRead(List<List<F>> ls) { for (List<F> k : ls) read(new ArrayList<>(k)); }
                 static void modNamed(List<F> a) { all(named(a)); }
                 static void modNamedLocal(List<F> a) { Iterable<F> n = named(a); all(n); }
                 static void modAddAll(List<F> a) { List<F> n = new ArrayList<>(); n.addAll(a); all(n); }
@@ -121,12 +133,18 @@ public class TestElementsOfCopy extends CommonTest {
         String wrong = X.methods().stream().filter(m -> m.name().matches("(ok|mod)[A-Z].*"))
                 .filter(m -> m.name().startsWith("ok") != m.parameters().getFirst().isUnmodified())
                 .map(MethodInfo::name).sorted().collect(Collectors.joining(", "));
-        // a copy of a local, made in the call, needs ARGUMENTLOCALS: the argument's links leave the local out otherwise
+        // a copy of a local, made in the call, needs ARGUMENTLOCALS: the argument's links leave the local out otherwise.
+        // A list put in a list and taken out again needs NESTEDCOELEMENT, with or without a copy.
         boolean on = Gate.isSet("ELEMENTSOFCOPY");
-        assertEquals(on && Gate.isSet("ARGUMENTLOCALS") ? "modCopyOfList"
-                : on ? "modCopyOfList, modElementCopy, modElementNamed"
-                : "modAddAll, modArray, modConstructor, modCopy, modCopyLocal, modCopyOf, modCopyOfList, modElementCopy,"
-                  + " modElementCopyLocal, modElementNamed, modNamed, modNamedLocal, modOwn, modStoredArray,"
-                  + " modStoredSuper, modValues", wrong);
+        boolean locals = on && Gate.isSet("ARGUMENTLOCALS");
+        boolean nested = Gate.isSet("NESTEDCOELEMENT");
+        List<String> expected = new java.util.ArrayList<>(List.of("modListsGet"));
+        if (!locals || !nested) expected.add("modCopyOfList");
+        if (!locals) expected.addAll(List.of("modElementCopy", "modElementNamed", "modLists"));
+        if (!nested) expected.addAll(List.of("modInListClear", "modInListDirect", "modInListLoop"));
+        if (!on) expected.addAll(List.of("modAddAll", "modArray", "modConstructor", "modCopy", "modCopyLocal", "modCopyOf",
+                "modElementCopyLocal", "modListsLocal", "modNamed", "modNamedLocal", "modOwn", "modStoredArray",
+                "modStoredSuper", "modValues"));
+        assertEquals(expected.stream().sorted().collect(Collectors.joining(", ")), wrong);
     }
 }

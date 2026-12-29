@@ -3391,6 +3391,7 @@ public class ShadowModificationPass {
                                                     // element's own mode, structural when it is
                                                     List<Variable> co = new ArrayList<>();
                                                     coElements(vd, l.to(), co);
+                                                    nestedCoElements(vd, l.to(), v, co);
                                                     co.forEach(c -> pushT(todo, v, parents, c));
                                                 }
                                             }
@@ -4833,6 +4834,29 @@ public class ShadowModificationPass {
         if (container != null && !container.equals(owner) && !out.contains(container)) {
             out.add(container);
         }
+    }
+
+    /*
+     CodeLaser/maddi-mod#347, opt-in NESTEDCOELEMENT: 'l = List.of(a); for (List<F> k : l) all(k)', where a is a list too.
+     What was put in is 'l.§es ∋ 0:a'; what comes out is 'k ∈∈ l.§ess', with the content of the lists as a second
+     dimension. The same list l, so k may be a, when the types allow it. Without slices only: a map's keys are not its values.
+     */
+    private static final boolean NESTED_CO_ELEMENT = Gate.isSet("NESTEDCOELEMENT");
+
+    private static void nestedCoElements(VariableData vd, Variable face, Variable element, List<Variable> out) {
+        if (!NESTED_CO_ELEMENT || !contentFace(face) || !"".equals(faceSlice(face))) return;
+        Variable container = Util.firstRealVariable(face);
+        VariableInfoContainer vic = container == null ? null
+                : vd.variableInfoContainerOrNull(container.fullyQualifiedName());
+        Links links = vic == null ? null : vic.best().linkedVariables();
+        if (links == null) return;
+        links.stream().filter(l -> l.linkNature() == LinkNatureImpl.CONTAINS_AS_MEMBER
+                                   && contentFace(l.from()) && "".equals(faceSlice(l.from()))
+                                   && container.equals(Util.firstRealVariable(l.from()))
+                                   && l.from().parameterizedType().arrays() != face.parameterizedType().arrays()
+                                   && !Util.virtual(l.to()) && !l.to().equals(element) && !out.contains(l.to())
+                                   && Util.mayBeSameObject(l.to().parameterizedType(), element.parameterizedType()))
+                .forEach(l -> out.add(l.to()));
     }
 
     private static void coElements(VariableData vd, Variable hiddenContent, List<Variable> out) {
