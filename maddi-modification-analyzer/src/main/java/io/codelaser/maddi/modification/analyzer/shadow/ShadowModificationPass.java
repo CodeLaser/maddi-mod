@@ -2130,7 +2130,9 @@ public class ShadowModificationPass {
             case FieldReference fr -> {
                 // a lazily cached value or view: its slot write is a memo (LazyCacheField, maddi-mod#136)
                 if (fr.isIgnoreModifications() || LazyCacheField.isMemoSlot(fr.fieldInfo())) return;
-                if (belowDisclaimer(fr)) return;
+                // storing a function changes the object that holds it; only a call through the field is exempt (#141)
+                if (!Util.NO_DISCLAIMED_SCOPES
+                    && Util.variableAndScopes(fr).anyMatch(Variable::isIgnoreModifications)) return;
                 if (fr.scopeIsRecursivelyThis()) {
                     seedWithOrigin(mi, mi, "assignment to " + fr.fullyQualifiedName());
                 } else if (fr.scopeVariable() != null) {
