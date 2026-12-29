@@ -290,6 +290,9 @@
 # 2026-12-29, maddi edb2ebf4a (a null that the body assigns to a non-nullable parameter is asserted, head =
 # head.GetFirst()!, CodeLaser/maddi-mod#9): 151 -> 150 nullable warnings, measured at maddi ea074d711, maddi-mod
 # c2a95e895; everything else unchanged.
+# 2026-12-29, maddi 1115f11e8 and 21457c851 (an assignment gets the implicit conversions a declaration does): 332 ->
+# 331 errors, DefaultShadowVariableSessionFactory's inverseFunction; measured at maddi 21457c851, maddi-mod 00d01199a,
+# everything else unchanged.
 types	1583
 printerCrashes	0
 syntaxErrors	0
@@ -297,4 +300,4 @@ syntaxCleanFiles	1565
 compilingFiles	1407
 unmappedJdkUses	81
 nullableWarnings	150
-errors	332
+errors	331

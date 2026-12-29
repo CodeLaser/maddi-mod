@@ -31,6 +31,7 @@ import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
+import io.codelaser.maddi.modification.link.impl.Gate;
 
 /**
  * A call on an object that has just been made, or on the result of another call: does it modify what that object holds?
@@ -92,6 +93,7 @@ public class TestCallReachesHeldObject extends CommonTest {
     private static final String RESULT = """
             package a.b;
             import java.util.*;
+            import java.util.function.BiFunction;
             import java.util.function.Function;
             class X {
                 static abstract class It<E> { abstract E next(); }
@@ -138,7 +140,9 @@ public class TestCallReachesHeldObject extends CommonTest {
                 static class D {
                     final List<String> l5 = new ArrayList<>();
                     Hook hook() { return new Hook(l5); }
-                    int modOverride() { return hook().template(); }
+                    Hook some(boolean b) { if (b) return new SubHook(l5); return new Hook(l5); }
+                    int modOverride(boolean b) { return some(b).template(); }
+                    int okExact() { return hook().template(); } // a Hook, not a SubHook
                     int okOverride() { return hook().quiet(); }
                     void modInLambda() { hook().lambda(); }
                 }
@@ -147,6 +151,31 @@ public class TestCallReachesHeldObject extends CommonTest {
                     int calls;
                     F(Function<String, String> g) { f = g; }
                     String call(String s) { calls++; return f.apply(s); }
+                }
+                // vavr's Multimap.ContainerType, AbstractMultimap.put: an object that calls the functions it holds
+                static final class Kind {
+                    private final BiFunction<List<String>, String, List<String>> add;
+                    Kind(BiFunction<List<String>, String, List<String>> a) { add = a; }
+                    List<String> add(List<String> list, String s) { return add.apply(list, s); }
+                }
+                static abstract class Multi<M> {
+                    private final Kind kind;
+                    protected final List<String> list;
+                    Multi(Kind k, List<String> l) { kind = k; list = l; }
+                    abstract M create(List<String> l);
+                    M put(String s) { List<String> n = kind.add(list, s); see(this); return (M) (n == list ? this : create(n)); }
+                    static void see(Object o) { }
+                }
+                static class HashMulti extends Multi<HashMulti> {
+                    private final Kind kind2;
+                    HashMulti(Kind k, List<String> l) { super(k, l); kind2 = k; }
+                    @Override HashMulti create(List<String> l) { return new HashMulti(kind2, l); }
+                }
+                static class K {
+                    private final Kind own;
+                    K(Kind o) { own = o; }
+                    HashMulti empty() { return new HashMulti(own, new ArrayList<>()); }
+                    HashMulti okKind(String s) { return empty().put(s); }
                 }
                 static class G {
                     final Function<String, String> own;
@@ -226,10 +255,12 @@ public class TestCallReachesHeldObject extends CommonTest {
                 modLocal=mod
                 modOverride=mod
                 okBoth=ok
+                okExact=ok
                 okFunction=ok
+                okKind=%s
                 okMentions=ok
                 okOverride=ok
-                okReading=ok""", verdicts(ao, false));
+                okReading=ok""".formatted(Gate.isSet("FUNCTIONFIELDIGNORED") ? "ok" : "mod"), verdicts(ao, false));
         TypeInfo R = ao.stream().filter(i -> i instanceof TypeInfo ti && "R".equals(ti.simpleName()))
                 .map(i -> (TypeInfo) i).findFirst().orElseThrow();
         assertEquals("[false, true, true]", R.fields().stream().map(f -> f.isUnmodified()).toList().toString());
