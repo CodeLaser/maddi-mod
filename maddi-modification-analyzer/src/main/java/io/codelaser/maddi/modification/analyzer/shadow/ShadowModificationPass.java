@@ -871,6 +871,32 @@ public class ShadowModificationPass {
                 seedWithOrigin(fieldInfo, mi, "statement-level unmodified FALSE on " + fr, structural);
             }
         }
+        if (STORED_IN_FIELD) seedFieldsStoredInByCallee(mi, vd, getSet.field());
+    }
+
+    /*
+     CodeLaser/maddi-mod#351, opt-in STOREDINFIELD, with the engine's half in WriteLinksAndModification: 'N n = add();
+     n.value = o', where add() stores the new object in head.next. The method does not mention that field, so its variable
+     data do not have it; its summary does: 'this.head.next' in modified(). The same guards as above.
+     */
+    private static final boolean STORED_IN_FIELD = Gate.isSet("STOREDINFIELD");
+
+    private void seedFieldsStoredInByCallee(MethodInfo mi, VariableData vd, FieldInfo getSetField) {
+        MethodLinkedVariables mlv = mi.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                MethodLinkedVariablesImpl.class);
+        if (mlv == null) return;
+        for (Variable v : mlv.modified()) {
+            if (!(v instanceof FieldReference fr) || Util.virtual(fr) || vd.isKnown(fr.fullyQualifiedName())
+                || fr.isIgnoreModifications() || ignoredFunctionField(fr)) continue;
+            FieldInfo fieldInfo = fr.fieldInfo();
+            if (fieldInfo == getSetField || !isFieldNode(fieldInfo)
+                || fieldInfo.owner().primaryType() != mi.typeInfo().primaryType()
+                || writesAreNoModification(fieldInfo.owner(), mi)) continue;
+            boolean structural = !mlv.deepOnlyModified().contains(v);
+            if (modifiedOnlyThroughAnalyzed(mi, fr, fieldInfo, structural)) continue;
+            if (edgesFromCallsOnly(mi, structural ? fieldInfo : new DeepOnly(fieldInfo))) continue;
+            seedWithOrigin(fieldInfo, mi, "stored in " + fr + " by a method it calls", structural);
+        }
     }
 
     /*
@@ -4457,7 +4483,10 @@ public class ShadowModificationPass {
         Links ofLocal = vic == null ? null : vic.best().linkedVariables();
         return Stream.concat(argument.stream(), ofLocal == null ? Stream.of() : ofLocal.stream())
                 .filter(l -> l.linkNature() == LinkNatureImpl.IS_SUBSET_OF || l.linkNature() == LinkNatureImpl.IS_SUPERSET_OF
-                             || l.linkNature() == LinkNatureImpl.SHARES_ELEMENTS)
+                             || l.linkNature() == LinkNatureImpl.SHARES_ELEMENTS
+                             // 'all(new ArrayList<>(ls.get(0)))', a list of lists: '$__c0.§es ≤ 0:ls.§ess'
+                             || l.linkNature() == LinkNatureImpl.IS_IN_OBJECT_GRAPH
+                                && l.to().parameterizedType().arrays() > l.from().parameterizedType().arrays())
                 .filter(l -> contentFace(l.from()) && contentFace(l.to()) && owner.equals(Util.firstRealVariable(l.from())))
                 .map(l -> Util.firstRealVariable(l.to())).filter(v -> v != null && !v.equals(owner)).distinct().toList();
     }

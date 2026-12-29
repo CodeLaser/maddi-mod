@@ -138,9 +138,9 @@ public class TestElementsOfCopy extends CommonTest {
         boolean on = Gate.isSet("ELEMENTSOFCOPY");
         boolean locals = on && Gate.isSet("ARGUMENTLOCALS");
         boolean nested = Gate.isSet("NESTEDCOELEMENT");
-        List<String> expected = new java.util.ArrayList<>(List.of("modListsGet"));
+        List<String> expected = new java.util.ArrayList<>();
         if (!locals || !nested) expected.add("modCopyOfList");
-        if (!locals) expected.addAll(List.of("modElementCopy", "modElementNamed", "modLists"));
+        if (!locals) expected.addAll(List.of("modElementCopy", "modElementNamed", "modLists", "modListsGet"));
         if (!nested) expected.addAll(List.of("modInListClear", "modInListDirect", "modInListLoop"));
         if (!on) expected.addAll(List.of("modAddAll", "modArray", "modConstructor", "modCopy", "modCopyLocal", "modCopyOf",
                 "modElementCopyLocal", "modListsLocal", "modNamed", "modNamedLocal", "modOwn", "modStoredArray",
