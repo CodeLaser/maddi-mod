@@ -1138,15 +1138,14 @@ class WriteLinksAndModification {
      statement, whether the modification arrives directly ('done(this.valueField)') or through a link
      ('local ← this.valueField'). The local, the parameter and the owner keep their own verdicts. Guava:
      AbstractFutureState.valueField, read modified in blockingGet(), was the seed that made Function.apply's
-     parameter modified. Gate NOOBJECTFIELDCUT (presence): as before.
+     parameter modified.
      */
-    private static final boolean OBJECT_FIELD_CUT = !Gate.isSet("NOOBJECTFIELDCUT");
 
     private static boolean objectField(Variable variable) {
         // the object's own field ('this.valueField'), which is what the field's verdict is read from. A field of
         // another variable ('r.object', r a parameter) stays in the summary's modified set: that is how the
         // parameter's @Modified(downcast) is recorded (TestCast)
-        if (!OBJECT_FIELD_CUT || !(variable instanceof FieldReference fr) || Util.virtual(fr)
+        if (!(variable instanceof FieldReference fr) || Util.virtual(fr)
             || !fr.scopeIsThis()) return false;
         ParameterizedType pt = fr.fieldInfo().type();
         return pt != null && pt.arrays() == 0 && pt.isJavaLangObject();
@@ -2202,6 +2201,42 @@ class WriteLinksAndModification {
         return false;
     }
 
+    /*
+     On by default since 2026-12-29, opt-out NOEXPRESSIONSTORE (CodeLaser/maddi-mod#341): '(c ? q : new N()).m = e' and 'pick(q, c).m = e' link e to the field of the
+     expression, which no caller can name. Said for each object the expression can be, as choiceStore does for a local. Settable for
+     tests.
+     */
+    static boolean expressionStore = !Gate.isSet("NOEXPRESSIONSTORE");
+
+    private void throughExpression(Link link, List<Link> added) {
+        if (alternativeEnds == null || Util.virtual(link.from()) || Util.virtual(link.to())
+            || !(link.linkNature().isIdenticalTo() || link.linkNature() == IS_ASSIGNED_TO)) return;
+        for (Variable owner : alternativeEnds.expressionOwners(link.to())) {
+            List<Variable> names = rootedInLocal(owner) ? namesOfLocal(owner) : List.of(owner);
+            for (Variable name : names) {
+                if (!Objects.equals(Util.primary(name), Util.primary(link.from()))) {
+                    added.add(new LinksImpl.LinkImpl(link.from(), link.linkNature(), ofExpression(link.to(), name), link.mediated()));
+                }
+            }
+        }
+    }
+
+    // 'N n = q': another name of the same object; 'N n = b ? q : p': what it can be
+    private List<Variable> namesOfLocal(Variable local) {
+        List<Variable> same = shortestNames(followGraph.graph().allShared(local).stream()
+                .filter(v -> !Util.virtual(v) && !rootedInLocal(v) && LinkVariable.acceptForLinkedVariables(v)
+                             && !(Util.primary(v) instanceof ReturnVariable)
+                             && !(Util.primary(v) instanceof ObjectCreationVariable)).toList());
+        return same.isEmpty() ? choicesOf(followGraph.graph().translateForward(local)) : same;
+    }
+
+    // '(..).next.value' for the owner q: 'q.next.value'
+    private Variable ofExpression(Variable field, Variable owner) {
+        FieldReference fr = (FieldReference) field;
+        Variable scope = fr.scopeVariable() == null ? owner : ofExpression(fr.scopeVariable(), owner);
+        return runtime.newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(scope), fr.parameterizedType());
+    }
+
     private Variable rerooted(Variable v, Variable root) {
         return v instanceof FieldReference fr && fr.scopeVariable() != null
                 ? runtime.newFieldReference(fr.fieldInfo(),
@@ -2214,6 +2249,7 @@ class WriteLinksAndModification {
         int overflows = 0;
         Variable firstOverflow = null;
         for (Link link : builder.linkSet()) {
+            if (expressionStore && variable instanceof ParameterInfo) throughExpression(link, added);
             if (RESPELL_SCOPE && LinkComputerImpl.isFaceOfCallResult(link.to())) {
                 // #212: a link into a field of a call's result, spelled through what the call returned
                 // not onto the source's own object, as for an alias below: 'c ≻ c.get().sb' is 'c ≻ c.§v.sb', a part
@@ -2866,12 +2902,10 @@ class WriteLinksAndModification {
      which this rule accepts). So what modifies y does not reach x; what modifies the holder still reaches x through
      x's own links, as before. ⛔ the constructor's modification of 'out' (#218), and before it any use of
      the writer ('w.write(..)', 'out.§m ≡ w.§m'), made the Charset parameter modified (TestShadowCloneBench:
-     isEqual's two Charsets, TextFileWriter.write). Gate NOIMMUTABLESTOREDCUT (presence): as before.
+     isEqual's two Charsets, TextFileWriter.write).
      */
-    private static final boolean IMMUTABLE_STORED_CUT = !Gate.isSet("NOIMMUTABLESTOREDCUT");
 
     private boolean immutableStoredNextTo(Links.Builder builder, Variable other) {
-        if (!IMMUTABLE_STORED_CUT) return false;
         Variable primary = builder.primary();
         ParameterizedType pt = primary.parameterizedType();
         if (pt == null || pt.typeParameter() != null || pt.arrays() > 0

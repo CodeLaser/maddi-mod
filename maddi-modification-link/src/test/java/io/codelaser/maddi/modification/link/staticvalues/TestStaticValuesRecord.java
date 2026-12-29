@@ -55,8 +55,6 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
 public class TestStaticValuesRecord extends CommonTest {
 
     // CodeLaser/maddi-mod#158: an assignment between two members of one group is recorded, and two spellings of
-    // one slot read both ways; gate NORECORDSAMEGROUP restores the old behaviour
-    private static final boolean RECORD_SAME_GROUP = !Gate.isSet("NORECORDSAMEGROUP");
 
     /*
      Gate ELEMSIB (CodeLaser/maddi-mod#175): 'b.variables[0]' and the element of the group of 'b.variables' are one
@@ -540,8 +538,7 @@ public class TestStaticValuesRecord extends CommonTest {
         // extras from the one-slot-one-group merge (gate NOSIBFACE)
         assertEquals("""
                         r.i←$_ce1,r.i←b.j,r.list←b.intList,r.list≻b.intList.§es,r.set≡b.stringSet,r.set←b.stringSet,r.list.§es∋$_ce3,r.list.§es∋$_ce4,r.list.§es≺b.intList,r.list.§es≺b,r.list.§es←b.intList.§es,r.list.§m≡b.intList.§m,r.set.§m≡b.stringSet.§m,r.set.§m≡0:in.§m,r≈b,r≻b.intList.§es\
-                        """.replace("r.set←b.stringSet,", RECORD_SAME_GROUP
-                        ? "r.set←b.stringSet,r.set→b.stringSet," : "r.set←b.stringSet,"),
+                        """.replace("r.set←b.stringSet,", "r.set←b.stringSet,r.set→b.stringSet,"),
                 rVi1.linkedVariables().toString());
 
         // switch to more correct method descriptors (openjdk)
@@ -656,8 +653,7 @@ public class TestStaticValuesRecord extends CommonTest {
                     r.variables→b.variables,r.variables∋b.variables[0],r.variables∋0:in,r.variables[0]≡b.variables[0],\
                     r.variables[0]←b.variables[0],r.variables[0]∈r.variables,r.variables.§m≡b.variables.§m,\
                     r.variables[0].§m≡r.variables.§m,r≈b\
-                    """.replace("r.variables[0]←b.variables[0],", RECORD_SAME_GROUP
-                    ? "r.variables[0]←b.variables[0],r.variables[0]→b.variables[0]," : "r.variables[0]←b.variables[0],")),
+                    """.replace("r.variables[0]←b.variables[0],", "r.variables[0]←b.variables[0],r.variables[0]→b.variables[0],")),
                     rVi1.linkedVariables().toString());
         }
         assertEquals("[-] --> method3∋0:in*,method3[0]←0:in*", mlvMethod3.toString());
@@ -699,8 +695,7 @@ public class TestStaticValuesRecord extends CommonTest {
                     r.variables→b.variables,r.variables∋b.variables[1],r.variables∋0:t,r.variables[1]≡b.variables[1],\
                     r.variables[1]←b.variables[1],r.variables[1]∈r.variables,r.variables.§m≡b.variables.§m,\
                     r.variables[1].§m≡r.variables.§m,r≈b\
-                    """.replace("r.variables[1]←b.variables[1],", RECORD_SAME_GROUP
-                    ? "r.variables[1]←b.variables[1],r.variables[1]→b.variables[1]," : "r.variables[1]←b.variables[1],")),
+                    """.replace("r.variables[1]←b.variables[1],", "r.variables[1]←b.variables[1],r.variables[1]→b.variables[1],")),
                     vi1r.linkedVariables().toString());
         }
         assertEquals(ELEMSIB ? "[-] --> method4←0:t*" : "[-] --> -", mlvMethod4.toString());
@@ -799,8 +794,7 @@ public class TestStaticValuesRecord extends CommonTest {
                     r.variables←b.variables,r.variables∋b.variables[0],r.variables∋0:s,r.variables[0]∈b.variables,\
                     r.variables[0]←b.variables[0],r.variables[0]∈r.variables,r.variables.§m≡b.variables.§m,\
                     r.variables.§m≡0:s.§m,r≈b\
-                    """.replace("r.variables[0]←b.variables[0],", RECORD_SAME_GROUP
-                    ? "r.variables[0]≡b.variables[0],r.variables[0]←b.variables[0]," : "r.variables[0]←b.variables[0],"))
+                    """.replace("r.variables[0]←b.variables[0],", "r.variables[0]≡b.variables[0],r.variables[0]←b.variables[0],"))
                             .replace(ELEMSIB ? "r.variables.§m≡0:s.§m," : "-", ""),
                     rVi2.linkedVariables().toString());
         }
@@ -833,8 +827,7 @@ public class TestStaticValuesRecord extends CommonTest {
                     r.variables→b.variables,r.variables∋b.variables[0],r.variables∋0:s,r.variables[0]≡b.variables[0],\
                     r.variables[0]←b.variables[0],r.variables[0]∈r.variables,r.variables.§m≡b.variables.§m,\
                     r.variables[0].§m≡r.variables.§m,r≈b\
-                    """.replace("r.variables[0]←b.variables[0],", RECORD_SAME_GROUP
-                    ? "r.variables[0]←b.variables[0],r.variables[0]→b.variables[0]," : "r.variables[0]←b.variables[0],")),
+                    """.replace("r.variables[0]←b.variables[0],", "r.variables[0]←b.variables[0],r.variables[0]→b.variables[0],")),
                     vi2Rv.linkedVariables().toString());
         }
         {

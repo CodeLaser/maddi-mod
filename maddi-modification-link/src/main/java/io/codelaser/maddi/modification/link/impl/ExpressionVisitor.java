@@ -354,18 +354,17 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     /*
-     CodeLaser/maddi-mod#180, on by default since 2026-12-01 (opt-out NOCALLEECONSTANTS; it was the experiment gate
-     CALLEECONSTANTS). Constants are numbered per method
+     CodeLaser/maddi-mod#180, on by default since 2026-12-01; it was the experiment gate
+     CALLEECONSTANTS. Constants are numbered per method
      ('$_ce1'), and a variable's identity is its name: a callee's constant applied at a call site was the same vertex as
      the caller's constant of the same number, two different literals (Timefold's solve: its '-1' and the 'true' of
      TerminationStatus.early). The callee's constants are renamed at the call site to '$_ceN@<calling method>:<position of
      the call in it>' (callSite): still constants, stable from pass to pass and under edits elsewhere in the file, never
      one of the caller's, one per call site.
      */
-    private static final boolean CALLEE_CONSTANTS = !Gate.isSet("NOCALLEECONSTANTS");
 
     private MethodLinkedVariables calleeConstants(MethodLinkedVariables mlv, Expression call) {
-        if (!CALLEE_CONSTANTS || mlv == null || call.source() == null) return mlv;
+        if (mlv == null || call.source() == null) return mlv;
         Set<MarkerVariable> constants = new LinkedHashSet<>();
         Stream.concat(Stream.ofNullable(mlv.ofReturnValue()), mlv.ofParameters().stream())
                 .filter(Objects::nonNull)
@@ -489,9 +488,8 @@ public record ExpressionVisitor(Runtime runtime,
      Point(Coord x, Coord y)' makes x and y components of it, and the pattern's type is a downcast of the selector.
      Nothing tied a case's binding to the selector, so 'switch (o) { case StringBuilder sb -> sb.append(1); }' left
      o unmodified and without a recorded downcast (TestSwitchPatternModification). Called for a switch expression
-     and for both forms of the switch statement; 'r' is the selector's result. Gate NOSWITCHPATTERNBINDING.
+     and for both forms of the switch statement; 'r' is the selector's result.
      */
-    private static final boolean NO_SWITCH_PATTERN_BINDING = Gate.isSet("NOSWITCHPATTERNBINDING");
 
     // the tested object: a variable, or what an expression evaluates to, as an assignment links it
     private static Variable testedVariable(Result r) {
@@ -500,7 +498,7 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     Result bindSwitchPatterns(Result r, List<RecordPattern> patterns) {
-        if (NO_SWITCH_PATTERN_BINDING || patterns.isEmpty()) return r;
+        if (patterns.isEmpty()) return r;
         Variable tested = testedVariable(r);
         if (tested == null) return r;
         Links.Builder linksBuilder = new LinksImpl.Builder(tested);
@@ -624,7 +622,8 @@ public record ExpressionVisitor(Runtime runtime,
                 variableCounter.getAndIncrement(),
                 mr.parameterizedType(),
                 wrapped);
-        Links links = new LinksImpl.Builder(fiv).build();
+        Links iterable = iterableObject(mr.parameterizedType(), newRv, _ -> true, null, null);
+        Links links = iterable != null ? iterable : new LinksImpl.Builder(fiv).build();
         return new Result(links, LinkedVariablesImpl.EMPTY)
                 .addModified(leakedModified, leakedDeepOnly, own());
     }
@@ -783,7 +782,7 @@ public record ExpressionVisitor(Runtime runtime,
         // binding of this arm goes in first, as a switch statement's is there before its blocks. Without it the
         // block's own variable data has the binding linked to nothing, and that is what the reachability pass reads.
         Block block = entry.statementAsBlock();
-        if (!NO_SWITCH_PATTERN_BINDING && selector != null && entry.patternVariable() != null && !block.isEmpty()) {
+        if (selector != null && entry.patternVariable() != null && !block.isEmpty()) {
             Links.Builder binding = new LinksImpl.Builder(selector);
             bindPattern(binding, selector, entry.patternVariable(), null);
             sourceMethodComputer.linkGraph.addBeforeBlock(block.statements().getFirst().source().index(),
@@ -834,7 +833,7 @@ public record ExpressionVisitor(Runtime runtime,
      */
     private void bindingModifications(RecordPattern pattern, boolean component, Variable selector, VariableData vd,
                                       D d) {
-        if (NO_SWITCH_PATTERN_BINDING || pattern == null || selector == null || vd == null) return;
+        if (pattern == null || selector == null || vd == null) return;
         LocalVariable lv = pattern.localVariable();
         if (lv != null && !lv.isUnnamed() && vd.isKnown(lv.fullyQualifiedName())) {
             VariableInfo vi = vd.variableInfo(lv);
@@ -1038,9 +1037,8 @@ public record ExpressionVisitor(Runtime runtime,
         // A lazily cached value or view (LazyCacheField, maddi-mod#136) disclaims the slot write only.
         // the target as evaluated: 't.s().r().i = 3' writes 't.s.r.i' once the accessors are inlined, and its scopes
         // are 't.s.r', 't.s', 't'. Read off the target as written, the scope chain stopped at the call and 't' stayed
-        // unmodified while the links had it right (TestStaticValues1.method2, found by the dynamic check). Gate
-        // NOEVALASSIGNSCOPE
-        Variable target = !NO_EVAL_ASSIGN_SCOPE && rTarget.getEvaluated() instanceof VariableExpression eve
+        // unmodified while the links had it right (TestStaticValues1.method2, found by the dynamic check).
+        Variable target = rTarget.getEvaluated() instanceof VariableExpression eve
                           && (eve.variable() instanceof FieldReference
                               && a.variableTarget() instanceof FieldReference written && written.scopeVariable() == null
                               || !NO_EVAL_ASSIGN_DEEP_SCOPE && expressionBelowScope(a.variableTarget()))
@@ -1065,6 +1063,9 @@ public record ExpressionVisitor(Runtime runtime,
             scopeVariables = all;
         }
         Result merged = result.merge(rValue).merge(rTarget);
+        if (rTarget.expressionScopePrimary() != null) {
+            sourceMethodComputer.storedInExpression(target, rTarget.expressionScopePrimary(), merged.extra().map());
+        }
         // #224: 't.l = x' modifies t in its own field only, as a setter does
         // (MethodModification.slotOnlyReceiver); a scope further out ('this' of 'this.t.l = x') has its field's object
         // modified. Not when a sub-expression modified t already.
@@ -1087,7 +1088,6 @@ public record ExpressionVisitor(Runtime runtime,
                && (type.isPrimitiveExcludingVoid() || type.isBoxedExcludingVoid() || type.isJavaLangString());
     }
 
-    private static final boolean NO_EVAL_ASSIGN_SCOPE = Gate.isSet("NOEVALASSIGNSCOPE");
     private static final boolean NO_EVAL_ASSIGN_DEEP_SCOPE = Gate.isSet("NOEVALASSIGNDEEPSCOPE");
 
     /*
@@ -1239,6 +1239,96 @@ public record ExpressionVisitor(Runtime runtime,
                && a.scopeVariable() != null && a.scopeVariable().equals(b.scopeVariable())
                && a.scopeVariable() instanceof LocalVariable
                && a.fieldInfo().type().arrays() == b.fieldInfo().type().arrays();
+    }
+
+    /*
+     CodeLaser/maddi-mod#331, on by default since 2026-12-29, opt-out NOITERATORCONTENT: '() -> it.iterator()', 'it::iterator' and 'new Iterable<E>() { .. }' hold what
+     their iterator() gives out: 'x.§ts ⊇ it.§ts', as ContentOfFields.wrapped says of a named class with a field 'it'. Without
+     it a modification of the elements, in a loop over the object, does not reach the elements of 'it'. Settable for tests.
+     */
+    static boolean ITERATOR_CONTENT = !Gate.isSet("NOITERATORCONTENT");
+
+    private static boolean isIterable(ParameterizedType type) {
+        TypeInfo typeInfo = type == null || type.arrays() > 0 ? null : type.typeInfo();
+        return typeInfo != null && ("java.lang.Iterable".equals(typeInfo.fullyQualifiedName())
+                                    || ContentOfFields.isIterable(typeInfo));
+    }
+
+    // object: the new object; ofIterator: what its iterator() returns; own: the anonymous class, or null
+    private Links withIteratorContent(Links ofObject, ParameterizedType type, Links ofIterator,
+                                      java.util.function.Predicate<Variable> external, TypeInfo own) {
+        if (!ITERATOR_CONTENT || ofIterator == null || ofIterator.primary() == null || !isIterable(type)) return ofObject;
+        Variable object = ofObject.primary();
+        Variable contentOfObject = contentOf(object, type);
+        if (contentOfObject == null) return ofObject;
+        Links.Builder builder = new LinksImpl.Builder(object);
+        for (Link link : ofIterator) {
+            if (!(link.from() instanceof FieldReference fr) || !Util.virtual(fr.fieldInfo()) || Util.isVirtualModification(fr)
+                || !ofIterator.primary().equals(fr.scopeVariable()) || fr.parameterizedType().arrays() != 1) continue;
+            LinkNature nature = link.linkNature();
+            boolean elements = nature == LinkNatureImpl.CONTAINS_AS_MEMBER;
+            if (!elements && nature != LinkNatureImpl.IS_SUBSET_OF && nature != LinkNatureImpl.IS_SUPERSET_OF
+                && nature != LinkNatureImpl.SHARES_ELEMENTS && !nature.isAssignedFrom()) continue;
+            Variable to = own == null ? link.to() : throughInitializer(link.to(), own);
+            if (!external.test(to) || Util.primary(to) instanceof IntermediateVariable
+                || Util.primary(to) instanceof MarkerVariable || Util.primary(to) instanceof ObjectCreationVariable
+                || Util.isVirtualModification(to)
+                || !elements && to.parameterizedType().arrays() != 1) continue;
+            builder.add(contentOfObject, elements || nature == LinkNatureImpl.SHARES_ELEMENTS ? nature
+                    : LinkNatureImpl.IS_SUPERSET_OF, to);
+        }
+        Links added = builder.build();
+        return added.isEmpty() ? ofObject : ofObject.merge(added);
+    }
+
+    // written in the method itself, '() -> l.iterator()' may read a local of ours, which its summary does not name
+    private Links withLocalOfOurs(Links ofObject, ParameterizedType type, MethodInfo iterator, VariableData ours) {
+        if (!ITERATOR_CONTENT || ours == null || !isIterable(type) || iterator.methodBody() == null
+            || iterator.methodBody().size() != 1
+            || !(iterator.methodBody().statements().getFirst().expression() instanceof MethodCall mc)
+            || !"iterator".equals(mc.methodInfo().name()) || !mc.parameterExpressions().isEmpty()
+            || !(mc.object() instanceof VariableExpression ve) || !(ve.variable() instanceof LocalVariable local)
+            || !ours.isKnown(local.fullyQualifiedName()) || !isIterable(local.parameterizedType())) return ofObject;
+        Variable content = contentOf(ofObject.primary(), type);
+        Variable inLocal = contentOf(local, local.parameterizedType());
+        if (content == null || inLocal == null) return ofObject;
+        return ofObject.merge(new LinksImpl.Builder(ofObject.primary())
+                .add(content, LinkNatureImpl.IS_SUPERSET_OF, inLocal).build());
+    }
+
+    // 'n.§es' of an Iterable n; of an Iterable<F<V>>, the field is that of Iterable<E>, with the type of the elements filled in
+    private Variable contentOf(Variable object, ParameterizedType type) {
+        FieldInfo formal = virtualFieldComputer.compute(type.typeInfo().asParameterizedType(), false).virtualFields().hiddenContent();
+        if (formal == null || formal.type().arrays() != 1) return null;
+        FieldReference content = runtime.newFieldReference(formal, runtime.newVariableExpression(object), formal.type());
+        VirtualFieldComputer.VfTm vfTm = virtualFieldComputer.compute(type, true);
+        return vfTm.formalToConcrete() == null ? content : vfTm.formalToConcrete().translateVariableRecursively(content);
+    }
+
+    // a lambda or method reference that is an Iterable: a new object that holds the objects its content comes from; null when it has none
+    private Links iterableObject(ParameterizedType type, Links ofIterator, java.util.function.Predicate<Variable> external,
+                                 MethodInfo lambda, VariableData ours) {
+        if (!ITERATOR_CONTENT || !isIterable(type)) return null;
+        LocalVariable newObject = IntermediateVariable.newObject(runtime, variableCounter.getAndIncrement(), type);
+        Links links = withIteratorContent(new LinksImpl.Builder(newObject).build(), type, ofIterator, external, null);
+        if (lambda != null) links = withLocalOfOurs(links, type, lambda, ours);
+        if (links.isEmpty()) return null;
+        Links.Builder builder = new LinksImpl.Builder(newObject);
+        links.stream().map(Link::to).map(v -> v instanceof FieldReference fr && Util.virtual(fr.fieldInfo()) ? fr.scopeVariable() : v)
+                .filter(Objects::nonNull).distinct()
+                .forEach(v -> builder.add(newObject, LinkNatureImpl.CONTAINS_AS_FIELD, v));
+        return links.merge(builder.build());
+    }
+
+    // 'this.it.§ts' of an anonymous class with 'final Iterable<E> it = i0;': 'i0.§ts'
+    private Variable throughInitializer(Variable v, TypeInfo own) {
+        if (!(v instanceof FieldReference fr) || fr.scopeVariable() == null) return v;
+        if (fr.scopeVariable() instanceof This t && t.typeInfo() == own) {
+            return fr.fieldInfo().isFinal() && fr.fieldInfo().initializer() instanceof VariableExpression ve ? ve.variable() : v;
+        }
+        Variable scope = throughInitializer(fr.scopeVariable(), own);
+        return scope == fr.scopeVariable() ? v
+                : runtime.newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(scope), fr.parameterizedType());
     }
 
     // #331, see ContentOfFields.wrapped
@@ -1581,7 +1671,9 @@ public record ExpressionVisitor(Runtime runtime,
                 variableCounter.getAndIncrement(),
                 lambda.concreteFunctionalType(),
                 wrapped);
-        Links links = new LinksImpl.Builder(fiv).build();
+        Links iterable = iterableObject(lambda.concreteFunctionalType(), mlvTranslated.ofReturnValue(),
+                v -> doesNotBelongToLambda(v, lambda.methodInfo()), lambda.methodInfo(), vd);
+        Links links = iterable != null ? iterable : new LinksImpl.Builder(fiv).build();
         return new Result(links, LinkedVariablesImpl.EMPTY).addModified(modifiedInLambda, deepOnlyInLambda, own());
     }
 
@@ -1666,7 +1758,8 @@ public record ExpressionVisitor(Runtime runtime,
     private Result anonymousClass(VariableData variableData, Stage stage, ConstructorCall cc) {
         TypeInfo anonymousTypeInfo = cc.anonymousClass();
         MethodInfo sami = anonymousTypeImplementsFunctionalInterface(anonymousTypeInfo);
-        if (sami != null) {
+        // an Iterable is an object with elements, not its iterator
+        if (sami != null && !(ITERATOR_CONTENT && isIterable(cc.parameterizedType()))) {
             return anonymousClassAsLambda(cc, sami);
         }
         return anonymousClassAsClass(anonymousTypeInfo, cc, variableData);
@@ -1682,6 +1775,11 @@ public record ExpressionVisitor(Runtime runtime,
                     .collect(Collectors.toUnmodifiableSet());
             // per method, so that a variable one method modifies structurally stays structural
             result.addModified(modifiedInMethod, deepOnlyAmong(mlv, modifiedInMethod), own());
+            if (methodInfo.parameters().isEmpty() && "iterator".equals(methodInfo.name())) {
+                result = result.with(withIteratorContent(result.links(), cc.parameterizedType(), mlv.ofReturnValue(),
+                        v -> doesNotBelongToLambda(v, methodInfo), anonymousTypeInfo));
+                result = result.with(withLocalOfOurs(result.links(), cc.parameterizedType(), methodInfo, variableData));
+            }
         }
         return result;
     }
@@ -1750,7 +1848,7 @@ public record ExpressionVisitor(Runtime runtime,
      (TestFieldAnalyzerFieldOfCallResult, TestCopyStoredInAnotherObjectsField; found by the dynamic check). The call's
      links and modifications stay as they are. Only as a field's scope, and never to a virtual field: a call evaluated
      everywhere turned 'd.get().append(x)' on an AtomicReference into a call on its hidden content, and the
-     modification no longer reached what 'd' held (TestHolderIsNotElement.refFieldDeep). Gate NOCALLRESULTEVAL.
+     modification no longer reached what 'd' held (TestHolderIsNotElement.refFieldDeep).
      */
     private static final boolean NO_EXPRESSION_SCOPE_PART = Gate.isSet("NOEXPRSCOPEPART");
 
@@ -1790,7 +1888,7 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private Result callResultEvaluated(Result r, MethodCall mc) {
-        if (NO_CALL_RESULT_EVAL || !(r.getEvaluated() == null || r.getEvaluated() == mc)) return r;
+        if (!(r.getEvaluated() == null || r.getEvaluated() == mc)) return r;
         if (mc.methodInfo().isIdentity() && !mc.parameterExpressions().isEmpty()
             && mc.parameterExpressions().getFirst() instanceof VariableExpression arg) {
             return r.setEvaluated(arg);
@@ -1814,9 +1912,9 @@ public record ExpressionVisitor(Runtime runtime,
         // with object creations tracked (as under reachability), 'getLazy()' is assigned from 'this.lazy' and from
         // 'oc:..', the 'new Props()' its lazy branch stores into that same field: one object, the field's. Such a
         // creation is dropped. Not a creation the callee returns otherwise ('c ? EMPTY : new Reg(e)': the result may be
-        // the fresh Reg; TestAlternativeResultFields.read2). Gate NOCALLRESULTCREATION
+        // the fresh Reg; TestAlternativeResultFields.read2).
         List<Variable> real = sources.stream().filter(v -> !(Util.primary(v) instanceof ObjectCreationVariable)).toList();
-        List<Variable> assigned = !NO_CALL_RESULT_CREATION && real.size() == 1
+        List<Variable> assigned = real.size() == 1
                                   && real.getFirst() instanceof FieldReference field
                                   && sources.stream().allMatch(v -> v == field
                                                                     || storedInto(mc.methodInfo(), Util.primary(v), field))
@@ -1853,9 +1951,6 @@ public record ExpressionVisitor(Runtime runtime,
         });
         return found[0];
     }
-
-    private static final boolean NO_CALL_RESULT_EVAL = Gate.isSet("NOCALLRESULTEVAL");
-    private static final boolean NO_CALL_RESULT_CREATION = Gate.isSet("NOCALLRESULTCREATION");
 
     private Result methodCall(VariableData variableData, Stage stage, MethodCall mc) {
         // recursion, translation
@@ -2082,12 +2177,10 @@ public record ExpressionVisitor(Runtime runtime,
      The casts in the receiver and in the arguments of a call are the statement's: '((List<Integer>) o).add(1)' casts
      o, as 'if (o instanceof List l)' does, and 'add((List) o)' too. The call's result was built anew and dropped
      them, so DOWNCAST_PARAMETER was null for the receiver form, and @Modified(downcastTo) never printed for it
-     (analyzer TestDowncastTo). Gate NOCALLCASTS.
+     (analyzer TestDowncastTo).
      */
-    private static final boolean NO_CALL_CASTS = Gate.isSet("NOCALLCASTS");
 
     private static Map<Variable, Set<TypeInfo>> receiverCasts(Result object, List<Result> params) {
-        if (NO_CALL_CASTS) return Map.of();
         Map<Variable, Set<TypeInfo>> map = new HashMap<>();
         object.casts().forEach((v, set) -> map.computeIfAbsent(v, _ -> new HashSet<>()).addAll(set));
         for (Result p : params) {

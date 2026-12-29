@@ -17,7 +17,7 @@
 
 package io.codelaser.maddi.modification.link.impl;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.TreeSet;
 
@@ -35,8 +35,8 @@ import io.codelaser.maddi.modification.prepwork.variable.VariableInfo;
 import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
 
 /**
- * CodeLaser/maddi-mod#180 (default; NOCALLEECONSTANTS turns it off): constants are numbered per method, so the callee's '$_ce1' (the
- * 'true' of Status.early) and the caller's '$_ce1' (its "b") were one vertex. Under the gate the callee's constants
+ * CodeLaser/maddi-mod#180: constants are numbered per method, so the callee's '$_ce1' (the
+ * 'true' of Status.early) and the caller's '$_ce1' (its "b") were one vertex. The callee's constants
  * are renamed at the call site. Prints the constants of the last statement's links of 'solve'.
  */
 public class TestCalleeConstants extends CommonTest {
@@ -76,8 +76,7 @@ public class TestCalleeConstants extends CommonTest {
             });
         }
         System.out.println("CE " + ends);
-        boolean gate = !Gate.isSet("NOCALLEECONSTANTS");
-        // the caller's "b" is '$_ce1'; the callee's 'true' is '$_ce1' too without the gate, '$_ce1@<method>:<line in it>-..' with it
-        assertEquals(gate, ends.stream().anyMatch(s -> s.contains("$_ce1@")));
+        // the caller's "b" is '$_ce1'; the callee's 'true' is '$_ce1@<method>:<line in it>-..'
+        assertTrue(ends.stream().anyMatch(s -> s.contains("$_ce1@")));
     }
 }
