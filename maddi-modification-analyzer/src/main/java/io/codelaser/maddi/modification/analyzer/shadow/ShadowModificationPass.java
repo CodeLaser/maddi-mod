@@ -877,7 +877,8 @@ public class ShadowModificationPass {
     /*
      CodeLaser/maddi-mod#351, opt-in STOREDINFIELD, with the engine's half in WriteLinksAndModification: 'N n = add();
      n.value = o', where add() stores the new object in head.next. The method does not mention that field, so its variable
-     data do not have it; its summary does: 'this.head.next' in modified(). The same guards as above.
+     data do not have it; its summary does: 'this.head.next' in modified(). The same guards as above, and as in the engine only a field of
+     this, of a parameter, or a static one: not of an object that the method creates or returns.
      */
     private static final boolean STORED_IN_FIELD = Gate.isSet("STOREDINFIELD");
 
@@ -891,6 +892,7 @@ public class ShadowModificationPass {
             FieldInfo fieldInfo = fr.fieldInfo();
             if (fieldInfo == getSetField || !isFieldNode(fieldInfo)
                 || fieldInfo.owner().primaryType() != mi.typeInfo().primaryType()
+                || !(fr.scopeIsRecursivelyThis() || fieldInfo.isStatic() || Util.primary(fr) instanceof ParameterInfo)
                 || writesAreNoModification(fieldInfo.owner(), mi)) continue;
             boolean structural = !mlv.deepOnlyModified().contains(v);
             if (modifiedOnlyThroughAnalyzed(mi, fr, fieldInfo, structural)) continue;

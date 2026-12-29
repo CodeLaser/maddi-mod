@@ -74,6 +74,16 @@ public class TestModifiedAfterStoring extends CommonTest {
                 static class G { final Ok3 head = new Ok3();
                     private Ok3 add() { head.next = new Ok3(); return new Ok3(); }
                     void put(Object o) { Ok3 n = add(); n.value = o; } }
+                // stored in an object that the method itself makes and returns: guava's RegularImmutableMultiset.entries
+                static class Ok4 { Object value; Ok4 next; }
+                static class H {
+                    private static Ok4 link(Ok4 to) { Ok4 n = new Ok4(); to.next = n; return n; }
+                    Ok4 make(Object o) { Ok4 r = new Ok4(); Ok4 n = link(r); n.value = o; return r; } }
+                // ... and in a parameter's
+                static class Mod5 { Object value; Mod5 next; }
+                static class K {
+                    private static Mod5 link(Mod5 to) { Mod5 n = new Mod5(); to.next = n; return n; }
+                    void put(Mod5 to, Object o) { Mod5 n = link(to); n.value = o; } }
             }
             """;
 
@@ -86,6 +96,6 @@ public class TestModifiedAfterStoring extends CommonTest {
         String modified = X.subTypes().stream().filter(t -> t.simpleName().matches("(Mod|Ok)[0-9]"))
                 .filter(t -> !t.getFieldByName("next", true).isUnmodified())
                 .map(TypeInfo::simpleName).sorted().collect(Collectors.joining(", "));
-        assertEquals(Gate.isSet("STOREDINFIELD") ? "Mod1, Mod2, Mod3, Mod4" : "Mod2", modified);
+        assertEquals(Gate.isSet("STOREDINFIELD") ? "Mod1, Mod2, Mod3, Mod4, Mod5" : "Mod2", modified);
     }
 }
