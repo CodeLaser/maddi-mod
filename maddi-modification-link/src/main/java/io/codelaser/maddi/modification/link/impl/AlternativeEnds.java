@@ -49,13 +49,13 @@ class AlternativeEnds {
      */
     static boolean faces = !Gate.isSet("NOALTERNATIVEFACES");
     /*
-     Opt-in FLOWENDS (#246): 'r = empty(); for (T t : es) r = r.prepend(t);' has no choices, as r is assigned in a loop. But a
+     On by default since 2026-12-29, opt-out NOFLOWENDS (#246): 'r = empty(); for (T t : es) r = r.prepend(t);' has no choices, as r is assigned in a loop. But a
      fact 'x ← y', and what a call or a constructor says of its result, has a direction: x may be y, or the result holds e. y and
      e hold nothing more by it, and two values that flow into one variable have nothing to do with each other. All other facts,
      'r.next = t' first, connect both ends, and whatever each end may be. For a shared object only, as with faces. Settable
      for tests.
      */
-    static boolean flow = Gate.isSet("FLOWENDS");
+    static boolean flow = !Gate.isSet("NOFLOWENDS");
     private static final boolean TRACE = Gate.isSet("ALTERNATIVEENDSTRACE");
     private static final int MAX_CHOICES = 256;
 

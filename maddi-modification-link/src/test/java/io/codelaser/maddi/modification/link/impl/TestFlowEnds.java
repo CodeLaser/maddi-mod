@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /*
- CodeLaser/maddi-mod#246, opt-in FLOWENDS: 'r = empty(); for (T t : es) r = r.prepend(t);' r is the shared empty list at first,
+ CodeLaser/maddi-mod#246, opt-out NOFLOWENDS: 'r = empty(); for (T t : es) r = r.prepend(t);' r is the shared empty list at first,
  and a new list that holds t later. Neither makes t a part of the empty list. A store in r does, in whatever r is.
  */
 public class TestFlowEnds extends CommonTest {

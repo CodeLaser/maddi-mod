@@ -100,7 +100,7 @@ public class TestAlternativeFaces extends CommonTest {
     @DisplayName("without it, it does")
     @Test
     public void off() {
-        AlternativeEnds.flow = false; // FLOWENDS removes the same link
+        AlternativeEnds.flow = false; // it removes the same link
         Map<String, String> links = links("a.c", false);
         assertTrue(ofParameters(links.get("of2")).contains("0:e1→Reg.EMPTY.element"), links.get("of2"));
     }
