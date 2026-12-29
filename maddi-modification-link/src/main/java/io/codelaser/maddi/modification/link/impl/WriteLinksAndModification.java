@@ -2202,11 +2202,11 @@ class WriteLinksAndModification {
     }
 
     /*
-     Opt-in EXPRESSIONSTORE (CodeLaser/maddi-mod#341): '(c ? q : new N()).m = e' and 'pick(q, c).m = e' link e to the field of the
+     On by default since 2026-12-29, opt-out NOEXPRESSIONSTORE (CodeLaser/maddi-mod#341): '(c ? q : new N()).m = e' and 'pick(q, c).m = e' link e to the field of the
      expression, which no caller can name. Said for each object the expression can be, as choiceStore does for a local. Settable for
      tests.
      */
-    static boolean expressionStore = Gate.isSet("EXPRESSIONSTORE");
+    static boolean expressionStore = !Gate.isSet("NOEXPRESSIONSTORE");
 
     private void throughExpression(Link link, List<Link> added) {
         if (alternativeEnds == null || Util.virtual(link.from()) || Util.virtual(link.to())

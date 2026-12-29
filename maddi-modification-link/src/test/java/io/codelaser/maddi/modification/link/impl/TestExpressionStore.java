@@ -14,7 +14,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * CodeLaser/maddi-mod#341, opt-in EXPRESSIONSTORE: what is stored in a field of an expression that is one of several objects may be
+ * CodeLaser/maddi-mod#341, opt-out NOEXPRESSIONSTORE: what is stored in a field of an expression that is one of several objects may be
  * in that field of each. {@link TestChoiceStore} has the same with a local.
  */
 public class TestExpressionStore extends CommonTest {
