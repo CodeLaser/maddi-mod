@@ -602,6 +602,35 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             return set;
         }
 
+        // no entry is the method alone (writeVariableCauses)
+        CausesSnapshot union(CausesSnapshot other, MethodInfo methodInfo) {
+            Set<MethodInfo> methods = union(set(methodCauses), set(other.methodCauses), methodInfo);
+            Value.SetOfMethodInfo ofMethod = new ValueImpl.SetOfMethodInfoImpl();
+            methods.forEach(ofMethod::add);
+            Map<Variable, Set<MethodInfo>> mine = Objects.requireNonNullElse(variableCauses, VariableCauses.EMPTY).map();
+            Map<Variable, Set<MethodInfo>> theirs = Objects.requireNonNullElse(other.variableCauses, VariableCauses.EMPTY).map();
+            Map<Variable, Set<MethodInfo>> ofVariables = new HashMap<>(mine);
+            theirs.forEach((v, causes) -> ofVariables.put(v, Set.copyOf(union(mine.getOrDefault(v, Set.of()), causes, methodInfo))));
+            mine.forEach((v, causes) -> {
+                if (!theirs.containsKey(v)) ofVariables.put(v, Set.copyOf(union(causes, Set.of(), methodInfo)));
+            });
+            return new CausesSnapshot(ofMethod, new VariableCauses(Map.copyOf(ofVariables)));
+        }
+
+        private static Set<MethodInfo> union(Set<MethodInfo> a, Set<MethodInfo> b, MethodInfo alone) {
+            Set<MethodInfo> union = new HashSet<>(a);
+            union.addAll(b);
+            if (a.isEmpty() != b.isEmpty()) union.add(alone);
+            return union;
+        }
+
+        @Override
+        public @NotNull String toString() {
+            return set(methodCauses).stream().map(MethodInfo::toString).sorted().toList() + " " + (variableCauses == null ? "-"
+                    : variableCauses.map().entrySet().stream().map(e -> e.getKey() + "=" + e.getValue().stream()
+                    .map(MethodInfo::toString).sorted().toList()).sorted().toList());
+        }
+
         boolean sameAs(CausesSnapshot other) {
             return set(methodCauses).equals(set(other.methodCauses))
                    && Objects.requireNonNullElse(variableCauses, VariableCauses.EMPTY)
@@ -609,8 +638,49 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
     }
 
+    /*
+     Opt-in CAUSESGROW. A method's causes are read off its callees' causes: in a group of methods that call each other, computed
+     at the same time, each can hand the others the state of the pass before, for good. maddi's own EvalAnd group did, in half of
+     the runs, up to the iteration cap: 209 passes instead of 80. Causes that come back for the second time to a state they had
+     left grow from then on: that ends, and more causes never excuse a modification (AbstractMethodAnalyzerImpl
+     .modifiesOnlyThroughUnion). CAUSESTRACE=1 prints them. Settable for tests.
+     */
+    static boolean CAUSES_GROW = Gate.isSet("CAUSESGROW");
+    private static final boolean CAUSES_TRACE = Gate.isSet("CAUSESTRACE");
+    private static final int CAUSES_HISTORY = 12;
+
+    private static final class CausesHistory {
+        final ArrayDeque<CausesSnapshot> left = new ArrayDeque<>();
+        boolean growing;
+    }
+
+    private final Map<MethodInfo, CausesHistory> causesHistory = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private CausesSnapshot grown(MethodInfo methodInfo, CausesSnapshot before, CausesSnapshot now) {
+        if (before.methodCauses == null && before.variableCauses == null) {
+            causesHistory.remove(methodInfo); // the first computation, or a restart
+            return now;
+        }
+        if (before.sameAs(now)) return now;
+        CausesHistory history = causesHistory.computeIfAbsent(methodInfo, _ -> new CausesHistory());
+        synchronized (history) {
+            if (!history.growing) {
+                history.growing = history.left.stream().filter(now::sameAs).count() >= 2;
+                history.left.addLast(before);
+                if (history.left.size() > CAUSES_HISTORY) history.left.removeFirst();
+                if (!history.growing) return now;
+            }
+            if (CAUSES_TRACE) System.out.println("CAUSESGROW " + methodInfo + "\n  before " + before + "\n  now " + now);
+            CausesSnapshot union = before.union(now, methodInfo);
+            methodInfo.analysis().overwrite(MODIFICATION_CAUSES, union.methodCauses);
+            methodInfo.analysis().overwrite(Util.VARIABLE_CAUSES, union.variableCauses);
+            return union;
+        }
+    }
+
     private void causesChanged(MethodInfo methodInfo, CausesSnapshot before) {
         CausesSnapshot now = CausesSnapshot.of(methodInfo);
+        if (CAUSES_GROW) now = grown(methodInfo, before, now);
         if (before.sameAs(now)) {
             if (!CAUSES_RECORDED) {
                 if (before.methodCauses != null && before.methodCauses != now.methodCauses) {
