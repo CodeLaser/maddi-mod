@@ -1,0 +1,86 @@
+package io.codelaser.maddi.modification.link.impl;
+
+import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.modification.link.CommonTest;
+import io.codelaser.maddi.modification.link.LinkComputer;
+import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
+import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * CodeLaser/maddi-mod#351, opt-in STOREDINFIELD: a called method stores an object in a field and returns it; what is done to it after that
+ * modifies the field, also when the method does not mention the field.
+ */
+public class TestStoredInField extends CommonTest {
+    @Language("java")
+    private static final String INPUT = """
+            package PACKAGE;
+            class X {
+                static class N { Object value; N next; }
+                static final N INSTANCE = new N();
+                final N head = new N();
+                N tail = head;
+                N add() { N n = new N(); head.next = n; return n; }
+                N append() { N n = new N(); tail = tail.next = n; return n; }
+                N either(boolean b) { return b ? INSTANCE : new N(); }
+                N get() { return head.next; }
+                static N in(N x) { N n = new N(); x.next = n; return n; }
+                void stored(Object o) { N n = add(); n.value = o; }
+                void appended(Object o) { N n = append(); n.value = o; }
+                static void inParameter(N p, Object o) { N n = in(p); n.value = o; }
+                Object onlyRead() { N n = add(); return n.value; }
+                void comesFrom(boolean b, Object o) { N n = either(b); n.value = o; }
+                void reassigned(Object o) { N n = add(); n = new N(); n.value = o; }
+            }
+            """;
+
+    private final boolean before = WriteLinksAndModification.storedInField;
+
+    @AfterEach
+    public void reset() {
+        WriteLinksAndModification.storedInField = before;
+    }
+
+    private String modified(String pkg, boolean on) {
+        WriteLinksAndModification.storedInField = on;
+        TypeInfo X = javaInspector.parse(pkg + ".X", INPUT.replace("PACKAGE", pkg));
+        new PrepAnalyzer(runtime).doPrimaryType(X);
+        LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector,
+                new LinkComputer.Options.Builder().setRecurse(true).setTrackObjectCreations(true).build());
+        return X.methods().stream().filter(m -> m.methodBody().size() > 1 && !m.name().matches("add|append|in"))
+                .map(m -> m.name() + " " + linkComputer.doMethod(m).modified().stream()
+                        .map(v -> v.toString().replaceAll("^.*\\):", "").replace(pkg + ".", "")).sorted().toList())
+                .collect(Collectors.joining("\n", "", "\n"));
+    }
+
+    @DisplayName("the field the object was stored in, and no field that it may only come from")
+    @Test
+    public void on() {
+        assertEquals("""
+                stored [this, this.head, this.head.next]
+                appended [this, this.tail, this.tail.next]
+                inParameter [0:p, p.next]
+                onlyRead [this, this.head]
+                comesFrom []
+                reassigned [this, this.head]
+                """, modified("a.b", true));
+    }
+
+    @Test
+    public void off() {
+        assertEquals("""
+                stored [this, this.head]
+                appended [this, this.tail]
+                inParameter [0:p]
+                onlyRead [this, this.head]
+                comesFrom []
+                reassigned [this, this.head]
+                """, modified("a.c", false));
+    }
+}

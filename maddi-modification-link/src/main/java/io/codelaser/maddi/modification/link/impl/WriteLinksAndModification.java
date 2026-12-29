@@ -330,6 +330,19 @@ class WriteLinksAndModification {
             unmarkedDeepOnly = addNotYetKnown(vd, expandedModifiedDuringEvaluation.keySet(),
                     expandedStructurallyModifiedDuringEvaluation.keySet(), unmarkedModifications, unmarkedDeepOnly);
         }
+        Map<Variable, Set<MethodInfo>> causesOfStored = Map.of();
+        if (storedInField && !expandedModifiedDuringEvaluation.isEmpty()) {
+            causesOfStored = fieldsStoredIn(vd, expandedModifiedDuringEvaluation, builtNewLinkedVariables,
+                    expandedStructurallyModifiedDuringEvaluation.keySet());
+            if (!causesOfStored.isEmpty()) {
+                Set<Variable> deep = new HashSet<>(unmarkedDeepOnly);
+                for (Variable field : causesOfStored.keySet()) {
+                    if (unmarkedModifications.add(field) && !storedStructurally.contains(field)) deep.add(field);
+                }
+                storedStructurally.clear();
+                unmarkedDeepOnly = Set.copyOf(deep);
+            }
+        }
         Map<Variable, Set<MethodInfo>> causes;
         if (Util.NO_VARIABLE_CAUSES) {
             causes = Map.of();
@@ -341,6 +354,7 @@ class WriteLinksAndModification {
                 u.addAll(b);
                 return u;
             }));
+            causesOfStored.forEach((v, c) -> causes.putIfAbsent(v, c.isEmpty() ? Set.of(methodInfo) : c));
         }
         return new WriteResult(builtNewLinkedVariables, unmarkedModifications, unmarkedDeepOnly, sum, causes);
     }
@@ -715,6 +729,40 @@ class WriteLinksAndModification {
                             });
                         }
                     }
+                }
+            }
+        }
+        return result;
+    }
+
+    /*
+     Opt-in STOREDINFIELD (CodeLaser/maddi-mod#351): 'N n = add(); n.value = o', where add does 'head.next = n; return n;': n → this.head.next.
+     The method does not mention head.next, so that its variable data do not have it, and the modification of n did not
+     reach the field. Only a field that the object was stored in, not one that it may come from: 'r ← X.INSTANCE' says
+     nothing of the object in INSTANCE when r is something else. Settable for tests.
+     */
+    static boolean storedInField = Gate.isSet("STOREDINFIELD");
+    private final Set<Variable> storedStructurally = new HashSet<>();
+
+    // the fields that are not in the variable data, with the causes
+    private Map<Variable, Set<MethodInfo>> fieldsStoredIn(VariableData vd, Map<Variable, Set<MethodInfo>> modified,
+                                                          Map<Variable, Links> links, Set<Variable> structurally) {
+        Map<Variable, Set<MethodInfo>> result = new HashMap<>();
+        for (Map.Entry<Variable, Set<MethodInfo>> entry : modified.entrySet()) {
+            Variable m = entry.getKey();
+            if (!(m instanceof io.codelaser.maddi.cst.api.variable.LocalVariable) || Util.virtual(m)) continue;
+            Links ofM = links.get(m);
+            if (ofM == null) continue;
+            for (Link link : ofM) {
+                if (link.linkNature() == IS_ASSIGNED_TO && link.from().equals(m) && link.to() instanceof FieldReference fr
+                    && !Util.virtual(fr) && !rootedInLocal(fr) && !vd.isKnown(fr.fullyQualifiedName())
+                    && LinkVariable.acceptForLinkedVariables(fr) && canBeModified(fr)) {
+                    result.merge(fr, entry.getValue(), (a, b) -> {
+                        Set<MethodInfo> union = new HashSet<>(a);
+                        union.addAll(b);
+                        return union;
+                    });
+                    if (structurally.contains(m)) storedStructurally.add(fr);
                 }
             }
         }
