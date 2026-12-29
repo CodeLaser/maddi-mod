@@ -119,6 +119,7 @@ public class IdLinkGraph {
                 if (!values.isEmpty()) oldValues.put(v, values);
             }
         }
+        if (IdGraph.KEEP_STORES) graph.keepStores(assigned, statementIndex);
         graph.dropDetached(toRemove);
         graph.evictReassignedSources(toRemove, statementIndex);
         graph.dropReassignedFaces(toRemove, statementIndex);

@@ -435,6 +435,41 @@ public class IdGraph {
         }
     }
 
+    /*
+     Opt-in KEEPSTORES (CodeLaser/maddi-mod#343): 'r = e; r.value = q; r = f'. The store is known as 'r.value ← q', and goes
+     with everything that is named by r when r gets another value; but q is in e. Before that happens, what r's fields and
+     elements were assigned is said of another name of r's object: 'e.value ← q'; after 'r = b ? e : f', of each value it can
+     have. Not when that name has a value already ('e.value = p; r.value = q'): the two are values of one slot in two
+     groups, and one group would make p and q the same object. Settable for tests.
+     */
+    public static boolean KEEP_STORES = Gate.isSet("KEEPSTORES");
+
+    void keepStores(Set<Integer> assigned, String statementIndex) {
+        for (int v : assigned) {
+            if (t.kind(v) != Kind.LOCAL) continue;
+            Set<Integer> faces = sharedVariables.membersRootedAt(v);
+            if (faces.isEmpty() || faces.size() == 1 && faces.contains(v)) continue;
+            int alias = survivingAlias(v);
+            List<Integer> names = alias == VertexTable.NONE ? valuesOf(v) : List.of(alias);
+            for (int name : names) {
+                if (assigned.contains(name) || t.kind(name) == Kind.RETURN) continue;
+                for (int face : List.copyOf(faces)) {
+                    if (face != v && !t.virtual(face)) keepStore(face, rehome(face, v, name), v, statementIndex);
+                }
+            }
+        }
+    }
+
+    private void keepStore(int face, int other, int variable, String statementIndex) {
+        IdSharedVariable group = sharedVariables.groupOf(face);
+        if (group == null || sharedVariables.isKnown(other) || engine.isKnown(other)) return;
+        for (IdSharedVariable.Assignment a : List.copyOf(group.assignments())) {
+            if (a.from() == face && !t.isPartOf(variable, a.to())) {
+                addStatementLink(other, LinkNatureImpl.IS_ASSIGNED_FROM, a.to(), statementIndex, false);
+            }
+        }
+    }
+
     // the variables a statement assigns: see IdSharedVariables.dropDetached
     public void dropDetached(Set<Integer> assigned) {
         assigned.forEach(sharedVariables::dropDetached);
