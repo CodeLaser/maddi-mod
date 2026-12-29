@@ -11,7 +11,6 @@ import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.modification.prepwork.variable.Stage;
 import io.codelaser.maddi.modification.prepwork.variable.VariableData;
 
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -28,7 +27,7 @@ import io.codelaser.maddi.modification.prepwork.Util;
  * #232: inside {@code if (x == l) { .. }} (and the else of {@code x != l}) the two variables hold the same object,
  * which no link says: {@code for (L x : ls) if (x == l) x.detach()} modifies {@code l}. A modification of one side in
  * such a block is one of the other side. Only modifications: links stay as they are. Used by the link computer and
- * mirrored by the reachability pass. Gate NOIDENTITYGUARD.
+ * mirrored by the reachability pass.
  */
 public final class IdentityGuards {
 
