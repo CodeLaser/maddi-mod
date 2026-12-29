@@ -453,12 +453,16 @@ public class IdGraph {
         for (int v : assigned) {
             if (t.kind(v) != Kind.LOCAL) continue;
             Set<String> before = assignedAt.computeIfAbsent(v, _ -> new HashSet<>());
-            Set<String> assignments = Set.copyOf(before);
+            Set<String> assignments = new HashSet<>(before);
             before.add(statementIndex);
             Set<Integer> faces = sharedVariables.membersRootedAt(v);
             if (faces.isEmpty() || faces.size() == 1 && faces.contains(v)) continue;
             int name = survivingAlias(v);
             if (name == VertexTable.NONE || assigned.contains(name) || t.kind(name) == Kind.RETURN) continue;
+            // a declaration, 'N r = e', is not among the assigned
+            for (IdSharedVariable.Assignment a : sharedVariables.groupOf(v).assignments()) {
+                if (a.from() == v) assignments.add(a.statementIndex());
+            }
             for (int face : List.copyOf(faces)) {
                 if (face != v && !t.virtual(face)) {
                     keepStore(face, rehome(face, v, name), v, assignments, statementIndex);
