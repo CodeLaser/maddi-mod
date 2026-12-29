@@ -3389,7 +3389,12 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     value = declared.get(ve.variable());
                     step = javaInspector.runtime().newAssignment(a.target(), value);
                 }
-                if (reachedFrom(value, target) || LOOP_OTHER && otherObject(value, target, declared)) steps.add(step);
+                if (reachedFrom(value, target)) {
+                    steps.add(step);
+                } else if (LOOP_OTHER && otherObject(value, target, declared)) {
+                    steps.add(step);
+                    writeLinksAndModification.fromNextRound.add(Util.primary(variableOf(value)));
+                }
             }
             return steps;
         }

@@ -335,7 +335,7 @@ class WriteLinksAndModification {
         }
         // #159: the receiver, modified structurally through an element of one of its fields (holderElementModified)
         unmarkedModifications.addAll(receiverStructurallyModified);
-        if (LinkComputerImpl.SourceMethodComputer.LOOP_OTHER && !expandedModifiedDuringEvaluation.isEmpty()) {
+        if (!fromNextRound.isEmpty() && !expandedModifiedDuringEvaluation.isEmpty()) {
             unmarkedDeepOnly = addNotYetKnown(vd, expandedModifiedDuringEvaluation.keySet(),
                     expandedStructurallyModifiedDuringEvaluation.keySet(), unmarkedModifications, unmarkedDeepOnly);
         }
@@ -740,12 +740,16 @@ class WriteLinksAndModification {
 
     // CodeLaser/maddi-mod#342: 'r.value = null; r = e;' in a loop: r may be e, a parameter or a field that the variable data
     // of this statement does not have yet, as nothing before it mentions e
-    private static Set<Variable> addNotYetKnown(VariableData vd, Set<Variable> modified, Set<Variable> structurally,
+    // Only what LOOPOTHER linked before a body: the primaries of the values
+    final Set<Variable> fromNextRound = new HashSet<>();
+
+    private Set<Variable> addNotYetKnown(VariableData vd, Set<Variable> modified, Set<Variable> structurally,
                                                 Set<Variable> unmarked, Set<Variable> deepOnly) {
         Set<Variable> deep = null;
         for (Variable modifiedNow : modified) {
             Variable root = Util.primary(modifiedNow);
-            if (Util.virtual(modifiedNow) || !(root instanceof ParameterInfo || root instanceof FieldReference)) continue;
+            if (Util.virtual(modifiedNow) || !fromNextRound.contains(root)
+                || !(root instanceof ParameterInfo || root instanceof FieldReference)) continue;
             // 'e.next', and e with it
             for (Variable v = modifiedNow; v instanceof ParameterInfo || v instanceof FieldReference;
                  v = v instanceof FieldReference fr ? fr.scopeVariable() : null) {
