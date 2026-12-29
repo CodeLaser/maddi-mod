@@ -220,7 +220,7 @@ public class VirtualFieldComputer {
                     ++i;
                 }
             }
-            if (!NO_INHERIT_MULTIPLICITY) subsetSupertypes(typeInfo, containerType, fieldTm);
+            subsetSupertypes(typeInfo, containerType, fieldTm);
         }
         return hiddenContent;
     }
@@ -513,11 +513,11 @@ public class VirtualFieldComputer {
             int m = computeMultiplicity(returnType, true);
             multiplicity = Math.max(multiplicity, m);
         }
-        if (multiplicity == 0 && !NO_INHERIT_MULTIPLICITY && !typeInfo.typeParameters().isEmpty()) {
+        if (multiplicity == 0 && !typeInfo.typeParameters().isEmpty()) {
             // its own methods say nothing: 'class MyList<E> extends ArrayList<E> { }' (fernflower's VBStyleCollection
             // adds a few, none returning E). It holds what its supertypes hold; without this it had no hidden content,
             // and a for-each over it linked its loop variable to nothing (CodeLaser/maddi-mod#113). A type whose own
-            // methods do say (vavr's Option: one T) keeps its own count. Gate NOINHERITMULTIPLICITY
+            // methods do say (vavr's Option: one T) keeps its own count.
             Stream<ParameterizedType> supers = Stream.concat(
                     Stream.ofNullable(typeInfo.parentClass() == null || typeInfo.parentClass().isJavaLangObject()
                             ? null : typeInfo.parentClass()),
@@ -552,9 +552,6 @@ public class VirtualFieldComputer {
                 .distinct().toList();
     }
 
-    private static final boolean NO_INHERIT_MULTIPLICITY =
-            io.codelaser.maddi.modification.link.impl.Gate.isSet("NOINHERITMULTIPLICITY");
-
     private int computeMultiplicity(ParameterizedType parameterizedType, boolean ignoreMethodParameters) {
         int arrays = parameterizedType.arrays();
         if (arrays > 0) {
@@ -584,7 +581,6 @@ public class VirtualFieldComputer {
         }
         return false;
     }
-
 
     public static Set<TypeParameter> collectTypeParametersFromVirtualField(ParameterizedType virtualFieldPt) {
         return collectTypeParametersFromVirtualField(virtualFieldPt, new HashSet<>());
@@ -624,7 +620,6 @@ public class VirtualFieldComputer {
         }
         return null;
     }
-
 
     private boolean sameSetOfTypeParameters(List<TypeParameter> typeParameters, ParameterizedType pt) {
         return pt.extractTypeParameters().equals(typeParameters.stream().collect(Collectors.toUnmodifiableSet()));

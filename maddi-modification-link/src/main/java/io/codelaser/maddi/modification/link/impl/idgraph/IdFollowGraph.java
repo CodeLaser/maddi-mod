@@ -41,7 +41,6 @@ import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
 public record IdFollowGraph(VertexTable t, IdGraph graph) {
 
     private static final boolean RETURN_FIELD_FACE = !Gate.isSet("NORETURNFIELDFACE");
-    private static final boolean NO_DFP = Gate.isSet("NODFP");
     private static final boolean NO_RV_REV = Gate.isSet("NORVREV");
 
     private record FromPair(int queryFrom, int emitFrom) {
@@ -84,14 +83,12 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
                             return;
                         }
                     }
-                    if (!NO_DFP) {
-                        for (int sibling : assignmentRecipients(e)) {
-                            for (int face : faces) {
-                                if (t.isPartOf(face, sibling)) {
-                                    int emit = face == primary ? sibling : graph.rehome(sibling, face, primary);
-                                    fromList.add(new FromPair(v, emit));
-                                    return;
-                                }
+                    for (int sibling : assignmentRecipients(e)) {
+                        for (int face : faces) {
+                            if (t.isPartOf(face, sibling)) {
+                                int emit = face == primary ? sibling : graph.rehome(sibling, face, primary);
+                                fromList.add(new FromPair(v, emit));
+                                return;
                             }
                         }
                     }

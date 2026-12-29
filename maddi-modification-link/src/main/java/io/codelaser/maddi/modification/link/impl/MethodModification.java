@@ -396,7 +396,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                 vtm.put(runtime.newThis(methodInfo.typeInfo().asParameterizedType()), objectPrimary);
             }
             markedArguments.forEach(vtm::put);
-            if (!NO_FOREIGN_MODIFIED && objectPrimary != null) {
+            if (objectPrimary != null) {
                 // the callee's body reaches its supertypes' code: their 'this' is the same object (#126)
                 for (var superType : methodInfo.typeInfo().superTypesExcludingJavaLangObject()) {
                     vtm.put(runtime.newThis(superType.asParameterizedType()), objectPrimary);
@@ -426,10 +426,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                 boolean partOfMarkedArgument = !translated.equals(mv) && root(mv) instanceof ParameterInfo rpi
                                                && markedArguments.containsKey(rpi) && !mv.equals(rpi);
                 if (objectPrimary == null && !partOfMarkedArgument) continue; // a static callee: as before
-                if (partOfMarkedArgument || (NO_FOREIGN_MODIFIED
-                    ? translated.equals(mv)
-                      || variableData != null && variableData.isKnown(translated.fullyQualifiedName())
-                    : inCallerScope(translated, translated.equals(mv)))) {
+                if (partOfMarkedArgument || inCallerScope(translated, translated.equals(mv))) {
                     LOGGER.debug("Propagated modification to {}", translated);
                     Set<MethodInfo> causes = calleeCauses.get(mv);
                     if (causes == null) causes = calleeCauses.get(translated);
@@ -452,9 +449,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      method that only uses locals was reported modifying. So a variable rooted in a 'this' enters only for the
      caller's own type or a type enclosing it (an inner class modifying its outer instance), or a supertype of
      either. Other roots as before.
-     Gate NOFOREIGNMODIFIED: a 'this' as well.
      */
-    private static final boolean NO_FOREIGN_MODIFIED = Gate.isSet("NOFOREIGNMODIFIED");
 
     /*
      #224: the call modifies its receiver in its own fields, and names what else it modifies: a source method with a
@@ -528,9 +523,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      then sustained itself: Polly's ReloadableComponent.TryRegisterOnReload registers a callback that calls Reload(),
      which calls TryRegisterOnReload; its read-only 'reloadTokens' was modified or not by the order the methods were
      analysed in. The caller's own parameters stay, and those of a method enclosing it (a lambda's captured parameter).
-     Gate NOFOREIGNPARAMETER (presence): every parameter enters, as before.
      */
-    private static final boolean NO_FOREIGN_PARAMETER = Gate.isSet("NOFOREIGNPARAMETER");
 
     private boolean ownParameter(ParameterInfo pi) {
         for (MethodInfo m = currentMethod; m != null; m = m.typeInfo().nearestEnclosingMethod()) {
@@ -545,7 +538,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      does not reach the part the caller's variable is linked through ('$__c0.lines ≡ 0:a' in 'fill(new Box(a))'): 'a'
      stayed unmodified. The parameters whose argument was marked are translated onto their arguments, as the
      callee's 'this' is onto the receiver, for a static callee too. Only the parameters of this callee, only through
-     the translation: NOFOREIGNPARAMETER's rule stands for every parameter left as it was.
+     the translation: the rule of 'ownParameter' stands for every parameter left as it was.
      Gate NOPARAMETERFIELDS (presence): as before.
      */
     private static final boolean NO_PARAMETER_FIELDS = Gate.isSet("NOPARAMETERFIELDS");
@@ -566,7 +559,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     private boolean inCallerScope(Variable translated, boolean untranslated) {
         Variable root = root(translated);
         if (root instanceof This thisVar) return ownThis(thisVar);
-        if (!NO_FOREIGN_PARAMETER && root instanceof ParameterInfo pi && !ownParameter(pi)) return false;
+        if (root instanceof ParameterInfo pi && !ownParameter(pi)) return false;
         return untranslated || variableData != null && variableData.isKnown(translated.fullyQualifiedName());
     }
 
@@ -594,7 +587,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     /*
     ReceiverLevel: the level rule (the object held cannot be modified; gate RECEIVERLEVEL), then the cone rule (only
     the implementations dispatch selects below the receiver's static type can run, and none of them modifies;
-    DispatchCone, gate NODISPATCHCONE).
+    DispatchCone).
      */
     private boolean receiverExcused(Variable objectPrimary, ParameterizedType receiverType, MethodInfo methodInfo) {
         if (ReceiverLevel.enabled() && ReceiverLevel.immutableObject(objectPrimary, receiverType)) {

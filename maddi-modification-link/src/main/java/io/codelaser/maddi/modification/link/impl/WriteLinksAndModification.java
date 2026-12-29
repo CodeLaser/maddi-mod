@@ -288,17 +288,16 @@ class WriteLinksAndModification {
          of the problem, with assignment order.
          */
         if (!toRemove.isEmpty()) {
-            // gate NOFLIPSAME: raw edges inserted at THIS statement are the post-state of the modifying call
-            // itself and survive the ⊇→~ rewrite (see replaceReturnAffected); NOFLIPSAME=1 restores the
-            // unconditional rewrite
-            String skipStatementIndex = !Gate.isSet("NOFLIPSAME") ? statement.source().index() : null;
+            // raw edges inserted at THIS statement are the post-state of the modifying call itself and survive the
+            // ⊇→~ rewrite (see replaceReturnAffected)
+            String skipStatementIndex = statement.source().index();
             Set<Variable> affected = new HashSet<>();
             for (Link link : toRemove) {
-                // gate NOFLIPOWN: a composite ⊆/⊇ entailed by intact raw edges is not invalidated by the
+                // a composite ⊆/⊇ entailed by intact raw edges is not invalidated by the
                 // modification — only raw edges the MODIFIED variable itself owns are stale. Without this, the
                 // iterator's modification (next()) flipped the raw 'entries.§kvs ⊆ this.map.§kvs' (both
                 // unmodified) because the iterator's derived ⊆ descended to it (TestMap test2Reverse0).
-                Variable owner = Gate.isSet("NOFLIPOWN") ? null : flipOwner.get(link);
+                Variable owner = flipOwner.get(link);
                 Set<Variable> set = followGraph.graph()
                         .replaceReturnAffected(link.from(), link.to(), link.linkNature(), SHARES_ELEMENTS,
                                 skipStatementIndex, owner);
@@ -366,9 +365,7 @@ class WriteLinksAndModification {
     private static final boolean NO_CO_ELEMENT = Gate.isSet("NOCOELEMENT");
     private static final boolean NO_OBJECT_GRAPH_MOD = Gate.isSet("NOOBJECTGRAPHMOD");
     private static final boolean NO_TENTATIVE_ELEMENT_MOD = Gate.isSet("NOTENTATIVEELEMENTMOD");
-    private static final boolean NO_IMMUTABLE_ELEMENT_CUT = Gate.isSet("NOIMMUTABLEELEMENTCUT");
     private static final boolean NO_VIEW_ELEMENT_MOD = Gate.isSet("NOVIEWELEMENTMOD");
-    private static final boolean NO_ITERATOR_STATE = Gate.isSet("NOITERATORSTATE");
     // gate NOMAPPEDELEMENT: an element mapped out of a container's elements does not lead back to it (#138)
     private static final boolean NO_MAPPED_ELEMENT = Gate.isSet("NOMAPPEDELEMENT");
 
@@ -1055,7 +1052,7 @@ class WriteLinksAndModification {
         // leak into verdicts (see Graph.vmiDirectionalFacts and the catalogue's VMIFP lesson).
         // Default ON. The 'context divergence' that had kept this opt-in was a measurement artifact: the
         // ⊇→~ flip at TestStaticValuesRecord test4b:357 was the previouslyModified re-flip destroying
-        // same-statement containment in the persistent graph (fixed above, gate NOFLIPSAME), present in
+        // same-statement containment in the persistent graph (fixed above), present in
         // every run context — not a class-vs-full-suite difference.
         if (!Gate.isSet("NOVMIDIR")) {
             // The facts are read off the graph, where a group is still its representative ('$__sv_buf.§m'): expanded
@@ -1267,14 +1264,13 @@ class WriteLinksAndModification {
         // rewrite survives into later statements by itself; re-flipping on previouslyModified (the old
         // engine's behavior, needed there because its per-statement graph rebuild resurrected ⊆/⊇) would
         // permanently destroy containment knowledge that this evaluation did not invalidate.
-        // Gate NOFLIPSAME=1 restores the old re-flip.
         // #133: only a STRUCTURAL modification can change which elements a container holds; one of its hidden content
         // only (its elements modified, the deep-only verdict) leaves ⊆/⊇ true. Flipping on it made a varargs summary
         // 'rv.l.§$ss ⊆ 0:xs.§$ss' read '~' once a later round marked xs deep-modified, which lost the per-element
         // links at the call site and with them the modification that had marked xs (a period-2 MODREACH cycle,
         // timefold's AbstractConstraintStreamTest.assertMatch). Gate NOSTRUCTURALFLIP restores the deep trigger.
         boolean flipTrigger = NO_STRUCTURAL_FLIP ? modifiedInEval : structurallyModifiedInEval;
-        if (!unmodified && (flipTrigger || Gate.isSet("NOFLIPSAME"))) {
+        if (!unmodified && flipTrigger) {
             // ⊆, ⊇ become ~ after a modification
             builder.linkSet().forEach(link -> {
                 if (link.linkNature() == IS_SUBSET_OF || link.linkNature() == IS_SUPERSET_OF) {
@@ -1985,10 +1981,8 @@ class WriteLinksAndModification {
      ('parent.wrapperNode().map ≺ $rv ← parent' gives '≺ parent', ExpressionVisitor.variableExpression), and is real:
      the variable holds a field of whatever the expression returned. Dropped, a modification through it in a later
      statement no longer reached 'parent' (fernflower NestedClassProcessor.insertLocalVars, CodeLaser/maddi-mod#72).
-     Gate NOEXPRSCOPEFIELD.
      */
     private static boolean expressionScoped(Variable variable) {
-        if (ExpressionVisitor.NO_EXPRESSION_SCOPE_FIELD) return false;
         Variable v = variable;
         while (v instanceof FieldReference fr) {
             Variable scope = fr.scopeVariable();
@@ -2468,7 +2462,6 @@ class WriteLinksAndModification {
         Set<Variable> result = new LinkedHashSet<>();
         if (!shared.contains(variable)) result.add(variable);
         result.addAll(shared);
-        if (NO_ELEMENT_FIELD) return result;
         if (!walk.visiting.add(variable)) {
             walk.cuts++;
             return result;
@@ -2500,7 +2493,7 @@ class WriteLinksAndModification {
      'Token[] array = tokens.tokens; Token first = array[0]; return first.ids;' the group of 'first' is
      {array[0], first}, and 'array[0]' is rooted in a local too; through the group {tokens.tokens, array} it is
      '0:tokens.tokens[0]', so 'first.ids' is '0:tokens.tokens[0].ids'. 'visiting' stops an array whose group holds
-     an element of its own. Gate NOELEMFIELD.
+     an element of its own.
      */
     private List<Variable> scopeAliases(Variable variable, Set<Variable> visiting) {
         if (variable instanceof FieldReference fr && fr.scopeVariable() != null) {
@@ -2515,7 +2508,7 @@ class WriteLinksAndModification {
         Collection<Variable> shared = followGraph.graph().allShared(variable);
         List<Variable> result = new ArrayList<>(shared);
         if (!shared.contains(variable)) result.addFirst(variable);
-        if (NO_ELEMENT_FIELD || !visiting.add(variable)) return result;
+        if (!visiting.add(variable)) return result;
         for (Variable member : List.copyOf(result)) {
             if (member instanceof DependentVariable dv && dv.arrayVariable() != null) {
                 for (Variable array : scopeAliases(dv.arrayVariable(), visiting)) {
@@ -2529,8 +2522,6 @@ class WriteLinksAndModification {
         visiting.remove(variable);
         return result;
     }
-
-    private static final boolean NO_ELEMENT_FIELD = Gate.isSet("NOELEMFIELD");
 
     private Stream<Variable> expandShared(Variable variable, boolean recipientSide) {
         if (!recipientSide) return iterateOverShared(variable);
@@ -2704,14 +2695,13 @@ class WriteLinksAndModification {
      modified through it: 'for (byte b : bytes) formatter.format("%02x", b)' hands b to Formatter.format's Object...,
      which is @Modified, and b reads modified, yet bytes is not. The reachability pass makes the same cut
      (ShadowModificationPass.immutableVariable). Before position identity (VFIDENT=position, 776ba348d) the loop
-     variable of a for-each over an array had no '∈' link at all, which hid this. Gate NOIMMUTABLEELEMENTCUT.
+     variable of a for-each over an array had no '∈' link at all, which hid this.
      Not only over '∋' and '∋?': whatever links the immutable object to the primary, its modification carries
      nothing. An iterator's 'String x = it.next()' gives 'items ≥ x' (#112), C#'s foreach over a List<T>.Enumerator
      reaches the list through the enumerator's hidden content (#181, contentObjectModified): Java's each(Consumer)
      and C#'s Each(Action) agree again (csharp TestDemoGoNoGo.parityWithJava).
      */
     private static boolean canBeModified(Variable variable) {
-        if (NO_IMMUTABLE_ELEMENT_CUT) return true;
         ParameterizedType pt = variable.parameterizedType();
         return pt == null || !new AnalysisHelper().typeImmutableClass(pt).isImmutable();
     }
@@ -2775,8 +2765,8 @@ class WriteLinksAndModification {
         // or one of toReal's hidden-content faces: '0:map.elements.§ts ∩ e.§$$.§$', the entry's value itself, once a
         // callee's composed '≤' is seeded at the call (maddi-mod ba2afed3; before, the closure kept the coarser
         // overlap of the whole entry). Judged on the face's own type: the value may be one of the face's elements, or
-        // hold one. Gate NOHOLDSELEMENTFACE.
-        boolean face = !whole && !NO_HOLDS_ELEMENT_FACE && Util.virtual(to) && !Util.isVirtualModification(to)
+        // hold one.
+        boolean face = !whole && Util.virtual(to) && !Util.isVirtualModification(to)
                        && toReal.equals(Util.firstRealVariable(to));
         if (!whole && !face) return false;
         Variable real = Util.firstRealVariable(from);
@@ -2788,17 +2778,15 @@ class WriteLinksAndModification {
         return faceType != null && (Util.mayBeSameObject(faceType, element) || Util.typeMayHold(faceType, element));
     }
 
-    private static final boolean NO_HOLDS_ELEMENT_FACE = Gate.isSet("NOHOLDSELEMENTFACE");
-
     /*
      CodeLaser/maddi-mod#181: 'c.§$s ∋ d.§$', the element is d's hidden content (d = new AtomicReference, d.set(c.get(0));
      a container whose only accessor hands back one T has multiplicity 1, §$, not §$s). The element is not d: a
      modification of d itself ('set', structural) leaves the objects d holds alone, and must not reach c. Only a
      modification of d's hidden content (deep-only: 'd.get().append(..)') is one of the element. When the element is
-     the variable itself ('list.§xs ∋ x'), any modification of it counts, as before. Gate NOHOLDERISNOTELEMENT.
+     the variable itself ('list.§xs ∋ x'), any modification of it counts, as before.
      */
     private boolean elementItselfModified(Variable element, Variable elementReal) {
-        if (NO_HOLDER_IS_NOT_ELEMENT || element.equals(elementReal)) return true;
+        if (element.equals(elementReal)) return true;
         if (!Util.virtual(element) || Util.isVirtualModification(element)) return true;
         if (!hiddenContentOfTypeParameters(elementReal)) return true;
         return !structurallyModifiedNow.containsKey(elementReal)
@@ -2847,8 +2835,6 @@ class WriteLinksAndModification {
         return null;
     }
 
-    private static final boolean NO_HOLDER_IS_NOT_ELEMENT = Gate.isSet("NOHOLDERISNOTELEMENT");
-
     /*
      #181: 'root ≻ n.data.§$s' is derived through the spine when root contains n.data itself (field of a field): then
      n.data's modification reaches root whatever face the link names (TestSelfReferentialReassignment
@@ -2856,7 +2842,6 @@ class WriteLinksAndModification {
      gets the hidden-content exemption.
      */
     private boolean containsOwner(Variable primary, Variable owner) {
-        if (NO_HOLDER_IS_NOT_ELEMENT) return true;
         List<Variable> vertices = new ArrayList<>(2);
         vertices.add(primary);
         Variable rep = followGraph.graph().translateForward(primary);
@@ -2951,7 +2936,6 @@ class WriteLinksAndModification {
         return any;
     }
 
-
     private boolean sharesModificationGroup(Variable modified, Variable container) {
         return followGraph.graph().eqGroups(modified).anyMatch(group -> group.members().stream()
                 .map(Util::firstRealVariable).anyMatch(container::equals));
@@ -2964,7 +2948,7 @@ class WriteLinksAndModification {
      a group whose pass set holds none of the causes keeps the modification to the iterator.
      */
     private boolean modificationStaysInGroup(Variable modified, Set<MethodInfo> causes) {
-        return !NO_ITERATOR_STATE && followGraph.graph().eqGroups(modified).anyMatch(group -> {
+        return followGraph.graph().eqGroups(modified).anyMatch(group -> {
             Set<MethodInfo> pass = group.linkNature().pass();
             return !pass.isEmpty() && Collections.disjoint(pass, causes);
         });
@@ -2975,9 +2959,8 @@ class WriteLinksAndModification {
      items' elements (NOMAPFIELD: 'items.stream().map(a -> a.statement())', then copied). The ≥ rule (#112) was made
      for a real object on the right ('≥ e'); for an element set only a modified ELEMENT of it reaches the owner, as
      for '∩' above. copy.clear() modifies copy, not the objects it held (TestMappedElements copyCleared, flags,
-     flagsDirect). Gate NOFACEELEMENTONLY.
+     flagsDirect).
      */
-    private static final boolean NO_FACE_ELEMENT_ONLY = Gate.isSet("NOFACEELEMENTONLY");
 
     // #224: the variables this evaluation modifies in their own fields only (Result.slotOnly)
     private Set<Variable> slotOnlyNow = Set.of();
@@ -3024,7 +3007,7 @@ class WriteLinksAndModification {
     }
 
     private boolean elementOfFaceModified(Variable to) {
-        if (NO_FACE_ELEMENT_ONLY || !Util.virtual(to) || Util.isVirtualModification(to)) return true;
+        if (!Util.virtual(to) || Util.isVirtualModification(to)) return true;
         return modifiedElementOf.containsKey(to);
     }
 
@@ -3127,8 +3110,7 @@ class WriteLinksAndModification {
                     return false;
                 }
             }
-            if (!structural && !NO_HOLDER_IS_NOT_ELEMENT
-                && (link.linkNature().isIdenticalToOrAssignedFromTo() || link.linkNature() == CONTAINS_AS_FIELD)
+            if (!structural && (link.linkNature().isIdenticalToOrAssignedFromTo() || link.linkNature() == CONTAINS_AS_FIELD)
                 && hiddenContentFaceOf(link.from(), builder.primary())
                 && !Util.isVirtualModification(link.to())) {
                 /*
@@ -3219,7 +3201,7 @@ class WriteLinksAndModification {
                     // not x's ('new OutputStreamWriter(out, charset)')
                     continue;
                 }
-                if (ln == SHARES_FIELDS && !NO_HOLDER_IS_NOT_ELEMENT && structurallyModifiedNow.containsKey(toReal)
+                if (ln == SHARES_FIELDS && structurallyModifiedNow.containsKey(toReal)
                     && sharesOnlyHiddenContentOf(builder, toReal)) {
                     // #181: x ≈ y only through y's hidden content ('d.set(c.get().text)': c.§$ ≻ d.§$), and y modified
                     // itself: what y holds is not touched

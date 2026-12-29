@@ -84,7 +84,6 @@ public class TestImpossibleFieldPaths extends CommonTest {
         // whose 't.raw' is already re-owned to Ty
         assertFalse(summary(T, "viaClass").contains("0:c.raw"), summary(T, "viaClass"));
         assertFalse(summary(T, "viaClassChained").contains("0:c.raw"), summary(T, "viaClassChained"));
-        assertFalse(LinkComputerImpl.KEEP_IMPOSSIBLE_FIELDS);
     }
 
     private static String summary(TypeInfo T, String name) {

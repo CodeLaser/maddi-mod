@@ -635,7 +635,7 @@ public class IdSharedVariables {
             return null; // already in the same group
         }
         if (sv1 == null) {
-            if (GROUP_TYPE_MIN && t.typeOrder(t.type(from), t.type(sv2.rep())) < 0) {
+            if (t.typeOrder(t.type(from), t.type(sv2.rep())) < 0) {
                 return joinUnderItsType(from, sv2, from, to, statementIndex);
             }
             add(sv2, from);
@@ -643,7 +643,7 @@ public class IdSharedVariables {
             return sv2;
         }
         if (sv2 == null) {
-            if (GROUP_TYPE_MIN && t.typeOrder(t.type(to), t.type(sv1.rep())) < 0) {
+            if (t.typeOrder(t.type(to), t.type(sv1.rep())) < 0) {
                 return joinUnderItsType(to, sv1, from, to, statementIndex);
             }
             add(sv1, to);
@@ -663,14 +663,13 @@ public class IdSharedVariables {
     }
 
     /*
-     GROUPTYPEMIN (the default since 2026-12-12, Bart; gate NOGROUPTYPEMIN; notes section 39, the second
+     GROUPTYPEMIN (the default since 2026-12-12, Bart; notes section 39, the second
      hypothesis of the theorem on groups). A group has the type of a member and its virtual fields follow that type. At the making of a group and at the merge of
      two, the type that comes first in the fixed order stays (GROUPSFIRST=depth); a variable that joined an
      existing group left the group's type as it was, so the type followed the order of arrival: {a, b} joined by
      c had the type of a or b, {c, a} joined by b that of c when c's comes first. With the gate a joining
      variable whose type comes first gets a representative of its own type, and the group merges into it.
      */
-    private static final boolean GROUP_TYPE_MIN = !Gate.isSet("NOGROUPTYPEMIN");
     /*
      MERGEOLDEST (the default since 2026-12-12, Bart; gate NOMERGEOLDEST; notes section 39). Of two groups of one type that merge, the one on the assigned
      side stayed, so the representative that survives followed the order of the statement's edges. The join of

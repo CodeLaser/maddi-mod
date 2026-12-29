@@ -72,14 +72,13 @@ public final class IncrementalFixpointEngine<V, L> {
     private static final boolean NO_WORK_CEILING = Gate.isSet("NOWORKCEILING");
     private static final boolean WITNESS_CHECK = Gate.isSet("WITNESSCHECK");
     /*
-     LABELWITNESS (maddi-mod#173, on by default since 2026-12-01, opt-out NOLABELWITNESS): a derivation of a pair that
+     LABELWITNESS (maddi-mod#173, on by default since 2026-12-01): a derivation of a pair that
      the closure already holds with a better label is dropped: it neither replaces the pair's witness nor is queued.
      Without it, the witness index (keyed on the pair, not the label) takes the weaker derivation's witness when it is
      cheaper, and the weaker fact is propagated although the closure keeps the stronger label; whether that happens
      depends on the order of the work (#173: 'messages.§$s ⊇ rv6.§$s' re-derived as '~' through the seed's own mirror,
      then 'message ∈ messages.§$s ∘ ~' = '∈? rv6.§$s').
      */
-    private static final boolean LABEL_WITNESS = !Gate.isSet("NOLABELWITNESS");
     /*
      SORTEDSUCC (opt-in, experiment for maddi-mod#173): propagation visits a vertex's successors in the order of their
      printed names instead of hash-map order, as the seeds already are (incrementalUpdate); likewise the orphans of
@@ -88,7 +87,7 @@ public final class IncrementalFixpointEngine<V, L> {
     private static final boolean SORTED_SUCC = Gate.isSet("SORTEDSUCC");
     // INSERTIONORDER: the closure's rows keep insertion order (Closure), so the successors need no sort; the seeds
     // and the orphans still get their canonical order
-    private static final boolean CANONICAL = SORTED_SUCC || Closure.INSERTION_ORDER;
+    private static final boolean CANONICAL = true;
     // PRINTDUP=live (#173, diagnostic): two distinct vertices among one statement's seeds that print alike, the tie
     // the canonical order breaks by the vertex comparator; once per printed name and pair, process-wide
     private static final boolean PRINT_DUP_LIVE = "live".equals(Gate.get("PRINTDUP"));
@@ -140,7 +139,6 @@ public final class IncrementalFixpointEngine<V, L> {
 
     // LABELWITNESS: the closure already holds the pair with a strictly better label than this derivation's
     private boolean weakerThanStored(Fact<V, L> next) {
-        if (!LABEL_WITNESS) return false;
         L stored = closure.label(next.source(), next.target());
         return stored != null && !stored.equals(next.label()) && best.apply(stored, next.label()).equals(stored);
     }
@@ -2926,7 +2924,7 @@ public final class IncrementalFixpointEngine<V, L> {
             // modification triggered this replacement ('1:rr.§$s ⊇ 0:in.§$s' established by the modifying
             // 'rr.embed(in)' itself) — not invalidated knowledge; leave it in place. acceptRaw restricts the
             // rewrite to raw edges the modification actually owns (a composite entailed by intact edges of
-            // OTHER variables is not invalidated; see WriteLinksAndModification, gate NOFLIPOWN).
+            // OTHER variables is not invalidated; see WriteLinksAndModification).
             if (skipStatementIndex != null && skipStatementIndex.equals(dw.statementIndex())) return Set.of();
             if (!acceptRaw.test(fact)) return Set.of();
             // WITNESSCHECK (diagnostic, from review 2026-12-10): a direct witness says the pair is a raw edge. The

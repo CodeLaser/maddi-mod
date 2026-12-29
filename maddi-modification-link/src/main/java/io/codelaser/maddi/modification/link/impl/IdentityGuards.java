@@ -31,7 +31,6 @@ import io.codelaser.maddi.modification.prepwork.Util;
  * mirrored by the reachability pass. Gate NOIDENTITYGUARD.
  */
 public final class IdentityGuards {
-    public static final boolean DISABLED = Gate.isSet("NOIDENTITYGUARD");
 
     public record Guard(Variable a, Variable b) {
         /** the other side when {@code v}, or the object {@code v} is a field of, is one side; else null */
@@ -48,7 +47,6 @@ public final class IdentityGuards {
 
     /** the guards that hold throughout {@code block}, a sub-block of {@code ie} */
     public static List<Guard> of(IfElseStatement ie, Block block) {
-        if (DISABLED) return List.of();
         Expression condition = ie.expression();
         List<Guard> guards = new ArrayList<>();
         if (block == ie.block()) {

@@ -46,7 +46,7 @@ import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
  * {@code IMMUTABLE_FIELD} / {@code IMMUTABLE_PARAMETER}, the dynamic immutability of {@code DynamicImmutability}
  * in the analyzer. An undecided level is no evidence: the call is judged as before.
  * <p>
- * <b>Cone rule</b>, on by default, gate {@code NODISPATCHCONE}: an abstract callee's verdict is the union over
+ * <b>Cone rule</b>: an abstract callee's verdict is the union over
  * ALL its implementations, and only those that dispatch selects for the classes below the receiver's static type
  * can run ({@link DispatchCone}, one cone for this rule, the reachability pass and the eventual layer). The shape
  * that capped vavr's persistent collections ({@code VAVR.md} G1: {@code Value.isEmpty()} is modifying because

@@ -169,21 +169,19 @@ public record FollowGraph(Graph graph) {
                             return;
                         }
                     }
-                    // Derived from-pair (gate NODFP): 'e' (rv6.bodyThrowingFunction, a face of the collapsed
+                    // Derived from-pair: 'e' (rv6.bodyThrowingFunction, a face of the collapsed
                     // builder chain) is not part of the primary, but a RECIPIENT group-sibling of it
                     // (td.throwingFunction ← rv6.bodyThrowingFunction) is. The vertex 'v'
                     // ($__sv_$__rv6.bodyThrowingFunction) then carries knowledge the collapse stranded on the
                     // chain rep's field face (the ←Λ$_fi method-reference edge): read v's closure, emit keyed
                     // on the recipient face. Only the source→recipient direction transfers (assignmentSources).
-                    if (!Gate.isSet("NODFP")) {
-                        for (Variable sibling : graph.assignmentRecipients(e)) {
-                            for (Variable face : faces) {
-                                if (Util.isPartOf(face, sibling)) {
-                                    Variable emit = face.equals(primary) ? sibling
-                                            : graph.rehome(sibling, face, primary);
-                                    fromList.add(new FromPair(v, emit));
-                                    return;
-                                }
+                    for (Variable sibling : graph.assignmentRecipients(e)) {
+                        for (Variable face : faces) {
+                            if (Util.isPartOf(face, sibling)) {
+                                Variable emit = face.equals(primary) ? sibling
+                                        : graph.rehome(sibling, face, primary);
+                                fromList.add(new FromPair(v, emit));
+                                return;
                             }
                         }
                     }

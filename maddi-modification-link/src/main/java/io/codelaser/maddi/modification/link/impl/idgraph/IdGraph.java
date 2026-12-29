@@ -516,12 +516,10 @@ public class IdGraph {
      guava's ImmutableList.copyOf(E[]) switches between of(elements[0]) and construct(..): its summary had the
      list's element flow INTO the argument's, and Invokable.getParameters' annotations elements turned nullable
      (CodeLaser/maddi-mod#72 4a). As for the variable itself (mergeEdgeBi): a face that is a source at another
-     statement is evicted, its records stay; any other face leaves its group. Gate NOFACEDROP.
+     statement is evicted, its records stay; any other face leaves its group.
      */
-    private static final boolean NO_FACE_DROP = Gate.isSet("NOFACEDROP");
 
     public void dropReassignedFaces(Set<Integer> assigned, String statementIndex) {
-        if (NO_FACE_DROP) return;
         for (int v : assigned) {
             for (int face : List.copyOf(sharedVariables.membersRootedAt(v))) {
                 if (face == v) continue;
@@ -1998,8 +1996,8 @@ public class IdGraph {
      refused by the writer (hibernate-core: 19 fields, 'ComponentType.propertyNullability[$__sv_i]'). Shared with
      WriteLinksAndModification.iterateOverShared.
      */
-    // gate NOEXPANSIONBOUND: the unbounded expansion of before
-    private static final long MAX_DEPENDENT_EXPANSION = Gate.isSet("NOEXPANSIONBOUND") ? Long.MAX_VALUE : 1024;
+
+    private static final long MAX_DEPENDENT_EXPANSION = 1024;
 
     // default since 12-20 (#275); opt-out NOELEMTYPEFROMARRAY
     private static final boolean ELEM_TYPE_FROM_ARRAY = !Gate.isSet("NOELEMTYPEFROMARRAY");

@@ -674,12 +674,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      the marker numbering onto a collision).
      */
     /*
-     On by default (gate NOECILINKS, presence). Opt-in from 2026-11-29 until dispatch narrowing reached the plain
+     On by default. Opt-in from 2026-11-29 until dispatch narrowing reached the plain
      layer (docs/design/dispatch-narrowing.md, step 2): with the links, ~55 CST methods building a fresh object
      through a delegating constructor turn honestly modifying, and only a narrowed plain layer lets the eventual layer
      excuse them. Settable for tests.
      */
-    public static boolean ECI_LINKS = System.getenv("NOECILINKS") == null;
 
     private MethodLinkedVariables doMethod(MethodInfo methodInfo, boolean shallow, boolean write, boolean writeShallow) {
         java.util.Deque<MethodInfo> current = CURRENT_METHOD.get();
@@ -1004,9 +1003,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
 
      The bound is a pair, never the field alone: 'bb.t.t' on a Box<Box<X>> reads Box.t twice, on Box<Box<X>> and
      on Box<X> -- two objects, both nameable by a caller (TestLinkMethodCall, nested holders). A second lap on the
-     same type names nothing a caller can distinguish from the first. Gate NOFIELDCYCLE exports them, for A/B.
+     same type names nothing a caller can distinguish from the first.
      */
-    private static final boolean EXPORT_FIELD_CYCLES = Gate.isSet("NOFIELDCYCLE");
 
     static boolean goesRoundAFieldCycle(Variable v) {
         Set<List<Object>> seen = new HashSet<>();
@@ -1019,7 +1017,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     }
 
     private static Links withoutFieldCycles(Links links) {
-        return EXPORT_FIELD_CYCLES || links.primary() == null ? links
+        return links.primary() == null ? links
                 : links.removeIfFromTo(LinkComputerImpl::goesRoundAFieldCycle);
     }
 
@@ -1040,9 +1038,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      field that neither it nor any of its supertypes declares names no object. Of a
      non-final scope type a subclass may declare the field: it is judged by the field's declaration
      (ofUnrelatedClass). Never judged are type parameters, arrays and virtual fields ('§...').
-     Gate KEEPIMPOSSIBLEFIELDS exports them, for A/B.
      */
-    static final boolean KEEP_IMPOSSIBLE_FIELDS = Gate.isSet("KEEPIMPOSSIBLEFIELDS");
 
     boolean readsAnImpossibleField(Variable v) {
         Variable w = v;
@@ -1107,7 +1103,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     }
 
     private Links withoutImpossibleFields(Links links) {
-        return KEEP_IMPOSSIBLE_FIELDS || links.primary() == null ? links
+        return links.primary() == null ? links
                 : links.removeIfFromTo(this::readsAnImpossibleField);
     }
 
@@ -1176,11 +1172,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      */
     // settable for tests
     public static boolean PRIMITIVE_SHARES = !Gate.isSet("NOPRIMITIVESHARES");
-
-    // CodeLaser/maddi-mod#174, on by default since 2026-12-01 (opt-out KEEPCONSTMODIFIED; it was the experiment gate
-    // DROPCONSTMODIFIED): see the summary's modified set in go()
-    // settable for tests
-    public static boolean DROP_CONST_MODIFIED = !Gate.isSet("KEEPCONSTMODIFIED");
 
     static boolean isFaceOfConstant(Variable v) {
         Variable primary = Util.primary(v);
@@ -1520,14 +1511,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 Set<Variable> nameable = ExportCollapse.nameableMarkers(Stream.concat(
                         methodInfo.parameters().stream().map(pi -> withoutImpossibleFields(filteredPi(pi,
                                 paramsInOfReturnValue, vd, inClosure, true))), Stream.of(uncollapsedReturnValue)).toList(),
-                        !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES);
-                ofReturnValue = ExportCollapse.collapse(uncollapsedReturnValue, !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES,
+                        !KEEP_OC_FACES, true);
+                ofReturnValue = ExportCollapse.collapse(uncollapsedReturnValue, !KEEP_OC_FACES, true,
                         nameable);
                 Set<ParameterInfo> paramsInCollapsed = ofReturnValue.stream().flatMap(Link::parameterStream)
                         .collect(Collectors.toUnmodifiableSet());
                 ofParameters = methodInfo.parameters().stream()
                         .map(pi -> ExportCollapse.collapse(withoutImpossibleFields(filteredPi(pi, paramsInCollapsed,
-                                        vd, inClosure, true)), !KEEP_OC_FACES, !EXPORT_FIELD_CYCLES, nameable))
+                                        vd, inClosure, true)), !KEEP_OC_FACES, true, nameable))
                         .toList();
             } else {
                 ofParameters = methodInfo.parameters().stream()
@@ -1600,15 +1591,15 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             // names made recomputed summaries spuriously unequal. MarkerVariables ($_fiN, $_ceN) STAY: their
             // modified-ness deliberately crosses the boundary (a functional-interface marker's star tells the
             // call site the SAM modifies, TestStaticValuesRecord 'interface in between').
-            // #174 (default; KEEPCONSTMODIFIED restores): a constant of THIS method ('$_ce1', a literal it hands to a modifying
+            // #174: a constant of THIS method ('$_ce1', a literal it hands to a modifying
             // call) is not exported as modified: a literal cannot be modified, and under the per-method numbering of
             // constants (#180) the caller reads the name as one of its own constants (Timefold's solve: phaseEnded's
             // '$_ce1' became the 'true' that 'this.terminationStatus ≥ $_ce1' holds, and the field was modified)
             Set<Variable> summaryModified = allModified.stream()
                     .filter(v -> !(Util.primary(v) instanceof IntermediateVariable))
-                    .filter(v -> !DROP_CONST_MODIFIED || !(v instanceof MarkerVariable mv && mv.isConstant()))
-                    .filter(v -> EXPORT_FIELD_CYCLES || !goesRoundAFieldCycle(v))
-                    .filter(v -> KEEP_IMPOSSIBLE_FIELDS || !readsAnImpossibleField(v))
+                    .filter(v -> !(v instanceof MarkerVariable mv && mv.isConstant()))
+                    .filter(v -> !goesRoundAFieldCycle(v))
+                    .filter(v -> !readsAnImpossibleField(v))
                     .collect(Collectors.toUnmodifiableSet());
             if (probe != null) {
                 probe.variables(true, allModified.stream()
@@ -1635,8 +1626,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     // types whose fields point at each other (ActiveMQ's TransportConnection.duplexBridge and
                     // DemandForwardingBridgeSupport.duplexInitiatingConnection) hand each other's assigned slots
                     // round, one lap deeper per round, and the summaries never stop changing (#158)
-                    .filter(v -> EXPORT_FIELD_CYCLES || !goesRoundAFieldCycle(v))
-                    .filter(v -> KEEP_IMPOSSIBLE_FIELDS || !readsAnImpossibleField(v))
+                    .filter(v -> !goesRoundAFieldCycle(v))
+                    .filter(v -> !readsAnImpossibleField(v))
                     .collect(Collectors.toUnmodifiableSet());
             if (probe != null) {
                 probe.variables(false, assignedOwnFieldsFull, assignedOwnFields);
@@ -2633,7 +2624,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          argument in a field lost the link from the argument to the field, and a method building the object and then
          modifying the stored object through it read non-modifying. The invocation is the invoked constructor run on
          this object: link it as the call 'this.<init>(args)', which brings the callee's summary (1:p→this*.p) over
-         to this constructor's arguments, as for any own-method call. Gate NOECILINKS (presence): no links, as before.
+         to this constructor's arguments, as for any own-method call.
          */
         private MethodCall asCallOnThis(ExplicitConstructorInvocation eci) {
             var runtime = javaInspector.runtime();
@@ -2707,7 +2698,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     }
                     r = r == null ? u : r.merge(u);
                 }
-                if (ECI_LINKS && statement instanceof ExplicitConstructorInvocation eci && !eci.isSynthetic()) {
+                if (statement instanceof ExplicitConstructorInvocation eci && !eci.isSynthetic()) {
                     MethodCall onThis = asCallOnThis(eci);
                     Result u = expressionVisitor.visit(onThis, previousVd, stageOfPrevious);
                     r = r == null ? u : r.merge(u);
@@ -2894,9 +2885,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             }
             WriteLinksAndModification.WriteResult wr = writeLinksAndModification.go(statement, lastStatement, withinLastStatement, vd,
                     previouslyModified, previouslyStructurallyModified,
-                    r == null ? Map.of() : IdentityGuards.DISABLED ? r.modified() : withIdentityPartners(r.modified()),
-                    r == null ? Set.of() : IdentityGuards.DISABLED ? r.deepOnlyModified()
-                            : deepOnlyWithIdentityPartners(r.deepOnlyModified()),
+                    r == null ? Map.of() : withIdentityPartners(r.modified()),
+                    r == null ? Set.of() : deepOnlyWithIdentityPartners(r.deepOnlyModified()),
                     r == null ? Set.of() : r.slotOnly());
             copyEvalIntoVariableData(wr.newLinks(), vd);
             wr.causes().forEach((v, c) -> causesByVariable.computeIfAbsent(v, _ -> new HashSet<>()).addAll(c));
@@ -3156,20 +3146,20 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         private void handleSubBlocks(Statement statement, VariableData vd) {
-            if (!IdentityGuards.DISABLED && statement instanceof IfElseStatement ie) registerIdentityGuards(ie);
+            if (statement instanceof IfElseStatement ie) registerIdentityGuards(ie);
             List<Block> blocks = subBlocksForLinking(statement).filter(block -> !block.isEmpty()).toList();
             List<VariableData> vds = new ArrayList<>();
             Set<LocalVariable> varied = !NO_LOOP_VARIED && statement instanceof LoopStatement ? variedIn(blocks) : Set.of();
             variedInOpenLoops.addAll(varied);
             try {
-                List<Block> cases = NO_FORK || NO_SWITCH_FORK || !(statement instanceof SwitchStatementOldStyle ss)
+                List<Block> cases = NO_SWITCH_FORK || !(statement instanceof SwitchStatementOldStyle ss)
                         ? null : casesWithoutFallThrough(ss);
                 if (cases != null) {
                     linkAlternatives(statement, cases, !hasDefault((SwitchStatementOldStyle) statement), vd, vds);
-                } else if (!NO_FORK && isAlternatives(statement)
+                } else if (isAlternatives(statement)
                            && (!blocks.isEmpty() || pendingUpdaters.containsKey(statement))) {
                     linkAlternatives(statement, blocks, mayRunNone(statement, blocks), vd, vds);
-                } else if (MAYBE_ASSIGNED && !NO_FORK && statement instanceof TryStatement ts
+                } else if (MAYBE_ASSIGNED && statement instanceof TryStatement ts
                            && (!ts.catchClauses().isEmpty() || !ts.finallyBlock().isEmpty())
                            && !assignedIn(blocks).isEmpty()) {
                     linkTry(ts, blocks, vd, vds);
@@ -3230,9 +3220,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          which the alternatives end, plus the state before when possibly none runs (Graph.join: a union). This is
          what the variable data already did (handleSubBlocks(vds, ...) merges the links of every sub-block with the
          evaluation's). Switches and loops are still linked one after the other (to follow, measured separately).
-         Gate NOFORK: link the alternatives one after the other, as before.
          */
-        private static final boolean NO_FORK = Gate.isSet("NOFORK");
 
         private static boolean isAlternatives(Statement statement) {
             return statement instanceof IfElseStatement || isLoopThatMayRunNone(statement);
@@ -3248,7 +3236,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         private static final boolean NO_LOOP_FORK = Gate.isSet("NOLOOPFORK");
 
         private static boolean isLoopThatMayRunNone(Statement statement) {
-            return !NO_FORK && !NO_LOOP_FORK && statement instanceof LoopStatement && !(statement instanceof DoStatement);
+            return !NO_LOOP_FORK && statement instanceof LoopStatement && !(statement instanceof DoStatement);
         }
 
         // true when control may pass the statement without running any of its non-empty sub-blocks
@@ -3329,7 +3317,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         private void linkSteps(Statement loop, List<Block> blocks, VariableData vd) {
-            if (!LOOP_STEP || NO_FORK) return;
+            if (!LOOP_STEP) return;
             List<Assignment> steps = steps(loop, blocks);
             if (steps.isEmpty()) return;
             Graph graph = linkGraph.graph();
@@ -3445,7 +3433,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             String statementIndex = statement.source().index();
             if (alternativeEnds != null) alternativeEnds.record(statementIndex, newLinks.values());
             Set<Variable> certain = certainlyAssigned(statement);
-            Set<Variable> maybe = MAYBE_ASSIGNED && !NO_FORK ? maybeSkipped(statement, linked.erase()) : Set.of();
+            Set<Variable> maybe = MAYBE_ASSIGNED ? maybeSkipped(statement, linked.erase()) : Set.of();
             if (maybe.isEmpty()) {
                 linkGraph.compute(statementIndex, newLinks, linked.erase(), certain, replaceConstants, linked.modified());
                 return;

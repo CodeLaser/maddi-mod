@@ -50,7 +50,7 @@ import io.codelaser.maddi.modification.prepwork.Util;
  * contracted ({@code @Modified} / {@code @NotModified} on the declaration); when the cone is empty.
  * <p>
  * The program is set once per analysis ({@link #beginAnalysis}) and dropped at its end ({@link #endAnalysis}): the
- * index holds elements of the model. Gate {@code NODISPATCHCONE} (presence) restores the union everywhere.
+ * index holds elements of the model.
  */
 public final class DispatchCone {
     private static volatile boolean enabled = !Gate.isSet("NODISPATCHCONE");

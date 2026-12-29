@@ -91,15 +91,6 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ExpressionVisitor.class);
-    // gate NOEXPRSCOPEFIELD: a field of an expression's result is not linked to that result (variableExpression)
-    static final boolean NO_EXPRESSION_SCOPE_FIELD = Gate.isSet("NOEXPRSCOPEFIELD");
-    // gate NOEVALELEMENT: an array element's links are built on the element before evaluation (variableExpression)
-    private static final boolean NO_EVALUATED_ELEMENT = Gate.isSet("NOEVALELEMENT");
-    // gate NOELEMENTOWNER: a modified receiver that is an element of a variable unknown here modifies nothing more
-    private static final boolean NO_ELEMENT_OWNER = Gate.isSet("NOELEMENTOWNER");
-
-    // gate NOGETTERRECEIVER: an inlined getter drops its receiver expression's links and modifications
-    private static final boolean NO_GETTER_RECEIVER = Gate.isSet("NOGETTERRECEIVER");
     private static final boolean NO_SUPER_THIS = Gate.isSet("NOSUPERTHIS");
 
     /*
@@ -320,7 +311,6 @@ public record ExpressionVisitor(Runtime runtime,
                || e instanceof Cast c && isAssignment(c.expression());
     }
 
-    private static final boolean NO_INITIALIZER_ELEMENT = Gate.isSet("NOINITIALIZERELEMENT");
     private static final boolean NO_INITIALIZER_LINKS = Gate.isSet("NOINITIALIZERLINKS");
 
     Result arrayInitializer(VariableData variableData, Stage stage, ArrayInitializer ai) {
@@ -352,7 +342,7 @@ public record ExpressionVisitor(Runtime runtime,
                 builder.add(dv, LinkNatureImpl.IS_ASSIGNED_FROM, r.links().primary());
                 // #234: the slot is an element of the array, as 'a[0] = c' says of 'a[0]' (variableExpression). Not
                 // for a constant: nothing can be modified through it, and a table of constants has many
-                if (!NO_INITIALIZER_ELEMENT && !(r.links().primary() instanceof MarkerVariable)) {
+                if (!(r.links().primary() instanceof MarkerVariable)) {
                     slots.put(dv, new LinksImpl.Builder(dv).add(LinkNatureImpl.IS_ELEMENT_OF, c).build());
                 }
             }
@@ -893,10 +883,9 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     // the length of the array as evaluated: 'a.length', not 'a'. An index 'a[a.length - 1]' evaluated to 'a[a - 1]',
-    // another variable than the element's own. Gate NOEVALELEMENT.
+    // another variable than the element's own.
     private Result arrayLength(ArrayLength al, VariableData variableData, Stage stage) {
         Result r = visit(al.scope(), variableData, stage).moveLinksToExtra();
-        if (NO_EVALUATED_ELEMENT) return r;
         Expression evaluated = r.getEvaluated();
         // as for an element below: not an evaluated scope that is no array (TestArrayVariable)
         if (evaluated == null || evaluated == al.scope() || evaluated.parameterizedType().arrays() == 0) {
@@ -930,17 +919,17 @@ public record ExpressionVisitor(Runtime runtime,
             // the element as evaluated, as for a field below: 'tokens.tokens()[0]' is 'tokens.tokens[0]' once the
             // getter is inlined. Built on the unevaluated element, 'first = tokens.tokens()[0]' linked 'first' to a
             // variable that reaches no parameter: neither 'return first.ids' nor 'first.ids.add(x)' did
-            // (TestPrimaryOfElementOfCallResult). Gate NOEVALELEMENT.
+            // (TestPrimaryOfElementOfCallResult).
             // #236: the array is an expression ('getArray(null, a)[0] = 1', 'same(a)[0] = 1'): keep what it evaluates
             // to, and its links, so that a store into the element modifies it, and through its links what it stands
-            // for, as for a field of an expression ('requireNonNull(tail).next = node'). Gate NOEXPRESSIONSCOPEARRAY.
+            // for, as for a field of an expression ('requireNonNull(tail).next = node').
             Variable arrayScopePrimary = null;
-            if (!NO_EXPRESSION_SCOPE_ARRAY && !(rArray.getEvaluated() instanceof VariableExpression)
+            if (!(rArray.getEvaluated() instanceof VariableExpression)
                 && rArray.links() != null && rArray.links().primary() != null) {
                 arrayScopePrimary = rArray.links().primary();
                 extra = extra.merge(new LinkedVariablesImpl(Map.of(arrayScopePrimary, rArray.links())));
             }
-            Links.Builder builder = new LinksImpl.Builder(NO_EVALUATED_ELEMENT ? ve.variable() : newDv);
+            Links.Builder builder = new LinksImpl.Builder(newDv);
             Result res = new Result(builder.build(), extra).merge(rArray).merge(rIndex);
             VariableExpression newVe = dv == newDv ? ve : runtime.newVariableExpression(newDv);
             res = res.setEvaluated(newVe);
@@ -977,12 +966,11 @@ public record ExpressionVisitor(Runtime runtime,
             } else {
                 newVE = ve;
             }
-            if (expressionScopePrimary != null && !NO_EXPRESSION_SCOPE_FIELD
-                && !Util.scopeVariables(newVE.variable()).contains(expressionScopePrimary)) {
+            if (expressionScopePrimary != null && !Util.scopeVariables(newVE.variable()).contains(expressionScopePrimary)) {
                 // and it holds the field: a modification of 'parent.self().data' ('.add(x)') reaches the result,
                 // and through its links 'parent'. The variable's scope chain stops at the call, so without this
                 // link the modification stopped there (CodeLaser/maddi-mod#72). Not when the scope already is that
-                // result's variable (an inlined getter, 'parent.next.data'). Gate NOEXPRSCOPEFIELD.
+                // result's variable (an inlined getter, 'parent.next.data').
                 Links holds = new LinksImpl.Builder(expressionScopePrimary)
                         .add(LinkNatureImpl.CONTAINS_AS_FIELD, newVE.variable()).build();
                 extra = extra.merge(new LinkedVariablesImpl(Map.of(expressionScopePrimary, holds)));
@@ -1123,7 +1111,6 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private static final boolean NO_REF_LOCAL_ALIAS = Gate.isSet("NOREFLOCALALIAS");
-    private static final boolean NO_EXPRESSION_SCOPE_ARRAY = Gate.isSet("NOEXPRESSIONSCOPEARRAY");
 
     private Result constructorCall(VariableData variableData, Stage stage, ConstructorCall cc) {
         if (cc.object() != null && !cc.object().isEmpty()) {
@@ -1341,7 +1328,6 @@ public record ExpressionVisitor(Runtime runtime,
         TypeInfo anonymous = cc.anonymousClass();
         LocalVariable newObject = IntermediateVariable.newObject(runtime, variableCounter.getAndIncrement(),
                 cc.parameterizedType());
-        if (NO_ANONYMOUS_CAPTURE) return new Result(LinksImpl.EMPTY, LinkedVariablesImpl.EMPTY);
         Set<Variable> declaredInside = new HashSet<>();
         Set<Variable> captured = new LinkedHashSet<>();
         java.util.function.Predicate<Element> collect = e -> {
@@ -1485,7 +1471,6 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     // CodeLaser/maddi-mod#43: the anonymous object as an object (a fresh one, holding what it captured); gate for A/B
-    private static final boolean NO_ANONYMOUS_CAPTURE = System.getenv("NOANONYMOUSCAPTURE") != null;
 
     /*
     new Inner(...) of a non-static inner class, with the implicit outer instance E.this: the new object holds E.this,
@@ -1894,8 +1879,8 @@ public record ExpressionVisitor(Runtime runtime,
                 Result getter = variableExpression(ve, variableData, stage);
                 // a getter on a call result ('parent.getWrapper().getH()', inlined as '$__rv0.h'): keep what the
                 // receiver evaluation knows, its links ('$__rv0 ≺ 0:parent') and its modifications. Dropped, a
-                // modification through the field stopped at the result (CodeLaser/maddi-mod#80). Gate NOGETTERRECEIVER
-                if (!NO_GETTER_RECEIVER && !(mc.object() instanceof VariableExpression)) return getter.merge(object);
+                // modification through the field stopped at the result (CodeLaser/maddi-mod#80).
+                if (!(mc.object() instanceof VariableExpression)) return getter.merge(object);
                 return getter;
             }
         }
@@ -2035,8 +2020,7 @@ public record ExpressionVisitor(Runtime runtime,
                     return p == null || !consumedIntoObject.contains(p);
                 })
                 .collect(Collectors.toUnmodifiableSet());
-        Set<Variable> elementOwners = NO_ELEMENT_OWNER ? Set.of()
-                : ownersOfModifiedElement(objectPrimary, object.links(), modified.all(), variableData, stage);
+        Set<Variable> elementOwners = ownersOfModifiedElement(objectPrimary, object.links(), modified.all(), variableData, stage);
         // CodeLaser/maddi-mod#114: 'm.computeIfAbsent(k, ..).add(e)'. computeIfAbsent modifies its receiver m
         // structurally, but m has links of its own in the object's result, so the filter above, meant for arguments
         // consumed into a builder, drops it; add's modification then reaches m only through its element (∋), deep.
