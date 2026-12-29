@@ -2601,6 +2601,26 @@ public class ShadowModificationPass {
                     for (Object node : ownersOfView(mi, vd, argumentExpressions.get(pi.index()))) {
                         addEdge(content, deepOnly(unwrap(node)));
                     }
+                    for (Variable original : sharingElements(vd, links)) {
+                        for (Object node : project(mi, vd, original)) {
+                            addEdge(content, deepOnly(unwrap(node)));
+                            whileConstructing(mi, content, deepOnly(unwrap(node)));
+                        }
+                        // 'l = List.of(a); all(new ArrayList<>(l))': the element itself
+                        List<Variable> members = new ArrayList<>();
+                        coElementsOfOwner(vd, original, "", members);
+                        VariableInfoContainer vic = vd.variableInfoContainerOrNull(original.fullyQualifiedName());
+                        if (vic != null && vic.best().linkedVariables() != null) {
+                            contentMembers(original, vic.best().linkedVariables(), members);
+                        }
+                        for (Variable member : members) {
+                            if (immutableVariable(member)) continue;
+                            for (Object node : project(mi, vd, member)) {
+                                addEdge(content, node);
+                                whileConstructing(mi, content, node);
+                            }
+                        }
+                    }
                 }
             }
             if (!invokedOnly && pi.index() < argumentExpressions.size()) {
@@ -4413,6 +4433,29 @@ public class ShadowModificationPass {
      content only: that touchFirst advances the iterator says nothing about the collection. Gate NOCONTENTOFVIEW.
      */
     private static final boolean NO_CONTENT_OF_VIEW = Gate.isSet("NOCONTENTOFVIEW");
+
+    /*
+     CodeLaser/maddi-mod#347, opt-in ELEMENTSOFCOPY: 'all(new ArrayList<>(a))', where all modifies the elements it is given.
+     The copy's elements are a's: '$__c0.§es ⊆ 0:a.§es' in the argument's links, or in those of the local that holds the
+     copy. So a is modified in its hidden content; from the parameter's content only, as clearing the copy leaves a alone.
+     */
+    private static final boolean ELEMENTS_OF_COPY = Gate.isSet("ELEMENTSOFCOPY");
+
+    private static List<Variable> sharingElements(VariableData vd, Links argument) {
+        Variable owner = argument.primary();
+        if (!ELEMENTS_OF_COPY || owner == null) return List.of();
+        VariableInfoContainer vic = vd.variableInfoContainerOrNull(owner.fullyQualifiedName());
+        Links ofLocal = vic == null ? null : vic.best().linkedVariables();
+        return Stream.concat(argument.stream(), ofLocal == null ? Stream.of() : ofLocal.stream())
+                .filter(l -> l.linkNature() == LinkNatureImpl.IS_SUBSET_OF || l.linkNature() == LinkNatureImpl.IS_SUPERSET_OF
+                             || l.linkNature() == LinkNatureImpl.SHARES_ELEMENTS)
+                .filter(l -> contentFace(l.from()) && contentFace(l.to()) && owner.equals(Util.firstRealVariable(l.from())))
+                .map(l -> Util.firstRealVariable(l.to())).filter(v -> v != null && !v.equals(owner)).distinct().toList();
+    }
+
+    private static boolean contentFace(Variable v) {
+        return Util.virtual(v) && !Util.isVirtualModification(v);
+    }
 
     private Set<Object> ownersOfView(MethodInfo mi, VariableData vd, Expression argument) {
         if (NO_CONTENT_OF_VIEW || !(unwrap(argument) instanceof MethodCall mc) || mc.methodInfo() == null

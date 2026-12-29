@@ -1,0 +1,101 @@
+/*
+ * maddi: a modification analyzer for duplication detection and immutability.
+ * Copyright 2020-2026, CodeLaser BV, https://github.com/CodeLaser/maddi
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.codelaser.maddi.modification.analyzer.modification;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.Test;
+
+import io.codelaser.maddi.cst.api.info.Info;
+import io.codelaser.maddi.cst.api.info.MethodInfo;
+import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
+import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
+import io.codelaser.maddi.modification.link.impl.Gate;
+import io.codelaser.maddi.modification.link.impl.Gate;
+import io.codelaser.maddi.modification.analyzer.CommonTest;
+import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
+
+/**
+ * CodeLaser/maddi-mod#347: a called method that modifies the elements of a copy, or of a wrapper, modifies those of the
+ * collection it was made from. Opt-in ELEMENTSOFCOPY.
+ */
+public class TestElementsOfCopy extends CommonTest {
+
+    @Language("java")
+    private static final String INPUT = """
+            package a.b;
+            import java.util.*;
+            class X {
+                static class F { int i; void sub() { i = 3; } int get() { return i; } }
+                static void all(Iterable<? extends F> fs) { for (F f : fs) f.sub(); }
+                static int read(Iterable<? extends F> fs) { int s = 0; for (F f : fs) s += f.get(); return s; }
+                static void clear(List<F> fs) { fs.clear(); }
+                static <T> void onlyT(List<T> ts) { ts.clear(); }
+                static <T> Iterable<T> named(Iterable<T> it) {
+                    return new Iterable<>() { @Override public Iterator<T> iterator() { return it.iterator(); } };
+                }
+                static final class Holder {
+                    private final List<F> fs;
+                    Holder(List<F> fs) { this.fs = fs; for (F f : fs) f.sub(); }
+                }
+                static void modDirect(List<F> a) { all(a); }
+                static void modLoop(List<F> a) { List<F> n = new ArrayList<>(a); for (F f : n) f.sub(); }
+                static void modCopy(List<F> a) { all(new ArrayList<>(a)); }
+                static void modCopyLocal(List<F> a) { List<F> n = new ArrayList<>(a); all(n); }
+                static void modCopyOf(List<F> a) { all(List.copyOf(a)); }
+                static void modCopyOfList(List<F> a) { List<List<F>> l = List.of(a); for (List<F> k : l) all(new ArrayList<>(k)); }
+                static void modNamed(List<F> a) { all(named(a)); }
+                static void modNamedLocal(List<F> a) { Iterable<F> n = named(a); all(n); }
+                static void modAddAll(List<F> a) { List<F> n = new ArrayList<>(); n.addAll(a); all(n); }
+                static void modValues(Map<String, F> a) { all(new ArrayList<>(a.values())); }
+                static Holder modConstructor(List<F> a) { return new Holder(new ArrayList<>(a)); }
+                static void modArray(F[] a) { all(Arrays.asList(a)); }
+                static void modElement(F a) { all(List.of(a)); }
+                static void modElementCopy(F a) { List<F> l = List.of(a); all(new ArrayList<>(l)); }
+                static void modElementCopyLocal(F a) { List<F> l = List.of(a); List<F> n = new ArrayList<>(l); all(n); }
+                static void modElementNamed(F a) { List<F> l = List.of(a); all(named(l)); }
+                static void okElementRead(F a) { List<F> l = List.of(a); read(new ArrayList<>(l)); }
+                static void okElementClear(F a) { List<F> l = List.of(a); clear(new ArrayList<>(l)); }
+                static void okClear(List<F> a) { clear(new ArrayList<>(a)); }
+                static void okClearLocal(List<F> a) { List<F> n = new ArrayList<>(a); clear(n); }
+                static void okOnlyT(List<F> a) { onlyT(new ArrayList<>(a)); }
+                static void okRead(List<F> a) { read(new ArrayList<>(a)); }
+                static void okSize(List<F> a) { List<F> n = new ArrayList<>(a.size()); all(n); }
+            }
+            """;
+
+    @Test
+    public void test() {
+        TypeInfo X = javaInspector.parse("a.b.X", INPUT);
+        List<Info> ao = prepWork(X);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
+                .setModificationViaReachability(true).build()).analyze(ao);
+        String wrong = X.methods().stream().filter(m -> m.name().matches("(ok|mod)[A-Z].*"))
+                .filter(m -> m.name().startsWith("ok") != m.parameters().getFirst().isUnmodified())
+                .map(MethodInfo::name).sorted().collect(Collectors.joining(", "));
+        // still missed with the rule: a copy of a local, made in the call; the argument's links do not have the local
+        assertEquals(Gate.isSet("ELEMENTSOFCOPY") ? "modCopyOfList, modElementCopy, modElementNamed"
+                : "modAddAll, modArray, modConstructor, modCopy, modCopyLocal, modCopyOf, modCopyOfList, modElementCopy,"
+                  + " modElementCopyLocal, modElementNamed, modNamed, modNamedLocal, modValues", wrong);
+    }
+}
