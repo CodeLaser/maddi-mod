@@ -26,10 +26,10 @@ import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.callgraph.ComputeCallGraph;
+import io.codelaser.maddi.callgraph.DependencyGraph;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
-import io.codelaser.maddi.modification.analyzer.DependencyGraph;
 
 /**
  * CodeLaser/maddi-mod#195, CYCLEORDER (default, gate NOCYCLEORDER): the cycle restart walks the components of the call graph callees first.

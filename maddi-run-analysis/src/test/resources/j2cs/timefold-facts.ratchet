@@ -287,11 +287,14 @@
 # modification fixes, which move nullable warnings when they move anything here.
 # 2026-12-18, the slowTest gate 50305724171 on laser1 (maddi 2a1a10b17, maddi-mod 88958cb8c): errors 333 -> 332; not
 # bisected.
+# 2026-12-29, maddi edb2ebf4a (a null that the body assigns to a non-nullable parameter is asserted, head =
+# head.GetFirst()!, CodeLaser/maddi-mod#9): 151 -> 150 nullable warnings, measured at maddi ea074d711, maddi-mod
+# c2a95e895; everything else unchanged.
 types	1583
 printerCrashes	0
 syntaxErrors	0
 syntaxCleanFiles	1565
 compilingFiles	1407
 unmappedJdkUses	81
-nullableWarnings	151
+nullableWarnings	150
 errors	332

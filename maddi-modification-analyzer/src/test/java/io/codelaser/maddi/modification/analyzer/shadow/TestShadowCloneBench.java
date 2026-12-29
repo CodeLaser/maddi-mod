@@ -420,7 +420,32 @@ public class TestShadowCloneBench extends CommonTest {
         //     .forEachUsingEntrySet(Map,BiConsumer):0:map and .jdk_version(Map,BiConsumer):0:map, a Map<String,
         //     String> whose entry's key and value go to action.accept: a link other than '∋' carried the Strings'
         //     modification to map (the reachability pass already cut it).
-        Assertions.assertEquals(138, totalRev,
+        //   2026-12-29, maddi-mod eef375360 (maddi 1d8cead83 with the fix of CodeLaser/maddi-mod#335; the test had not
+        //     come to its counts since that crash): 138 -> 115, 76 closed and 53 opened; divergences 30 -> 37, 9 closed
+        //     and 16 opened. Attributed by switching off, one at a time, every rule added since 2026-12-09, on the 122
+        //     files that moved (they give the same lines alone as in the corpus), and with older hints on the corpus.
+        //     The two largest closings were confirmed on the whole corpus.
+        //     Closed, the two sides now agree:
+        //       53 NOIMMUTABLESTOREDCUT (3c1d17db8): 'oos.writeObject(o)' and 'new InputStreamReader(in, charset)' do
+        //          not modify o and charset because the stream they are stored next to is modified (the fixpoint moved).
+        //       19 NORECEIVERVIEWLOCAL (f3e61ec03, #249): 'Enumeration e = map.keys(); e.nextElement()' reaches map
+        //          through the view in the local (the pass moved).
+        //        3 the hint that Method.invoke modifies its target (maddi 7505b6ef0): callGetter, callSetter, setProperty.
+        //        1 NOTEMPDROP (64c0ea2ae, #268): PropertiesLoaderUtils.loadAllProperties:1:classLoader.
+        //     Opened:
+        //       45 NOFUNCTIONPARAMETERIGNORED (ea518d124, #160): a FileFilter, Runnable, BiFunction, .. parameter ignores
+        //          modifications, and 12 test methods that pass one on. The pass is right, by that rule.
+        //        3 NOPARAMLOCAL (1b034fe4a, #9): concat(Object toArray, int, Object[] arrs) twice, concatSameType; arrs
+        //          is only read, the pass is right. Also closed by NOHELDBYNEW and by NODROPOLDVALUE.
+        //        2 NOHELDBYNEW (eaf301643, #263): buildStatement(PreparedStatement, Object[]):1:parameters, only read, the
+        //          pass is right (also closed by NODOWNCASTCUT); notifyObservers(Object):0:arg, not judged: the hint of
+        //          Observer.update says nothing about its argument.
+        //        1 NOCALLSONLY (55d177441): the field xchangeElementContents, only read, the pass is right.
+        //        2 NOLAMBDAIMPLEMENTATION (bc000c9c2, #282): ArrayList_AddAt.$5 and .$8.apply(TestMethod):0:method, an
+        //          interface that only lambdas implement; they modify the list they are handed, not themselves, so the
+        //          pass is right. Bisected: the switch closes the two at the merge that opened them (032bc551d), no
+        //          longer at eef375360, where another rule gives the fixpoint the same verdict.
+        Assertions.assertEquals(115, totalRev,
                 "reverse divergences are expected since design A (110695ece) retired the "
                 + "walkable-summary seed channel; re-baseline deliberately, and reclassify");
         // Re-baselined 2026-09-22 for the RECEIVER-DISCLAIMER rule (@IgnoreModifications on a parameter now
@@ -456,10 +481,19 @@ public class TestShadowCloneBench extends CommonTest {
         // .TwoListConsumer.implementation (0:list, 1:other), ArrayList_AddAt.TestMethod.apply (0:list),
         // ArrayList_Contains.ListElementPredicate.implementation (0:list), ArrayList_ContainsAll.TwoListPredicate
         // .implementation (0:list, 1:other). The pass seeded them from callers' summaries, which listed them.
+        // 2026-12-29, maddi-mod eef375360: nonModifyingMethod 0 -> 15, unmodifiedField 13 -> 12, unmodifiedParameter
+        // 17 -> 10 {propagated 30 -> 22, seed 0 -> 15}; attributed as the reverse re-baseline above.
+        // Opened, 16: the 15 seeds are methods of anonymous classes that modify a captured parameter, 'new Runnable() {
+        // run() { closeBuffer(buffer) } }' (NOCAPTUREDPARAMETER, c907320b6, #324): the pass is right, the fixpoint does not
+        // have the rule. isEmpty(Object):0:data is the target of Method.invoke (the hint of maddi 7505b6ef0).
+        // Closed, 9: digestInputStream, addFileToClassPath, classLoaderFromPath, OrderedProperties.read, sha256Digester, an
+        // argument that a constructor modifies (NOCONSTRUCTORARGUMENTS, 30e3d5fe0, #218); the jarFile of two
+        // getImplementationVersion (hints, maddi f3cc0bd85); toString(double[][],int,int):0:A (NOCONSUMEDLINKED, b242eca76,
+        // #278); the field synthesizer (NOREUSETAIL, 893881f0b, #262).
         Assertions.assertEquals(
-                Map.of("unmodifiedField", 13, "unmodifiedParameter", 17),
+                Map.of("nonModifyingMethod", 15, "unmodifiedField", 12, "unmodifiedParameter", 10),
                 byProperty);
-        Assertions.assertEquals(Map.of("propagated", 30), byClass);
+        Assertions.assertEquals(Map.of("propagated", 22, "seed", 15), byClass);
     }
 
     private volatile int totalMethods, totalSeeds, totalEdges, totalMissingArgLinks, totalUnprojectedReceivers;

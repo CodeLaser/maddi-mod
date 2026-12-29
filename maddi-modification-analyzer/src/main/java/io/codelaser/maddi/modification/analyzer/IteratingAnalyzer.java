@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import io.codelaser.maddi.analysis.api.AnalysisValueFeed;
+import io.codelaser.maddi.callgraph.DependencyGraph;
 import io.codelaser.maddi.cst.api.analysis.Message;
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.graph.G;
