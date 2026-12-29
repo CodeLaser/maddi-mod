@@ -549,7 +549,7 @@ public class ShadowModificationPass {
                 FieldReference fr = TypeModIndyAnalyzerImpl.relevantLinkForModification(pi, link);
                 if (fr != null && !fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo())) {
                     addEdge(fr.fieldInfo(), pi);
-                    if (ELEMENTS_OF_COPY) {
+                    if (contentOfField(fr.fieldInfo())) {
                         successors.computeIfAbsent(new ContentOfField(fr.fieldInfo()), k -> new HashSet<>()).add(new LaterContent(pi));
                     }
                 }
@@ -4966,6 +4966,12 @@ public class ShadowModificationPass {
     private record ContentOfField(FieldInfo field) {
     }
 
+    // Not when the type knows the content as a type parameter only: 'List<E> delegate' of guava's ImmutableList is one node
+    // for all lists, and would carry what is done to the elements of one to everything ever put in another (isFieldNode)
+    private boolean contentOfField(FieldInfo field) {
+        return ELEMENTS_OF_COPY && knowsItsContent(field.type());
+    }
+
     /*
      The content of a parameter that is stored in a field, modified through that field. As Content at a call site, but not
      for WhileConstructing: the field's elements may be modified long after the 'new' (TestModifiedWhileConstructing's
@@ -5006,7 +5012,7 @@ public class ShadowModificationPass {
             seeds.add(content);
             structuralSeeds.add(content); // the element's own state may be what was modified
         }
-        if (ELEMENTS_OF_COPY && node instanceof FieldInfo field) {
+        if (node instanceof FieldInfo field && contentOfField(field)) {
             seeds.add(new ContentOfField(field));
             structuralSeeds.add(new ContentOfField(field));
         }
@@ -5236,7 +5242,7 @@ public class ShadowModificationPass {
             && !(from instanceof Content) && !(from instanceof LaterContent)) {
             successors.computeIfAbsent(from, k -> new HashSet<>()).add(new Content(pi));
         }
-        if (ELEMENTS_OF_COPY && to instanceof DeepOnly && node instanceof FieldInfo field) {
+        if (to instanceof DeepOnly && node instanceof FieldInfo field && contentOfField(field)) {
             successors.computeIfAbsent(from, k -> new HashSet<>()).add(new ContentOfField(field));
         }
         if (successors.computeIfAbsent(from, k -> new HashSet<>()).add(node)) {
@@ -5679,7 +5685,25 @@ public class ShadowModificationPass {
                    && cc.parameterExpressions().getFirst() instanceof IntConstant size && size.constant() == 0;
         }
         if (!cc.callsConstructorOfCreatedType()) return false;
-        return exactlyImmutable(cc.constructor().typeInfo());
+        TypeInfo created = cc.constructor().typeInfo();
+        return STATELESS_OBJECT && cc.anonymousClass() == null && stateless(created) || exactlyImmutable(created);
+    }
+
+    /*
+     CodeLaser/maddi-mod#349, opt-in STATELESSOBJECT: 'static final FloatArrayType INSTANCE = new FloatArrayType()' (vavr),
+     of a class without instance fields. Whatever a method of its interface does in other implementations, this object has
+     nothing to change. Not an inner class, which has its outer object.
+     */
+    private static final boolean STATELESS_OBJECT = Gate.isSet("STATELESSOBJECT");
+
+    private static boolean stateless(TypeInfo typeInfo) {
+        if (typeInfo.isInnerClass()) return false;
+        for (TypeInfo t = typeInfo; t != null && !t.isJavaLangObject();
+             t = t.parentClass() == null ? null : t.parentClass().typeInfo()) {
+            // the private fields of a library class are not known
+            if (t.compilationUnit().externalLibrary() || t.fields().stream().anyMatch(f -> !f.isStatic())) return false;
+        }
+        return true;
     }
 
     /*

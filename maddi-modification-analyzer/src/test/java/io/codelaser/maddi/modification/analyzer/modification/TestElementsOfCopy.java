@@ -45,6 +45,7 @@ public class TestElementsOfCopy extends CommonTest {
     private static final String INPUT = """
             package a.b;
             import java.util.*;
+            import java.util.function.*;
             class X {
                 static class F { int i; void sub() { i = 3; } int get() { return i; } }
                 static void all(Iterable<? extends F> fs) { for (F f : fs) f.sub(); }
@@ -84,6 +85,15 @@ public class TestElementsOfCopy extends CommonTest {
                 static Own modOwn(List<F> a) { return new Own(new ArrayList<>(a)); }
                 static Base modStoredArray(F[] a) { return new Sub(Arrays.asList(a)); }
                 static Clears okStoredClears(List<F> a) { return new Clears(new ArrayList<>(a)); }
+                // a container that knows its elements as E only: what feed() does to those of one Store says nothing about
+                // another's (guava's ImmutableList, vavr's Queue)
+                static final class Store<E> {
+                    private final List<E> es;
+                    Store(List<E> es) { es.remove(null); this.es = es; }
+                    void feed(Consumer<Object> sink) { for (E e : es) sink.accept(e); }
+                }
+                static Store<F> okStore(List<F> a) { return new Store<>(new ArrayList<>(a)); }
+                static Store<F> okStoreElement(F a) { List<F> l = new ArrayList<>(); l.add(a); return new Store<>(l); }
                 static <E> void change(Iterable<? extends E> es) { for (E e : es) ((F) e).sub(); }
                 static void okStrings(String[] a) { change(Arrays.asList(a)); }
                 static void modDirect(List<F> a) { all(a); }
