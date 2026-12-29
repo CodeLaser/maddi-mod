@@ -44,6 +44,11 @@ public class TestStoredInField extends CommonTest {
                 void left(boolean b, Object o) { N n = new N(); if (b) { tail.next = n; tail = n; return; } n.value = o; }
                 void replacedInBranch(boolean b, Object o) { N n = new N(); tail.next = n; tail = n; if (b) n = new N(); n.value = o; }
                 void otherBranch(boolean b, Object o) { N n = new N(); if (b) { tail.next = n; tail = n; } else { n.value = o; } }
+                static class Keep { final N kept; Keep(N n) { kept = n; } }
+                static void created(java.util.List<Keep> l, Object o) { N n = new N(); l.add(new Keep(n)); n.value = o; }
+                static Keep returned(boolean b, Object o) { N n = new N(); Keep k = new Keep(n); n.value = o; return k; }
+                static N stat;
+                static void inStatic(Object o) { N n = new N(); stat.next = n; stat = n; n.value = o; }
                 static void otherClass(Other p, Object o) { N n = p.add(); n.value = o; }
                 static void otherClassMoved(Other p, Other q, Object o) { N n = new N(); p.held = n; p = q; n.value = o; }
                 Object movedOnlyRead() { N n = new N(); tail.next = n; tail = n; return n.value; }
@@ -88,6 +93,9 @@ public class TestStoredInField extends CommonTest {
                 left [left, this, this.tail]
                 replacedInBranch [this, this.tail, this.tail.next]
                 otherBranch [this, this.tail]
+                created [0:l, 1:o]
+                returned []
+                inStatic [X.stat, X.stat.next]
                 otherClass [0:p]
                 otherClassMoved [0:p]
                 movedOnlyRead [this, this.tail]
@@ -109,6 +117,9 @@ public class TestStoredInField extends CommonTest {
                 left [left, this, this.tail]
                 replacedInBranch [this, this.tail]
                 otherBranch [this, this.tail]
+                created [0:l, 1:o]
+                returned []
+                inStatic [X.stat]
                 otherClass [0:p]
                 otherClassMoved [0:p]
                 movedOnlyRead [this, this.tail]

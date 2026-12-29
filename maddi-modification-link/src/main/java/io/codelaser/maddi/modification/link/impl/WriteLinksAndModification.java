@@ -761,7 +761,7 @@ class WriteLinksAndModification {
             if (ofM == null) continue;
             for (Link link : ofM) {
                 if (link.linkNature() == IS_ASSIGNED_TO && link.from().equals(m) && link.to() instanceof FieldReference fr
-                    && !Util.virtual(fr) && !rootedInLocal(fr) && !vd.isKnown(fr.fullyQualifiedName())
+                    && !Util.virtual(fr) && ofObjectFromOutside(fr) && !vd.isKnown(fr.fullyQualifiedName())
                     && LinkVariable.acceptForLinkedVariables(fr) && ofThisPrimaryType(fr) && canBeModified(fr)) {
                     result.merge(fr, entry.getValue(), WriteLinksAndModification::union);
                     if (structurally.contains(m)) storedStructurally.add(fr);
@@ -804,6 +804,15 @@ class WriteLinksAndModification {
     private final Map<Variable, Set<MethodInfo>> storedBeforeNow = new HashMap<>();
     private final Set<Variable> storedBeforeStructurally = new HashSet<>();
 
+    // this, a parameter or a static field: not a local, nor an object created here or returned, 'list.add(new X(n))',
+    // 'return new X(a)', whose fields are named through a marker or the return variable
+    private static boolean ofObjectFromOutside(FieldReference fr) {
+        Variable primary = Util.primary(fr);
+        // the primary of 'this.head.next' is this.head
+        return primary instanceof ParameterInfo
+               || primary instanceof FieldReference root && (root.fieldInfo().isStatic() || root.scopeIsRecursivelyThis());
+    }
+
     // 'Builder.of().model(m).build(); m.change()' in another class: what others do to an object that they put in the field is
     // no modification by the field's own code; the reachability pass has the same limit
     private boolean ofThisPrimaryType(FieldReference fr) {
@@ -835,7 +844,7 @@ class WriteLinksAndModification {
             if (!(v instanceof io.codelaser.maddi.cst.api.variable.LocalVariable) || Util.virtual(v)) return;
             for (Link link : ofV) {
                 if (link.linkNature() == IS_ASSIGNED_TO && link.from().equals(v) && link.to() instanceof FieldReference fr
-                    && !Util.virtual(fr) && !rootedInLocal(fr) && ofThisPrimaryType(fr) && canBeModified(fr)) {
+                    && !Util.virtual(fr) && ofObjectFromOutside(fr) && ofThisPrimaryType(fr) && canBeModified(fr)) {
                     storedEarlier.computeIfAbsent(v, _ -> new HashSet<>()).add(fr);
                 }
             }
