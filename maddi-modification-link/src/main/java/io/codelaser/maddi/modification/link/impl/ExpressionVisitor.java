@@ -1062,6 +1062,9 @@ public record ExpressionVisitor(Runtime runtime,
             scopeVariables = all;
         }
         Result merged = result.merge(rValue).merge(rTarget);
+        if (rTarget.expressionScopePrimary() != null) {
+            sourceMethodComputer.storedInExpression(target, rTarget.expressionScopePrimary(), merged.extra().map());
+        }
         // #224: 't.l = x' modifies t in its own field only, as a setter does
         // (MethodModification.slotOnlyReceiver); a scope further out ('this' of 'this.t.l = x') has its field's object
         // modified. Not when a sub-expression modified t already.

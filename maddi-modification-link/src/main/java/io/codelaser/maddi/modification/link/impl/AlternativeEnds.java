@@ -135,6 +135,49 @@ class AlternativeEnds {
                                                && (p.to.equals(value) || Util.primary(p.to) instanceof LocalVariable));
     }
 
+    // '(c ? q : new N()).m = e': by the field of the expression, what the expression can be
+    private final Map<Variable, Set<Variable>> expressionOwners = new HashMap<>();
+
+    /**
+     #341, a store in a field of an expression. The graph says of both q.next and q that they contain '(c ? q.next : p).m': the
+     values the expression is assigned from are the owners.
+     */
+    void storedInExpression(Variable target, Variable scopePrimary, Map<Variable, Links> links) {
+        Variable field = fieldOfExpression(target);
+        if (field == null) return;
+        Set<Variable> owners = expressionOwners.computeIfAbsent(field, _ -> new LinkedHashSet<>());
+        Set<Variable> done = new HashSet<>();
+        List<Variable> todo = new ArrayList<>(List.of(scopePrimary));
+        while (!todo.isEmpty()) {
+            Variable v = todo.removeLast();
+            if (!done.add(v)) continue;
+            Links ofV = links.get(v);
+            if (ofV == null) continue;
+            for (Link link : ofV) {
+                if (!isWholeSource(v, link)) continue;
+                if (link.to() instanceof IntermediateVariable) todo.add(link.to());
+                else if (!(link.to() instanceof ObjectCreationVariable) && !(link.to() instanceof MarkerVariable)) {
+                    owners.add(link.to());
+                }
+            }
+        }
+        if (TRACE) System.out.println("EXPRESSIONOWNERS " + methodInfo.fullyQualifiedName() + " " + field + " " + owners);
+    }
+
+    /** The owners of what a statement stores in this field of an expression, or below it; empty for any other variable. */
+    Set<Variable> expressionOwners(Variable variable) {
+        if (expressionOwners.isEmpty()) return Set.of();
+        Variable field = fieldOfExpression(variable);
+        return field == null ? Set.of() : expressionOwners.getOrDefault(field, Set.of());
+    }
+
+    // '(..).next' of '(..).next.value'; null when it does not start at an expression
+    static Variable fieldOfExpression(Variable variable) {
+        Variable v = variable;
+        while (v instanceof FieldReference fr && fr.scopeVariable() != null) v = fr.scopeVariable();
+        return v instanceof FieldReference fr && !fr.isStatic() ? v : null;
+    }
+
     void traceStored(Link link, Variable through, Variable field) {
         if (!TRACE) return;
         List<String> path = path(field);
