@@ -830,7 +830,7 @@ public class ShadowModificationPass {
                 ValueImpl.GetSetValueImpl.EMPTY);
         for (VariableInfo vi : vd.variableInfoIterable()) {
             if (!(vi.variable() instanceof FieldReference fr)) continue;
-            if (fr.isIgnoreModifications()) continue; // disclaimed face (engine mirror)
+            if (fr.isIgnoreModifications() || ignoredFunctionField(fr)) continue; // disclaimed face (engine mirror)
             FieldInfo fieldInfo = fr.fieldInfo();
             // P3 (#24 R3): the walk re-derives a field that only receives calls to in-order methods
             if (fr.scopeIsRecursivelyThis() && rederivedByWalk.contains(fieldInfo)
@@ -1677,12 +1677,82 @@ public class ShadowModificationPass {
      seedStatementLevelFieldModifications read them)
      */
     private boolean fieldNode(MethodInfo mi, FieldReference fr) {
-        return !fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo()) && !neverCalled(fr.fieldInfo().owner(), mi);
+        return !fr.isIgnoreModifications() && !ignoredFunctionField(fr) && isFieldNode(fr.fieldInfo())
+               && !neverCalled(fr.fieldInfo().owner(), mi);
     }
 
     // engine mirror of Util.modifiedVariableAndScopes: below a disclaimed field, nothing above it is implicated
     private static boolean belowDisclaimer(Variable v) {
-        return !Util.NO_DISCLAIMED_SCOPES && Util.variableAndScopes(v).anyMatch(Variable::isIgnoreModifications);
+        return !Util.NO_DISCLAIMED_SCOPES
+               && Util.variableAndScopes(v).anyMatch(w -> w.isIgnoreModifications() || ignoredFunctionField(w));
+    }
+
+    /*
+     CodeLaser/maddi-mod#141, opt-in FUNCTIONFIELDIGNORED: as a parameter of function type does (#160), a final field of
+     function type ignores modifications, unless it is annotated @Modified: 'add.apply(container, elem)' does not modify
+     the object that holds add. What the function does to its argument is not ignored. Nor is what a function does that
+     the type itself puts in the field, 'final Runnable inc = () -> n++': nobody else would see that inc.run() modifies
+     n's owner (functionsOfField).
+     */
+    private static final boolean FUNCTION_FIELD_IGNORED = Gate.isSet("FUNCTIONFIELDIGNORED");
+
+    private static boolean ignoredFunctionField(Variable v) {
+        return FUNCTION_FIELD_IGNORED && v instanceof FieldReference fr && ignoredFunctionField(fr.fieldInfo());
+    }
+
+    private static boolean ignoredFunctionField(FieldInfo field) {
+        return FUNCTION_FIELD_IGNORED && field.isFinal() && FunctionTypes.isLibraryFunctionType(field.type())
+               && field.annotations().stream().noneMatch(ShadowModificationPass::isModifiedAnnotation);
+    }
+
+    private final Map<FieldInfo, Set<MethodInfo>> functionsOfField = new HashMap<>();
+
+    /** the methods that run for the functions its own type gives the final field, in the initializer or a constructor */
+    private Set<MethodInfo> functionsOfField(FieldInfo field) {
+        return functionsOfField.computeIfAbsent(field, f -> {
+            List<Expression> values = new ArrayList<>();
+            if (f.initializer() != null && !f.initializer().isEmpty()) values.add(f.initializer());
+            for (MethodInfo constructor : f.owner().constructors()) {
+                if (constructor.methodBody() == null) continue;
+                constructor.methodBody().visit((Element e) -> {
+                    if (e instanceof Assignment a && a.variableTarget() instanceof FieldReference fr
+                        && fr.fieldInfo() == f) values.add(a.value());
+                    return true;
+                });
+            }
+            MethodInfo sam = f.type().typeInfo().singleAbstractMethod();
+            Set<MethodInfo> out = new LinkedHashSet<>();
+            values.forEach(value -> value.visit((Element e) -> {
+                switch (e) {
+                    case Lambda lambda -> {
+                        out.add(lambda.methodInfo());
+                        return false;
+                    }
+                    case MethodReference mr -> out.add(mr.methodInfo());
+                    case ConstructorCall cc when cc.anonymousClass() != null -> {
+                        cc.anonymousClass().methods().stream().filter(m -> sam != null && m.name().equals(sam.name()))
+                                .forEach(out::add);
+                        return false;
+                    }
+                    default -> {
+                    }
+                }
+                return true;
+            }));
+            return out;
+        });
+    }
+
+    /** 'inc.run()' on an ignored field: the object that holds inc is modified when a function of its own type's is modifying */
+    private void callOnFunctionField(MethodInfo mi, VariableData vd, Expression object) {
+        if (!FUNCTION_FIELD_IGNORED || !(unwrap(object) instanceof VariableExpression ve)
+            || !(ve.variable() instanceof FieldReference fr) || !ignoredFunctionField(fr.fieldInfo())) return;
+        Set<MethodInfo> functions = functionsOfField(fr.fieldInfo());
+        if (functions.isEmpty()) return;
+        Set<Object> nodes = new LinkedHashSet<>();
+        if (fr.scopeIsRecursivelyThis()) nodes.add(mi);
+        if (fr.scopeVariable() != null) nodes.addAll(project(mi, vd, fr.scopeVariable()));
+        for (MethodInfo function : functions) nodes.forEach(node -> addEdge(function, node));
     }
 
     private void seedFieldReference(MethodInfo mi, FieldReference fr, boolean structural) {
@@ -1879,6 +1949,7 @@ public class ShadowModificationPass {
                             for (MethodInfo implementation : cone) addEdge(implementation, node);
                         }
                     }
+                    if (!receiverExempt) callOnFunctionField(mi, vd, mc.object());
                     // nothing beyond the new object: then nothing that a field of it holds either
                     if (!receiverExempt && (beyondNew == null || beyond != null)) {
                         for (MethodInfo called : cone == null ? List.of(mc.methodInfo()) : cone) {
