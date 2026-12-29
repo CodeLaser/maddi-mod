@@ -242,6 +242,9 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                               && ExpressionVisitor.inRecursion(currentMethod, methodInfo);
         // the decision rests on the callee's verdict: recompute this method when it changes (worklist)
         if (inRecursion) dependsOn.accept(methodInfo);
+        boolean forCaller = !receiverDisclaimed && STORED_TO_FUNCTION && throughPassedFunction != null
+                            && objectPrimary instanceof ParameterInfo own && own.methodInfo() == currentMethod
+                            && callersFunctionsOnElements(own);
         if (objectPrimary != null && !methodInfo.isFinalizer()
             && !(inRecursion && methodInfo.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD,
                 ValueImpl.BoolImpl.class) == null)) {
@@ -254,7 +257,10 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             MethodInfo structuralFrom = methodInfo.isModifying() || modifier == null ? methodInfo : modifier;
             if (!hintedBelow && !receiverDisclaimed) recordParameterReceiver(methodInfo, mc.object());
             if ((methodInfo.isModifying() || hintedBelow) && !methodInfo.isIgnoreModification()) {
-                if (receiverExcused(objectPrimary, receiverType, methodInfo)) {
+                if (forCaller && structuralFrom.isStructurallyNonModifying()) {
+                    // 'l.forEach(f)': the elements only, by our caller's function (#349)
+                    LOGGER.debug("Elements of {} handed to a function of the caller by {}", objectPrimary, methodInfo);
+                } else if (receiverExcused(objectPrimary, receiverType, methodInfo)) {
                     receiverExcused = true;
                 } else {
                     LOGGER.debug("Mark object primary {} as modified by {}", objectPrimary, methodInfo);
@@ -330,7 +336,9 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                     // ... and the same for an element of our parameter (CodeLaser/maddi-mod#67)
                     Set<ParameterInfo> elementOf = functionalReceiver == null || throughPassedFunction == null
                             ? Set.of() : PassedFunction.elementOf(rp.links(), variableData, stage, currentMethod);
-                    if (elementOf.isEmpty()) {
+                    if (elementOf.isEmpty() && functionalReceiver != null && storedObject(argument, rp)) {
+                        recordedThroughPassedFunction.add(rp.links().primary());
+                    } else if (elementOf.isEmpty()) {
                         if (handleModifiedParameter(argument, rp, modified, structural, modifiedThroughDowncast(pi))) {
                             markedArguments.put(pi, rp.links().primary());
                         }
@@ -973,10 +981,11 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             // a function called for its effect (Consumer, BiConsumer: forEach, ifPresent, forEachRemaining); a lazy
             // stream stage's Predicate or Function is not where the element is changed, and starring the stream
             // reshapes its links (TestConsumers)
-            if (sam == null || !sam.returnType().isVoid()) continue;
+            if (sam == null || !sam.returnType().isVoid() && (library || !STORED_TO_FUNCTION)) continue;
             List<ElementFunction> ofFunction = new ArrayList<>();
             for (int j = 0; j < sam.parameters().size(); j++) {
-                if (receivesElement(pi.parameterizedType(), sam, j)) {
+                if (receivesElement(pi.parameterizedType(), sam, j)
+                    && callersFunctions(arguments.get(pi.index()), j).isEmpty()) {
                     addIfModifying(ofFunction, mc.object(), arguments.get(pi.index()), j);
                 }
             }
@@ -1029,6 +1038,89 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
             return !applied[0];
         });
         return applied[0];
+    }
+
+    /*
+     CodeLaser/maddi-mod#349, opt-in STOREDTOFUNCTION, as in ShadowModificationPass: a container hands an object that it only stores,
+     'f.accept(either.getLeft())', 'for (E e : list) f.accept(e)', to f, a parameter of the method. That is no modification
+     by the container, and counts for the caller, by what its function does. Settable for tests.
+     */
+    public static boolean STORED_TO_FUNCTION = Gate.isSet("STOREDTOFUNCTION");
+
+    // a value of a type parameter's type, that comes from no parameter of ours: that one's entry is for elementOf
+    private boolean storedObject(Expression argument, Result rp) {
+        return STORED_TO_FUNCTION && argument != null && argument.parameterizedType().isUnboundTypeParameter()
+               && rp.links() != null && rp.links().primary() != null
+               && !(Util.primary(rp.links().primary()) instanceof ParameterInfo)
+               && rp.links().stream().noneMatch(l -> Util.primary(l.to()) instanceof ParameterInfo);
+    }
+
+    private record CallersFunction(ParameterInfo function, int samArgumentIndex) {
+    }
+
+    /*
+     The functions of a caller that the function hands its argument number j to: itself, 'l.forEach(f)', or those that a lambda
+     calls, 'filter(t -> seen.add(f.apply(t)))', when it only reads its parameter for the rest. Empty otherwise.
+     */
+    private static List<CallersFunction> callersFunctions(Expression function, int j) {
+        if (!STORED_TO_FUNCTION) return List.of();
+        if (function instanceof VariableExpression ve && ve.variable() instanceof ParameterInfo own
+            && PassedFunction.functional(own)) return List.of(new CallersFunction(own, j));
+        if (!(function instanceof Lambda lambda) || j >= lambda.methodInfo().parameters().size()) return List.of();
+        MethodInfo ofLambda = lambda.methodInfo();
+        ParameterInfo parameter = ofLambda.parameters().get(j);
+        if (ofLambda.methodBody() == null) return List.of();
+        List<CallersFunction> result = new ArrayList<>();
+        int[] uses = new int[2]; // all, and those that are handed to a caller's function or only read
+        ofLambda.methodBody().visit(e -> {
+            if (e instanceof VariableExpression ve && Util.variableAndScopes(ve.variable()).anyMatch(parameter::equals)) uses[0]++;
+            if (e instanceof MethodCall call) {
+                if (isVariable(call.object(), parameter) && call.methodInfo().isNonModifying()) uses[1]++;
+                boolean callersFunction = PassedFunction.sam(call.methodInfo())
+                                          && call.object() instanceof VariableExpression ve
+                                          && ve.variable() instanceof ParameterInfo own
+                                          && own.methodInfo() != ofLambda && PassedFunction.functional(own);
+                for (ParameterInfo pi : call.methodInfo().parameters()) {
+                    if (pi.isVarArgs() || pi.index() >= call.parameterExpressions().size()
+                        || !isVariable(call.parameterExpressions().get(pi.index()), parameter)) continue;
+                    if (callersFunction) {
+                        result.add(new CallersFunction((ParameterInfo) ((VariableExpression) call.object()).variable(), pi.index()));
+                    }
+                    if (callersFunction || pi.isUnmodified()) uses[1]++;
+                }
+            }
+            return true;
+        });
+        return uses[0] == uses[1] ? result : List.of();
+    }
+
+    // 'twice(Elements<T> e, Consumer<T> f) { e.loop(f); }', 'each(List<T> l, Consumer<T> f) { l.forEach(f); }': as 'for (T t : l) f.accept(t)'
+    // true when all the functions that get the elements are the caller's
+    private boolean callersFunctionsOnElements(ParameterInfo receiver) {
+        MethodInfo callee = mc.methodInfo();
+        if (callee.isStatic()) return false;
+        boolean library = callee.typeInfo().compilationUnit().externalLibrary();
+        int handed = 0;
+        int callers = 0;
+        for (ParameterInfo pi : callee.parameters()) {
+            if (pi.isVarArgs() || pi.index() >= mc.parameterExpressions().size() || !PassedFunction.functional(pi)
+                || pi.parameterizedType().parameters().stream().noneMatch(MethodModification::ownerTypeParameter)) continue;
+            MethodInfo sam = pi.parameterizedType().typeInfo() == null ? null
+                    : pi.parameterizedType().typeInfo().singleAbstractMethod();
+            if (sam == null || library && !sam.returnType().isVoid()
+                || !library && !appliesToOwn(pi, new HashSet<>())) continue;
+            for (int j = 0; j < sam.parameters().size(); j++) {
+                if (!receivesElement(pi.parameterizedType(), sam, j)) continue;
+                handed++;
+                List<CallersFunction> functions = callersFunctions(mc.parameterExpressions().get(pi.index()), j);
+                if (functions.isEmpty() || functions.stream().anyMatch(f -> f.function.methodInfo() != currentMethod)) continue;
+                callers++;
+                for (CallersFunction f : functions) {
+                    throughPassedFunction.accept(receiver, PassedFunction.elementEntry(f.function.index(), f.samArgumentIndex));
+                }
+            }
+        }
+        return handed > 0 && handed == callers;
     }
 
     private static boolean isVariable(Expression expression, Variable variable) {
