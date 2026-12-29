@@ -75,6 +75,8 @@ dependencies {
     // and for the hamcrest and JUnit parameterized-test hints (libs/hamcrest, libs/junitparams, in libs.jar)
     testImplementation("org.hamcrest:hamcrest:2.2")
     testImplementation("org.junit.jupiter:junit-jupiter-params:6.0.3")
+    // libs/junit4: org.junit.Assert and junit.framework; its hamcrest-core 1.3 would clash with hamcrest 2.2 above
+    testImplementation("junit:junit:4.13.2") { exclude(group = "org.hamcrest") }
     testImplementation("org.mockito:mockito-core:5.23.0") // libs/mockito
     testImplementation("commons-io:commons-io:2.20.0") // libs/commonsio
     testImplementation("org.apache.commons:commons-collections4:4.5.0") // libs/commonscollections4, side-loaded (#56)

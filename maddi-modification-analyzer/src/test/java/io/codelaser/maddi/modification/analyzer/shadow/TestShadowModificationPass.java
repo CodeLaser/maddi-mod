@@ -174,7 +174,10 @@ public class TestShadowModificationPass extends CommonTest {
         // method's parameter from a caller's summary by design (seedVariable), so the stale entry showed as one
         // divergence. apply:0:o is genuinely unmodified. Since a callee's own parameter no longer enters its
         // caller's set (gate NOFOREIGNPARAMETER), run's summary does not hold it, and the pass agrees.
-        assertEquals(List.of(), report.reverseDivergences().stream().map(Object::toString).toList());
+        // 2026-12-29, CodeLaser/maddi-mod#141: calling the function that TryDataImpl holds in a final field does not modify
+        // the TryDataImpl. Only the pass has this rule, the fixpoint does not.
+        assertEquals("[nonModifyingMethod a.b.X.TryDataImpl.<init>(a.b.X.ThrowingFunction)]",
+                report.reverseDivergences().stream().map(Object::toString).toList().toString());
         assertEquals(List.of(), report.sortedDivergenceStrings());
     }
 }

@@ -132,7 +132,8 @@ public class TestParseAnalyzeWrite extends CommonTest {
         // + OrgMockitoStubbing, OrgApacheCommonsIo and the three Jackson units (2026-10-13), the same
         // + OrgApacheCommonsBeanutils (libs/commonsbeanutils, #230, 2026-12-11): it names no beanutils type, so it
         // survives the shared factory, as OrgApacheCommonsIo does
-        assertEquals(52 + kotlinUnits, types.size() - sideLoadedUnits); // 28 + JavaMath + JavaTimeFormat + OrgE2immuSupport + JavaLangRef + JavaUtilJar + OrgAssertjCoreApi + JavaUtilLogging + OrgHamcrest + OrgJunitJupiterParamsProvider + OrgMockito + OrgMockitoStubbing + OrgApacheCommonsIo + OrgApacheCommonsBeanutils + 3 x ComFasterxmlJacksonDatabind* + JavaNio + JavaSql + JavaText + OrgApacheCommonsCollections4 (#56; side-loaded, but it names its types in full and imports none) + JavaUtilConcurrentLocks + JavaNioChannels + JavaNioFileAttribute + JavaxCrypto
+        // + OrgJunit and JunitFramework (libs/junit4, maddi#304): they name their types in full
+        assertEquals(54 + kotlinUnits, types.size() - sideLoadedUnits); // 28 + JavaMath + JavaTimeFormat + OrgE2immuSupport + JavaLangRef + JavaUtilJar + OrgAssertjCoreApi + JavaUtilLogging + OrgHamcrest + OrgJunitJupiterParamsProvider + OrgMockito + OrgMockitoStubbing + OrgApacheCommonsIo + OrgApacheCommonsBeanutils + 3 x ComFasterxmlJacksonDatabind* + JavaNio + JavaSql + JavaText + OrgApacheCommonsCollections4 (#56; side-loaded, but it names its types in full and imports none) + JavaUtilConcurrentLocks + JavaNioChannels + JavaNioFileAttribute + JavaxCrypto
         for (TypeInfo typeInfo : types) {
             if ("JavaLang".equals(typeInfo.fullyQualifiedName())) {
                 TypeInfo charSeq = typeInfo.findSubType("CharSequence$");

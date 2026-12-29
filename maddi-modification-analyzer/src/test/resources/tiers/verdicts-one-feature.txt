@@ -847,9 +847,9 @@ Finder immutableType=@Immutable independentType=@Independent
 Finder.find(java.util.List) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
 Finder.find(java.util.List):0:xs unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N(N)
 Fn immutableType=@FinalFields independentType=@Dependent
-Fn.f unmodifiedField=false independentField=@Dependent nullabilityField=N(N,N)
+Fn.f unmodifiedField=true independentField=@Dependent nullabilityField=N(N,N)
 Fn.<init>(java.util.function.Function):0:f unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N(N,N)
-Fn.apply(String) nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+Fn.apply(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 Fn.apply(String):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 Logged immutableType=@Mutable independentType=@Dependent
 Logged.count unmodifiedField=true independentField=@Independent nullabilityField=N
@@ -1194,9 +1194,9 @@ MR.message unmodifiedField=true independentField=@Independent nullabilityField=Q
 MR.getErrorMessage() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=Q
 MR.listener() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 MR.Listener immutableType=@FinalFields independentType=@Dependent
-MR.Listener.supplier unmodifiedField=false independentField=@Dependent nullabilityField=N(N)
+MR.Listener.supplier unmodifiedField=true independentField=@Dependent nullabilityField=N(N)
 MR.Listener.<init>(java.util.function.Supplier):0:supplier unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N(N)
-MR.Listener.text() nonModifyingMethod=false independentMethod=@Independent nullabilityMethod=N
+MR.Listener.text() nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 == functional analyzer TestCallResults 6ad5ffb3
 LS immutableType=@Immutable(hc=true) independentType=@Independent
 LS.next(String) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
@@ -1473,9 +1473,9 @@ X.parse(String) nonModifyingMethod=false independentMethod=@Independent nullabil
 X.parse(String):0:t unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.run(String,X.R) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.run(String,X.R):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
-X.run(String,X.R):1:r unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
+X.run(String,X.R):1:r unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.R immutableType=@FinalFields independentType=@Dependent
-X.R.function unmodifiedField=false independentField=@Dependent nullabilityField=N(N,N)
+X.R.function unmodifiedField=true independentField=@Dependent nullabilityField=N(N,N)
 X.R.<init>(java.util.function.Function):0:function unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N(N,N)
 X.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
@@ -1493,7 +1493,7 @@ X.run(String,X.S) nonModifyingMethod=true independentMethod=@Independent nullabi
 X.run(String,X.S):0:string unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.run(String,X.S):1:s unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
 X.R immutableType=@FinalFields independentType=@Dependent
-X.R.function unmodifiedField=false independentField=@Dependent nullabilityField=N(N,N)
+X.R.function unmodifiedField=true independentField=@Dependent nullabilityField=N(N,N)
 X.R.<init>(java.util.function.Function):0:function unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N(N,N)
 X.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q
@@ -1750,9 +1750,9 @@ X.parse(String) nonModifyingMethod=false independentMethod=@Independent nullabil
 X.parse(String):0:t unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.run(String,X.R) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.run(String,X.R):0:s unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
-X.run(String,X.R):1:r unmodifiedParameter=false independentParameter=@Independent nullabilityParameter=N
+X.run(String,X.R):1:r unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=N
 X.R immutableType=@FinalFields independentType=@Dependent
-X.R.function unmodifiedField=false independentField=@Dependent nullabilityField=N(N,N)
+X.R.function unmodifiedField=true independentField=@Dependent nullabilityField=N(N,N)
 X.R.<init>(java.util.function.Function):0:function unmodifiedParameter=true independentParameter=@Dependent nullabilityParameter=N(N,N)
 X.R.equals(Object) nonModifyingMethod=true independentMethod=@Independent nullabilityMethod=N
 X.R.equals(Object):0:o unmodifiedParameter=true independentParameter=@Independent nullabilityParameter=Q

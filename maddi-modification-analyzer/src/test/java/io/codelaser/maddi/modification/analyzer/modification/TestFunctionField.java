@@ -34,7 +34,7 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 import io.codelaser.maddi.modification.link.impl.Gate;
 
 /**
- * CodeLaser/maddi-mod#141, opt-in FUNCTIONFIELDIGNORED: calling the function in a final field does not modify the object
+ * CodeLaser/maddi-mod#141, opt-out NOFUNCTIONFIELDIGNORED: calling the function in a final field does not modify the object
  * that holds the field. What the function does to its argument, and what a function of the type's own does, counts.
  */
 public class TestFunctionField extends CommonTest {
@@ -118,13 +118,13 @@ public class TestFunctionField extends CommonTest {
                 .filter(mi -> mi.name().startsWith("ok") != (mi.isStatic() ? mi.parameters().getFirst().isUnmodified()
                         : mi.isNonModifying()))
                 .map(mi -> mi.typeInfo().simpleName() + "." + mi.name()).sorted().collect(Collectors.joining(", "));
-        assertEquals(Gate.isSet("FUNCTIONFIELDIGNORED") ? ""
+        assertEquals(!Gate.isSet("NOFUNCTIONFIELDIGNORED") ? ""
                 : "Counts.okRead, Given.okCall, Given.okLocal, Hands.okHands, Kind.okAdd, Uses.okUse, X.okGiven", wrong);
         // the function fields: modified only when a function of the type's own modifies (the book's §070)
         String fields = ao.stream().filter(i -> i instanceof FieldInfo f && f.name().matches("add|f|inc|step|inConstructor|read"))
                 .map(i -> (FieldInfo) i).filter(f -> !f.isUnmodified()).map(f -> f.owner().simpleName() + "." + f.name())
                 .sorted().collect(Collectors.joining(", "));
-        assertEquals(Gate.isSet("FUNCTIONFIELDIGNORED") ? "Counts.inConstructor, Counts.inc, Counts.step"
+        assertEquals(!Gate.isSet("NOFUNCTIONFIELDIGNORED") ? "Counts.inConstructor, Counts.inc, Counts.step"
                 : "Argument.f, Counts.inConstructor, Counts.inc, Counts.read, Counts.step, Given.f, Hands.f, Kind.add", fields);
         assertEquals("Hands.okHands:s false", ao.stream()
                 .filter(i -> i instanceof MethodInfo mi && mi.name().equals("okHands")).map(i -> (MethodInfo) i)
