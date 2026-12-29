@@ -445,7 +445,12 @@ public class TestShadowCloneBench extends CommonTest {
         //          interface that only lambdas implement; they modify the list they are handed, not themselves, so the
         //          pass is right. Bisected: the switch closes the two at the merge that opened them (032bc551d), no
         //          longer at eef375360, where another rule gives the fixpoint the same verdict.
-        Assertions.assertEquals(115, totalRev,
+        //   2026-12-29, maddi-mod 6d546911b (CodeLaser/maddi-mod#141, gate NOFUNCTIONFIELDIGNORED): 115 -> 119,
+        //     divergences unchanged. Opened: the fields Map_Compute.concatWithKey, Map_Merge.concatFunction and the same
+        //     two in the _RV classes, 'final BiFunction<..> concatWithKey = (k, v) -> k + v': calling the function in a
+        //     final field does not modify it. Only the pass has the rule, and it is right: the lambdas modify nothing.
+        //     With the gate, the list is that of the entry above.
+        Assertions.assertEquals(119, totalRev,
                 "reverse divergences are expected since design A (110695ece) retired the "
                 + "walkable-summary seed channel; re-baseline deliberately, and reclassify");
         // Re-baselined 2026-09-22 for the RECEIVER-DISCLAIMER rule (@IgnoreModifications on a parameter now
