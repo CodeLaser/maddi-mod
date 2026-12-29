@@ -46,6 +46,7 @@ import io.codelaser.maddi.analysis.api.NullabilityTarget;
 import io.codelaser.maddi.analysis.api.PrepOutcome;
 import io.codelaser.maddi.analysis.api.PrepRequest;
 import io.codelaser.maddi.callgraph.ComputeCallGraph;
+import io.codelaser.maddi.callgraph.DependencyGraph;
 import io.codelaser.maddi.cst.api.analysis.Codec;
 import io.codelaser.maddi.cst.api.analysis.Message;
 import io.codelaser.maddi.cst.api.analysis.Property;
@@ -278,6 +279,7 @@ public class AnalysisEngineImpl implements AnalysisEngine {
         Set<Info> initialDirty = request.seed() != null ? request.seed()
                 : o.environmentGates() ? incrementalSeed(request, analyzer) : null;
 
+        DependencyGraph graph = request.graph();
         if (initialDirty != null) {
             // clear-before-recompute: a dirtied element's carried cross-type-derived values
             // must not block the fresh, possibly-lowering re-analysis
@@ -287,9 +289,9 @@ public class AnalysisEngineImpl implements AnalysisEngine {
                 analyzer.setPriorSummaries(ElementSummary
                         .ofTypes(request.seedPrevious()));
             }
-            analyzer.analyze(order, request.callGraph(), initialDirty, clearHook);
-        } else if (request.callGraph() != null) {
-            analyzer.analyze(order, request.callGraph()); // graph enables worklist narrowing (default ON, NOWORKLIST=1 opts out)
+            analyzer.analyze(order, graph, initialDirty, clearHook);
+        } else if (graph != null) {
+            analyzer.analyze(order, graph, null, null); // graph enables worklist narrowing (default ON, NOWORKLIST=1 opts out)
         } else {
             analyzer.analyze(order);
         }

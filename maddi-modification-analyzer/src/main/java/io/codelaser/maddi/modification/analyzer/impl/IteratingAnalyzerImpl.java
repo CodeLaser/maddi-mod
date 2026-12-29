@@ -39,6 +39,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.codelaser.maddi.analysis.api.AnalysisValueFeed;
+import io.codelaser.maddi.callgraph.DependencyGraph;
 import io.codelaser.maddi.cst.api.analysis.Message;
 import io.codelaser.maddi.cst.api.element.ModuleInfo;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
@@ -51,7 +52,6 @@ import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.inspection.api.integration.JavaInspector;
 import io.codelaser.maddi.modification.analyzer.CycleBreakingStrategy;
-import io.codelaser.maddi.modification.analyzer.DependencyGraph;
 import io.codelaser.maddi.modification.analyzer.IteratingAnalyzer;
 import io.codelaser.maddi.modification.analyzer.SingleIterationAnalyzer;
 import io.codelaser.maddi.modification.analyzer.nullability.NullabilityPass;
