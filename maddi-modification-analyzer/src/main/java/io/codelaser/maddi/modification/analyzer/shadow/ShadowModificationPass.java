@@ -550,7 +550,7 @@ public class ShadowModificationPass {
                 if (fr != null && !fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo())) {
                     addEdge(fr.fieldInfo(), pi);
                     if (ELEMENTS_OF_COPY) {
-                        successors.computeIfAbsent(new ContentOfField(fr.fieldInfo()), k -> new HashSet<>()).add(new Content(pi));
+                        successors.computeIfAbsent(new ContentOfField(fr.fieldInfo()), k -> new HashSet<>()).add(new LaterContent(pi));
                     }
                 }
             }
@@ -2614,6 +2614,7 @@ public class ShadowModificationPass {
             if (!NO_CONTAINED_ELEMENT_MOD && !invokedOnly && links.primary() != null
                 && links.primary().parameterizedType().arrays() == 0) {
                 Content content = new Content(pi);
+                LaterContent later = new LaterContent(pi);
                 List<Variable> elements = new ArrayList<>();
                 coElementsOfOwner(vd, links.primary(), "", elements);
                 if (!NO_CONTENT_MEMBERS && knowsItsContent(pi.parameterizedType())) contentMembers(vd, links, elements);
@@ -2621,12 +2622,16 @@ public class ShadowModificationPass {
                     if (immutableVariable(element)) continue;
                     for (Object node : project(mi, vd, element)) {
                         addEdge(content, node);
+                        if (ELEMENTS_OF_COPY) addEdge(later, node);
                         whileConstructing(mi, content, node);
                     }
                 }
                 for (Object node : targets) {
                     if (unwrap(node) instanceof ParameterInfo own && own != pi) {
                         successors.computeIfAbsent(content, k -> new HashSet<>()).add(new Content(own));
+                        if (ELEMENTS_OF_COPY) {
+                            successors.computeIfAbsent(later, k -> new HashSet<>()).add(new LaterContent(own));
+                        }
                     }
                 }
                 // a callee that knows its elements as T only cannot modify them ('Ordering.min(Iterator<E>)')
@@ -2638,6 +2643,7 @@ public class ShadowModificationPass {
                         if (immutableElements(original.parameterizedType())) continue;
                         for (Object node : project(mi, vd, original)) {
                             addEdge(content, deepOnly(unwrap(node)));
+                            addEdge(later, deepOnly(unwrap(node)));
                             whileConstructing(mi, content, deepOnly(unwrap(node)));
                         }
                         // 'l = List.of(a); all(new ArrayList<>(l))': the element itself
@@ -2651,6 +2657,7 @@ public class ShadowModificationPass {
                             if (immutableVariable(member)) continue;
                             for (Object node : project(mi, vd, member)) {
                                 addEdge(content, node);
+                                addEdge(later, node);
                                 whileConstructing(mi, content, node);
                             }
                         }
@@ -4959,6 +4966,14 @@ public class ShadowModificationPass {
     private record ContentOfField(FieldInfo field) {
     }
 
+    /*
+     The content of a parameter that is stored in a field, modified through that field. As Content at a call site, but not
+     for WhileConstructing: the field's elements may be modified long after the 'new' (TestModifiedWhileConstructing's
+     newLaterElements). Never written.
+     */
+    private record LaterContent(ParameterInfo parameter) {
+    }
+
     private static final boolean NO_WHILE_CONSTRUCTING = Gate.isSet("NOWHILECONSTRUCTING");
     private boolean constructorInvocation; // the call site at hand is a super(..) or this(..)
 
@@ -5218,7 +5233,7 @@ public class ShadowModificationPass {
         }
         // #234: what modifies a parameter in its hidden content modifies that content
         if (to instanceof DeepOnly && !NO_CONTAINED_ELEMENT_MOD && node instanceof ParameterInfo pi
-            && !(from instanceof Content)) {
+            && !(from instanceof Content) && !(from instanceof LaterContent)) {
             successors.computeIfAbsent(from, k -> new HashSet<>()).add(new Content(pi));
         }
         if (ELEMENTS_OF_COPY && to instanceof DeepOnly && node instanceof FieldInfo field) {
