@@ -57,7 +57,6 @@ public record LinkMethodCall(JavaInspector javaInspector,
     private MethodInfo own() {
         return Util.NO_VARIABLE_CAUSES ? null : currentMethod;
     }
-    private static final boolean NO_VARARGS_ARRAY_FACE = Gate.isSet("NOVARARGSARRAYFACE");
 
     public Result constructorCall(ConstructorCall cc,
                                   Result object,
@@ -207,7 +206,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
         // Independently: how do the ARGUMENTS relate to the OBJECT (or, for a static call, to each other)?
         if (objectPrimary != null) {
             Links newObjectLinks = parametersToObject(methodInfo, object, params, mlv, extraModified, extraDeepOnly,
-                    NO_SINGLE_THIS, callTag);
+                    false, callTag);
             if (newObjectLinks.primary() instanceof This && !newObjectLinks.isEmpty()) {
                 // LEAF 4a — the receiver is the implicit 'this' (an unqualified own-method call): the object-side
                 // links come back rooted at 'this'; regroup them so each real field/variable becomes its own primary.
@@ -314,7 +313,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
                     }
                     ParameterInfo fromCheck = methodInfo.parameters().get(i);
                     if (expandedVarargs != null && besideSlot(links, link, expandedVarargs)) continue;
-                    if (!fromCheck.isVarArgs() && to.isVarArgs() && !arrayPassed && !Gate.isSet("NOVARTO")) {
+                    if (!fromCheck.isVarArgs() && to.isVarArgs() && !arrayPassed) {
                         // LEAF — the link's TARGET is the varargs parameter: fan the to-side out over every
                         // actual argument, with the same per-element weakening as the from-side fan-out.
                         // 'fillAll(Box<T> target, T... vs)' with 'target.t ∈ 1:vs' at 'fillAll(box,a,b)' ->
@@ -661,10 +660,6 @@ public record LinkMethodCall(JavaInspector javaInspector,
         Variable newPrimary = IntermediateVariable.returnValue(runtime, variableCounter.getAndIncrement(),
                 concreteReturnType);
         VariableTranslationMap tm = new VariableTranslationMap(runtime);
-        if (objectPrimary != null && NO_SINGLE_THIS) {
-            // ExpressionVisitor translated the callee's 'this' (and its supertypes') already
-            addThisHierarchyToObjectPrimaryToTmBuilder(methodInfo, tm, objectPrimary);
-        }
         // the return value can also contain references to parameters... we should replace them by
         // actual arguments
         ParameterInfo expandedVarargs = expandedVarargs(methodInfo, params);
@@ -755,8 +750,8 @@ public record LinkMethodCall(JavaInspector javaInspector,
             || !varargs.equals(ve.variable()) || varargs.parameterizedType().arrays() != 1) return false;
         // CodeLaser/maddi-mod#154: the array's own modification face ('asList.§m ≡ 0:a.§mT', a view of the array): the
         // array of an expanded call is fresh, so the result is a view of no argument. Translated, it became the last
-        // argument's face ('l.§m ≡ 1:b.§mT'): replacing a slot of the view modified b. Gate NOVARARGSARRAYFACE.
-        if (!NO_VARARGS_ARRAY_FACE && Util.isVirtualModificationField(fr.fieldInfo())) return true;
+        // argument's face ('l.§m ≡ 1:b.§mT'): replacing a slot of the view modified b.
+        if (Util.isVirtualModificationField(fr.fieldInfo())) return true;
         LinkNature nature = link.linkNature();
         if (nature != LinkNatureImpl.IS_SUBSET_OF && nature != LinkNatureImpl.IS_SUPERSET_OF
             && !(VARARGS_SAME_ELEMENTS && fr.parameterizedType().arrays() == 1
@@ -1265,9 +1260,6 @@ public record LinkMethodCall(JavaInspector javaInspector,
         }
         return true;
     }
-
-    // gate NOSINGLETHIS: the callee's 'this' translated twice, in ExpressionVisitor and here (the old route)
-    static final boolean NO_SINGLE_THIS = Gate.isSet("NOSINGLETHIS");
 
     private void addThisHierarchyToObjectPrimaryToTmBuilder(MethodInfo methodInfo,
                                                             VariableTranslationMap tmBuilder,

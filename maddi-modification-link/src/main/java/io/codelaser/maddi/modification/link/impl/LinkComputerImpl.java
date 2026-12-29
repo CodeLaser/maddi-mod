@@ -528,16 +528,14 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      (n, n.first, n.first.first, ..), and a link to 'n' already carries what a caller needs of the deeper ones.
      The second round is skipped when the first found nothing, and given up (the first round stands) when it runs
      over the work ceiling. Per thread: the rounds of one method are on one computation stack. Mutual recursion
-     (recursive caller, recursive callee) still gets the empty summary. Gate NOSELFSUMMARY: one round, as before.
+     (recursive caller, recursive callee) still gets the empty summary.
      */
-    private static final boolean NO_SELF_SUMMARY = System.getenv("NOSELFSUMMARY") != null;
     private final ThreadLocal<Set<MethodInfo>> selfCalls = ThreadLocal.withInitial(HashSet::new);
     private final ThreadLocal<Map<MethodInfo, MethodLinkedVariables>> selfSummaries =
             ThreadLocal.withInitial(HashMap::new);
 
     @Override
     public MethodLinkedVariables selfSummary(MethodInfo method) {
-        if (NO_SELF_SUMMARY) return null;
         selfCalls.get().add(method);
         return selfSummaries.get().get(method);
     }
@@ -1364,7 +1362,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             this.returnVariable = methodInfo.hasReturnValue() ? new ReturnVariableImpl(methodInfo) : null;
 
             // Options.objectGraphLinks: see IdLinkGraph.create
-            boolean nullTerminal = options.nullConstantReturns() && !Gate.isSet("NULLCOMPOSE");
+            boolean nullTerminal = options.nullConstantReturns();
             this.linkGraph = LinkGraph.create(javaInspector, methodInfo.fullyQualifiedName(),
                     options.checkDuplicateNames(), options.objectGraphLinks(), nullTerminal, altSourcesOff);
             this.followGraph = new FollowGraph(linkGraph.graph());

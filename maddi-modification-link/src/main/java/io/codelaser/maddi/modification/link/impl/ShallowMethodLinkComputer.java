@@ -60,8 +60,6 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
     // has both links. Settable for tests
     static boolean hcBesideReturned = !Gate.isSet("NOHCBESIDERETURNED");
 
-    private static final boolean NO_WIDE_RETURNED_ARGUMENT = Gate.isSet("NOWIDERETURNEDARGUMENT");
-    private static final boolean NO_SHALLOW_DEEP_ONLY = Gate.isSet("NOSHALLOWDEEPONLY");
     private static final Logger LOGGER = LoggerFactory.getLogger(ShallowMethodLinkComputer.class);
 
     private static final boolean NO_ABSTRACT_FLUENT = System.getenv("NOABSTRACTFLUENT") != null;
@@ -323,13 +321,11 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
 
         // #25: what is modified in its hidden content only (@Modified(hc=true)) says so in the summary, as a computed
         // summary does: a caller carrying the summary's modified set over (MethodModification) read it structural.
-        // Hidden while a summary without links was skipped there (CodeLaser/maddi-mod#150). Gate NOSHALLOWDEEPONLY.
+        // Hidden while a summary without links was skipped there (CodeLaser/maddi-mod#150).
         Set<Variable> deepOnly = new HashSet<>();
-        if (!NO_SHALLOW_DEEP_ONLY) {
-            for (Variable v : modified) {
-                if (v instanceof ParameterInfo pi ? pi.isStructurallyUnmodified() : methodInfo.isStructurallyNonModifying()) {
-                    deepOnly.add(v);
-                }
+        for (Variable v : modified) {
+            if (v instanceof ParameterInfo pi ? pi.isStructurallyUnmodified() : methodInfo.isStructurallyNonModifying()) {
+                deepOnly.add(v);
             }
         }
         MethodLinkedVariables shallowResult = new MethodLinkedVariablesImpl(ofReturnValue.build(), ofParameters,
@@ -357,10 +353,10 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
         VirtualFields vfParameter = virtualFieldComputer.compute(pi.parameterizedType(), false).virtualFields();
         if (vfReturn == null || vfReturn.mutable() == null) return;
         FieldInfo parameterMutable = vfParameter == null ? null : vfParameter.mutable();
-        if (parameterMutable == null && !NO_WIDE_RETURNED_ARGUMENT && pi.parameterizedType().isJavaLangObject()) {
+        if (parameterMutable == null && pi.parameterizedType().isJavaLangObject()) {
             // #229: 'static Date toDate(@Independent(dependentReturnValue = true) Object value, ..)': the argument is
             // declared Object, which has no modification component; when it is the result, it IS a Date. Its face is
-            // the return type's. Gate NOWIDERETURNEDARGUMENT.
+            // the return type's.
             parameterMutable = vfReturn.mutable();
         }
         if (parameterMutable == null) return;
@@ -574,7 +570,6 @@ public record ShallowMethodLinkComputer(Runtime runtime, VirtualFieldComputer vi
         }
         return CONTAINS_AS_MEMBER;
     }
-
 
     /*
      The component of 'container' for 'fieldFrom', a component of 'from': of its type, the n-th of that type for the

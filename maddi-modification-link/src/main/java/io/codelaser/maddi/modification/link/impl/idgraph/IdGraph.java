@@ -493,7 +493,6 @@ public class IdGraph {
      entry never became an element: 'entries ~ table' was lost.
      */
     public void evictReassignedSources(Set<Integer> assigned, String statementIndex) {
-        if (NO_SRC_EVICT) return;
         for (int v : assigned) {
             if (sharedVariables.isKnown(v) && sharedVariables.isSourceAtOtherStatement(v, statementIndex)
                 && !sharedVariables.isReassignment(v, statementIndex)
@@ -1098,8 +1097,7 @@ public class IdGraph {
             && (label == LinkNatureImpl.COULD_BE_ELEMENT_OF || label == LinkNatureImpl.COULD_CONTAIN_AS_MEMBER)) {
             return false;
         }
-        if (!Gate.isSet("NORVSUB")
-            && (label == LinkNatureImpl.IS_SUBSET_OF || label == LinkNatureImpl.IS_SUPERSET_OF)) return false;
+        if (label == LinkNatureImpl.IS_SUBSET_OF || label == LinkNatureImpl.IS_SUPERSET_OF) return false;
         if (label == LinkNatureImpl.IS_IN_OBJECT_GRAPH || label == LinkNatureImpl.OBJECT_GRAPH_CONTAINS) {
             return false;
         }
@@ -1109,7 +1107,6 @@ public class IdGraph {
             return false;
         }
         // the owner ≻ own-virtual-field spine
-        if (Gate.isSet("NOSPINE")) return true;
         if (label == LinkNatureImpl.CONTAINS_AS_FIELD && t.virtual(to) && from == fieldScopeRoot(to)) {
             return false;
         }
@@ -1337,8 +1334,6 @@ public class IdGraph {
     // diagnostic: NOSV=1 in the environment disables the shared-variable collapse (assignments stay first-class
     // edges), so the O(N^2) part-of link explosion is not bounded. Used to demonstrate what sv prevents.
     private static final boolean NOSV = Gate.isSet("NOSV");
-    // CodeLaser/maddi-mod#77: gate NOSRCEVICT restores the rep edge for a reassigned source
-    private static final boolean NO_SRC_EVICT = Gate.isSet("NOSRCEVICT");
 
     /*
      Alternatives are not aliases. A recipient assigned several values in one statement ('m = c ? a : b'; a call
@@ -1504,7 +1499,7 @@ public class IdGraph {
             if (!decidedThisBatch.add(from) || !sharedVariables.isKnown(from)) continue;
             boolean leaves = t.kind(from) != Kind.RETURN && sharedVariables.isReassignment(from, statementIndex);
             boolean source = sharedVariables.isSourceAtOtherStatement(from, statementIndex);
-            boolean evicted = !leaves && !NO_SRC_EVICT && source && t.kind(from) != Kind.PARAMETER
+            boolean evicted = !leaves && source && t.kind(from) != Kind.PARAMETER
                               && !sharedVariables.groupHoldsReturnValue(from);
             if (leaves || evicted) {
                 clearRepExpansionCache();
@@ -1567,8 +1562,6 @@ public class IdGraph {
                + " group=" + (g == null ? "-" : t.printed(g.rep()) + g.variables().stream().map(t::printed).toList())
                + " inGraph=" + isKnownInGraph(v).stream().map(t::printed).toList();
     }
-
-    private static final boolean NO_SELF_REKEY = Gate.isSet("NOSELFREKEY");
 
     /*
      CodeLaser/maddi-mod#158, on by default since 2026-12-01 (opt-out KEEPCONSTFACES; it was the experiment gate
@@ -1653,7 +1646,7 @@ public class IdGraph {
                        && sharedVariables.isReassignment(from, statementIndex)) {
                 // genuine reassignment: drop its old group membership
                 sharedVariables.remove(from);
-            } else if (!NO_SRC_EVICT && fromInGroups && sharedVariables.isSourceAtOtherStatement(from, statementIndex)
+            } else if (fromInGroups && sharedVariables.isSourceAtOtherStatement(from, statementIndex)
                        && t.kind(from) != Kind.PARAMETER
                        && !sharedVariables.groupHoldsReturnValue(from)) {
                 // a source is assigned a new value: the group keeps the old one (#77)
@@ -1707,13 +1700,13 @@ public class IdGraph {
                         ? sharedVariables.groupOf(from) : sharedVariables.groupOf(to);
                 if (group == null) return false;
                 boolean change = false;
-                // a side that IS the rep is no residue (see Graph, gate NOSELFREKEY)
-                if (!fromInGraph.isEmpty() && (NO_SELF_REKEY || from != group.rep())) {
+                // a side that IS the rep is no residue (see Graph)
+                if (!fromInGraph.isEmpty() && from != group.rep()) {
                     transformToSharedVariable(from, fromInGraph, group.rep(), statementIndex);
                     change = true;
                 }
                 Set<Integer> toResidue = toRekey(to);
-                if (!toResidue.isEmpty() && (NO_SELF_REKEY || to != group.rep())) {
+                if (!toResidue.isEmpty() && to != group.rep()) {
                     transformToSharedVariable(to, toResidue, group.rep(), statementIndex);
                     change = true;
                 }
@@ -2100,9 +2093,9 @@ public class IdGraph {
         }
         if (from != primary && t.kind(primary) != Kind.THIS
             && t.kind(from) == Kind.FIELD && primary == fieldScopeRoot(from)) {
-            // intermediate spine (gate NOSPINEI)
+            // intermediate spine
             int parent = t.parent(from);
-            if (!Gate.isSet("NOSPINEI") && parent != VertexTable.NONE && t.kind(parent) == Kind.FIELD
+            if (parent != VertexTable.NONE && t.kind(parent) == Kind.FIELD
                 && t.virtual(from) && t.fieldFlag(t.fieldOf(parent), VertexTable.F_VIRTUAL)) {
                 boolean change = addField(parent, primary, statementIndex);
                 change |= mergeEdgeBi(parent, CONTAINS_AS_FIELD, from, statementIndex);
@@ -2141,12 +2134,10 @@ public class IdGraph {
      is dropped with its index, and so are its links: the returned array exported nothing about 'in'. Before the
      removal, each link of such an element to a variable that stays is lifted to the array through 'a[i] ∈ a', as the
      summary does for an element at a local index (LinkComputerImpl.liftLocallyIndexed). CodeLaser/maddi-mod#79.
-     Gate NOSCOPELIFT.
      */
-    private static final boolean NO_SCOPE_LIFT = Gate.isSet("NOSCOPELIFT");
 
     public void liftElementsLeavingScope(Set<Integer> toRemove, String statementIndex) {
-        if (NO_SCOPE_LIFT || toRemove.isEmpty()) return;
+        if (toRemove.isEmpty()) return;
         List<IdLink> lifted = new ArrayList<>();
         Set<Integer> vertices = variables();
         for (int removed : toRemove) {

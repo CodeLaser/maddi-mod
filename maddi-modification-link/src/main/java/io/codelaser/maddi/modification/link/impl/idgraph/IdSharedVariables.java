@@ -142,7 +142,6 @@ public class IdSharedVariables {
     private static final boolean NO_RECORD_SAME_GROUP = Gate.isSet("NORECORDSAMEGROUP");
 
     // #77, see evictSource and Graph.mergeEdgeBi
-    private static final boolean NO_SRC_EVICT = Gate.isSet("NOSRCEVICT");
 
     public Collection<Integer> allShared(int variable) {
         IdSharedVariable sv = memberToGroup.get(variable);
@@ -708,7 +707,7 @@ public class IdSharedVariables {
     }
 
     /*
-    One runtime slot must be ONE group (gate NOSIBFACE). In a collapsed builder chain
+    One runtime slot must be ONE group. In a collapsed builder chain
     ({$__c0, $__rv2, $__rv6, b} whole-object-grouped), the setter calls group the slot under one spelling
     ($__sv_j: {$__c0.j, $__rv2.j}, carrying '← $_ce1') while a later build()/read spells the same slot through
     another sibling ('b.j'). A plain memberToGroup lookup misses, and a PARALLEL, disconnected group forms
@@ -734,7 +733,6 @@ public class IdSharedVariables {
 
     // the lookup by sibling spelling, without the join
     private IdSharedVariable groupOfSibling(int v) {
-        if (Gate.isSet("NOSIBFACE")) return null;
         if (t.kind(v) == Kind.FIELD && t.parent(v) != NONE) {
             int scope = t.parent(v);
             IdSharedVariable scopeGroup = memberToGroup.get(scope);
@@ -872,10 +870,9 @@ public class IdSharedVariables {
                                 }
                             }
                         }
-                        // RETURN-SPELLING SIBLINGS (gate NORVSP): when the recipient is a RETURN's FIELD FACE, the
+                        // RETURN-SPELLING SIBLINGS: when the recipient is a RETURN's FIELD FACE, the
                         // same slot's non-return spellings hold the same fact. FIELD FACES only.
-                        if (!Gate.isSet("NORVSP")
-                            && t.kind(target) == Kind.FIELD
+                        if (t.kind(target) == Kind.FIELD
                             && isKind(t.primary(target), Kind.RETURN)) {
                             for (int sib : allShared(target)) {
                                 if (sib != target && sib != m && emitM != sib
@@ -889,22 +886,20 @@ public class IdSharedVariables {
                     }
                 }
                 if (deep) {
-                    // SIBLING RECIPIENTS, one hop (gate NOSIBR): 'method ← y' and 'this.ys[1] ← y' ⟹
+                    // SIBLING RECIPIENTS, one hop: 'method ← y' and 'this.ys[1] ← y' ⟹
                     // 'method → this.ys[1]'.
-                    if (!Gate.isSet("NOSIBR")) {
-                        Set<Integer> sources = reachable(m, fwd, deep);
-                        for (int src : sources) {
-                            for (int sib : bwd.getOrDefault(src, List.of())) {
-                                if (sib != m && emitM != sib && !sources.contains(sib)
-                                    // two index-SPELLINGS of the same slot are not sibling recipients
-                                    && !sameArray(sib, m)) {
-                                    builder.add(new IdLink(emitM, LinkNatureImpl.IS_ASSIGNED_TO, sib));
-                                }
+                    Set<Integer> sources = reachable(m, fwd, deep);
+                    for (int src : sources) {
+                        for (int sib : bwd.getOrDefault(src, List.of())) {
+                            if (sib != m && emitM != sib && !sources.contains(sib)
+                                // two index-SPELLINGS of the same slot are not sibling recipients
+                                && !sameArray(sib, m)) {
+                                builder.add(new IdLink(emitM, LinkNatureImpl.IS_ASSIGNED_TO, sib));
                             }
                         }
                     }
-                } else if (!Gate.isSet("NOSIBEQ")) {
-                    // CO-RECIPIENT IDENTITY (gate NOSIBEQ), per-statement views: two members DIRECTLY assigned
+                } else {
+                    // CO-RECIPIENT IDENTITY, per-statement views: two members DIRECTLY assigned
                     // the same source's value hold the same object. Direct records only; same-base element pairs
                     // excluded.
                     for (int src : fwd.getOrDefault(m, List.of())) {
@@ -1281,7 +1276,7 @@ public class IdSharedVariables {
             Set<IdSharedVariable> reps = evictedFrom.get(variable);
             // a group the variable is still the recorded source of holds its OLD object, which a further
             // reassignment does not change (evictSource): only the others go
-            if (reps != null && (NO_SRC_EVICT || reps.removeIf(rep -> rep.assignments().stream()
+            if (reps != null && (reps.removeIf(rep -> rep.assignments().stream()
                     .noneMatch(a -> variable == a.to())) && reps.isEmpty())) {
                 evictedFrom.remove(variable);
             }

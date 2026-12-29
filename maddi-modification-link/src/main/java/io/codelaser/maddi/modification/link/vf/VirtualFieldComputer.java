@@ -98,13 +98,12 @@ public class VirtualFieldComputer {
      parameter 'M' gave '§m', the name of the modification field newMField puts on the same type: one variable
      'x.§m' for both, a modification face for one instance and hidden content for the other, while every map and set
      keyed by variables holds whichever came first (CodeLaser/maddi-mod#176). 'm' becomes "m'": the quote cannot
-     occur in a type parameter's name. Gate NOTPMNAME: the name of before.
+     occur in a type parameter's name.
      */
-    private static final boolean NO_TP_M_NAME = System.getenv("NOTPMNAME") != null;
 
     public static String hiddenContentBaseName(String typeParameterName) {
         String lower = typeParameterName.toLowerCase();
-        return !NO_TP_M_NAME && "m".equals(lower) ? "m'" : lower;
+        return "m".equals(lower) ? "m'" : lower;
     }
 
     public FieldInfo newMField(TypeInfo typeInfo) {

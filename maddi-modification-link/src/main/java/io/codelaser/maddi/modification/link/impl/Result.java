@@ -33,7 +33,7 @@ public class Result {
     private final Set<LocalVariable> variablesRepresentingConstants;
 
     /*
-     #224, gate NOSLOTONLYSHARES (WriteLinksAndModification.slotOnlyShares): per modified variable, whether every
+     #224 (WriteLinksAndModification.slotOnlyShares): per modified variable, whether every
      mark it has is a modification of its own fields only, by a call whose summary names what else it modifies
      (MethodModification.Modified.slotOnly). Absent: not known, read as false. Kept by the copies that keep the modified variables.
      */

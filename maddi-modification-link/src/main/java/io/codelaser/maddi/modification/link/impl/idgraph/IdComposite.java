@@ -30,7 +30,7 @@ import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 /**
  * The composite filters of the link engine: which vertices may end a
  * composite fact, which middles may compose, and the implicit '∩''s filters. {@code nullTerminal} is
- * {@code Options.nullConstantReturns() && !NULLCOMPOSE}.
+ * {@code Options.nullConstantReturns()}.
  */
 public record IdComposite(VertexTable t, boolean nullTerminal) {
 
@@ -76,7 +76,7 @@ public record IdComposite(VertexTable t, boolean nullTerminal) {
     // the value was READ from (guava Maps.safeGet, 238 noise). A container takes a null only on a
     // direct link, from a literal argument; a null carried by a variable is the nullability
     // pass's to follow, as it follows every write into a slot from the call site. Modification
-    // never reads a null-marker fact. Gate NULLCOMPOSE restores.
+    // never reads a null-marker fact.
     public BiPredicate<Fact<Integer, LinkNature>, Integer> acceptComposite() {
         return (fact, middle) -> !isConstantMarker(middle)
                                  && (!nullTerminal || nullOnlyAssigned(fact))

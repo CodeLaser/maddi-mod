@@ -207,8 +207,8 @@ public record FollowGraph(Graph graph) {
         // Engine feature #9: composite facts TARGETING a return variable are never created
         // (acceptForComposite), so 'return run ↖ 1:r.function' exists keyed on the return vertex only.
         // For a non-return primary, read the return vertices' closures and emit the reverse
-        // ('1:r.function ↗ run') keyed on the primary's face. Gate NORVREV.
-        if (!(primary instanceof ReturnVariable) && !Gate.isSet("NORVREV")) {
+        // ('1:r.function ↗ run') keyed on the primary's face.
+        if (!(primary instanceof ReturnVariable)) {
             // index lookup replaces the full graph.variables() scan + primary filter
             for (Variable v : graph.verticesWithReturnPrimary()) {
                 List<Variable> faces = primary instanceof SharedVariable sv

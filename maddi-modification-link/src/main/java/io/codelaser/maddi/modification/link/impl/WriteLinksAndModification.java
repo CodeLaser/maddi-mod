@@ -95,8 +95,6 @@ class WriteLinksAndModification {
     // CodeLaser/maddi-mod#292: opt-out, parameters complete in the last statement itself only
     private static final boolean NO_INNER_LAST = Gate.isSet("NOINNERLAST");
     private boolean parametersComplete;
-    private static final boolean NO_STRUCTURAL_FLIP = Gate.isSet("NOSTRUCTURALFLIP");
-    private static final boolean NO_VMIDIR_EXPAND = Gate.isSet("NOVMIDIREXPAND");
     private final Map<Variable, Links> lastExtracted = new HashMap<>();
     /*
      CodeLaser/maddi-mod#262: the links as ASSEMBLED (followGraph to dedupReversePairs, all read off the graph), not
@@ -777,11 +775,10 @@ class WriteLinksAndModification {
     group away, and only the ≡-branch records what it finds, so remove() reached the entry set but never the map:
     the parameter stayed @NotModified, structurally too. Close the modified set over the groups up front, to a
     fixpoint: a group whose member is modified by a cause it passes (any cause for ≡, a cause in the pass set for
-    ☷, as notLinkedToModifiedVirtualModification decides) marks every member, with that cause. Gate NOVIEWCHAIN=1
-    restores the one-hop behaviour.
+    ☷, as notLinkedToModifiedVirtualModification decides) marks every member, with that cause.
      */
     private void closeOverModificationGroups(Map<Variable, Set<MethodInfo>> modified) {
-        if (modified.isEmpty() || Gate.isSet("NOVIEWCHAIN")) return;
+        if (modified.isEmpty()) return;
         ArrayDeque<Variable> work = new ArrayDeque<>(modified.keySet());
         // a group that handed these causes to its members already has nothing to add: without this, each member of a
         // group walks all of them again, and a builder chain has one per statement (CodeLaser/maddi-mod#286)
@@ -977,7 +974,7 @@ class WriteLinksAndModification {
             System.out.println("RVTRACE groups " + followGraph.graph().printShared().replace("\n", " | "));
         }
         int beforeScopeAliases = builder.linkSet().size();
-        if (!NO_SCOPE_ALIAS) addScopeAliases(variable, builder, vd);
+        addScopeAliases(variable, builder, vd);
         checkLinkVolume(builder, variable, "scope aliases", builder2.size());
         if (builder.linkSet().size() > LARGE_LINK_SET) {
             long intoIntermediate = builder.linkSet().stream()
@@ -1036,32 +1033,28 @@ class WriteLinksAndModification {
                 builder.removeIf(l -> keys.contains(linkKey(l)));
             }
         }
-        // §m-directional inheritance, consumption-aware (gate NOVMIDIR): added AFTER the modification
+        // §m-directional inheritance, consumption-aware: added AFTER the modification
         // decision and the ⊇→~ rewrite collection, so these facts are OUTPUT-ONLY — emitted earlier they
         // leak into verdicts (see Graph.vmiDirectionalFacts and the catalogue's VMIFP lesson).
         // Default ON. The 'context divergence' that had kept this opt-in was a measurement artifact: the
         // ⊇→~ flip at TestStaticValuesRecord test4b:357 was the previouslyModified re-flip destroying
         // same-statement containment in the persistent graph (fixed above), present in
         // every run context — not a class-vs-full-suite difference.
-        if (!Gate.isSet("NOVMIDIR")) {
-            // The facts are read off the graph, where a group is still its representative ('$__sv_buf.§m'): expanded
-            // to the members here, as everywhere else. A return variable also gets the filter handleReturnVariable
-            // applied above, which these facts arrive too late for: a rep or a local face reached the summary and
-            // the writer refused it (guava ByteStreams.toByteArrayInternal, ImmutableSortedMultiset.of,
-            // CodeLaser/maddi-mod#109). Gate NOVMIDIREXPAND.
-            for (Link l : followGraph.graph().vmiDirectionalFacts(variable)) {
-                List<Variable> tos = NO_VMIDIR_EXPAND ? List.of(l.to())
-                        : followGraph.graph().expandRepToMembers(l.to()).toList();
-                for (Variable to : tos) {
-                    if (!NO_VMIDIR_EXPAND && (to.equals(l.from())
-                                              || variable instanceof ReturnVariable
-                                                 && !LinkVariable.acceptForLinkedVariables(to))) {
-                        continue;
-                    }
-                    if (!builder.contains(l.from(), l.linkNature(), to)
-                        && !builder.contains(to, l.linkNature().reverse(), l.from())) {
-                        builder.add(l.from(), l.linkNature(), to);
-                    }
+        // The facts are read off the graph, where a group is still its representative ('$__sv_buf.§m'): expanded
+        // to the members here, as everywhere else. A return variable also gets the filter handleReturnVariable
+        // applied above, which these facts arrive too late for: a rep or a local face reached the summary and
+        // the writer refused it (guava ByteStreams.toByteArrayInternal, ImmutableSortedMultiset.of,
+        // CodeLaser/maddi-mod#109).
+        for (Link l : followGraph.graph().vmiDirectionalFacts(variable)) {
+            List<Variable> tos = followGraph.graph().expandRepToMembers(l.to()).toList();
+            for (Variable to : tos) {
+                if (to.equals(l.from())
+                    || variable instanceof ReturnVariable && !LinkVariable.acceptForLinkedVariables(to)) {
+                    continue;
+                }
+                if (!builder.contains(l.from(), l.linkNature(), to)
+                    && !builder.contains(to, l.linkNature().reverse(), l.from())) {
+                    builder.add(l.from(), l.linkNature(), to);
                 }
             }
         }
@@ -1257,8 +1250,8 @@ class WriteLinksAndModification {
         // only (its elements modified, the deep-only verdict) leaves ⊆/⊇ true. Flipping on it made a varargs summary
         // 'rv.l.§$ss ⊆ 0:xs.§$ss' read '~' once a later round marked xs deep-modified, which lost the per-element
         // links at the call site and with them the modification that had marked xs (a period-2 MODREACH cycle,
-        // timefold's AbstractConstraintStreamTest.assertMatch). Gate NOSTRUCTURALFLIP restores the deep trigger.
-        boolean flipTrigger = NO_STRUCTURAL_FLIP ? modifiedInEval : structurallyModifiedInEval;
+        // timefold's AbstractConstraintStreamTest.assertMatch).
+        boolean flipTrigger = structurallyModifiedInEval;
         if (!unmodified && flipTrigger) {
             // ⊆, ⊇ become ~ after a modification
             builder.linkSet().forEach(link -> {
@@ -1988,9 +1981,8 @@ class WriteLinksAndModification {
      DecompilerContext.startClass, where 'ctx' comes from a static ThreadLocal). The members of the scope's group hold
      the same object, so the field reached through 'ctx' is the field reached through 'this.own': each link to a field
      rooted in a local is also emitted through every member of the local's group that outlives it (a field, a parameter,
-     a static, this). Gate NOSCOPEALIAS.
+     a static, this).
      */
-    private static final boolean NO_SCOPE_ALIAS = Gate.isSet("NOSCOPEALIAS");
 
     /*
      CodeLaser/maddi-mod#212, gate RESPELLSCOPE. A field of a local ('k.sb' after 'Cond k = c.get()') or of a call's
@@ -2353,10 +2345,9 @@ class WriteLinksAndModification {
      trino hung for hours in here (2026-12-06): an element's array has elements in its own group, whose arrays have
      elements in theirs, and every path through those groups was walked again, each new spelling checked against a
      list. The walk below memoizes an array's spellings (unless a cycle cut them short) and keeps them in a set; past
-     MAX_SCOPE_ALIASES spellings it gives up, which addScopeAliases reads as "more than one". Gate NOSCOPEALIASMEMO
+     MAX_SCOPE_ALIASES spellings it gives up, which addScopeAliases reads as "more than one".
      restores the plain walk (without the bound).
      */
-    private static final boolean NO_SCOPE_ALIAS_MEMO = Gate.isSet("NOSCOPEALIASMEMO");
     static final int MAX_SCOPE_ALIASES = 512;
     /*
      CodeLaser/maddi-mod#334, on by default since 2026-12-28, opt-out NOSCOPEALIASSTEPS: in a group with a cycle ('move' and 'move.moves[0]' in
@@ -2418,7 +2409,6 @@ class WriteLinksAndModification {
     // 'variable' spelled through every member of the groups along its scope chain (itself included); null when
     // there are more than MAX_SCOPE_ALIASES spellings. 'walk' carries the memo from one call to the next.
     private Collection<Variable> scopeAliases(Variable variable, ScopeAliasWalk walk) {
-        if (NO_SCOPE_ALIAS_MEMO) return scopeAliases(variable, new HashSet<>());
         walk.overflow = false;
         walk.cuts = 0;
         walk.visiting.clear();
@@ -2581,12 +2571,9 @@ class WriteLinksAndModification {
      concrete immutable type), next to the '≈' those links gave and the '≻' to the copies: whatever it shares with
      anything, it shares such values only, and no modification reaches it through them. Any other link of the
      variable (an assignment of the whole, an element, a virtual field) and nothing is concluded.
-     Gate NOVALUEONLYLINKS (presence): as before.
      */
-    private static final boolean VALUE_ONLY_LINKS = !Gate.isSet("NOVALUEONLYLINKS");
 
     private boolean linksOnlyThroughValues(Links.Builder builder) {
-        if (!VALUE_ONLY_LINKS) return false;
         Variable primary = builder.primary();
         boolean any = false;
         for (Link l : builder) {
@@ -2948,7 +2935,7 @@ class WriteLinksAndModification {
     private Set<Variable> slotOnlyNow = Set.of();
 
     /*
-     #224, gate NOSLOTONLYSHARES (MethodModification.slotOnlyReceiver). x ≈ y, y modified this evaluation by a call
+     #224 (MethodModification.slotOnlyReceiver). x ≈ y, y modified this evaluation by a call
      that changed only y's own fields and named whatever else it modified. The objects x and y share are those the
      field-level links behind the ≈ reach on y's side ('lower.chrono → m.chrono'); when none of them, nor a field on
      the way down from y, is modified, y's modification does not reach x; when some are, x is modified for their
@@ -2957,7 +2944,7 @@ class WriteLinksAndModification {
      known about what they share, as for sharesOnlyImmutable.
      */
     private Set<MethodInfo> slotOnlyShares(Links.Builder builder, Variable other, Map<Variable, Set<MethodInfo>> modified) {
-        if (MethodModification.NO_SLOT_ONLY_SHARES || !slotOnlyNow.contains(other)) return null;
+        if (!slotOnlyNow.contains(other)) return null;
         Variable primary = builder.primary();
         boolean any = false;
         Set<MethodInfo> causes = new HashSet<>();

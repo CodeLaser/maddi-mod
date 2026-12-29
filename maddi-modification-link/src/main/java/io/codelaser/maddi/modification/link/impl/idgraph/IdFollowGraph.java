@@ -40,7 +40,6 @@ import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
  */
 public record IdFollowGraph(VertexTable t, IdGraph graph) {
 
-    private static final boolean NO_RV_REV = Gate.isSet("NORVREV");
 
     private record FromPair(int queryFrom, int emitFrom) {
     }
@@ -102,7 +101,7 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
         insertionSortPartsFirst(fromList);
 
         List<IdLink> reverseReturnFacts = new ArrayList<>();
-        if (t.kind(primary) != Kind.RETURN && !NO_RV_REV) {
+        if (t.kind(primary) != Kind.RETURN) {
             for (int v : graph.verticesWithReturnPrimary()) {
                 List<Integer> faces = primaryIsShared
                         ? List.copyOf(graph.sharedVariables().groupVariables(primary)) : List.of(primary);

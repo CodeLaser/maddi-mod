@@ -93,7 +93,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      */
     /**
      * @param slotOnly #224: the receiver, when the call modifies only its own fields and its summary names every
-     *                 other object it modifies (slotOnlyReceiver); empty under NOSLOTONLYSHARES
+     *                 other object it modifies (slotOnlyReceiver)
      */
     public record Modified(Set<Variable> all, Set<Variable> deepOnly, Set<Variable> notByVerdict,
                            Map<Variable, Set<MethodInfo>> verdictCauses, Set<Variable> slotOnly) {
@@ -455,12 +455,11 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      the source. What it does to the objects its fields hold is in the summary as 'this.f', translated onto the
      receiver's fields and marked there; the receiver's own mark then concerns its fields only, and a variable that
      shares objects with it ('x ≈ m', m a copy of x) is not modified through it
-     (WriteLinksAndModification.slotOnlyShares). Gate NOSLOTONLYSHARES: never.
+     (WriteLinksAndModification.slotOnlyShares).
      */
-    public static final boolean NO_SLOT_ONLY_SHARES = Gate.isSet("NOSLOTONLYSHARES");
 
     private boolean slotOnlyReceiver(Variable objectPrimary, MethodInfo callee, MethodLinkedVariables mlv) {
-        if (NO_SLOT_ONLY_SHARES || mlv == null || !callee.isModifying() || callee.isAbstract()
+        if (mlv == null || !callee.isModifying() || callee.isAbstract()
             || callee.methodBody() == null || callee.methodBody().isEmpty()
             || callee.typeInfo().compilationUnit().externalLibrary()
             || callee.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class) == null) {

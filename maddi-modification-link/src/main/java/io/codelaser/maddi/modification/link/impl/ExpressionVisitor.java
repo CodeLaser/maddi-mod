@@ -91,7 +91,6 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ExpressionVisitor.class);
-    private static final boolean NO_SUPER_THIS = Gate.isSet("NOSUPERTHIS");
 
     /*
      The call modifies its receiver, and the receiver is an element of a variable this method does not know: a getter
@@ -1066,10 +1065,10 @@ public record ExpressionVisitor(Runtime runtime,
             scopeVariables = all;
         }
         Result merged = result.merge(rValue).merge(rTarget);
-        // #224, gate NOSLOTONLYASSIGN: 't.l = x' modifies t in its own field only, as a setter does
+        // #224: 't.l = x' modifies t in its own field only, as a setter does
         // (MethodModification.slotOnlyReceiver); a scope further out ('this' of 'this.t.l = x') has its field's object
         // modified. Not when a sub-expression modified t already.
-        Set<Variable> slotOnly = !NO_SLOT_ONLY_ASSIGN && refLocations.isEmpty()
+        Set<Variable> slotOnly = refLocations.isEmpty()
                                  && a.variableTarget() instanceof FieldReference fr3 && fr3.scopeVariable() != null
                                  && scopeVariables.contains(fr3.scopeVariable())
                                  && !merged.modified().containsKey(fr3.scopeVariable())
@@ -1088,7 +1087,6 @@ public record ExpressionVisitor(Runtime runtime,
                && (type.isPrimitiveExcludingVoid() || type.isBoxedExcludingVoid() || type.isJavaLangString());
     }
 
-    private static final boolean NO_SLOT_ONLY_ASSIGN = Gate.isSet("NOSLOTONLYASSIGN");
     private static final boolean NO_EVAL_ASSIGN_SCOPE = Gate.isSet("NOEVALASSIGNSCOPE");
     private static final boolean NO_EVAL_ASSIGN_DEEP_SCOPE = Gate.isSet("NOEVALASSIGNDEEPSCOPE");
 
@@ -1726,7 +1724,7 @@ public record ExpressionVisitor(Runtime runtime,
      type declaring p: this{Base}.p): the same object, as LinkMethodCall's addThisHierarchyToObjectPrimaryToTmBuilder
      and MethodModification (#126) already take it. Left untranslated, MethodModification translated it itself, and
      dropped the result as unknown in the caller: 's.fix()' did not modify what 's.p' holds (CodeLaser/maddi-mod#150,
-     the fixpoint's mkSub). Gate NOSUPERTHIS (presence): the callee's own type only, as before.
+     the fixpoint's mkSub).
      */
 
     private static MethodLinkedVariables withoutCalleeThis(MethodLinkedVariables mlv, MethodInfo callee) {
@@ -1737,7 +1735,6 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private void putSuperThis(MethodCall mc, VariableTranslationMap tm, Variable objectPrimary) {
-        if (NO_SUPER_THIS) return;
         for (TypeInfo superType : mc.methodInfo().typeInfo().superTypesExcludingJavaLangObject()) {
             tm.put(runtime.newThis(superType.asParameterizedType()), objectPrimary);
         }
@@ -1891,24 +1888,15 @@ public record ExpressionVisitor(Runtime runtime,
             mlvTranslated2 = mlv; // no point doing anything
         } else if (objectPrimary != null) {
             This thisVar = runtime.newThis(mc.methodInfo().typeInfo().asParameterizedType());
-            MethodLinkedVariables mlvTranslated1;
-            if (!LinkMethodCall.NO_SINGLE_THIS) {
-                // the callee's 'this', of its own type and of each supertype, becomes the object, in ONE pass:
-                // LinkMethodCall used to map the hierarchy a second time, and when the object is a field of the
-                // caller's own type ('first.self()' in S, the object 'this.first'), it rewrote the caller's 'this'
-                // inside it: 'this.first.first' (fernflower's Statement.getBasichead, 2c). Gate NOSINGLETHIS
-                VariableTranslationMap tm = new VariableTranslationMap(runtime);
-                if (!thisVar.equals(objectPrimary)) tm.put(thisVar, objectPrimary);
-                LinkMethodCall.addThisHierarchy(runtime, mc.methodInfo(), tm, objectPrimary);
-                putSuperThis(mc, tm, objectPrimary);
-                mlvTranslated1 = tm.isEmpty() ? mlv : mlv.translate(tm);
-            } else if (!thisVar.equals(objectPrimary)) {
-                VariableTranslationMap tm = new VariableTranslationMap(runtime).put(thisVar, objectPrimary);
-                putSuperThis(mc, tm, objectPrimary);
-                mlvTranslated1 = mlv.translate(tm);
-            } else {
-                mlvTranslated1 = mlv;
-            }
+            // the callee's 'this', of its own type and of each supertype, becomes the object, in ONE pass:
+            // LinkMethodCall used to map the hierarchy a second time, and when the object is a field of the
+            // caller's own type ('first.self()' in S, the object 'this.first'), it rewrote the caller's 'this'
+            // inside it: 'this.first.first' (fernflower's Statement.getBasichead, 2c).
+            VariableTranslationMap tm = new VariableTranslationMap(runtime);
+            if (!thisVar.equals(objectPrimary)) tm.put(thisVar, objectPrimary);
+            LinkMethodCall.addThisHierarchy(runtime, mc.methodInfo(), tm, objectPrimary);
+            putSuperThis(mc, tm, objectPrimary);
+            MethodLinkedVariables mlvTranslated1 = tm.isEmpty() ? mlv : mlv.translate(tm);
             if (!currentMethod.typeInfo().isEqualToOrInnerClassOf(mc.methodInfo().typeInfo())) {
                 ParameterizedType concreteObjectType = objectPrimary.parameterizedType();
                 if (mlvTranslated1.virtual()) {
@@ -2275,14 +2263,13 @@ public record ExpressionVisitor(Runtime runtime,
      self-recursive methods are two recursions, and an undecided verdict of the callee marked nothing, the caller then
      read it as unmodified, and which of the two was linked first is thread timing in the parallel first pass
      (CodeLaser/maddi-mod#103: fernflower's identifySecondaryFunctions(Statement, VarProcessor) hands varProc to its
-     Exprent overload, which modifies it; unmodified in 2 of 6 runs). Gate NOSAMERECURSION: both recursive, as before.
+     Exprent overload, which modifies it; unmodified in 2 of 6 runs).
      */
-    private static final boolean NO_SAME_RECURSION = System.getenv("NOSAMERECURSION") != null;
 
     static boolean inRecursion(MethodInfo current, MethodInfo callee) {
         if (callee.equals(current)) return true;
         if (!recursive(current) || !recursive(callee)) return false;
-        return NO_SAME_RECURSION || outermost(current).equals(outermost(callee));
+        return outermost(current).equals(outermost(callee));
     }
 
     private static MethodInfo outermost(MethodInfo methodInfo) {

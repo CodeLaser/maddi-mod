@@ -13,7 +13,7 @@ public interface LinkVariable {
         return variable.variableStreamDescend()
                 .allMatch(v -> (!(v instanceof LocalVariable lv) ||
                                 lv instanceof LinkVariable linkVariable && linkVariable.acceptForLinkedVariables())
-                               && !(!NO_SIDE_EFFECT_INDEX && v instanceof DependentVariable dv && sideEffectIndex(dv)));
+                               && !(v instanceof DependentVariable dv && sideEffectIndex(dv)));
     }
 
     /*
@@ -21,9 +21,8 @@ public interface LinkVariable {
      index is another element. Spelled out, it carried its index expression into every caller, nested one level deeper
      per call through a back-link ('c0.children[c0.count++].children[c0.children[c0.count++].count++]'), and link work
      grew polynomially in the number of calls (CodeLaser/maddi-mod#188). It is treated as an element at a local index:
-     kept in the method, lifted to an element of the array ('∈ this.children') in a summary. Gate NOSIDEEFFECTINDEX.
+     kept in the method, lifted to an element of the array ('∈ this.children') in a summary.
      */
-    boolean NO_SIDE_EFFECT_INDEX = System.getenv("NOSIDEEFFECTINDEX") != null;
 
     private static boolean sideEffectIndex(DependentVariable dv) {
         if (dv.indexExpression() == null) return false;
