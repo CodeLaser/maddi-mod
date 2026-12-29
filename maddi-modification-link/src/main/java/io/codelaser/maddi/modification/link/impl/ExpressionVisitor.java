@@ -1242,11 +1242,11 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     /*
-     CodeLaser/maddi-mod#331, opt-in ITERATORCONTENT: '() -> it.iterator()', 'it::iterator' and 'new Iterable<E>() { .. }' hold what
+     CodeLaser/maddi-mod#331, on by default since 2026-12-29, opt-out NOITERATORCONTENT: '() -> it.iterator()', 'it::iterator' and 'new Iterable<E>() { .. }' hold what
      their iterator() gives out: 'x.§ts ⊇ it.§ts', as ContentOfFields.wrapped says of a named class with a field 'it'. Without
      it a modification of the elements, in a loop over the object, does not reach the elements of 'it'. Settable for tests.
      */
-    static boolean ITERATOR_CONTENT = Gate.isSet("ITERATORCONTENT");
+    static boolean ITERATOR_CONTENT = !Gate.isSet("NOITERATORCONTENT");
 
     private static boolean isIterable(ParameterizedType type) {
         TypeInfo typeInfo = type == null || type.arrays() > 0 ? null : type.typeInfo();

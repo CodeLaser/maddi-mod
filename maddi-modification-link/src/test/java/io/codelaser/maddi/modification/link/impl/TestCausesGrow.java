@@ -20,7 +20,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * CAUSESGROW: in a group of methods that call each other, the modification causes of a method can come back to the same states pass
+ * Opt-out NOCAUSESGROW: in a group of methods that call each other, the modification causes of a method can come back to the same states pass
  * after pass. They grow then, so that this ends. The states are written by hand here: in an analysis it depends on the timing.
  */
 public class TestCausesGrow extends CommonTest {

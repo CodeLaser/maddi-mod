@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * CodeLaser/maddi-mod#331, opt-in ITERATORCONTENT: an Iterable that is a lambda, a method reference or an anonymous class holds what
+ * CodeLaser/maddi-mod#331, opt-out NOITERATORCONTENT: an Iterable that is a lambda, a method reference or an anonymous class holds what
  * its iterator() gives out. {@link TestWrappedContent} has the named class.
  */
 public class TestIteratorContent extends CommonTest {

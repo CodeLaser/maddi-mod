@@ -639,13 +639,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     }
 
     /*
-     Opt-in CAUSESGROW. A method's causes are read off its callees' causes: in a group of methods that call each other, computed
+     On by default since 2026-12-29, opt-out NOCAUSESGROW. A method's causes are read off its callees' causes: in a group of methods that call each other, computed
      at the same time, each can hand the others the state of the pass before, for good. maddi's own EvalAnd group did, in half of
      the runs, up to the iteration cap: 209 passes instead of 80. Causes that come back for the second time to a state they had
      left grow from then on: that ends, and more causes never excuse a modification (AbstractMethodAnalyzerImpl
      .modifiesOnlyThroughUnion). CAUSESTRACE=1 prints them. Settable for tests.
      */
-    static boolean CAUSES_GROW = Gate.isSet("CAUSESGROW");
+    static boolean CAUSES_GROW = !Gate.isSet("NOCAUSESGROW");
     private static final boolean CAUSES_TRACE = Gate.isSet("CAUSESTRACE");
     private static final int CAUSES_HISTORY = 12;
 
