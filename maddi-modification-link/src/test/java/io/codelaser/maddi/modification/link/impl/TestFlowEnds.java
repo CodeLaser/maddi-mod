@@ -3,6 +3,7 @@ package io.codelaser.maddi.modification.link.impl;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.link.CommonTest;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
 import org.intellij.lang.annotations.Language;
@@ -96,14 +97,19 @@ public class TestFlowEnds extends CommonTest {
 
     private boolean keep;
 
+    private boolean keepStores;
+
     @BeforeEach
     public void keepGate() {
         keep = AlternativeEnds.flow;
+        keepStores = IdGraph.KEEP_STORES;
+        IdGraph.KEEP_STORES = false; // adds 'es ∋ SHARED.value' to storeInLoop
     }
 
     @AfterEach
     public void restoreGate() {
         AlternativeEnds.flow = keep;
+        IdGraph.KEEP_STORES = keepStores;
     }
 
     private Map<String, String> links(boolean flow) {

@@ -42,6 +42,20 @@ public class TestKeepStores extends CommonTest {
                 static Object read(N e, Object q, N f) { N r = e; r.value = q; r = f; return e.value; }
                 static N ofNew(N e, Object q) { N r = new N(); N h = r; r.value = q; r = e; return h; }
 
+                static N wrap(N e, Object q, boolean b, boolean c) {
+                    N r = e;
+                    if (b) { r = new N(); r.next = e; }
+                    if (c) { N s = new N(); s.next = r; r = s; }
+                    return r;
+                }
+                static class W extends N { W(N n) { next = n; } }
+                static N wrapNew(N e, Object q, boolean b, boolean c) {
+                    N r = e;
+                    if (b) r = new W(r);
+                    if (c) r = new W(r);
+                    return r;
+                }
+
                 static void noStore(N e, Object q, N f) { N r = e; r = f; r.value = q; }
                 static void overwritten(N e, Object q, Object p, N f) { N r = e; r.value = q; r.value = p; r = f; }
                 static void twoNames(N e, Object q, Object p, N f) { N r = e; e.value = p; r.value = q; r = f; }
@@ -78,7 +92,6 @@ public class TestKeepStores extends CommonTest {
         for (String name : STORES) assertEquals("1:q→0:e.value", ofQ(links, name), name);
         assertEquals("1:q→0:e.next.value", ofQ(links, "inPart"));
         assertEquals("1:q→0:e.next.value", ofQ(links, "below"));
-        assertEquals("1:q→0:e.value,1:q→2:f.value", ofQ(links, "ternary"));
         assertTrue(links.get("ofNew").ofReturnValue().toString().contains("ofNew.value←1:q"));
     }
 
@@ -93,8 +106,19 @@ public class TestKeepStores extends CommonTest {
         Map<String, MethodLinkedVariables> links = links(true);
         assertEquals("1:q→2:f.value", ofQ(links, "noStore"));
         assertEquals("-", ofQ(links, "overwritten"));
+        // not covered: r is one of two objects
+        assertEquals("-", ofQ(links, "ternary"));
         // not covered: the slot has a value under its other name
         assertEquals("-", ofQ(links, "twoNames"));
+    }
+
+    @Test
+    public void ofTheNewObjectOnly() {
+        Map<String, MethodLinkedVariables> links = links(true);
+        for (String name : new String[]{"wrap", "wrapNew"}) {
+            String all = links.get(name).toString();
+            assertFalse(all.contains("0:e.next←0:e") || all.contains("0:e→0:e.next") || all.contains("→0:e.next"), name + all);
+        }
     }
 
     @Test

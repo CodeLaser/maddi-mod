@@ -438,9 +438,10 @@ public class IdGraph {
     /*
      Opt-in KEEPSTORES (CodeLaser/maddi-mod#343): 'r = e; r.value = q; r = f'. The store is known as 'r.value ← q', and goes
      with everything that is named by r when r gets another value; but q is in e. Before that happens, what r's fields and
-     elements were assigned is said of another name of r's object: 'e.value ← q'; after 'r = b ? e : f', of each value it can
-     have. Not when that name has a value already ('e.value = p; r.value = q'): the two are values of one slot in two
-     groups, and one group would make p and q the same object. Settable for tests.
+     elements were assigned is said of another name of r's object: 'e.value ← q'. Settable for tests.
+     Not when that name has a value already ('e.value = p; r.value = q'): the two are values of one slot in two groups, and
+     one group would make p and q the same object. Not when r can be one of several objects ('r = b ? e : f'): after
+     'if (c) { r = new N(); r.next = e; }' nothing says that the store was in the new object only.
      */
     public static boolean KEEP_STORES = Gate.isSet("KEEPSTORES");
 
@@ -449,13 +450,10 @@ public class IdGraph {
             if (t.kind(v) != Kind.LOCAL) continue;
             Set<Integer> faces = sharedVariables.membersRootedAt(v);
             if (faces.isEmpty() || faces.size() == 1 && faces.contains(v)) continue;
-            int alias = survivingAlias(v);
-            List<Integer> names = alias == VertexTable.NONE ? valuesOf(v) : List.of(alias);
-            for (int name : names) {
-                if (assigned.contains(name) || t.kind(name) == Kind.RETURN) continue;
-                for (int face : List.copyOf(faces)) {
-                    if (face != v && !t.virtual(face)) keepStore(face, rehome(face, v, name), v, statementIndex);
-                }
+            int name = survivingAlias(v);
+            if (name == VertexTable.NONE || assigned.contains(name) || t.kind(name) == Kind.RETURN) continue;
+            for (int face : List.copyOf(faces)) {
+                if (face != v && !t.virtual(face)) keepStore(face, rehome(face, v, name), v, statementIndex);
             }
         }
     }
