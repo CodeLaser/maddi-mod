@@ -761,7 +761,7 @@ class WriteLinksAndModification {
             if (ofM == null) continue;
             for (Link link : ofM) {
                 if (link.linkNature() == IS_ASSIGNED_TO && link.from().equals(m) && link.to() instanceof FieldReference fr
-                    && !Util.virtual(fr) && !rootedInLocal(fr) && !vd.isKnown(fr.fullyQualifiedName())
+                    && !Util.virtual(fr) && ofObjectFromOutside(fr) && !vd.isKnown(fr.fullyQualifiedName())
                     && LinkVariable.acceptForLinkedVariables(fr) && ofThisPrimaryType(fr) && canBeModified(fr)) {
                     result.merge(fr, entry.getValue(), WriteLinksAndModification::union);
                     if (structurally.contains(m)) storedStructurally.add(fr);
@@ -779,13 +779,39 @@ class WriteLinksAndModification {
 
     /*
      The same, 'tail.next = n; tail = n; n.value = o': after 'tail = n', tail.next is a field of another object, and n → tail.next is
-     gone. What a local's object was stored in is remembered until the local gets another object. A local that gets one in
-     a branch forgets it as well: 'if (b) n = new N(); n.value = o' is still missed.
+     gone. What a local's object was stored in is remembered until the local gets another object. An alternative starts with
+     what was remembered before it, and what it stored is forgotten when it leaves: 'if (n == 0) return new X(a); a[0] = o;'.
      */
-    private final Map<Variable, Set<Variable>> storedEarlier = new HashMap<>();
+    private Map<Variable, Set<Variable>> storedEarlier = new HashMap<>();
+
+    /** What is remembered now; the caller may keep it, it does not change. */
+    Map<Variable, Set<Variable>> stores() {
+        if (storedEarlier.isEmpty()) return Map.of();
+        Map<Variable, Set<Variable>> copy = new HashMap<>();
+        storedEarlier.forEach((v, set) -> copy.put(v, Set.copyOf(set)));
+        return copy;
+    }
+
+    /** Continue with what any of these alternatives remembers. */
+    void continueWithStores(List<Map<Variable, Set<Variable>>> alternatives) {
+        Map<Variable, Set<Variable>> union = new HashMap<>();
+        for (Map<Variable, Set<Variable>> alternative : alternatives) {
+            alternative.forEach((v, set) -> union.computeIfAbsent(v, _ -> new HashSet<>()).addAll(set));
+        }
+        storedEarlier = union;
+    }
     // of this statement: the fields that hold, or held, an object that is modified now, with the causes
     private final Map<Variable, Set<MethodInfo>> storedBeforeNow = new HashMap<>();
     private final Set<Variable> storedBeforeStructurally = new HashSet<>();
+
+    // this, a parameter or a static field: not a local, nor an object created here or returned, 'list.add(new X(n))',
+    // 'return new X(a)', whose fields are named through a marker or the return variable
+    private static boolean ofObjectFromOutside(FieldReference fr) {
+        Variable primary = Util.primary(fr);
+        // the primary of 'this.head.next' is this.head
+        return primary instanceof ParameterInfo
+               || primary instanceof FieldReference root && (root.fieldInfo().isStatic() || root.scopeIsRecursivelyThis());
+    }
 
     // 'Builder.of().model(m).build(); m.change()' in another class: what others do to an object that they put in the field is
     // no modification by the field's own code; the reachability pass has the same limit
@@ -818,7 +844,7 @@ class WriteLinksAndModification {
             if (!(v instanceof io.codelaser.maddi.cst.api.variable.LocalVariable) || Util.virtual(v)) return;
             for (Link link : ofV) {
                 if (link.linkNature() == IS_ASSIGNED_TO && link.from().equals(v) && link.to() instanceof FieldReference fr
-                    && !Util.virtual(fr) && !rootedInLocal(fr) && ofThisPrimaryType(fr) && canBeModified(fr)) {
+                    && !Util.virtual(fr) && ofObjectFromOutside(fr) && ofThisPrimaryType(fr) && canBeModified(fr)) {
                     storedEarlier.computeIfAbsent(v, _ -> new HashSet<>()).add(fr);
                 }
             }
