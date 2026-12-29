@@ -3318,11 +3318,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         static boolean LOOP_STEP = !Gate.isSet("NOLOOPSTEP");
 
         /*
-         Opt-in LOOPOTHER (CodeLaser/maddi-mod#342): 'for (..) { r.value = null; r = e; }' changes e from the second round on. An assignment of another variable,
+         On by default since 2026-12-29, opt-out NOLOOPOTHER (CodeLaser/maddi-mod#342): 'for (..) { r.value = null; r = e; }' changes e from the second round on. An assignment of another variable,
          or a field, that the loop does not declare, is linked before the body as well, as a step is. Not a call: 'r = r.append(x)'
          makes a value. Settable for tests.
          */
-        static boolean LOOP_OTHER = Gate.isSet("LOOPOTHER");
+        static boolean LOOP_OTHER = !Gate.isSet("NOLOOPOTHER");
 
         // 'e', 'e.next', '(T) e', not what the loop itself declares
         private static boolean otherObject(Expression value, Variable target, Map<Variable, Expression> declared) {

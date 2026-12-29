@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /*
- CodeLaser/maddi-mod#342, opt-in LOOPOTHER: 'for (..) { r.value = null; r = e; }' modifies e from the second round on.
+ CodeLaser/maddi-mod#342, opt-out NOLOOPOTHER: 'for (..) { r.value = null; r = e; }' modifies e from the second round on.
  */
 public class TestLoopOther extends CommonTest {
 

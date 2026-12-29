@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /*
- CodeLaser/maddi-mod#343, opt-in KEEPSTORES: what is stored through a local stays known when the local gets another value.
+ CodeLaser/maddi-mod#343, opt-out NOKEEPSTORES: what is stored through a local stays known when the local gets another value.
  */
 public class TestKeepStores extends CommonTest {
 

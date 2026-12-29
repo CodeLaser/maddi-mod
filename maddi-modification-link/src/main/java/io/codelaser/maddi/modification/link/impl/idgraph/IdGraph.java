@@ -436,7 +436,7 @@ public class IdGraph {
     }
 
     /*
-     Opt-in KEEPSTORES (CodeLaser/maddi-mod#343): 'r = e; r.value = q; r = f'. The store is known as 'r.value ← q', and goes
+     On by default since 2026-12-29, opt-out NOKEEPSTORES (CodeLaser/maddi-mod#343): 'r = e; r.value = q; r = f'. The store is known as 'r.value ← q', and goes
      with everything that is named by r when r gets another value; but q is in e. Before that happens, what r's fields and
      elements were assigned is said of another name of r's object: 'e.value ← q'. Settable for tests.
      Not when that name has a value already ('e.value = p; r.value = q'): the two are values of one slot in two groups, and
@@ -444,7 +444,7 @@ public class IdGraph {
      'if (c) { r = new N(); r.next = e; }' nothing says that the store was in the new object only. And not what a statement
      that assigns r says of it: 'r = take(n).appendAll(that)' is that, or a new array with this array's elements.
      */
-    public static boolean KEEP_STORES = Gate.isSet("KEEPSTORES");
+    public static boolean KEEP_STORES = !Gate.isSet("NOKEEPSTORES");
 
     // the statements that assign a local
     private final Map<Integer, Set<String>> assignedAt = new HashMap<>();
