@@ -25,6 +25,7 @@ import java.util.stream.Collectors;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
 
+import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
@@ -119,6 +120,12 @@ public class TestFunctionField extends CommonTest {
                 .map(mi -> mi.typeInfo().simpleName() + "." + mi.name()).sorted().collect(Collectors.joining(", "));
         assertEquals(Gate.isSet("FUNCTIONFIELDIGNORED") ? ""
                 : "Counts.okRead, Given.okCall, Given.okLocal, Hands.okHands, Kind.okAdd, Uses.okUse, X.okGiven", wrong);
+        // the function fields: modified only when a function of the type's own modifies (the book's §070)
+        String fields = ao.stream().filter(i -> i instanceof FieldInfo f && f.name().matches("add|f|inc|step|inConstructor|read"))
+                .map(i -> (FieldInfo) i).filter(f -> !f.isUnmodified()).map(f -> f.owner().simpleName() + "." + f.name())
+                .sorted().collect(Collectors.joining(", "));
+        assertEquals(Gate.isSet("FUNCTIONFIELDIGNORED") ? "Counts.inConstructor, Counts.inc, Counts.step"
+                : "Argument.f, Counts.inConstructor, Counts.inc, Counts.read, Counts.step, Given.f, Hands.f, Kind.add", fields);
         assertEquals("Hands.okHands:s false", ao.stream()
                 .filter(i -> i instanceof MethodInfo mi && mi.name().equals("okHands")).map(i -> (MethodInfo) i)
                 .map(mi -> "Hands.okHands:s " + mi.parameters().getFirst().isUnmodified()).findFirst().orElseThrow());

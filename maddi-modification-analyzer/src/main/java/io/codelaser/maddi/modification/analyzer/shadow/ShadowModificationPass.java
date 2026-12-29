@@ -1743,13 +1743,14 @@ public class ShadowModificationPass {
         });
     }
 
-    /** 'inc.run()' on an ignored field: the object that holds inc is modified when a function of its own type's is modifying */
+    /** 'inc.run()' on an ignored field: inc and its holder are modified when a function of its own type's is */
     private void callOnFunctionField(MethodInfo mi, VariableData vd, Expression object) {
         if (!FUNCTION_FIELD_IGNORED || !(unwrap(object) instanceof VariableExpression ve)
             || !(ve.variable() instanceof FieldReference fr) || !ignoredFunctionField(fr.fieldInfo())) return;
         Set<MethodInfo> functions = functionsOfField(fr.fieldInfo());
         if (functions.isEmpty()) return;
         Set<Object> nodes = new LinkedHashSet<>();
+        nodes.add(fr.fieldInfo()); // the book's §070, ApplyLocalFunctions
         if (fr.scopeIsRecursivelyThis()) nodes.add(mi);
         if (fr.scopeVariable() != null) nodes.addAll(project(mi, vd, fr.scopeVariable()));
         for (MethodInfo function : functions) nodes.forEach(node -> addEdge(function, node));
