@@ -1152,8 +1152,10 @@ public record LinkMethodCall(JavaInspector javaInspector,
                         // TestStreamForEachSpec. The source is modified in its ELEMENTS only: a consumer cannot
                         // reach the collection itself (#25, deep-only).
                         extraModified.add(translatedTo);
-                        extraModified.add(objectPrimary);
-                        extraDeepOnly.add(objectPrimary);
+                        if (!MethodModification.elementsForCallersFunction(objectPrimary, r, currentMethod)) {
+                            extraModified.add(objectPrimary);
+                            extraDeepOnly.add(objectPrimary);
+                        }
                     }
                 }
             }
