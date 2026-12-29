@@ -1055,6 +1055,17 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                && rp.links().stream().noneMatch(l -> Util.primary(l.to()) instanceof ParameterInfo);
     }
 
+    // 'l.forEach(f)', f a parameter of the method: l is one too, and has an entry (callersFunctionsOnElements), or it only stores
+    // the elements, values of a type parameter's type
+    static boolean elementsForCallersFunction(Variable container, Result function, MethodInfo currentMethod) {
+        if (!STORED_TO_FUNCTION || currentMethod == null || !(function.links().primary() instanceof ParameterInfo own)
+            || own.methodInfo() != currentMethod || !PassedFunction.functional(own)) return false;
+        if (container instanceof ParameterInfo pi) return pi.methodInfo() == currentMethod;
+        List<ParameterizedType> elements = container.parameterizedType().arrays() > 0 ? List.of()
+                : container.parameterizedType().parameters();
+        return !elements.isEmpty() && elements.stream().allMatch(ParameterizedType::isUnboundTypeParameter);
+    }
+
     private record CallersFunction(ParameterInfo function, int samArgumentIndex) {
     }
 
