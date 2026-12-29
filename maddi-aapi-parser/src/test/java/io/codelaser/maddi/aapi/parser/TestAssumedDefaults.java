@@ -93,7 +93,7 @@ public class TestAssumedDefaults extends CommonTest {
             Map.entry("javax.swing.event", List.of(17, 17)),
             Map.entry("javax.swing.table", List.of(3, 7)),
             Map.entry("javax.swing.text", List.of(19, 38)),
-            Map.entry("org.junit.jupiter.api", List.of(0, 92)),
+            Map.entry("org.junit.jupiter.api", List.of(0, 14)),
             Map.entry("org.junit.jupiter.api.function", List.of(2, 0)),
             Map.entry("org.slf4j", List.of(52, 0))
     ));
