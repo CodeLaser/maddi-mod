@@ -2940,7 +2940,8 @@ public class ShadowModificationPass {
         if (!called.isAbstract()) {
             FieldInfo field = inSummary.owner().fields().contains(inSummary) ? inSummary
                     : fieldByName(called.typeInfo(), inSummary.name());
-            if (field != null && isFieldNode(field) && !holdsFunction(field) && reachesField.mayReach(called, null, field, field::equals)) {
+            if (field != null && isFieldNode(field) && !holdsFunction(field) && !immutableForModification(field)
+                && reachesField.mayReach(called, null, field, field::equals)) {
                 out.add(new FieldOfResult(called, field));
             }
         }
