@@ -119,6 +119,7 @@ public class IdLinkGraph {
                 if (!values.isEmpty()) oldValues.put(v, values);
             }
         }
+        if (IdGraph.KEEP_STORES) graph.keepStores(assigned, statementIndex);
         graph.dropDetached(toRemove);
         graph.evictReassignedSources(toRemove, statementIndex);
         graph.dropReassignedFaces(toRemove, statementIndex);
@@ -270,7 +271,6 @@ public class IdLinkGraph {
     }
 
     private Map<Integer, IdLinks> respellSelfReassignment(Map<Integer, IdLinks> newLinks) {
-        if (Gate.isSet("NOOLDVALUE")) return newLinks;
         Map<Integer, IdLinks> res = newLinks;
         for (Map.Entry<Integer, IdLinks> entry : newLinks.entrySet()) {
             int target = entry.getKey();
@@ -315,13 +315,11 @@ public class IdLinkGraph {
      ('if (..) return stat; return c ? null : findFirstData(stat.getFirst())') linked nothing
      (CodeLaser/maddi-mod#127). The link computer hands over what the return variable held before this statement;
      after the clear it goes back in, as further values of this statement (several values: plain edges, no group).
-     Gate NOCARRYRETURN: nothing is carried, as before.
      */
-    private static final boolean NO_CARRY_RETURN = Gate.isSet("NOCARRYRETURN");
     private IdLinks carriedReturn;
 
     public void carryReturn(IdLinks linksBeforeThisStatement) {
-        if (NO_CARRY_RETURN || linksBeforeThisStatement == null
+        if (linksBeforeThisStatement == null
             || linksBeforeThisStatement.primary() == VertexTable.NONE) return;
         int rv = linksBeforeThisStatement.primary();
         IdLinks.Builder builder = new IdLinks.Builder(t, rv);
@@ -363,9 +361,9 @@ public class IdLinkGraph {
         // the intermediate's links become target's: so does a containment marked genuine on it (#80)
         graph.markPatternBindingAlias(source, target);
         // 'node = node.next': respell the old value on a sibling of target's group (#72, 4a)
-        int oldValueAlias = Gate.isSet("NOOLDVALUE") ? VertexTable.NONE : graph.survivingAlias(target);
+        int oldValueAlias = graph.survivingAlias(target);
         IntUnaryOperator oldValue = oldValueAlias == VertexTable.NONE ? null : v -> t.rehome(v, tgt, oldValueAlias);
-        if (oldValue == null && !Gate.isSet("NOOLDVALUE")) {
+        if (oldValue == null) {
             List<Integer> values = oldValuesOf(target);
             IdLinks assignment = skip;
             if (!values.isEmpty() && newLinks.values().stream().filter(links -> links != assignment).flatMap(IdLinks::stream)

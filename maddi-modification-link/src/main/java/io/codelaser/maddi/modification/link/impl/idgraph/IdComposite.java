@@ -30,11 +30,9 @@ import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
 /**
  * The composite filters of the link engine: which vertices may end a
  * composite fact, which middles may compose, and the implicit '∩''s filters. {@code nullTerminal} is
- * {@code Options.nullConstantReturns() && !NULLCOMPOSE}.
+ * {@code Options.nullConstantReturns()}.
  */
 public record IdComposite(VertexTable t, boolean nullTerminal) {
-
-    private static final boolean NO_ARRAY_DEPTH_SHARE = Gate.isSet("NOARRAYDEPTHSHARE");
 
     private boolean isMarker(int v) {
         Kind k = t.kind(v);
@@ -54,7 +52,7 @@ public record IdComposite(VertexTable t, boolean nullTerminal) {
     // the direct 'add ← $_v' edge itself stays)
     public Predicate<Integer> acceptForComposite() {
         return v -> t.kind(v) != Kind.RETURN
-                    && (Gate.isSet("NOACM") || !(isMarker(v) && t.flag(v, VertexTable.SOME_VALUE)));
+                    && !(isMarker(v) && t.flag(v, VertexTable.SOME_VALUE));
     }
 
     // no derived identity or assignment between a variable and its own real field path
@@ -78,7 +76,7 @@ public record IdComposite(VertexTable t, boolean nullTerminal) {
     // the value was READ from (guava Maps.safeGet, 238 noise). A container takes a null only on a
     // direct link, from a literal argument; a null carried by a variable is the nullability
     // pass's to follow, as it follows every write into a slot from the call site. Modification
-    // never reads a null-marker fact. Gate NULLCOMPOSE restores.
+    // never reads a null-marker fact.
     public BiPredicate<Fact<Integer, LinkNature>, Integer> acceptComposite() {
         return (fact, middle) -> !isConstantMarker(middle)
                                  && (!nullTerminal || nullOnlyAssigned(fact))
@@ -109,10 +107,9 @@ public record IdComposite(VertexTable t, boolean nullTerminal) {
      copied, transposed or packed row by row came out @Modified (TestArrayRowsRead; the shadow clone-bench's
      70 reverse divergences of 2026-11-30). A middle with fewer dimensions than both array endpoints is such a
      member; a middle of the endpoints' own depth ('A ⊆ M ~ B') is a container, not judged here.
-     Gate NOARRAYDEPTHSHARE.
      */
     private boolean sharesAtElementDepth(Fact<Integer, LinkNature> fact, int middle) {
-        if (NO_ARRAY_DEPTH_SHARE || fact.label() != LinkNatureImpl.SHARES_ELEMENTS) return true;
+        if (fact.label() != LinkNatureImpl.SHARES_ELEMENTS) return true;
         int a = fact.source();
         int b = fact.target();
         if (t.virtual(a) || t.virtual(b) || t.virtual(middle)) return true;

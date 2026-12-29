@@ -1,6 +1,5 @@
 package io.codelaser.maddi.modification.link.impl.graph;
 
-
 import java.util.*;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
@@ -11,17 +10,16 @@ import java.util.stream.Stream;
 // not symmetric by design!
 
 public class Closure<V, L> {
-    // INSERTIONORDER (maddi-mod#173, on by default since 2026-12-01, opt-out NOINSERTIONORDER): rows keep insertion
+    // INSERTIONORDER (maddi-mod#173, on by default since 2026-12-01): rows keep insertion
     // order, so that iterating them does not depend on the vertices' hash codes
-    static final boolean INSERTION_ORDER = !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOINSERTIONORDER");
     private final Map<V, Map<V, L>> reachable = newMap();
 
     private static <K, W> Map<K, W> newMap() {
-        return INSERTION_ORDER ? new java.util.LinkedHashMap<>() : new HashMap<>();
+        return new java.util.LinkedHashMap<>();
     }
 
     private static <K, W> Map<K, W> copyMap(Map<K, W> m) {
-        return INSERTION_ORDER ? new java.util.LinkedHashMap<>(m) : new HashMap<>(m);
+        return new java.util.LinkedHashMap<>(m);
     }
     private final BinaryOperator<L> best;
     // bumped on every content change: the engine's implicit-overlap cache is valid for one value of it

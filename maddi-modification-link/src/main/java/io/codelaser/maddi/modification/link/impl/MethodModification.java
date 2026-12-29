@@ -93,7 +93,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      */
     /**
      * @param slotOnly #224: the receiver, when the call modifies only its own fields and its summary names every
-     *                 other object it modifies (slotOnlyReceiver); empty under NOSLOTONLYSHARES
+     *                 other object it modifies (slotOnlyReceiver)
      */
     public record Modified(Set<Variable> all, Set<Variable> deepOnly, Set<Variable> notByVerdict,
                            Map<Variable, Set<MethodInfo>> verdictCauses, Set<Variable> slotOnly) {
@@ -191,7 +191,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
 
     public Modified go(Variable objectPrimary, List<Result> params, MethodLinkedVariables methodLinkedVariables) {
         return go(objectPrimary, params, methodLinkedVariables,
-                !NO_CONSTRUCTOR_BODY_ONLY && mc.methodInfo().isConstructor()
+                mc.methodInfo().isConstructor()
                         ? bodyModifies(methodLinkedVariables) : pi -> true);
     }
 
@@ -201,10 +201,8 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      the parameter is stored in, and the links of the object carry that already. Applied at 'super(base)' with
      'Assembled(Chrono base) { this.base = base; }', base @Modified through a field modified elsewhere, the verdict put
      base into the modified set of Limit's constructor, and 'new Limit(getBase().withZone(z), low)' then modified
-     Limit.withZone's own object (TestAbstractMethodLoopThroughCopy, #218). Gate NOCONSTRUCTORBODYONLY: the verdict, as
-     before, at 'super(..)'.
+     Limit.withZone's own object (TestAbstractMethodLoopThroughCopy, #218).
      */
-    private static final boolean NO_CONSTRUCTOR_BODY_ONLY = System.getenv("NOCONSTRUCTORBODYONLY") != null;
 
     public static java.util.function.Predicate<ParameterInfo> bodyModifies(MethodLinkedVariables summary) {
         return pi -> summary.modified().stream().anyMatch(v -> Util.primary(v) == pi);
@@ -240,7 +238,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
          bestTypeInfo() made 'parameters' modified once List.getFirst kept its summary. An undecided in-recursion
          verdict marks nothing; a decided FALSE (the body modifies directly) marks when the worklist recomputes.
          */
-        boolean inRecursion = !ExpressionVisitor.NO_NARROW_RECURSION && currentMethod != null
+        boolean inRecursion = currentMethod != null
                               && ExpressionVisitor.inRecursion(currentMethod, methodInfo);
         // the decision rests on the callee's verdict: recompute this method when it changes (worklist)
         if (inRecursion) dependsOn.accept(methodInfo);
@@ -382,15 +380,13 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         // the author's, that includes the ones the callee's body performs on variables translated into our scope
         // MethodLinkedVariables.isEmpty() looks at the links only: a summary with no links and a modified set (a void
         // method without parameters modifying a field's object, 'fix() { p.set(i); }': this, this.p) is not empty
-        // here (CodeLaser/maddi-mod#150, the fixpoint's mkV). Gate NOMODIFIEDONLYSUMMARY (presence): skipped, as before.
-        boolean calleeHasEffects = NO_MODIFIED_ONLY_SUMMARY ? !methodLinkedVariables.isEmpty()
-                : !methodLinkedVariables.isEmpty() || !methodLinkedVariables.modified().isEmpty();
+        // here (CodeLaser/maddi-mod#150, the fixpoint's mkV).
+        boolean calleeHasEffects = !methodLinkedVariables.isEmpty() || !methodLinkedVariables.modified().isEmpty();
         // and a disclaimed CALLEE (@IgnoreModifications on the method): its callers do not count a call to it, so
         // neither what its body does to its receiver's fields ('this.cache' of a lookup filling an array cache). The
         // receiver itself was spared above; with the summary's 'this.cache' the caller was marked all the same
-        // (TestIgnoreModificationsArrayField, MethodAnnotated.year). Gate NOCALLEEDISCLAIMER: as before.
-        boolean calleeDisclaimed = !NO_CALLEE_DISCLAIMER && methodInfo.isIgnoreModification();
-        if (NO_PARAMETER_FIELDS) markedArguments.clear();
+        // (TestIgnoreModificationsArrayField, MethodAnnotated.year).
+        boolean calleeDisclaimed = methodInfo.isIgnoreModification();
         if (!receiverDisclaimed && !calleeDisclaimed && calleeHasEffects
             && (objectPrimary != null || !markedArguments.isEmpty())) {
             VariableTranslationMap vtm = new VariableTranslationMap(runtime);
@@ -398,7 +394,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                 vtm.put(runtime.newThis(methodInfo.typeInfo().asParameterizedType()), objectPrimary);
             }
             markedArguments.forEach(vtm::put);
-            if (!NO_FOREIGN_MODIFIED && objectPrimary != null) {
+            if (objectPrimary != null) {
                 // the callee's body reaches its supertypes' code: their 'this' is the same object (#126)
                 for (var superType : methodInfo.typeInfo().superTypesExcludingJavaLangObject()) {
                     vtm.put(runtime.newThis(superType.asParameterizedType()), objectPrimary);
@@ -428,10 +424,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                 boolean partOfMarkedArgument = !translated.equals(mv) && root(mv) instanceof ParameterInfo rpi
                                                && markedArguments.containsKey(rpi) && !mv.equals(rpi);
                 if (objectPrimary == null && !partOfMarkedArgument) continue; // a static callee: as before
-                if (partOfMarkedArgument || (NO_FOREIGN_MODIFIED
-                    ? translated.equals(mv)
-                      || variableData != null && variableData.isKnown(translated.fullyQualifiedName())
-                    : inCallerScope(translated, translated.equals(mv)))) {
+                if (partOfMarkedArgument || inCallerScope(translated, translated.equals(mv))) {
                     LOGGER.debug("Propagated modification to {}", translated);
                     Set<MethodInfo> causes = calleeCauses.get(mv);
                     if (causes == null) causes = calleeCauses.get(translated);
@@ -454,9 +447,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      method that only uses locals was reported modifying. So a variable rooted in a 'this' enters only for the
      caller's own type or a type enclosing it (an inner class modifying its outer instance), or a supertype of
      either. Other roots as before.
-     Gate NOFOREIGNMODIFIED: a 'this' as well.
      */
-    private static final boolean NO_FOREIGN_MODIFIED = Gate.isSet("NOFOREIGNMODIFIED");
 
     /*
      #224: the call modifies its receiver in its own fields, and names what else it modifies: a source method with a
@@ -464,12 +455,11 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      the source. What it does to the objects its fields hold is in the summary as 'this.f', translated onto the
      receiver's fields and marked there; the receiver's own mark then concerns its fields only, and a variable that
      shares objects with it ('x ≈ m', m a copy of x) is not modified through it
-     (WriteLinksAndModification.slotOnlyShares). Gate NOSLOTONLYSHARES: never.
+     (WriteLinksAndModification.slotOnlyShares).
      */
-    public static final boolean NO_SLOT_ONLY_SHARES = Gate.isSet("NOSLOTONLYSHARES");
 
     private boolean slotOnlyReceiver(Variable objectPrimary, MethodInfo callee, MethodLinkedVariables mlv) {
-        if (NO_SLOT_ONLY_SHARES || mlv == null || !callee.isModifying() || callee.isAbstract()
+        if (mlv == null || !callee.isModifying() || callee.isAbstract()
             || callee.methodBody() == null || callee.methodBody().isEmpty()
             || callee.typeInfo().compilationUnit().externalLibrary()
             || callee.analysis().getOrNull(PropertyImpl.NON_MODIFYING_METHOD, ValueImpl.BoolImpl.class) == null) {
@@ -511,8 +501,6 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         causes.methodInfoSet().forEach(set::add);
         return set;
     }
-    private static final boolean NO_MODIFIED_ONLY_SUMMARY = Gate.isSet("NOMODIFIEDONLYSUMMARY");
-    private static final boolean NO_CALLEE_DISCLAIMER = Gate.isSet("NOCALLEEDISCLAIMER");
 
     // the caller's own object, or the outer instance of an enclosing type, seen through any of their supertypes
     private boolean ownThis(This thisVar) {
@@ -531,9 +519,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      then sustained itself: Polly's ReloadableComponent.TryRegisterOnReload registers a callback that calls Reload(),
      which calls TryRegisterOnReload; its read-only 'reloadTokens' was modified or not by the order the methods were
      analysed in. The caller's own parameters stay, and those of a method enclosing it (a lambda's captured parameter).
-     Gate NOFOREIGNPARAMETER (presence): every parameter enters, as before.
      */
-    private static final boolean NO_FOREIGN_PARAMETER = Gate.isSet("NOFOREIGNPARAMETER");
 
     private boolean ownParameter(ParameterInfo pi) {
         for (MethodInfo m = currentMethod; m != null; m = m.typeInfo().nearestEnclosingMethod()) {
@@ -548,10 +534,8 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      does not reach the part the caller's variable is linked through ('$__c0.lines ≡ 0:a' in 'fill(new Box(a))'): 'a'
      stayed unmodified. The parameters whose argument was marked are translated onto their arguments, as the
      callee's 'this' is onto the receiver, for a static callee too. Only the parameters of this callee, only through
-     the translation: NOFOREIGNPARAMETER's rule stands for every parameter left as it was.
-     Gate NOPARAMETERFIELDS (presence): as before.
+     the translation: the rule of 'ownParameter' stands for every parameter left as it was.
      */
-    private static final boolean NO_PARAMETER_FIELDS = Gate.isSet("NOPARAMETERFIELDS");
 
     private static Variable root(Variable v) {
         Variable root = v;
@@ -569,7 +553,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     private boolean inCallerScope(Variable translated, boolean untranslated) {
         Variable root = root(translated);
         if (root instanceof This thisVar) return ownThis(thisVar);
-        if (!NO_FOREIGN_PARAMETER && root instanceof ParameterInfo pi && !ownParameter(pi)) return false;
+        if (root instanceof ParameterInfo pi && !ownParameter(pi)) return false;
         return untranslated || variableData != null && variableData.isKnown(translated.fullyQualifiedName());
     }
 
@@ -597,7 +581,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     /*
     ReceiverLevel: the level rule (the object held cannot be modified; gate RECEIVERLEVEL), then the cone rule (only
     the implementations dispatch selects below the receiver's static type can run, and none of them modifies;
-    DispatchCone, gate NODISPATCHCONE).
+    DispatchCone).
      */
     private boolean receiverExcused(Variable objectPrimary, ParameterizedType receiverType, MethodInfo methodInfo) {
         if (ReceiverLevel.enabled() && ReceiverLevel.immutableObject(objectPrimary, receiverType)) {
@@ -1064,9 +1048,8 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      TestConsumers). The engine already links the lambda's parameter as an element of the stream's source
      ('0:list.§$s ∋ 0:h'); what it does not know is that the parameter is modified. These are the lambda parameters that
      are, structurally; marked modified (deep-only) at the call, the ∋ completion carries that to the source.
-     Lambdas only: a method reference has no parameter variable to link. Gate NOLAZYSTAGEELEMENT.
+     Lambdas only: a method reference has no parameter variable to link.
      */
-    public static final boolean NO_LAZY_STAGE_ELEMENT = Gate.isSet("NOLAZYSTAGEELEMENT");
 
     public static Set<Variable> lazyStageModifiedLambdaParameters(MethodCall mc) {
         Set<Variable> result = new HashSet<>();
@@ -1076,7 +1059,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
 
     /** The lambdas of a lazy stream stage ('filter', 'map') that modify the receiver's elements. */
     public static List<ElementFunction> lazyStageElementFunctions(MethodCall mc) {
-        if (NO_LAZY_STAGE_ELEMENT || NO_ELEMENT_FUNCTION) return List.of();
+        if (NO_ELEMENT_FUNCTION) return List.of();
         MethodInfo methodInfo = mc.methodInfo();
         if (!methodInfo.typeInfo().compilationUnit().externalLibrary() || methodInfo.isStatic()) return List.of();
         List<Expression> arguments = mc.parameterExpressions();

@@ -72,14 +72,13 @@ public final class IncrementalFixpointEngine<V, L> {
     private static final boolean NO_WORK_CEILING = Gate.isSet("NOWORKCEILING");
     private static final boolean WITNESS_CHECK = Gate.isSet("WITNESSCHECK");
     /*
-     LABELWITNESS (maddi-mod#173, on by default since 2026-12-01, opt-out NOLABELWITNESS): a derivation of a pair that
+     LABELWITNESS (maddi-mod#173, on by default since 2026-12-01): a derivation of a pair that
      the closure already holds with a better label is dropped: it neither replaces the pair's witness nor is queued.
      Without it, the witness index (keyed on the pair, not the label) takes the weaker derivation's witness when it is
      cheaper, and the weaker fact is propagated although the closure keeps the stronger label; whether that happens
      depends on the order of the work (#173: 'messages.§$s ⊇ rv6.§$s' re-derived as '~' through the seed's own mirror,
      then 'message ∈ messages.§$s ∘ ~' = '∈? rv6.§$s').
      */
-    private static final boolean LABEL_WITNESS = !Gate.isSet("NOLABELWITNESS");
     /*
      SORTEDSUCC (opt-in, experiment for maddi-mod#173): propagation visits a vertex's successors in the order of their
      printed names instead of hash-map order, as the seeds already are (incrementalUpdate); likewise the orphans of
@@ -88,7 +87,7 @@ public final class IncrementalFixpointEngine<V, L> {
     private static final boolean SORTED_SUCC = Gate.isSet("SORTEDSUCC");
     // INSERTIONORDER: the closure's rows keep insertion order (Closure), so the successors need no sort; the seeds
     // and the orphans still get their canonical order
-    private static final boolean CANONICAL = SORTED_SUCC || Closure.INSERTION_ORDER;
+    private static final boolean CANONICAL = true;
     // PRINTDUP=live (#173, diagnostic): two distinct vertices among one statement's seeds that print alike, the tie
     // the canonical order breaks by the vertex comparator; once per printed name and pair, process-wide
     private static final boolean PRINT_DUP_LIVE = "live".equals(Gate.get("PRINTDUP"));
@@ -140,7 +139,6 @@ public final class IncrementalFixpointEngine<V, L> {
 
     // LABELWITNESS: the closure already holds the pair with a strictly better label than this derivation's
     private boolean weakerThanStored(Fact<V, L> next) {
-        if (!LABEL_WITNESS) return false;
         L stored = closure.label(next.source(), next.target());
         return stored != null && !stored.equals(next.label()) && best.apply(stored, next.label()).equals(stored);
     }
@@ -1158,7 +1156,7 @@ public final class IncrementalFixpointEngine<V, L> {
      another (TestImplicitSnapshotJoin, test5; measured on four corpora, one verdict depends on it).
      */
     public void unionWith(IncrementalFixpointEngine<V, L> other) {
-        if (split == null || !LAZY) {
+        if (split == null) {
             clean();
             other.clean();
         }
@@ -1173,7 +1171,7 @@ public final class IncrementalFixpointEngine<V, L> {
         graph.unionWith(other.graph, best);
         // the pairs this side gets or sees raised: with both sides closed, only they can compose into anything new
         List<Fact<V, L>> raised = new ArrayList<>();
-        boolean saturateNow = split != null && LAZY && EAGER_JOIN && !stale && !other.stale;
+        boolean saturateNow = split != null && !stale && !other.stale;
         if (saturateNow) {
             other.closure.factStream().toList().forEach(x -> {
                 if (closure.add(x.source(), x.target(), x.label())) raised.add(x);
@@ -1205,7 +1203,7 @@ public final class IncrementalFixpointEngine<V, L> {
                         .forEach(raised::add);
             }
             exact("join", () -> saturate(raised));
-        } else if (split != null && LAZY) staleAll();
+        } else if (split != null) staleAll();
         else if (split != null || DIAG_JOIN) exact("join", this::saturate);
     }
 
@@ -1465,7 +1463,7 @@ public final class IncrementalFixpointEngine<V, L> {
     public void renameVertices(Map<V, V> rename, String statementIndex) {
         assert split != null;
         // CHEAPRENAME: the closure of the vertices that stay is kept, so it has to be up to date
-        boolean keeping = CHEAP_RENAME && loopLabel != null;
+        boolean keeping = loopLabel != null;
         if (keeping) clean();
         List<Fact<V, L>> moved = new ArrayList<>();
         for (V v : List.copyOf(graph.vertices())) {
@@ -1589,29 +1587,24 @@ public final class IncrementalFixpointEngine<V, L> {
             } else System.err.println("INCRSAME");
             return;
         }
-        if (LAZY) {
-            Set<V> around = new HashSet<>(rename.values());
-            for (Fact<V, L> f : moved) {
-                around.add(f.source());
-                around.add(f.target());
-            }
-            staleAround(around);
-        } else exact("rename", this::rebuildFromRaw);
+        Set<V> around = new HashSet<>(rename.values());
+        for (Fact<V, L> f : moved) {
+            around.add(f.source());
+            around.add(f.target());
+        }
+        staleAround(around);
     }
 
     /*
      Combination labels: after a rename, a weakening or a join the closure is the fixpoint of the raw edges as they
      are then. It is not recomputed at once but when it is next read, or changed by anything other than one of those
      three or a new raw edge: what comes between costs one recomputation (section 32: the rename alone was 80% of
-     the exact steps' work on langchain4j). The closure every reader sees is the same. Gate EAGEREXACT: at once.
+     the exact steps' work on langchain4j). The closure every reader sees is the same.
      */
-    private static final boolean LAZY = !Gate.isSet("EAGEREXACT");
-    private static final boolean EAGER_JOIN = !Gate.isSet("DEFERJOIN");
     /*
-     With loops (section 35; gate EXACTRENAME for the recomputation): the rename keeps the closure of the vertices that stay. The renamed
+     With loops (section 35): the rename keeps the closure of the vertices that stay. The renamed
      raw edges enter as new edges do, and the facts of a vertex that got a loop pass through it.
      */
-    private static final boolean CHEAP_RENAME = !Gate.isSet("EXACTRENAME");
 
     private void renameKeeping(List<Fact<V, L>> moved, Map<V, V> rename, String statementIndex) {
         Map<V, Map<V, L>> now = new LinkedHashMap<>();
@@ -1643,10 +1636,9 @@ public final class IncrementalFixpointEngine<V, L> {
     /*
      What the recomputation is around, null for everything. A fact is a path of raw edges, so only the vertices
      connected to a changed one, by raw edges in either direction, can hold a different closure: the others keep
-     theirs. Gate WHOLEEXACT: always everything.
+     theirs.
      */
     private Set<V> staleAround;
-    private static final boolean PARTIAL = !Gate.isSet("WHOLEEXACT");
 
     private void staleAll() {
         stale = true;
@@ -1654,9 +1646,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     private void staleAround(Collection<V> vertices) {
-        if (!PARTIAL) {
-            staleAll();
-        } else if (!stale) {
+        if (!stale) {
             stale = true;
             staleAround = new HashSet<>(vertices);
         } else if (staleAround != null) {
@@ -1921,18 +1911,14 @@ public final class IncrementalFixpointEngine<V, L> {
         loops.keySet().removeAll(vertices);
         if (tap != null) tap.removeVertices(vertices);
         if (WORK_OPS) op = "removeVertices";
-        if (!Gate.isSet("NOMAT")) {
-            if (implicit != null) {
-                touchImplicitPartners(vertices);
-                recordGhostRows(vertices);
-            }
-            if (split == null) materializeWitnessOrphans(vertices);
+        if (implicit != null) {
+            touchImplicitPartners(vertices);
+            recordGhostRows(vertices);
         }
+        if (split == null) materializeWitnessOrphans(vertices);
         // combination labels: what the survivors hold among themselves, before the removal
-        List<Fact<V, L>> survivorFacts = split == null || !EXACT_REMOVE ? null : closure.factStream()
+        List<Fact<V, L>> survivorFacts = split == null ? null : closure.factStream()
                 .filter(f -> !vertices.contains(f.source()) && !vertices.contains(f.target())).toList();
-        List<Fact<V, L>> through = split == null || EXACT_REMOVE ? null : new ArrayList<>();
-        if (through != null) exact("remove", () -> through.addAll(throughRemoved(vertices)));
         // dirty tracking: the removed vertices' knowledge vanishes, and surviving rows that lost a
         // fact to the column sweep changed content too
         List<Fact<V, L>> reachBefore = null;
@@ -1973,61 +1959,7 @@ public final class IncrementalFixpointEngine<V, L> {
             }
         }
         if (survivorFacts != null && removed) exact("remove", () -> keepSurvivorFacts(survivorFacts));
-        if (through != null && removed) exact("remove", () -> keepThroughRemoved(through));
         return removed;
-    }
-
-    /*
-     Combination labels, the removal of a vertex without a recomputation (notes, section 32). The closure is closed:
-     whatever a derivation through a removed vertex r gave a pair of survivors, 'a -> r' and 'r -> b' of the closure
-     compose to it. Those compositions become raw edges, each in its own direction; the closure among the survivors
-     stays as it is. A function of the closure, so of no order. It keeps more as raw edges than the recomputation
-     does: also what the survivors' own edges would have given again.
-     Gate THROUGHREMOVE, off: it left 4 pairs of TestAdapterChainGrowth off the fixpoint of their raw edges, not
-     traced, and the removal is 6% of the exact steps' work, not the 80% a mislabelled count had said (section 32).
-     */
-    private static final boolean EXACT_REMOVE = !Gate.isSet("THROUGHREMOVE");
-
-    private List<Fact<V, L>> throughRemoved(Set<V> vertices) {
-        Map<Fact<V, L>, L> through = new HashMap<>();
-        for (V r : vertices) {
-            List<Map.Entry<V, L>> in = new ArrayList<>();
-            for (Map.Entry<V, L> e : predecessors(r)) {
-                if (!vertices.contains(e.getKey()) && !isImplicit(e.getValue())) in.add(e);
-            }
-            if (in.isEmpty()) continue;
-            for (Map.Entry<V, L> out : closure.successors(r)) {
-                V b = out.getKey();
-                if (vertices.contains(b) || isImplicit(out.getValue()) || !acceptForComposite.test(b)) continue;
-                for (Map.Entry<V, L> e : in) {
-                    V a = e.getKey();
-                    if (a.equals(b)) continue;
-                    countWork();
-                    L l = restrict(combine.apply(e.getValue(), out.getValue()), a, b, r);
-                    if (l != null && derivable(l)) through.merge(new Fact<>(a, b, l), l, best);
-                }
-            }
-        }
-        List<Fact<V, L>> list = new ArrayList<>();
-        through.forEach((f, l) -> list.add(new Fact<>(f.source(), f.target(), l)));
-        list.sort(factOrder());
-        return list;
-    }
-
-    private void keepThroughRemoved(List<Fact<V, L>> through) {
-        for (Fact<V, L> f : through) {
-            assert closure.label(f.source(), f.target()) != null
-                   && best.apply(closure.label(f.source(), f.target()), f.label()).equals(closure.label(f.source(), f.target()))
-                    : "not in the closure: " + f.print(vertexPrinter);
-            L raw = graph.edges(f.source()).get(f.target());
-            L joined = raw == null ? f.label() : best.apply(raw, f.label());
-            if (joined.equals(raw)) continue;
-            graph.addOneWayEdge(f.source(), f.target(), joined);
-            if (PATH_EVER) ever(f.source(), f.target(), joined);
-            // a direct witness: the walk of a weakening stops here, at a raw edge
-            witnessIndex.putIfBetter(f, new Witness.DirectWitness<>(f, "mat"));
-        }
-        reachVersion = -1;
     }
 
     /*
@@ -2931,7 +2863,7 @@ public final class IncrementalFixpointEngine<V, L> {
             // modification triggered this replacement ('1:rr.§$s ⊇ 0:in.§$s' established by the modifying
             // 'rr.embed(in)' itself) — not invalidated knowledge; leave it in place. acceptRaw restricts the
             // rewrite to raw edges the modification actually owns (a composite entailed by intact edges of
-            // OTHER variables is not invalidated; see WriteLinksAndModification, gate NOFLIPOWN).
+            // OTHER variables is not invalidated; see WriteLinksAndModification).
             if (skipStatementIndex != null && skipStatementIndex.equals(dw.statementIndex())) return Set.of();
             if (!acceptRaw.test(fact)) return Set.of();
             // WITNESSCHECK (diagnostic, from review 2026-12-10): a direct witness says the pair is a raw edge. The
@@ -2992,7 +2924,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public void recompute(Set<V> affected, String statementIndex, Predicate<Fact<V, L>> acceptRemoval) {
-        if (split != null && LAZY) {
+        if (split != null) {
             staleAround(affected);
             return;
         }

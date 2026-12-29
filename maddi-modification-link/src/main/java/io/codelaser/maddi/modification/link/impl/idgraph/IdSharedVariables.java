@@ -142,7 +142,6 @@ public class IdSharedVariables {
     private static final boolean NO_RECORD_SAME_GROUP = Gate.isSet("NORECORDSAMEGROUP");
 
     // #77, see evictSource and Graph.mergeEdgeBi
-    private static final boolean NO_SRC_EVICT = Gate.isSet("NOSRCEVICT");
 
     public Collection<Integer> allShared(int variable) {
         IdSharedVariable sv = memberToGroup.get(variable);
@@ -635,7 +634,7 @@ public class IdSharedVariables {
             return null; // already in the same group
         }
         if (sv1 == null) {
-            if (GROUP_TYPE_MIN && t.typeOrder(t.type(from), t.type(sv2.rep())) < 0) {
+            if (t.typeOrder(t.type(from), t.type(sv2.rep())) < 0) {
                 return joinUnderItsType(from, sv2, from, to, statementIndex);
             }
             add(sv2, from);
@@ -643,7 +642,7 @@ public class IdSharedVariables {
             return sv2;
         }
         if (sv2 == null) {
-            if (GROUP_TYPE_MIN && t.typeOrder(t.type(to), t.type(sv1.rep())) < 0) {
+            if (t.typeOrder(t.type(to), t.type(sv1.rep())) < 0) {
                 return joinUnderItsType(to, sv1, from, to, statementIndex);
             }
             add(sv1, to);
@@ -653,7 +652,7 @@ public class IdSharedVariables {
         // merge 2 groups: sv2 folds into sv1; the caller must re-key sv2's graph vertices onto sv1
         // (Graph.mergeEdgeBi does, via lastMergedAway)
         int byType = IdGraph.GROUPS_DEPTH ? t.typeOrder(t.type(sv2.rep()), t.type(sv1.rep())) : 0;
-        if (byType < 0 || byType == 0 && MERGE_OLDEST && olderThan(sv2, sv1)) {
+        if (byType < 0 || byType == 0 && olderThan(sv2, sv1)) {
             // the group that stays is the one whose type comes first, not the one on the assigned side
             merge(sv2, sv1, from, to, statementIndex);
             return sv2;
@@ -663,22 +662,20 @@ public class IdSharedVariables {
     }
 
     /*
-     GROUPTYPEMIN (the default since 2026-12-12, Bart; gate NOGROUPTYPEMIN; notes section 39, the second
+     GROUPTYPEMIN (the default since 2026-12-12, Bart; notes section 39, the second
      hypothesis of the theorem on groups). A group has the type of a member and its virtual fields follow that type. At the making of a group and at the merge of
      two, the type that comes first in the fixed order stays (GROUPSFIRST=depth); a variable that joined an
      existing group left the group's type as it was, so the type followed the order of arrival: {a, b} joined by
      c had the type of a or b, {c, a} joined by b that of c when c's comes first. With the gate a joining
      variable whose type comes first gets a representative of its own type, and the group merges into it.
      */
-    private static final boolean GROUP_TYPE_MIN = !Gate.isSet("NOGROUPTYPEMIN");
     /*
-     MERGEOLDEST (the default since 2026-12-12, Bart; gate NOMERGEOLDEST; notes section 39). Of two groups of one type that merge, the one on the assigned
+     MERGEOLDEST (the default since 2026-12-12, Bart; notes section 39). Of two groups of one type that merge, the one on the assigned
      side stayed, so the representative that survives followed the order of the statement's edges. The join of
      alternatives (planJoin) keeps a member whose representative is the same object in every alternative, so it
      kept and evicted other members in another order (TestLoopLocalEdgeOrder, Guava's Stats.meanOf). With the gate
      the group that was made first stays.
      */
-    private static final boolean MERGE_OLDEST = !Gate.isSet("NOMERGEOLDEST");
 
     private boolean olderThan(IdSharedVariable a, IdSharedVariable b) {
         for (IdSharedVariable sv : sharedVariablesByName.values()) {
@@ -710,7 +707,7 @@ public class IdSharedVariables {
     }
 
     /*
-    One runtime slot must be ONE group (gate NOSIBFACE). In a collapsed builder chain
+    One runtime slot must be ONE group. In a collapsed builder chain
     ({$__c0, $__rv2, $__rv6, b} whole-object-grouped), the setter calls group the slot under one spelling
     ($__sv_j: {$__c0.j, $__rv2.j}, carrying '← $_ce1') while a later build()/read spells the same slot through
     another sibling ('b.j'). A plain memberToGroup lookup misses, and a PARALLEL, disconnected group forms
@@ -736,7 +733,6 @@ public class IdSharedVariables {
 
     // the lookup by sibling spelling, without the join
     private IdSharedVariable groupOfSibling(int v) {
-        if (Gate.isSet("NOSIBFACE")) return null;
         if (t.kind(v) == Kind.FIELD && t.parent(v) != NONE) {
             int scope = t.parent(v);
             IdSharedVariable scopeGroup = memberToGroup.get(scope);
@@ -830,11 +826,10 @@ public class IdSharedVariables {
                 }
                 for (int emitM : spellings) {
                 // Chain through method-internal locals only when reconstructing the return value (the whole
-                // return, or one of its faces) or a parameter (gate NOPDEEP); for a plain local stay shallow.
+                // return, or one of its faces) or a parameter; for a plain local stay shallow.
                 int emitPrimary = t.primary(emitM);
                 boolean deep = isKind(emitPrimary, Kind.RETURN)
-                               || !Gate.isSet("NOPDEEP")
-                                  && isKind(emitPrimary, Kind.PARAMETER);
+                               || isKind(emitPrimary, Kind.PARAMETER);
                 Set<Integer> fwdReachU = reachable(m, fwdU, deep);
                 for (int target : reachable(m, fwd, deep)) {
                     if (emitM != target) {
@@ -875,10 +870,9 @@ public class IdSharedVariables {
                                 }
                             }
                         }
-                        // RETURN-SPELLING SIBLINGS (gate NORVSP): when the recipient is a RETURN's FIELD FACE, the
+                        // RETURN-SPELLING SIBLINGS: when the recipient is a RETURN's FIELD FACE, the
                         // same slot's non-return spellings hold the same fact. FIELD FACES only.
-                        if (!Gate.isSet("NORVSP")
-                            && t.kind(target) == Kind.FIELD
+                        if (t.kind(target) == Kind.FIELD
                             && isKind(t.primary(target), Kind.RETURN)) {
                             for (int sib : allShared(target)) {
                                 if (sib != target && sib != m && emitM != sib
@@ -892,22 +886,20 @@ public class IdSharedVariables {
                     }
                 }
                 if (deep) {
-                    // SIBLING RECIPIENTS, one hop (gate NOSIBR): 'method ← y' and 'this.ys[1] ← y' ⟹
+                    // SIBLING RECIPIENTS, one hop: 'method ← y' and 'this.ys[1] ← y' ⟹
                     // 'method → this.ys[1]'.
-                    if (!Gate.isSet("NOSIBR")) {
-                        Set<Integer> sources = reachable(m, fwd, deep);
-                        for (int src : sources) {
-                            for (int sib : bwd.getOrDefault(src, List.of())) {
-                                if (sib != m && emitM != sib && !sources.contains(sib)
-                                    // two index-SPELLINGS of the same slot are not sibling recipients
-                                    && !sameArray(sib, m)) {
-                                    builder.add(new IdLink(emitM, LinkNatureImpl.IS_ASSIGNED_TO, sib));
-                                }
+                    Set<Integer> sources = reachable(m, fwd, deep);
+                    for (int src : sources) {
+                        for (int sib : bwd.getOrDefault(src, List.of())) {
+                            if (sib != m && emitM != sib && !sources.contains(sib)
+                                // two index-SPELLINGS of the same slot are not sibling recipients
+                                && !sameArray(sib, m)) {
+                                builder.add(new IdLink(emitM, LinkNatureImpl.IS_ASSIGNED_TO, sib));
                             }
                         }
                     }
-                } else if (!Gate.isSet("NOSIBEQ")) {
-                    // CO-RECIPIENT IDENTITY (gate NOSIBEQ), per-statement views: two members DIRECTLY assigned
+                } else {
+                    // CO-RECIPIENT IDENTITY, per-statement views: two members DIRECTLY assigned
                     // the same source's value hold the same object. Direct records only; same-base element pairs
                     // excluded.
                     for (int src : fwd.getOrDefault(m, List.of())) {
@@ -999,7 +991,6 @@ public class IdSharedVariables {
 
     // the same for all members of all groups: made once per primary
     private List<DerivedFace> derivedFacesOf(int primary) {
-        if (Gate.isSet("NODF")) return List.of();
         Set<DerivedFace> result = new LinkedHashSet<>();
         // the candidates are the members that are PARTS of the primary, in first-membership order (membersByPrefix)
         for (int pf : membersRootedAt(primary)) {
@@ -1039,7 +1030,6 @@ public class IdSharedVariables {
     // ($__rv124.variables[1]) and return THEIR groups' members ({matrix, 0:ld.variables[1], ...}): they denote the
     // same runtime slot, so a modification of the key is a modification of each of them.
     public Set<Integer> derivedShared(int key) {
-        if (Gate.isSet("NODF")) return Set.of();
         if (memberToGroup.containsKey(key)) return Set.of(); // allShared covers group members
         Set<Integer> result = new LinkedHashSet<>();
         for (int pf : memberToGroup.keySet()) {
@@ -1286,7 +1276,7 @@ public class IdSharedVariables {
             Set<IdSharedVariable> reps = evictedFrom.get(variable);
             // a group the variable is still the recorded source of holds its OLD object, which a further
             // reassignment does not change (evictSource): only the others go
-            if (reps != null && (NO_SRC_EVICT || reps.removeIf(rep -> rep.assignments().stream()
+            if (reps != null && (reps.removeIf(rep -> rep.assignments().stream()
                     .noneMatch(a -> variable == a.to())) && reps.isEmpty())) {
                 evictedFrom.remove(variable);
             }

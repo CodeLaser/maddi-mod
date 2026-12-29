@@ -30,7 +30,6 @@ import io.codelaser.maddi.modification.link.impl.idgraph.IdLinks;
 
 public record FollowGraph(Graph graph) {
 
-    private static final boolean RETURN_FIELD_FACE = !Gate.isSet("NORETURNFIELDFACE");
     // sorting is needed to consistently take the same direction for tests
     // queryFrom is the graph vertex we read the closure of; emitFrom is the variable the resulting link is keyed
     // on. They differ for a shared-variable rep: its field-precise member was collapsed out of the graph, so we
@@ -169,21 +168,19 @@ public record FollowGraph(Graph graph) {
                             return;
                         }
                     }
-                    // Derived from-pair (gate NODFP): 'e' (rv6.bodyThrowingFunction, a face of the collapsed
+                    // Derived from-pair: 'e' (rv6.bodyThrowingFunction, a face of the collapsed
                     // builder chain) is not part of the primary, but a RECIPIENT group-sibling of it
                     // (td.throwingFunction ← rv6.bodyThrowingFunction) is. The vertex 'v'
                     // ($__sv_$__rv6.bodyThrowingFunction) then carries knowledge the collapse stranded on the
                     // chain rep's field face (the ←Λ$_fi method-reference edge): read v's closure, emit keyed
                     // on the recipient face. Only the source→recipient direction transfers (assignmentSources).
-                    if (!Gate.isSet("NODFP")) {
-                        for (Variable sibling : graph.assignmentRecipients(e)) {
-                            for (Variable face : faces) {
-                                if (Util.isPartOf(face, sibling)) {
-                                    Variable emit = face.equals(primary) ? sibling
-                                            : graph.rehome(sibling, face, primary);
-                                    fromList.add(new FromPair(v, emit));
-                                    return;
-                                }
+                    for (Variable sibling : graph.assignmentRecipients(e)) {
+                        for (Variable face : faces) {
+                            if (Util.isPartOf(face, sibling)) {
+                                Variable emit = face.equals(primary) ? sibling
+                                        : graph.rehome(sibling, face, primary);
+                                fromList.add(new FromPair(v, emit));
+                                return;
                             }
                         }
                     }
@@ -210,8 +207,8 @@ public record FollowGraph(Graph graph) {
         // Engine feature #9: composite facts TARGETING a return variable are never created
         // (acceptForComposite), so 'return run ↖ 1:r.function' exists keyed on the return vertex only.
         // For a non-return primary, read the return vertices' closures and emit the reverse
-        // ('1:r.function ↗ run') keyed on the primary's face. Gate NORVREV.
-        if (!(primary instanceof ReturnVariable) && !Gate.isSet("NORVREV")) {
+        // ('1:r.function ↗ run') keyed on the primary's face.
+        if (!(primary instanceof ReturnVariable)) {
             // index lookup replaces the full graph.variables() scan + primary filter
             for (Variable v : graph.verticesWithReturnPrimary()) {
                 List<Variable> faces = primary instanceof SharedVariable sv
@@ -312,10 +309,9 @@ public record FollowGraph(Graph graph) {
                         // gives the reconstructed edge of a group ('rv.f ← 0:p' carries 'rv.f.§m ≡ 0:p.§m'). When
                         // the result is one of several created objects there is no group, the edge comes from here,
                         // and without the companion the summary lost the modification link to the argument (Guava's
-                        // Sets.filter: its views came out independent of the set they wrap). Gate NORETURNFIELDFACE.
+                        // Sets.filter: its views came out independent of the set they wrap).
                         if (linkNature.isIdenticalToOrAssignedFromTo()
-                            && (RETURN_FIELD_FACE ? !(to instanceof ReturnVariable) && !(from instanceof ReturnVariable)
-                                : !(primaryTo instanceof ReturnVariable) && !(primaryFrom instanceof ReturnVariable))
+                            && !(to instanceof ReturnVariable) && !(from instanceof ReturnVariable)
                             && !Util.virtual(from)
                             && !Util.virtual(to)
                             // no §m equivalence with an opaque someValue marker ('method.§m ≡ $_v.§m' is noise)

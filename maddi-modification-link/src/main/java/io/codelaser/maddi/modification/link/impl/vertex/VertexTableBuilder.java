@@ -351,7 +351,7 @@ public final class VertexTableBuilder {
             String key = fr.fieldInfo().identity() == null ? v.fullyQualifiedName()
                     : fr.isStatic() ? table.fieldKey(f) : table.fieldKey(f) + "#" + v.fullyQualifiedName();
             int opaque = table.addOpaqueField(key, v.fullyQualifiedName(), f, t, vertexFlags(v));
-            if (!NO_EXPRESSION_SCOPE_FIELD && expressionScoped(v)) table.setExpressionScopedRoot(opaque);
+            if (expressionScoped(v)) table.setExpressionScopedRoot(opaque);
             return opaque;
         }
         if (v instanceof DependentVariable dv) {
@@ -381,7 +381,6 @@ public final class VertexTableBuilder {
         return table.addRoot(v.fullyQualifiedName(), v.simpleName(), kind(v), t, vertexFlags(v), parameterIndex);
     }
 
-    private static final boolean NO_EXPRESSION_SCOPE_FIELD = io.codelaser.maddi.modification.link.impl.Gate.isSet("NOEXPRSCOPEFIELD");
 
     // WriteLinksAndModification.expressionScoped
     private static boolean expressionScoped(Variable variable) {

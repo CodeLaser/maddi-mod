@@ -21,7 +21,7 @@ import java.util.Map;
 
 /**
  * Cached environment gates. The process environment is immutable, but System.getenv(String) allocates on
- * every lookup (ProcessEnvironment$Variable) — the NOACM gate alone, evaluated per graph vertex, accounted
+ * every lookup (ProcessEnvironment$Variable) — one gate alone, evaluated per graph vertex, accounted
  * for 7% of a corpus run's allocations (async-profiler round 2). Copy the env once; gates are then
  * allocation-free map reads.
  */

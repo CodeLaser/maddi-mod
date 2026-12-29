@@ -435,6 +435,52 @@ public class IdGraph {
         }
     }
 
+    /*
+     On by default since 2026-12-29, opt-out NOKEEPSTORES (CodeLaser/maddi-mod#343): 'r = e; r.value = q; r = f'. The store is known as 'r.value ← q', and goes
+     with everything that is named by r when r gets another value; but q is in e. Before that happens, what r's fields and
+     elements were assigned is said of another name of r's object: 'e.value ← q'. Settable for tests.
+     Not when that name has a value already ('e.value = p; r.value = q'): the two are values of one slot in two groups, and
+     one group would make p and q the same object. Not when r can be one of several objects ('r = b ? e : f'): after
+     'if (c) { r = new N(); r.next = e; }' nothing says that the store was in the new object only. And not what a statement
+     that assigns r says of it: 'r = take(n).appendAll(that)' is that, or a new array with this array's elements.
+     */
+    public static boolean KEEP_STORES = !Gate.isSet("NOKEEPSTORES");
+
+    // the statements that assign a local
+    private final Map<Integer, Set<String>> assignedAt = new HashMap<>();
+
+    void keepStores(Set<Integer> assigned, String statementIndex) {
+        for (int v : assigned) {
+            if (t.kind(v) != Kind.LOCAL) continue;
+            Set<String> before = assignedAt.computeIfAbsent(v, _ -> new HashSet<>());
+            Set<String> assignments = new HashSet<>(before);
+            before.add(statementIndex);
+            Set<Integer> faces = sharedVariables.membersRootedAt(v);
+            if (faces.isEmpty() || faces.size() == 1 && faces.contains(v)) continue;
+            int name = survivingAlias(v);
+            if (name == VertexTable.NONE || assigned.contains(name) || t.kind(name) == Kind.RETURN) continue;
+            // a declaration, 'N r = e', is not among the assigned
+            for (IdSharedVariable.Assignment a : sharedVariables.groupOf(v).assignments()) {
+                if (a.from() == v) assignments.add(a.statementIndex());
+            }
+            for (int face : List.copyOf(faces)) {
+                if (face != v && !t.virtual(face)) {
+                    keepStore(face, rehome(face, v, name), v, assignments, statementIndex);
+                }
+            }
+        }
+    }
+
+    private void keepStore(int face, int other, int variable, Set<String> assignments, String statementIndex) {
+        IdSharedVariable group = sharedVariables.groupOf(face);
+        if (group == null || sharedVariables.isKnown(other) || engine.isKnown(other)) return;
+        for (IdSharedVariable.Assignment a : List.copyOf(group.assignments())) {
+            if (a.from() == face && !t.isPartOf(variable, a.to()) && !assignments.contains(a.statementIndex())) {
+                addStatementLink(other, LinkNatureImpl.IS_ASSIGNED_FROM, a.to(), statementIndex, false);
+            }
+        }
+    }
+
     // the variables a statement assigns: see IdSharedVariables.dropDetached
     public void dropDetached(Set<Integer> assigned) {
         assigned.forEach(sharedVariables::dropDetached);
@@ -447,7 +493,6 @@ public class IdGraph {
      entry never became an element: 'entries ~ table' was lost.
      */
     public void evictReassignedSources(Set<Integer> assigned, String statementIndex) {
-        if (NO_SRC_EVICT) return;
         for (int v : assigned) {
             if (sharedVariables.isKnown(v) && sharedVariables.isSourceAtOtherStatement(v, statementIndex)
                 && !sharedVariables.isReassignment(v, statementIndex)
@@ -470,12 +515,10 @@ public class IdGraph {
      guava's ImmutableList.copyOf(E[]) switches between of(elements[0]) and construct(..): its summary had the
      list's element flow INTO the argument's, and Invokable.getParameters' annotations elements turned nullable
      (CodeLaser/maddi-mod#72 4a). As for the variable itself (mergeEdgeBi): a face that is a source at another
-     statement is evicted, its records stay; any other face leaves its group. Gate NOFACEDROP.
+     statement is evicted, its records stay; any other face leaves its group.
      */
-    private static final boolean NO_FACE_DROP = Gate.isSet("NOFACEDROP");
 
     public void dropReassignedFaces(Set<Integer> assigned, String statementIndex) {
-        if (NO_FACE_DROP) return;
         for (int v : assigned) {
             for (int face : List.copyOf(sharedVariables.membersRootedAt(v))) {
                 if (face == v) continue;
@@ -612,7 +655,7 @@ public class IdGraph {
     makes per-variable reuse sound: RedundantLinks' cross-variable guard edges come from links, links stay
     within a web, so every web is either entirely reused or entirely recomputed.
      */
-    // cheap drain for the NOREUSE opt-out: empty the tracking sets without computing the closure
+    // cheap drain: empties the tracking sets without computing the closure. No caller now, but part of CoreGraph
     public void drainRaw() {
         engine.drainTouched();
         touchedVariables.clear();
@@ -1041,8 +1084,6 @@ public class IdGraph {
         virtualModificationIdenticals.remove(allToRemove2);
     }
 
-    private static final boolean NO_OG_REAL_VIRTUAL = Gate.isSet("NOOGRV");
-    private static final boolean NO_ARRAY_SHARE = Gate.isSet("NOARRAYSHARE");
     private static final boolean NO_COULD_MEMBER = Gate.isSet("NOCOULDMEMBER");
 
     boolean invalidEdge(int from, LinkNature label, int to) {
@@ -1056,19 +1097,16 @@ public class IdGraph {
             && (label == LinkNatureImpl.COULD_BE_ELEMENT_OF || label == LinkNatureImpl.COULD_CONTAIN_AS_MEMBER)) {
             return false;
         }
-        if (!Gate.isSet("NORVSUB")
-            && (label == LinkNatureImpl.IS_SUBSET_OF || label == LinkNatureImpl.IS_SUPERSET_OF)) return false;
-        if (!NO_OG_REAL_VIRTUAL
-            && (label == LinkNatureImpl.IS_IN_OBJECT_GRAPH || label == LinkNatureImpl.OBJECT_GRAPH_CONTAINS)) {
+        if (label == LinkNatureImpl.IS_SUBSET_OF || label == LinkNatureImpl.IS_SUPERSET_OF) return false;
+        if (label == LinkNatureImpl.IS_IN_OBJECT_GRAPH || label == LinkNatureImpl.OBJECT_GRAPH_CONTAINS) {
             return false;
         }
-        // shared elements between an array and a hidden content (#188, gate NOARRAYSHARE)
-        if (!NO_ARRAY_SHARE && label == LinkNatureImpl.SHARES_ELEMENTS
+        // shared elements between an array and a hidden content (#188)
+        if (label == LinkNatureImpl.SHARES_ELEMENTS
             && t.arrays(t.type(t.virtual(from) ? to : from)) > 0) {
             return false;
         }
         // the owner ≻ own-virtual-field spine
-        if (Gate.isSet("NOSPINE")) return true;
         if (label == LinkNatureImpl.CONTAINS_AS_FIELD && t.virtual(to) && from == fieldScopeRoot(to)) {
             return false;
         }
@@ -1155,8 +1193,7 @@ public class IdGraph {
             result.add(link);
             // field-level mirrors of a reconstructed whole-object assignment
             int repFrom = sharedVariables.translateForward(from);
-            if (!Gate.isSet("NOMIRROR")
-                && t.kind(repFrom) == Kind.SHARED && repFrom == sharedVariables.translateForward(to)) {
+            if (t.kind(repFrom) == Kind.SHARED && repFrom == sharedVariables.translateForward(to)) {
                 for (int v : List.copyOf(verticesPartOf(repFrom))) {
                     if (v != repFrom) {
                         int fromSub = rehome(v, repFrom, from);
@@ -1175,7 +1212,7 @@ public class IdGraph {
                             if (direct) markMirrorDirect(rehomed, link.linkNature(), m);
                             result.add(new IdLink(rehomed, link.linkNature(), m, link.mediated()));
                             // ... and what that member-field was itself assigned from in its own group (#23)
-                            if (!MIRROR_SOURCES_OFF && link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM) {
+                            if (link.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM) {
                                 for (int s : sharedVariables.assignmentSources(m)) {
                                     if (s == m || s == rehomed) continue;
                                     if (t.doNotStackMOnTopOfVirtualField(s)) {
@@ -1249,14 +1286,9 @@ public class IdGraph {
         touchAll(sharedVariables.allShared(variable));
         clearRepExpansionCache();
         sharedVariables.remove(variable);
-        if (!NO_CLEAR_MEMBER_SPINE && rep != variable) dropOwnerContainment(variable, rep, statementIndex);
-        Set<Integer> set;
-        if (Gate.isSet("NODESC")) {
-            set = Set.of(variable);
-        } else {
-            set = new HashSet<>(isKnownInGraph(variable));
-            set.add(variable);
-        }
+        if (rep != variable) dropOwnerContainment(variable, rep, statementIndex);
+        Set<Integer> set = new HashSet<>(isKnownInGraph(variable));
+        set.add(variable);
         if (engine.removeVertices(set)) {
             engine.recompute(set, statementIndex, _ -> true);
         }
@@ -1269,14 +1301,13 @@ public class IdGraph {
     }
 
     /*
-     #224, gate NOCLEARMEMBERSPINE. 'b = box.copy(); b.l = new ArrayList<>()'. 'b.l ← this.box.l' put the two fields in
+     #224. 'b = box.copy(); b.l = new ArrayList<>()'. 'b.l ← this.box.l' put the two fields in
      one group, and their owners' containment edges went onto its rep ('$__sv_l ≺ b', '$__sv_l ≺ this.box'). When b.l
      is reassigned it leaves the group, but the rep's edge to b stayed: the old list still looked held by b, and
      'this.box ≈ b' was derived from it, so that b's modification (it has a new l) reached this.box. The edge goes
      with the member, unless another member of the group is a field of the same owner. What the rep says of the old
      object itself stays.
      */
-    private static final boolean NO_CLEAR_MEMBER_SPINE = Gate.isSet("NOCLEARMEMBERSPINE");
 
     private void dropOwnerContainment(int member, int rep, String statementIndex) {
         if (t.kind(member) != Kind.FIELD || t.parent(member) == VertexTable.NONE) return;
@@ -1303,10 +1334,6 @@ public class IdGraph {
     // diagnostic: NOSV=1 in the environment disables the shared-variable collapse (assignments stay first-class
     // edges), so the O(N^2) part-of link explosion is not bounded. Used to demonstrate what sv prevents.
     private static final boolean NOSV = Gate.isSet("NOSV");
-    // CodeLaser/maddi-mod#77: gate NOSRCEVICT restores the rep edge for a reassigned source
-    private static final boolean NO_SRC_EVICT = Gate.isSet("NOSRCEVICT");
-    // gate NOMIRRORSOURCES: the member-field mirror of a whole-object assignment stops at the member-field (#23)
-    private static final boolean MIRROR_SOURCES_OFF = Gate.isSet("NOMIRRORSOURCES");
 
     /*
      Alternatives are not aliases. A recipient assigned several values in one statement ('m = c ? a : b'; a call
@@ -1316,14 +1343,13 @@ public class IdGraph {
      null on resolvedRawType ('(owner?.let { resolveType(it) })!!', CodeLaser/maddi-mod#72). The join of a statement's
      alternatives already evicts such members (IdSharedVariables.planJoin); within one statement the recipient now
      keeps its sources as plain edges onto their reps, and forms no group with them. Marked per statement by
-     LinkGraph.compute, from the statement's own links. Gate NOALTSOURCES.
+     LinkGraph.compute, from the statement's own links.
      */
-    private static final boolean NO_ALT_SOURCES = Gate.isSet("NOALTSOURCES");
     private final Set<Integer> multiValued = new HashSet<>();
 
     void markMultiValuedRecipients(List<IdLink> statementLinks) {
         multiValued.clear();
-        if (NO_ALT_SOURCES || altSourcesOff) return;
+        if (altSourcesOff) return;
         Map<Integer, Set<Integer>> sources = new LinkedHashMap<>();
         for (IdLink link : statementLinks) {
             if (link.linkNature().isAssignedFrom() && !isMarker(link.to())
@@ -1378,18 +1404,16 @@ public class IdGraph {
        summary returns one of four 'new GenericType(..)' (oc:122, oc:126, oc:129, oc:133). No variable of this method is
        among them, so the group aliases nothing here; as plain edges the result's fields went from '≺ oc' (field of)
        to '≈ oc' (shares fields with), both ways, and StructClass.create, two calls up, grew past the work ceiling.
-       Gate NOALTFRESH.
      Public for TestAlternativeSources.
      */
     public boolean aliasingIsMoot(int recipient, Set<Integer> sources) {
         if (!NO_ALT_PRIMITIVE && t.typeFlag(t.type(recipient), VertexTable.T_PRIMITIVE_STRING_CLASS)) {
             return true;
         }
-        return !NO_ALT_FRESH && sources.stream().allMatch(v -> t.kind(v) == Kind.OBJECT_CREATION);
+        return sources.stream().allMatch(v -> t.kind(v) == Kind.OBJECT_CREATION);
     }
 
     private static final boolean NO_ALT_PRIMITIVE = Gate.isSet("NOALTPRIMITIVE");
-    private static final boolean NO_ALT_FRESH = Gate.isSet("NOALTFRESH");
 
     /*
      EDGEORDER=reverse: the links of one statement, and the mirrors of one expansion round, enter the graph in the
@@ -1475,7 +1499,7 @@ public class IdGraph {
             if (!decidedThisBatch.add(from) || !sharedVariables.isKnown(from)) continue;
             boolean leaves = t.kind(from) != Kind.RETURN && sharedVariables.isReassignment(from, statementIndex);
             boolean source = sharedVariables.isSourceAtOtherStatement(from, statementIndex);
-            boolean evicted = !leaves && !NO_SRC_EVICT && source && t.kind(from) != Kind.PARAMETER
+            boolean evicted = !leaves && source && t.kind(from) != Kind.PARAMETER
                               && !sharedVariables.groupHoldsReturnValue(from);
             if (leaves || evicted) {
                 clearRepExpansionCache();
@@ -1485,7 +1509,7 @@ public class IdGraph {
                 touchAll(sharedVariables.allShared(from));
                 if (leaves) sharedVariables.remove(from);
                 else sharedVariables.evictSource(from);
-            } else if (!Gate.isSet("NORSRC") && source) {
+            } else if (source) {
                 plainThisBatch.add(from);
             }
         }
@@ -1538,8 +1562,6 @@ public class IdGraph {
                + " group=" + (g == null ? "-" : t.printed(g.rep()) + g.variables().stream().map(t::printed).toList())
                + " inGraph=" + isKnownInGraph(v).stream().map(t::printed).toList();
     }
-
-    private static final boolean NO_SELF_REKEY = Gate.isSet("NOSELFREKEY");
 
     /*
      CodeLaser/maddi-mod#158, on by default since 2026-12-01 (opt-out KEEPCONSTFACES; it was the experiment gate
@@ -1624,13 +1646,12 @@ public class IdGraph {
                        && sharedVariables.isReassignment(from, statementIndex)) {
                 // genuine reassignment: drop its old group membership
                 sharedVariables.remove(from);
-            } else if (!NO_SRC_EVICT && fromInGroups && sharedVariables.isSourceAtOtherStatement(from, statementIndex)
+            } else if (fromInGroups && sharedVariables.isSourceAtOtherStatement(from, statementIndex)
                        && t.kind(from) != Kind.PARAMETER
                        && !sharedVariables.groupHoldsReturnValue(from)) {
                 // a source is assigned a new value: the group keeps the old one (#77)
                 sharedVariables.evictSource(from);
-            } else if (!Gate.isSet("NORSRC")
-                       && fromInGroups && sharedVariables.isSourceAtOtherStatement(from, statementIndex)) {
+            } else if (fromInGroups && sharedVariables.isSourceAtOtherStatement(from, statementIndex)) {
                 // a pure source now assigned: a plain graph edge onto the rep
                 int tFromR = sharedVariables.translateForward(from);
                 int tToR = sharedVariables.translateForward(to);
@@ -1679,13 +1700,13 @@ public class IdGraph {
                         ? sharedVariables.groupOf(from) : sharedVariables.groupOf(to);
                 if (group == null) return false;
                 boolean change = false;
-                // a side that IS the rep is no residue (see Graph, gate NOSELFREKEY)
-                if (!fromInGraph.isEmpty() && (NO_SELF_REKEY || from != group.rep())) {
+                // a side that IS the rep is no residue (see Graph)
+                if (!fromInGraph.isEmpty() && from != group.rep()) {
                     transformToSharedVariable(from, fromInGraph, group.rep(), statementIndex);
                     change = true;
                 }
                 Set<Integer> toResidue = toRekey(to);
-                if (!toResidue.isEmpty() && (NO_SELF_REKEY || to != group.rep())) {
+                if (!toResidue.isEmpty() && to != group.rep()) {
                     transformToSharedVariable(to, toResidue, group.rep(), statementIndex);
                     change = true;
                 }
@@ -1781,13 +1802,10 @@ public class IdGraph {
      owner and its own face ('$__c0 ≻ $__c0.§es') came back as a representative without its face's spine, and
      'es.§es ⊇ $__sv.§es' reached nothing the representative is an element of ('byKey.put(k, new ArrayList<>(es))'
      with object creations tracked: the parameter independent of the map). A copy, taken before the removal.
-     Gate NOREKEYCOPY: the view.
      */
-    private static final boolean NO_REKEY_COPY = Gate.isSet("NOREKEYCOPY");
 
     private Iterable<Map.Entry<Integer, LinkNature>> edgesNow(int v) {
         Iterable<Map.Entry<Integer, LinkNature>> view = engine.edges(v);
-        if (NO_REKEY_COPY) return view;
         List<Map.Entry<Integer, LinkNature>> copy = new ArrayList<>();
         view.forEach(e -> copy.add(Map.entry(e.getKey(), e.getValue())));
         return copy;
@@ -1825,7 +1843,7 @@ public class IdGraph {
             int newFrom = t.rehome(forwardLinks.getKey(), variable, sharedVariable);
             for (Map.Entry<Integer, LinkNature> link : forwardLinks.getValue()) {
                 // translate BOTH endpoints (an edge between two members of the group)
-                int newTo = Gate.isSet("NOBOTH") ? link.getKey() : t.rehome(link.getKey(), variable, sharedVariable);
+                int newTo = t.rehome(link.getKey(), variable, sharedVariable);
                 if (newFrom == newTo) continue;
                 if (Gate.isSet("TRACEVAR") && (t.printed(newFrom).contains(Gate.get("TRACEVAR"))
                                                || t.printed(newTo).contains(Gate.get("TRACEVAR")))) {
@@ -1962,8 +1980,8 @@ public class IdGraph {
      refused by the writer (hibernate-core: 19 fields, 'ComponentType.propertyNullability[$__sv_i]'). Shared with
      WriteLinksAndModification.iterateOverShared.
      */
-    // gate NOEXPANSIONBOUND: the unbounded expansion of before
-    private static final long MAX_DEPENDENT_EXPANSION = Gate.isSet("NOEXPANSIONBOUND") ? Long.MAX_VALUE : 1024;
+
+    private static final long MAX_DEPENDENT_EXPANSION = 1024;
 
     // default since 12-20 (#275); opt-out NOELEMTYPEFROMARRAY
     private static final boolean ELEM_TYPE_FROM_ARRAY = !Gate.isSet("NOELEMTYPEFROMARRAY");
@@ -2047,9 +2065,7 @@ public class IdGraph {
      fields with it and, through it, with each other, and a modification of the builder reached 'this.lines'. An int
      is a value, copied: its links say where the value went, the objects that hold the copies share nothing through
      it. The field's own links stay ('line.position → offsets[0].position').
-     Gate NOPRIMITIVESPINE (presence): the edge, as before.
      */
-    private static final boolean NO_PRIMITIVE_SPINE = Gate.isSet("NOPRIMITIVESPINE");
     // experiment STRINGSPINEOFF (off; #189): a String field as a primitive one. It solves #189 at the source, and
     // loses links the suite asserts ('forIdx∩0:in.§es', an array of copies sharing the input's strings): not adopted
     private static final boolean STRING_SPINE_OFF = Gate.isSet("STRINGSPINEOFF");
@@ -2057,7 +2073,7 @@ public class IdGraph {
 
     // Graph.primitiveField: a real field of a primitive type (or a String, under STRINGSPINEOFF) has no spine (#174)
     private boolean primitiveField(int v) {
-        if (NO_PRIMITIVE_SPINE || t.kind(v) != Kind.FIELD || t.virtual(v)) return false;
+        if (t.kind(v) != Kind.FIELD || t.virtual(v)) return false;
         int type = t.type(v);
         if (type == VertexTable.NONE) return false;
         return t.typeFlag(type, VertexTable.T_PRIMITIVE)
@@ -2077,9 +2093,9 @@ public class IdGraph {
         }
         if (from != primary && t.kind(primary) != Kind.THIS
             && t.kind(from) == Kind.FIELD && primary == fieldScopeRoot(from)) {
-            // intermediate spine (gate NOSPINEI)
+            // intermediate spine
             int parent = t.parent(from);
-            if (!Gate.isSet("NOSPINEI") && parent != VertexTable.NONE && t.kind(parent) == Kind.FIELD
+            if (parent != VertexTable.NONE && t.kind(parent) == Kind.FIELD
                 && t.virtual(from) && t.fieldFlag(t.fieldOf(parent), VertexTable.F_VIRTUAL)) {
                 boolean change = addField(parent, primary, statementIndex);
                 change |= mergeEdgeBi(parent, CONTAINS_AS_FIELD, from, statementIndex);
@@ -2118,12 +2134,10 @@ public class IdGraph {
      is dropped with its index, and so are its links: the returned array exported nothing about 'in'. Before the
      removal, each link of such an element to a variable that stays is lifted to the array through 'a[i] ∈ a', as the
      summary does for an element at a local index (LinkComputerImpl.liftLocallyIndexed). CodeLaser/maddi-mod#79.
-     Gate NOSCOPELIFT.
      */
-    private static final boolean NO_SCOPE_LIFT = Gate.isSet("NOSCOPELIFT");
 
     public void liftElementsLeavingScope(Set<Integer> toRemove, String statementIndex) {
-        if (NO_SCOPE_LIFT || toRemove.isEmpty()) return;
+        if (toRemove.isEmpty()) return;
         List<IdLink> lifted = new ArrayList<>();
         Set<Integer> vertices = variables();
         for (int removed : toRemove) {

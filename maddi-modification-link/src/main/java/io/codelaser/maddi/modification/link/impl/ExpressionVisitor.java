@@ -91,20 +91,6 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ExpressionVisitor.class);
-    // gate NOEXPRSCOPEFIELD: a field of an expression's result is not linked to that result (variableExpression)
-    static final boolean NO_EXPRESSION_SCOPE_FIELD = Gate.isSet("NOEXPRSCOPEFIELD");
-    // gate NOCALLRESULTFIELD: a call result its callee calls a field of the receiver is no genuine containment
-    private static final boolean NO_CALL_RESULT_FIELD = Gate.isSet("NOCALLRESULTFIELD");
-    // gate NOEVALELEMENT: an array element's links are built on the element before evaluation (variableExpression)
-    private static final boolean NO_EVALUATED_ELEMENT = Gate.isSet("NOEVALELEMENT");
-    // gate NOELEMENTOWNER: a modified receiver that is an element of a variable unknown here modifies nothing more
-    private static final boolean NO_ELEMENT_OWNER = Gate.isSet("NOELEMENTOWNER");
-    // gate NOCHAINSTRUCTURAL: a chained call does not take its receiver call's structural verdict (#114)
-    private static final boolean NO_CHAIN_STRUCTURAL = Gate.isSet("NOCHAINSTRUCTURAL");
-
-    // gate NOGETTERRECEIVER: an inlined getter drops its receiver expression's links and modifications
-    private static final boolean NO_GETTER_RECEIVER = Gate.isSet("NOGETTERRECEIVER");
-    private static final boolean NO_SUPER_THIS = Gate.isSet("NOSUPERTHIS");
 
     /*
      The call modifies its receiver, and the receiver is an element of a variable this method does not know: a getter
@@ -324,7 +310,6 @@ public record ExpressionVisitor(Runtime runtime,
                || e instanceof Cast c && isAssignment(c.expression());
     }
 
-    private static final boolean NO_INITIALIZER_ELEMENT = Gate.isSet("NOINITIALIZERELEMENT");
     private static final boolean NO_INITIALIZER_LINKS = Gate.isSet("NOINITIALIZERLINKS");
 
     Result arrayInitializer(VariableData variableData, Stage stage, ArrayInitializer ai) {
@@ -356,7 +341,7 @@ public record ExpressionVisitor(Runtime runtime,
                 builder.add(dv, LinkNatureImpl.IS_ASSIGNED_FROM, r.links().primary());
                 // #234: the slot is an element of the array, as 'a[0] = c' says of 'a[0]' (variableExpression). Not
                 // for a constant: nothing can be modified through it, and a table of constants has many
-                if (!NO_INITIALIZER_ELEMENT && !(r.links().primary() instanceof MarkerVariable)) {
+                if (!(r.links().primary() instanceof MarkerVariable)) {
                     slots.put(dv, new LinksImpl.Builder(dv).add(LinkNatureImpl.IS_ELEMENT_OF, c).build());
                 }
             }
@@ -451,7 +436,6 @@ public record ExpressionVisitor(Runtime runtime,
                && !from.equals(to)
                && runtime.widestType(from, to).equals(from);
     }
-
 
     /*
      The binding's links -- `a ≡ b`, a record pattern's `a ≻ x` -- are links of the variables, side links of the
@@ -898,10 +882,9 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     // the length of the array as evaluated: 'a.length', not 'a'. An index 'a[a.length - 1]' evaluated to 'a[a - 1]',
-    // another variable than the element's own. Gate NOEVALELEMENT.
+    // another variable than the element's own.
     private Result arrayLength(ArrayLength al, VariableData variableData, Stage stage) {
         Result r = visit(al.scope(), variableData, stage).moveLinksToExtra();
-        if (NO_EVALUATED_ELEMENT) return r;
         Expression evaluated = r.getEvaluated();
         // as for an element below: not an evaluated scope that is no array (TestArrayVariable)
         if (evaluated == null || evaluated == al.scope() || evaluated.parameterizedType().arrays() == 0) {
@@ -935,17 +918,17 @@ public record ExpressionVisitor(Runtime runtime,
             // the element as evaluated, as for a field below: 'tokens.tokens()[0]' is 'tokens.tokens[0]' once the
             // getter is inlined. Built on the unevaluated element, 'first = tokens.tokens()[0]' linked 'first' to a
             // variable that reaches no parameter: neither 'return first.ids' nor 'first.ids.add(x)' did
-            // (TestPrimaryOfElementOfCallResult). Gate NOEVALELEMENT.
+            // (TestPrimaryOfElementOfCallResult).
             // #236: the array is an expression ('getArray(null, a)[0] = 1', 'same(a)[0] = 1'): keep what it evaluates
             // to, and its links, so that a store into the element modifies it, and through its links what it stands
-            // for, as for a field of an expression ('requireNonNull(tail).next = node'). Gate NOEXPRESSIONSCOPEARRAY.
+            // for, as for a field of an expression ('requireNonNull(tail).next = node').
             Variable arrayScopePrimary = null;
-            if (!NO_EXPRESSION_SCOPE_ARRAY && !(rArray.getEvaluated() instanceof VariableExpression)
+            if (!(rArray.getEvaluated() instanceof VariableExpression)
                 && rArray.links() != null && rArray.links().primary() != null) {
                 arrayScopePrimary = rArray.links().primary();
                 extra = extra.merge(new LinkedVariablesImpl(Map.of(arrayScopePrimary, rArray.links())));
             }
-            Links.Builder builder = new LinksImpl.Builder(NO_EVALUATED_ELEMENT ? ve.variable() : newDv);
+            Links.Builder builder = new LinksImpl.Builder(newDv);
             Result res = new Result(builder.build(), extra).merge(rArray).merge(rIndex);
             VariableExpression newVe = dv == newDv ? ve : runtime.newVariableExpression(newDv);
             res = res.setEvaluated(newVe);
@@ -982,12 +965,11 @@ public record ExpressionVisitor(Runtime runtime,
             } else {
                 newVE = ve;
             }
-            if (expressionScopePrimary != null && !NO_EXPRESSION_SCOPE_FIELD
-                && !Util.scopeVariables(newVE.variable()).contains(expressionScopePrimary)) {
+            if (expressionScopePrimary != null && !Util.scopeVariables(newVE.variable()).contains(expressionScopePrimary)) {
                 // and it holds the field: a modification of 'parent.self().data' ('.add(x)') reaches the result,
                 // and through its links 'parent'. The variable's scope chain stops at the call, so without this
                 // link the modification stopped there (CodeLaser/maddi-mod#72). Not when the scope already is that
-                // result's variable (an inlined getter, 'parent.next.data'). Gate NOEXPRSCOPEFIELD.
+                // result's variable (an inlined getter, 'parent.next.data').
                 Links holds = new LinksImpl.Builder(expressionScopePrimary)
                         .add(LinkNatureImpl.CONTAINS_AS_FIELD, newVE.variable()).build();
                 extra = extra.merge(new LinkedVariablesImpl(Map.of(expressionScopePrimary, holds)));
@@ -1038,8 +1020,8 @@ public record ExpressionVisitor(Runtime runtime,
         if (refLocations.isEmpty()) result.addErase(a.variableTarget());
         // maddi#248, form 2: 'ref T x = ref y; x = v' with y a plain local writes y: y may now hold v. A may-alias
         // (RefLocals is flow-insensitive), so y keeps what it held as well: added, not erased. A field or an element
-        // aliased is modified through its scope, below. Gate NOREFLOCALALIAS.
-        if (!NO_REF_LOCAL_ALIAS && !refLocations.isEmpty() && rValue.links() != null
+        // aliased is modified through its scope, below.
+        if (!refLocations.isEmpty() && rValue.links() != null
             && rValue.links().primary() != null) {
             Map<Variable, Links> aliased = new HashMap<>();
             for (Variable location : refLocations) {
@@ -1083,10 +1065,10 @@ public record ExpressionVisitor(Runtime runtime,
             scopeVariables = all;
         }
         Result merged = result.merge(rValue).merge(rTarget);
-        // #224, gate NOSLOTONLYASSIGN: 't.l = x' modifies t in its own field only, as a setter does
+        // #224: 't.l = x' modifies t in its own field only, as a setter does
         // (MethodModification.slotOnlyReceiver); a scope further out ('this' of 'this.t.l = x') has its field's object
         // modified. Not when a sub-expression modified t already.
-        Set<Variable> slotOnly = !NO_SLOT_ONLY_ASSIGN && refLocations.isEmpty()
+        Set<Variable> slotOnly = refLocations.isEmpty()
                                  && a.variableTarget() instanceof FieldReference fr3 && fr3.scopeVariable() != null
                                  && scopeVariables.contains(fr3.scopeVariable())
                                  && !merged.modified().containsKey(fr3.scopeVariable())
@@ -1105,7 +1087,6 @@ public record ExpressionVisitor(Runtime runtime,
                && (type.isPrimitiveExcludingVoid() || type.isBoxedExcludingVoid() || type.isJavaLangString());
     }
 
-    private static final boolean NO_SLOT_ONLY_ASSIGN = Gate.isSet("NOSLOTONLYASSIGN");
     private static final boolean NO_EVAL_ASSIGN_SCOPE = Gate.isSet("NOEVALASSIGNSCOPE");
     private static final boolean NO_EVAL_ASSIGN_DEEP_SCOPE = Gate.isSet("NOEVALASSIGNDEEPSCOPE");
 
@@ -1126,9 +1107,6 @@ public record ExpressionVisitor(Runtime runtime,
             v = scope;
         }
     }
-
-    private static final boolean NO_REF_LOCAL_ALIAS = Gate.isSet("NOREFLOCALALIAS");
-    private static final boolean NO_EXPRESSION_SCOPE_ARRAY = Gate.isSet("NOEXPRESSIONSCOPEARRAY");
 
     private Result constructorCall(VariableData variableData, Stage stage, ConstructorCall cc) {
         if (cc.object() != null && !cc.object().isEmpty()) {
@@ -1191,7 +1169,7 @@ public record ExpressionVisitor(Runtime runtime,
                 .constructorCall(cc, object, params, mlvTranslated1);
         sourceMethodComputer.resultOfCall(created.links());
         sourceMethodComputer.storedByCallee(mlvTranslated1, params);
-        if (!NO_CONSTRUCTOR_ARGUMENTS) created = constructorArgumentsModified(cc, lv, created, params, mlvTranslated1,
+        created = constructorArgumentsModified(cc, lv, created, params, mlvTranslated1,
                 variableData, stage);
         created = carried(created, extraModified, deepOnlyAmong(params, extraModified), params)
                 .addVariablesRepresentingConstant(params)
@@ -1299,9 +1277,8 @@ public record ExpressionVisitor(Runtime runtime,
      in, 'Box(List l) { this.l = l; }' with 'add' modifying l, and the links of the new object carry that already;
      with the verdict 'box.copy() { return new Box(l); }' modified 'this.l' (TestCopyModification). Without it 'new Base(r)' left r unmodified when
      Base(Request r) { r.set("id"); }, outside the reachability pass, which links a creation's arguments itself
-     (TestSuperConstructorArgumentModified, jetty HashSessionManager.newSession(request)). Gate NOCONSTRUCTORARGUMENTS.
+     (TestSuperConstructorArgumentModified, jetty HashSessionManager.newSession(request)).
      */
-    private static final boolean NO_CONSTRUCTOR_ARGUMENTS = Gate.isSet("NOCONSTRUCTORARGUMENTS");
 
     private Result constructorArgumentsModified(ConstructorCall cc, LocalVariable newObject, Result created,
                                                 List<Result> params, MethodLinkedVariables mlv,
@@ -1347,7 +1324,6 @@ public record ExpressionVisitor(Runtime runtime,
         TypeInfo anonymous = cc.anonymousClass();
         LocalVariable newObject = IntermediateVariable.newObject(runtime, variableCounter.getAndIncrement(),
                 cc.parameterizedType());
-        if (NO_ANONYMOUS_CAPTURE) return new Result(LinksImpl.EMPTY, LinkedVariablesImpl.EMPTY);
         Set<Variable> declaredInside = new HashSet<>();
         Set<Variable> captured = new LinkedHashSet<>();
         java.util.function.Predicate<Element> collect = e -> {
@@ -1491,7 +1467,6 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     // CodeLaser/maddi-mod#43: the anonymous object as an object (a fresh one, holding what it captured); gate for A/B
-    private static final boolean NO_ANONYMOUS_CAPTURE = System.getenv("NOANONYMOUSCAPTURE") != null;
 
     /*
     new Inner(...) of a non-static inner class, with the implicit outer instance E.this: the new object holds E.this,
@@ -1744,15 +1719,13 @@ public record ExpressionVisitor(Runtime runtime,
         return methods.getFirst();
     }
 
-
     /*
      the callee's code reaches its supertypes' fields through their 'this' ('fix() { p.set(2); }' in a subclass of the
      type declaring p: this{Base}.p): the same object, as LinkMethodCall's addThisHierarchyToObjectPrimaryToTmBuilder
      and MethodModification (#126) already take it. Left untranslated, MethodModification translated it itself, and
      dropped the result as unknown in the caller: 's.fix()' did not modify what 's.p' holds (CodeLaser/maddi-mod#150,
-     the fixpoint's mkSub). Gate NOSUPERTHIS (presence): the callee's own type only, as before.
+     the fixpoint's mkSub).
      */
-    private static final boolean NO_ORPHAN_THIS = Gate.isSet("NOORPHANTHIS");
 
     private static MethodLinkedVariables withoutCalleeThis(MethodLinkedVariables mlv, MethodInfo callee) {
         Set<TypeInfo> hierarchy = new HashSet<>(callee.typeInfo().superTypesExcludingJavaLangObject());
@@ -1762,7 +1735,6 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private void putSuperThis(MethodCall mc, VariableTranslationMap tm, Variable objectPrimary) {
-        if (NO_SUPER_THIS) return;
         for (TypeInfo superType : mc.methodInfo().typeInfo().superTypesExcludingJavaLangObject()) {
             tm.put(runtime.newThis(superType.asParameterizedType()), objectPrimary);
         }
@@ -1829,7 +1801,7 @@ public record ExpressionVisitor(Runtime runtime,
         // facts about the result's own parts ('pick.array ← 0:e' beside 'pick ← X.EMPTYR', a callee returning EMPTY
         // or 'new Reg(e)'; #246): the result is not just that variable, and the evaluation would drop them
         // (TestAlternativeResultFields.read2)
-        if (!NO_CALL_RESULT_PARTS && links.stream().anyMatch(l -> !l.from().equals(primary)
+        if (links.stream().anyMatch(l -> !l.from().equals(primary)
                                                                   && Util.isPartOf(primary, l.from())
                                                                   && !Util.virtual(l.from()))) {
             return r;
@@ -1883,7 +1855,6 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private static final boolean NO_CALL_RESULT_EVAL = Gate.isSet("NOCALLRESULTEVAL");
-    private static final boolean NO_CALL_RESULT_PARTS = Gate.isSet("NOCALLRESULTPARTS");
     private static final boolean NO_CALL_RESULT_CREATION = Gate.isSet("NOCALLRESULTCREATION");
 
     private Result methodCall(VariableData variableData, Stage stage, MethodCall mc) {
@@ -1902,8 +1873,8 @@ public record ExpressionVisitor(Runtime runtime,
                 Result getter = variableExpression(ve, variableData, stage);
                 // a getter on a call result ('parent.getWrapper().getH()', inlined as '$__rv0.h'): keep what the
                 // receiver evaluation knows, its links ('$__rv0 ≺ 0:parent') and its modifications. Dropped, a
-                // modification through the field stopped at the result (CodeLaser/maddi-mod#80). Gate NOGETTERRECEIVER
-                if (!NO_GETTER_RECEIVER && !(mc.object() instanceof VariableExpression)) return getter.merge(object);
+                // modification through the field stopped at the result (CodeLaser/maddi-mod#80).
+                if (!(mc.object() instanceof VariableExpression)) return getter.merge(object);
                 return getter;
             }
         }
@@ -1917,24 +1888,15 @@ public record ExpressionVisitor(Runtime runtime,
             mlvTranslated2 = mlv; // no point doing anything
         } else if (objectPrimary != null) {
             This thisVar = runtime.newThis(mc.methodInfo().typeInfo().asParameterizedType());
-            MethodLinkedVariables mlvTranslated1;
-            if (!LinkMethodCall.NO_SINGLE_THIS) {
-                // the callee's 'this', of its own type and of each supertype, becomes the object, in ONE pass:
-                // LinkMethodCall used to map the hierarchy a second time, and when the object is a field of the
-                // caller's own type ('first.self()' in S, the object 'this.first'), it rewrote the caller's 'this'
-                // inside it: 'this.first.first' (fernflower's Statement.getBasichead, 2c). Gate NOSINGLETHIS
-                VariableTranslationMap tm = new VariableTranslationMap(runtime);
-                if (!thisVar.equals(objectPrimary)) tm.put(thisVar, objectPrimary);
-                LinkMethodCall.addThisHierarchy(runtime, mc.methodInfo(), tm, objectPrimary);
-                putSuperThis(mc, tm, objectPrimary);
-                mlvTranslated1 = tm.isEmpty() ? mlv : mlv.translate(tm);
-            } else if (!thisVar.equals(objectPrimary)) {
-                VariableTranslationMap tm = new VariableTranslationMap(runtime).put(thisVar, objectPrimary);
-                putSuperThis(mc, tm, objectPrimary);
-                mlvTranslated1 = mlv.translate(tm);
-            } else {
-                mlvTranslated1 = mlv;
-            }
+            // the callee's 'this', of its own type and of each supertype, becomes the object, in ONE pass:
+            // LinkMethodCall used to map the hierarchy a second time, and when the object is a field of the
+            // caller's own type ('first.self()' in S, the object 'this.first'), it rewrote the caller's 'this'
+            // inside it: 'this.first.first' (fernflower's Statement.getBasichead, 2c).
+            VariableTranslationMap tm = new VariableTranslationMap(runtime);
+            if (!thisVar.equals(objectPrimary)) tm.put(thisVar, objectPrimary);
+            LinkMethodCall.addThisHierarchy(runtime, mc.methodInfo(), tm, objectPrimary);
+            putSuperThis(mc, tm, objectPrimary);
+            MethodLinkedVariables mlvTranslated1 = tm.isEmpty() ? mlv : mlv.translate(tm);
             if (!currentMethod.typeInfo().isEqualToOrInnerClassOf(mc.methodInfo().typeInfo())) {
                 ParameterizedType concreteObjectType = objectPrimary.parameterizedType();
                 if (mlvTranslated1.virtual()) {
@@ -1962,8 +1924,8 @@ public record ExpressionVisitor(Runtime runtime,
             // 'newBuilder().context(c)'): what the callee says of its own 'this', or of a supertype's ('super'),
             // concerns that unknown object. Left in, the callee's 'this' and 'super' reached the caller as its own:
             // a builder chain stored into the caller's 'super.context' (langchain4j's fireObservabilityEvent,
-            // whose verdict then varied by run). Gate NOORPHANTHIS
-            if (!NO_ORPHAN_THIS && !mc.methodInfo().isStatic()) mlv = withoutCalleeThis(mlv, mc.methodInfo());
+            // whose verdict then varied by run).
+            if (!mc.methodInfo().isStatic()) mlv = withoutCalleeThis(mlv, mc.methodInfo());
             // static method, without object; but there may be method type parameters involved
             TranslationMap vfTm = new VirtualFieldTranslationMapForMethodParameters(virtualFieldComputer, runtime)
                     .staticCall(mc);
@@ -1993,7 +1955,7 @@ public record ExpressionVisitor(Runtime runtime,
         // filter must keep for the local holding the result, as it does for a pattern binding. Unlike an accessor
         // copy ('o ← 0:r.object', TestCast), the callee itself asserted it. Dropped, 'parent.getWrapper().x = 1'
         // did not reach 'parent' (fernflower ClassNode.getWrapper, CodeLaser/maddi-mod#80)
-        if (!NO_CALL_RESULT_FIELD && r.links().primary() != null) {
+        if (r.links().primary() != null) {
             for (Link link : r.links().linkSet()) {
                 if (link.linkNature() == LinkNatureImpl.IS_FIELD_OF && link.from().equals(r.links().primary())) {
                     sourceMethodComputer.followGraph.graph().markPatternBinding(link.to(), link.from());
@@ -2043,13 +2005,12 @@ public record ExpressionVisitor(Runtime runtime,
                     return p == null || !consumedIntoObject.contains(p);
                 })
                 .collect(Collectors.toUnmodifiableSet());
-        Set<Variable> elementOwners = NO_ELEMENT_OWNER ? Set.of()
-                : ownersOfModifiedElement(objectPrimary, object.links(), modified.all(), variableData, stage);
+        Set<Variable> elementOwners = ownersOfModifiedElement(objectPrimary, object.links(), modified.all(), variableData, stage);
         // CodeLaser/maddi-mod#114: 'm.computeIfAbsent(k, ..).add(e)'. computeIfAbsent modifies its receiver m
         // structurally, but m has links of its own in the object's result, so the filter above, meant for arguments
         // consumed into a builder, drops it; add's modification then reaches m only through its element (∋), deep.
         // The receiver of the inner call is no consumed argument: carry its structural modification forward.
-        Set<Variable> innerReceiver = NO_CHAIN_STRUCTURAL ? Set.of() : innerReceiverModified(mc, object, objectModified);
+        Set<Variable> innerReceiver = innerReceiverModified(mc, object, objectModified);
         Set<Variable> lazyStageElements = MethodModification.lazyStageModifiedLambdaParameters(mc);
         if (!lazyStageElements.isEmpty()) r = withElementLinks(r, objectPrimary, lazyStageElements);
         // #159: an owner of the modified elements is modified in its hidden content; a scope of it whose declared type
@@ -2223,9 +2184,8 @@ public record ExpressionVisitor(Runtime runtime,
      current method alone (7c2a827e: a lambda calling its enclosing method) emptied EVERY call in a recursive body,
      library calls included: 'component.push(t)' in a recursive 'visit(t)' linked nothing. A callee that is not itself
      recursive cannot be in the current method's cycle, so it keeps its summary. There is no cycle identity, so a
-     recursive callee of another cycle still gets the empty one. Gate NONARROWRECURSION restores the old rule.
+     recursive callee of another cycle still gets the empty one.
      */
-    static final boolean NO_NARROW_RECURSION = System.getenv("NONARROWRECURSION") != null;
     /*
      #127: inside a recursive method, only callees WITHOUT a source body (library, JDK) keep their summary: those are
      what the issue is about (Deque.push, Map.put, List.getFirst), and they are cheap. Keeping the summaries of source
@@ -2239,9 +2199,8 @@ public record ExpressionVisitor(Runtime runtime,
      library method's, and it carries what its implementations do (their verdicts' union). fernflower's recursive
      collector 'Exprent.getAllExprents(boolean, List)' calls the abstract 'getAllExprents(List)', which every
      subclass implements by adding its subexpressions: with the empty summary the list was independent of the
-     expression, and so was what 'getAllExprents(true)' returns. Gate NORECURSIONABSTRACT: library callees only.
+     expression, and so was what 'getAllExprents(true)' returns.
      */
-    static final boolean NO_RECURSION_ABSTRACT = System.getenv("NORECURSIONABSTRACT") != null;
 
     /*
      #127, case 1: a recursive walker reads its argument through a source callee with a body
@@ -2252,9 +2211,8 @@ public record ExpressionVisitor(Runtime runtime,
      not recursive itself (that case keeps the empty summary), so computing it cannot re-enter the cycle.
      On since 2026-11-18. Fernflower: contradicted 2a claims 26 -> 23 (cleanUpUnreachableBlocks,
      simplifyStackVarsStatement, lowClosures cleared; four more lose their deep contradiction), verdict run +11%.
-     Guava: run +26%, TypeToken.isSubtypeOf over the work ceiling. Gate NORECURSIONRETURNSUMMARIES: the empty summary.
+     Guava: run +26%, TypeToken.isSubtypeOf over the work ceiling.
      */
-    static final boolean RECURSION_RETURN_SUMMARIES = System.getenv("NORECURSIONRETURNSUMMARIES") == null;
     // diagnostics: one line per bounded summary handed out (size, caller, callee, return type, links)
     static final boolean RECURSION_RETURN_DUMP = System.getenv("RECURSIONRETURNDUMP") != null;
 
@@ -2291,7 +2249,7 @@ public record ExpressionVisitor(Runtime runtime,
 
     private static boolean withoutBody(MethodInfo methodInfo) {
         return methodInfo.typeInfo().compilationUnit().externalLibrary()
-               || !NO_RECURSION_ABSTRACT && methodInfo.isAbstract();
+               || methodInfo.isAbstract();
     }
 
     private static boolean recursive(MethodInfo methodInfo) {
@@ -2305,14 +2263,13 @@ public record ExpressionVisitor(Runtime runtime,
      self-recursive methods are two recursions, and an undecided verdict of the callee marked nothing, the caller then
      read it as unmodified, and which of the two was linked first is thread timing in the parallel first pass
      (CodeLaser/maddi-mod#103: fernflower's identifySecondaryFunctions(Statement, VarProcessor) hands varProc to its
-     Exprent overload, which modifies it; unmodified in 2 of 6 runs). Gate NOSAMERECURSION: both recursive, as before.
+     Exprent overload, which modifies it; unmodified in 2 of 6 runs).
      */
-    private static final boolean NO_SAME_RECURSION = System.getenv("NOSAMERECURSION") != null;
 
     static boolean inRecursion(MethodInfo current, MethodInfo callee) {
         if (callee.equals(current)) return true;
         if (!recursive(current) || !recursive(callee)) return false;
-        return NO_SAME_RECURSION || outermost(current).equals(outermost(callee));
+        return outermost(current).equals(outermost(callee));
     }
 
     private static MethodInfo outermost(MethodInfo methodInfo) {
@@ -2336,10 +2293,10 @@ public record ExpressionVisitor(Runtime runtime,
         }
         boolean returnLinksOnly = false;
         if (methodInfo.equals(currentMethod)
-            || recursive(currentMethod) && (NO_NARROW_RECURSION || recursive(methodInfo)
+            || recursive(currentMethod) && (recursive(methodInfo)
                                             || CALL_CYCLE_EMPTY && linkComputer.sameCallCycle(currentMethod, methodInfo)
                                             || !RECURSION_SOURCE_SUMMARIES && !withoutBody(methodInfo)
-                                               && !(returnLinksOnly = RECURSION_RETURN_SUMMARIES))) {
+                                               && !(returnLinksOnly = true))) {
             // direct recursion, lambda to enclosing method
             return new MethodLinkedVariablesImpl(LinksImpl.EMPTY,
                     methodInfo.parameters().stream().map(_ -> LinksImpl.EMPTY).toList(), Set.of());

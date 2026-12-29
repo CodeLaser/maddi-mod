@@ -164,13 +164,11 @@ public class IdVirtualModificationIdenticals {
      first and survives, and the order of the summary. An unmodifiable set iterates in an order salted per JVM start:
      fernflower's MergeHelper.tryConvertForEach had 'firstDoExprent.right.instance.§m ≡ firstDoExprent.left.bytecode
      .§m' one way round in one JVM, the other in the next, identical in every analysis within one. By FQN, as
-     Variable compares. Gate NOSORTVMI (presence): the unmodifiable set, as before.
+     Variable compares.
      */
-    private static final boolean NO_SORT = System.getenv("NOSORTVMI") != null;
 
     public Set<Integer> variablesPartOf(int primary) {
         Stream<Integer> stream = memberToGroup.keySet().stream().filter(v -> primary == t.primary(v));
-        if (NO_SORT) return stream.collect(Collectors.toUnmodifiableSet());
         return stream.sorted(t::compare).collect(Collectors.toCollection(LinkedHashSet::new));
     }
 

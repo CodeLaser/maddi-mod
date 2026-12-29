@@ -50,9 +50,6 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virtualFieldComputer,
                                       MethodInfo currentMethod) {
     private static final Logger LOGGER = LoggerFactory.getLogger(LinkFunctionalInterface.class);
-    private static final boolean NO_ORDERED_PRIMARIES = Gate.isSet("NOORDEREDPRIMARIES");
-    private static final boolean NO_FRESH_FUNCTION_RESULT = Gate.isSet("NOFRESHFUNCTIONRESULT");
-    private static final boolean NO_MAP_FIELD = Gate.isSet("NOMAPFIELD");
 
     record Triplet(Variable from, LinkNature linkNature, Variable to) {
     }
@@ -194,7 +191,6 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
             return result;
         }
 
-
         // FUNCTION (SAM has parameters AND a return value): lift the function's return↔parameter relationship from the
         // map source's hidden content to the map target's, e.g. 'stream.map(f)' -> 'result.§ys ⊆ source.§xs'. An
         // unrelated function (result independent of input) produces no link. The trace below follows one concrete case.
@@ -226,16 +222,14 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
                 // trackObjectCreations) is no parameter of the function: mapped onto the map source below, it made
                 // the result of 'm.computeIfAbsent(k, X::mk)' assigned from m, and with it from whatever m holds
                 // (CodeLaser/maddi-mod#114). The function's result is then as unrelated to its input as without the
-                // tracking. Gate NOFRESHFUNCTIONRESULT
+                // tracking.
                 // in the links' order (CodeLaser/maddi-mod#103): the loop below adds per primary, and an unmodifiable
                 // set iterates in an order salted per JVM start. fernflower's SwitchPatternHelper
                 // .findNestedLastStatement, an Optional chain with 'p -> { ... return x; ... return null; }', came out
-                // 'rv ∩ null' in one JVM and 'rv ≈ null, rv.§$ ≺ null' in the next. Gate NOORDEREDPRIMARIES
+                // 'rv ∩ null' in one JVM and 'rv ≈ null, rv.§$ ≺ null' in the next.
                 Stream<Variable> primaries = links.stream().map(l -> Util.primary(l.to()))
-                        .filter(v -> NO_FRESH_FUNCTION_RESULT || !(v instanceof ObjectCreationVariable));
-                Set<Variable> toPrimaries = NO_ORDERED_PRIMARIES
-                        ? primaries.collect(Collectors.toUnmodifiableSet())
-                        : primaries.collect(Collectors.toCollection(LinkedHashSet::new));
+                        .filter(v -> !(v instanceof ObjectCreationVariable));
+                Set<Variable> toPrimaries = primaries.collect(Collectors.toCollection(LinkedHashSet::new));
 
                 VirtualFields vfMapSource = virtualFieldComputer.compute(objectPrimary.parameterizedType(),
                         false).virtualFields();
@@ -269,9 +263,9 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
                          CodeLaser/maddi-mod#138: 'a -> a.statement()', the function's result a real field of its
                          parameter: the result's elements are in the object graph of the source's ('map.§$s ≤
                          source.§$s', as 'items.get(0).statement()' is '≤ items.§$s'). Translated as is, the field
-                         hung off the map source ('$__rv0.statement'), which became a mere '∩'. Gate NOMAPFIELD
+                         hung off the map source ('$__rv0.statement'), which became a mere '∩'.
                          */
-                        if (!NO_MAP_FIELD && to instanceof FieldReference toFr && !virtual(toFr)
+                        if (to instanceof FieldReference toFr && !virtual(toFr)
                             && from != null && from.equals(returnPrimary)
                             && objectPrimary.equals(Util.primary(toFr))
                             && vfMapSource.hiddenContent() != null && vfMapTarget.hiddenContent() != null

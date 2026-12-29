@@ -196,7 +196,6 @@ public final class CanonicalVirtuals {
     private record TypeShape(int kind, int base, int index, String wildcard, List<Integer> parameters, int arrays) {
     }
 
-
     /*
      The key a virtual field is compared by: its owner, its slot ('M' the modification, 'H' the hidden content; 'N' a
      field of a synthetic owner, which keeps its name), the type parameter whose content it holds (tp, a TypeShape
@@ -211,10 +210,8 @@ public final class CanonicalVirtuals {
      component, else -1. The translation of '§k' and of '§v' of a '§KV' to a call whose K and V are both '$' gives two
      fields '§KV.§$', of one shape: without the index they were equal, at two positions, and which of them a map of
      variables answered with followed the order of arrival (notes/alias-faces-design.md section 30; Bart,
-     2026-12-08: the position tells them apart, the name is for tests and decoration). Gate NOCOMPONENTIDENTITY.
+     2026-12-08: the position tells them apart, the name is for tests and decoration).
      */
-    private static final boolean COMPONENT_IDENTITY =
-            !io.codelaser.maddi.modification.link.impl.Gate.isSet("NOCOMPONENTIDENTITY");
 
     /*
      The key a container is compared by: its layout, the shapes of its components. A component's index is its position:
@@ -1036,7 +1033,7 @@ public final class CanonicalVirtuals {
     // 'index': the component of the container 'owner' the field stands for, null for none
     private static FieldInfo fieldAt(Table t, char kind, TypeInfo owner, String name, ParameterizedType type,
                                      Object source, Integer index, Supplier<FieldInfo> make) {
-        if (COMPONENT_NO_TWIN && index != null && index < owner.fields().size()) {
+        if (index != null && index < owner.fields().size()) {
             FieldInfo component = owner.fields().get(index);
             if (component.name().equals(name)
                 && equalityTypeId(t, component.type()) == equalityTypeId(t, type)) {
@@ -1046,7 +1043,7 @@ public final class CanonicalVirtuals {
         Object slotted = new SlottedKey(new UnifiedFieldKey(new Id(owner), name, typeId(t, type, true), type),
                 typeParameterSlot(t, owner, name, type, source));
         // one object per component it stands for: K and V both a String give one name and one type at two positions
-        Object key = COMPONENT_IDENTITY && index != null ? new ComponentKey(slotted, index) : slotted;
+        Object key = index != null ? new ComponentKey(slotted, index) : slotted;
         FieldInfo r = t.get(key, () -> equalityFieldKey(t, owner, name, type, source, index), make);
         if (index != null && r != source) {
             Integer before = t.componentIndex.putIfAbsent(new Id(r), index);
@@ -1115,7 +1112,7 @@ public final class CanonicalVirtuals {
      name), is that component when it keeps its name and shape: the type a translation gives it (the caller's K for
      Map.Entry's K) is no part of what a position is. Made as a field of its own beside the components, it was a
      second variable for the position ('$__rv5.§<$$>.§k' next to '$__rv5.§<$$>.§$'), and what became of it when it
-     was re-owned depended on which of the container objects held it. Gate COMPONENTTWIN restores that.
+     was re-owned depended on which of the container objects held it.
      */
     // COMPONENTINDEXCHECK=written: only the fields written to a summary that carry a component's index (LinkCodec)
     public static final boolean COMPONENT_WRITTEN_CHECK =
@@ -1128,21 +1125,19 @@ public final class CanonicalVirtuals {
         return field.identity() instanceof PositionIdentity p
                && table(runtime).sources.get(p.id()) instanceof PositionFieldKey key ? key.component() : -1;
     }
-    private static final boolean COMPONENT_NO_TWIN = !io.codelaser.maddi.modification.link.impl.Gate.isSet("COMPONENTTWIN");
 
     // the index of the component a translation's source stands for, on a container of the position of 'owner'
     private static Integer sourceIndex(Table t, FieldInfo source, TypeInfo owner) {
-        if (source.owner() != owner && !(COMPONENT_NO_TWIN && sameContainer(source.owner(), owner))) return null;
+        if (source.owner() != owner && !sameContainer(source.owner(), owner)) return null;
         int own = indexOf(source.owner().fields(), source);
         if (own >= 0) return own;
-        return COMPONENT_NO_TWIN ? t.componentIndex.get(new Id(source)) : null;
+        return t.componentIndex.get(new Id(source));
     }
 
     private static boolean sameContainer(TypeInfo a, TypeInfo b) {
         return a != null && a.identity() instanceof VirtualIdentity ia && b.identity() instanceof VirtualIdentity ib
                && ia.equals(ib);
     }
-
 
     private static int indexOf(List<FieldInfo> fields, FieldInfo field) {
         for (int i = 0; i < fields.size(); i++) if (fields.get(i) == field) return i;
@@ -1183,19 +1178,18 @@ public final class CanonicalVirtuals {
         char slot = owner.isSynthetic() ? 'N' : isModification(name, type) ? 'M' : 'H';
         int tp = slot != 'H' ? 0 : typeParameterSlot(t, owner, name, type, source);
         return new PositionFieldKey(ownerId(t, owner), slot, slot == 'H' ? null : name, tp, equalityTypeId(t, type),
-                COMPONENT_IDENTITY && slot == 'N' && component != null ? component : -1);
+                slot == 'N' && component != null ? component : -1);
     }
 
     /*
      The owner's number in a field's position. A container is one by its position, its identity's number: by the
      object (an Id), two equal containers numbered apart when one was numbered before it had its identity, and a field
      of one name on each, kept by name ('N'), became two positions printing alike ('Map.Entry.§KV.§k' twice, the
-     translations of K to another K; TestVirtualNameUnicity). Gate NOCONTAINEROWNERID.
+     translations of K to another K; TestVirtualNameUnicity).
      */
-    private static final boolean NO_CONTAINER_OWNER_ID = System.getenv("NOCONTAINEROWNERID") != null;
 
     private static int ownerId(Table t, TypeInfo owner) {
-        if (!NO_CONTAINER_OWNER_ID && owner.identity() instanceof VirtualIdentity(int id, String _)) return id;
+        if (owner.identity() instanceof VirtualIdentity(int id, String _)) return id;
         return t.infoId(owner);
     }
 

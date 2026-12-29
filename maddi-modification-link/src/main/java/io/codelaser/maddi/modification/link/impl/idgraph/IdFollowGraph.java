@@ -40,9 +40,6 @@ import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
  */
 public record IdFollowGraph(VertexTable t, IdGraph graph) {
 
-    private static final boolean RETURN_FIELD_FACE = !Gate.isSet("NORETURNFIELDFACE");
-    private static final boolean NO_DFP = Gate.isSet("NODFP");
-    private static final boolean NO_RV_REV = Gate.isSet("NORVREV");
 
     private record FromPair(int queryFrom, int emitFrom) {
     }
@@ -84,14 +81,12 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
                             return;
                         }
                     }
-                    if (!NO_DFP) {
-                        for (int sibling : assignmentRecipients(e)) {
-                            for (int face : faces) {
-                                if (t.isPartOf(face, sibling)) {
-                                    int emit = face == primary ? sibling : graph.rehome(sibling, face, primary);
-                                    fromList.add(new FromPair(v, emit));
-                                    return;
-                                }
+                    for (int sibling : assignmentRecipients(e)) {
+                        for (int face : faces) {
+                            if (t.isPartOf(face, sibling)) {
+                                int emit = face == primary ? sibling : graph.rehome(sibling, face, primary);
+                                fromList.add(new FromPair(v, emit));
+                                return;
                             }
                         }
                     }
@@ -106,7 +101,7 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
         insertionSortPartsFirst(fromList);
 
         List<IdLink> reverseReturnFacts = new ArrayList<>();
-        if (t.kind(primary) != Kind.RETURN && !NO_RV_REV) {
+        if (t.kind(primary) != Kind.RETURN) {
             for (int v : graph.verticesWithReturnPrimary()) {
                 List<Integer> faces = primaryIsShared
                         ? List.copyOf(graph.sharedVariables().groupVariables(primary)) : List.of(primary);
@@ -191,8 +186,7 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
                                                       + (t.virtual(to) ? 'v' : 'r'));
                     }
                     if (linkNature.isIdenticalToOrAssignedFromTo()
-                        && (RETURN_FIELD_FACE ? t.kind(to) != Kind.RETURN && t.kind(from) != Kind.RETURN
-                            : t.kind(primaryTo) != Kind.RETURN && t.kind(primaryFrom) != Kind.RETURN)
+                        && t.kind(to) != Kind.RETURN && t.kind(from) != Kind.RETURN
                         && !t.virtual(from)
                         && !t.virtual(to)
                         && !(t.kind(primaryTo) == Kind.MARKER && t.flag(primaryTo, VertexTable.SOME_VALUE))
