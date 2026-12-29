@@ -622,7 +622,8 @@ public record ExpressionVisitor(Runtime runtime,
                 variableCounter.getAndIncrement(),
                 mr.parameterizedType(),
                 wrapped);
-        Links links = new LinksImpl.Builder(fiv).build();
+        Links iterable = iterableObject(mr.parameterizedType(), newRv, _ -> true, null, null);
+        Links links = iterable != null ? iterable : new LinksImpl.Builder(fiv).build();
         return new Result(links, LinkedVariablesImpl.EMPTY)
                 .addModified(leakedModified, leakedDeepOnly, own());
     }
@@ -1240,6 +1241,96 @@ public record ExpressionVisitor(Runtime runtime,
                && a.fieldInfo().type().arrays() == b.fieldInfo().type().arrays();
     }
 
+    /*
+     CodeLaser/maddi-mod#331, opt-in ITERATORCONTENT: '() -> it.iterator()', 'it::iterator' and 'new Iterable<E>() { .. }' hold what
+     their iterator() gives out: 'x.§ts ⊇ it.§ts', as ContentOfFields.wrapped says of a named class with a field 'it'. Without
+     it a modification of the elements, in a loop over the object, does not reach the elements of 'it'. Settable for tests.
+     */
+    static boolean ITERATOR_CONTENT = Gate.isSet("ITERATORCONTENT");
+
+    private static boolean isIterable(ParameterizedType type) {
+        TypeInfo typeInfo = type == null || type.arrays() > 0 ? null : type.typeInfo();
+        return typeInfo != null && ("java.lang.Iterable".equals(typeInfo.fullyQualifiedName())
+                                    || ContentOfFields.isIterable(typeInfo));
+    }
+
+    // object: the new object; ofIterator: what its iterator() returns; own: the anonymous class, or null
+    private Links withIteratorContent(Links ofObject, ParameterizedType type, Links ofIterator,
+                                      java.util.function.Predicate<Variable> external, TypeInfo own) {
+        if (!ITERATOR_CONTENT || ofIterator == null || ofIterator.primary() == null || !isIterable(type)) return ofObject;
+        Variable object = ofObject.primary();
+        Variable contentOfObject = contentOf(object, type);
+        if (contentOfObject == null) return ofObject;
+        Links.Builder builder = new LinksImpl.Builder(object);
+        for (Link link : ofIterator) {
+            if (!(link.from() instanceof FieldReference fr) || !Util.virtual(fr.fieldInfo()) || Util.isVirtualModification(fr)
+                || !ofIterator.primary().equals(fr.scopeVariable()) || fr.parameterizedType().arrays() != 1) continue;
+            LinkNature nature = link.linkNature();
+            boolean elements = nature == LinkNatureImpl.CONTAINS_AS_MEMBER;
+            if (!elements && nature != LinkNatureImpl.IS_SUBSET_OF && nature != LinkNatureImpl.IS_SUPERSET_OF
+                && nature != LinkNatureImpl.SHARES_ELEMENTS && !nature.isAssignedFrom()) continue;
+            Variable to = own == null ? link.to() : throughInitializer(link.to(), own);
+            if (!external.test(to) || Util.primary(to) instanceof IntermediateVariable
+                || Util.primary(to) instanceof MarkerVariable || Util.primary(to) instanceof ObjectCreationVariable
+                || Util.isVirtualModification(to)
+                || !elements && to.parameterizedType().arrays() != 1) continue;
+            builder.add(contentOfObject, elements || nature == LinkNatureImpl.SHARES_ELEMENTS ? nature
+                    : LinkNatureImpl.IS_SUPERSET_OF, to);
+        }
+        Links added = builder.build();
+        return added.isEmpty() ? ofObject : ofObject.merge(added);
+    }
+
+    // written in the method itself, '() -> l.iterator()' may read a local of ours, which its summary does not name
+    private Links withLocalOfOurs(Links ofObject, ParameterizedType type, MethodInfo iterator, VariableData ours) {
+        if (!ITERATOR_CONTENT || ours == null || !isIterable(type) || iterator.methodBody() == null
+            || iterator.methodBody().size() != 1
+            || !(iterator.methodBody().statements().getFirst().expression() instanceof MethodCall mc)
+            || !"iterator".equals(mc.methodInfo().name()) || !mc.parameterExpressions().isEmpty()
+            || !(mc.object() instanceof VariableExpression ve) || !(ve.variable() instanceof LocalVariable local)
+            || !ours.isKnown(local.fullyQualifiedName()) || !isIterable(local.parameterizedType())) return ofObject;
+        Variable content = contentOf(ofObject.primary(), type);
+        Variable inLocal = contentOf(local, local.parameterizedType());
+        if (content == null || inLocal == null) return ofObject;
+        return ofObject.merge(new LinksImpl.Builder(ofObject.primary())
+                .add(content, LinkNatureImpl.IS_SUPERSET_OF, inLocal).build());
+    }
+
+    // 'n.§es' of an Iterable n; of an Iterable<F<V>>, the field is that of Iterable<E>, with the type of the elements filled in
+    private Variable contentOf(Variable object, ParameterizedType type) {
+        FieldInfo formal = virtualFieldComputer.compute(type.typeInfo().asParameterizedType(), false).virtualFields().hiddenContent();
+        if (formal == null || formal.type().arrays() != 1) return null;
+        FieldReference content = runtime.newFieldReference(formal, runtime.newVariableExpression(object), formal.type());
+        VirtualFieldComputer.VfTm vfTm = virtualFieldComputer.compute(type, true);
+        return vfTm.formalToConcrete() == null ? content : vfTm.formalToConcrete().translateVariableRecursively(content);
+    }
+
+    // a lambda or method reference that is an Iterable: a new object that holds the objects its content comes from; null when it has none
+    private Links iterableObject(ParameterizedType type, Links ofIterator, java.util.function.Predicate<Variable> external,
+                                 MethodInfo lambda, VariableData ours) {
+        if (!ITERATOR_CONTENT || !isIterable(type)) return null;
+        LocalVariable newObject = IntermediateVariable.newObject(runtime, variableCounter.getAndIncrement(), type);
+        Links links = withIteratorContent(new LinksImpl.Builder(newObject).build(), type, ofIterator, external, null);
+        if (lambda != null) links = withLocalOfOurs(links, type, lambda, ours);
+        if (links.isEmpty()) return null;
+        Links.Builder builder = new LinksImpl.Builder(newObject);
+        links.stream().map(Link::to).map(v -> v instanceof FieldReference fr && Util.virtual(fr.fieldInfo()) ? fr.scopeVariable() : v)
+                .filter(Objects::nonNull).distinct()
+                .forEach(v -> builder.add(newObject, LinkNatureImpl.CONTAINS_AS_FIELD, v));
+        return links.merge(builder.build());
+    }
+
+    // 'this.it.§ts' of an anonymous class with 'final Iterable<E> it = i0;': 'i0.§ts'
+    private Variable throughInitializer(Variable v, TypeInfo own) {
+        if (!(v instanceof FieldReference fr) || fr.scopeVariable() == null) return v;
+        if (fr.scopeVariable() instanceof This t && t.typeInfo() == own) {
+            return fr.fieldInfo().isFinal() && fr.fieldInfo().initializer() instanceof VariableExpression ve ? ve.variable() : v;
+        }
+        Variable scope = throughInitializer(fr.scopeVariable(), own);
+        return scope == fr.scopeVariable() ? v
+                : runtime.newFieldReference(fr.fieldInfo(), runtime.newVariableExpression(scope), fr.parameterizedType());
+    }
+
     // #331, see ContentOfFields.wrapped
     private Result linkToWrappedContent(ConstructorCall cc, Result created) {
         if (!ContentOfFields.wrapped || created.links() == null || created.links().primary() == null) return created;
@@ -1580,7 +1671,9 @@ public record ExpressionVisitor(Runtime runtime,
                 variableCounter.getAndIncrement(),
                 lambda.concreteFunctionalType(),
                 wrapped);
-        Links links = new LinksImpl.Builder(fiv).build();
+        Links iterable = iterableObject(lambda.concreteFunctionalType(), mlvTranslated.ofReturnValue(),
+                v -> doesNotBelongToLambda(v, lambda.methodInfo()), lambda.methodInfo(), vd);
+        Links links = iterable != null ? iterable : new LinksImpl.Builder(fiv).build();
         return new Result(links, LinkedVariablesImpl.EMPTY).addModified(modifiedInLambda, deepOnlyInLambda, own());
     }
 
@@ -1665,7 +1758,8 @@ public record ExpressionVisitor(Runtime runtime,
     private Result anonymousClass(VariableData variableData, Stage stage, ConstructorCall cc) {
         TypeInfo anonymousTypeInfo = cc.anonymousClass();
         MethodInfo sami = anonymousTypeImplementsFunctionalInterface(anonymousTypeInfo);
-        if (sami != null) {
+        // an Iterable is an object with elements, not its iterator
+        if (sami != null && !(ITERATOR_CONTENT && isIterable(cc.parameterizedType()))) {
             return anonymousClassAsLambda(cc, sami);
         }
         return anonymousClassAsClass(anonymousTypeInfo, cc, variableData);
@@ -1681,6 +1775,11 @@ public record ExpressionVisitor(Runtime runtime,
                     .collect(Collectors.toUnmodifiableSet());
             // per method, so that a variable one method modifies structurally stays structural
             result.addModified(modifiedInMethod, deepOnlyAmong(mlv, modifiedInMethod), own());
+            if (methodInfo.parameters().isEmpty() && "iterator".equals(methodInfo.name())) {
+                result = result.with(withIteratorContent(result.links(), cc.parameterizedType(), mlv.ofReturnValue(),
+                        v -> doesNotBelongToLambda(v, methodInfo), anonymousTypeInfo));
+                result = result.with(withLocalOfOurs(result.links(), cc.parameterizedType(), methodInfo, variableData));
+            }
         }
         return result;
     }

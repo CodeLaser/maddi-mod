@@ -104,7 +104,7 @@ class ContentOfFields {
         return result.size() == 1 ? result : Map.of();
     }
 
-    private static boolean isIterable(TypeInfo typeInfo) {
+    static boolean isIterable(TypeInfo typeInfo) {
         return typeInfo.superTypesExcludingJavaLangObject().stream()
                 .anyMatch(t -> "java.lang.Iterable".equals(t.fullyQualifiedName()));
     }
