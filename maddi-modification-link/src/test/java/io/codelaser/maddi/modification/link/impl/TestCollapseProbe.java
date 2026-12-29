@@ -74,7 +74,7 @@ public class TestCollapseProbe extends CommonTest {
         Map<String, Long> totals = CollapseProbe.totals();
         System.out.println(CollapseProbe.report());
         // deep: 'deep←0:n.next.next.value' and its mirror on the parameter, collapsed onto 'n.next'; fillAfter: the three
-        // faces of 'oc:15-31' (TestSummaryObjectCreationFaces lists them under KEEPOCFACES), collapsed onto the marker
+        // faces of 'oc:15-31' (TestSummaryObjectCreationFaces lists them), collapsed onto the marker
         assertEquals("{kept links=5, deleted (oc face)=3, deleted (field cycle)=2, collapse: new pairs=5, "
                      + "collapse: absorbed=0, collapse: trivial=0, collapse: nested=0, modified deleted=0, "
                      + "modified: new prefixes=0, assigned deleted=0, assigned: new prefixes=0}", totals.toString());

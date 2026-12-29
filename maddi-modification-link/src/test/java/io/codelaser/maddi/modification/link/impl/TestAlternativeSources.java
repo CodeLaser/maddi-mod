@@ -211,7 +211,7 @@ public class TestAlternativeSources extends CommonTest {
     @DisplayName("#89: a value without identity is no recipient of alternatives")
     @Test
     public void primitiveRecipient() {
-        // 'int k = kindOf(..)', one of three int constants (fernflower's 'type = getType(c)'): gate NOALTPRIMITIVE
+        // 'int k = kindOf(..)', one of three int constants (fernflower's 'type = getType(c)')
         assertEquals(0, marksComputing("kind"));
     }
 

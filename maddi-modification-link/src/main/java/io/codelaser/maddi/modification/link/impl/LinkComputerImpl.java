@@ -984,7 +984,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
     }
 
-    private static final boolean KEEP_OC_FACES = Gate.isSet("KEEPOCFACES");
     /*
      A summary does not export a variable whose scope chain goes round a RECURSIVE STRUCTURE: the same field read
      twice on a scope of the same type. Jenkins' ANTLR-generated LabelExpressionParser is the shape: the grammar is
@@ -994,7 +993,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      deep, each FieldReference's fqn embedding its scope's, until 12 G were FieldReference names (TestJenkinsCore
      OOM, 2026-10-01). ListView's 'columns.owner.columns.owner' (PersistedList.owner points back at the view) is
      the same ring of length two. Nothing bounded the lap count: #91's prune of created-object faces only stopped
-     masking it (KEEPOCFACES passes at 184 s; this rule passes with the prune kept, 166 s).
+     masking it.
 
      The bound is a pair, never the field alone: 'bb.t.t' on a Box<Box<X>> reads Box.t twice, on Box<Box<X>> and
      on Box<X> -- two objects, both nameable by a caller (TestLinkMethodCall, nested holders). A second lap on the
@@ -1476,7 +1475,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             // No exception for the return value's own faces ('ret.§$s ⊆ oc:N.§$s'): keeping even the one-hop
             // virtual ones cost timefold two extra MODREACH re-derivation rounds (56 -> 101 iterations). A consumer
             // that needs where a returned object's elements came from reads the callee's RETURN STATEMENT, where
-            // the face links are intact; the summary is not the place. Gate KEEPOCFACES restores the old export.
+            // the face links are intact; the summary is not the place.
             // COLLAPSEPROBE (measurement only): the summary before the export's deletions, see CollapseProbe
             CollapseProbe.Export probe = CollapseProbe.ON ? CollapseProbe.export(methodInfo.fullyQualifiedName()) : null;
             Links fullReturnValue = ofReturnValue;
@@ -1489,7 +1488,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     ? ExportCollapse.containedThroughPart(methodInfo.parameters().stream()
                     .map(pi -> filteredPi(pi, Set.of(), vd, inClosureOf(vd), true)).toList(), ofReturnValue)
                     : ofReturnValue;
-            if (!KEEP_OC_FACES && ofReturnValue.primary() != null) {
+            if (ofReturnValue.primary() != null) {
                 ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfObjectCreation);
             }
             ofReturnValue = withoutFieldCycles(ofReturnValue);
@@ -1506,19 +1505,19 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 Set<Variable> nameable = ExportCollapse.nameableMarkers(Stream.concat(
                         methodInfo.parameters().stream().map(pi -> withoutImpossibleFields(filteredPi(pi,
                                 paramsInOfReturnValue, vd, inClosure, true))), Stream.of(uncollapsedReturnValue)).toList(),
-                        !KEEP_OC_FACES, true);
-                ofReturnValue = ExportCollapse.collapse(uncollapsedReturnValue, !KEEP_OC_FACES, true,
+                        true, true);
+                ofReturnValue = ExportCollapse.collapse(uncollapsedReturnValue, true, true,
                         nameable);
                 Set<ParameterInfo> paramsInCollapsed = ofReturnValue.stream().flatMap(Link::parameterStream)
                         .collect(Collectors.toUnmodifiableSet());
                 ofParameters = methodInfo.parameters().stream()
                         .map(pi -> ExportCollapse.collapse(withoutImpossibleFields(filteredPi(pi, paramsInCollapsed,
-                                        vd, inClosure, true)), !KEEP_OC_FACES, true, nameable))
+                                        vd, inClosure, true)), true, true, nameable))
                         .toList();
             } else {
                 ofParameters = methodInfo.parameters().stream()
                         .map(pi -> withoutImpossibleFields(withoutFieldCycles(filteredPi(pi, paramsInOfReturnValue,
-                                vd, inClosure, KEEP_OC_FACES)))).toList();
+                                vd, inClosure, false)))).toList();
             }
             if (ExportCollapse.CREATED_ASSIGNED_ONLY) {
                 List<Links> places = ExportCollapse.createdAssignedOnly(
@@ -3160,7 +3159,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                         VariableData subVd = doBlock(block, vd);
                         if (subVd != null) vds.add(subVd);
                     }
-                    if (!NO_SWITCH_RUN_ENDS && statement instanceof SwitchStatementOldStyle ss) addRunEnds(ss, vds);
+                    if (statement instanceof SwitchStatementOldStyle ss) addRunEnds(ss, vds);
                 }
             } finally {
                 varied.forEach(variedInOpenLoops::remove);
@@ -3645,9 +3644,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          it, and the merge of the switch read that one only: 'switch (i) { case 1: f = o; break; default: break; }'
          lost 'f ← o' and the modification of 'this', 'case 1: o.add(1); break; default: ..' the modification of o
          (CodeLaser/maddi-mod#245). The merge now reads the end of every run, as prepwork's own merge does
-         (lastOfEachSubBlock). Gate NOSWITCHRUNENDS.
+         (lastOfEachSubBlock).
          */
-        private static final boolean NO_SWITCH_RUN_ENDS = Gate.isSet("NOSWITCHRUNENDS");
 
         private static void addRunEnds(SwitchStatementOldStyle ss, List<VariableData> vds) {
             List<Statement> statements = ss.block().statements();
@@ -3872,7 +3870,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                             Links subTlv = subVi.linkedVariables();
                             if (subTlv != null && subTlv.primary() != null) {
                                 addAlternative(collect, subTlv);
-                                if (!NO_SCOPE_HOPS) throughLeavingLocals(subTlv, subVd, vd, collect);
+                                throughLeavingLocals(subTlv, subVd, vd, collect);
                             }
                             if (subVi.isModified()) unmodified.set(false);
                             if (!subVi.isStructurallyUnmodified()) structurallyUnmodified.set(false);
@@ -3926,9 +3924,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          the written links, had nothing left between the two survivors: 'if (c) { List<E> fs = first.get(1);
          out.add(fs); }' exported nothing about the receiver (CodeLaser/maddi-mod#244). So a link to a local that
          leaves scope is followed through that local's own links here, composed, until it reaches a variable that
-         stays. Gate NOSCOPEHOPS.
+         stays.
          */
-        private static final boolean NO_SCOPE_HOPS = Gate.isSet("NOSCOPEHOPS");
 
         private static void throughLeavingLocals(Links links, VariableData subVd, VariableData vd,
                                                  Links.Builder collect) {

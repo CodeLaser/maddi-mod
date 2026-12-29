@@ -96,7 +96,7 @@ public class TestKotlinLinkTypes extends CommonKotlinLinkTest {
         // keeps its null placeholder ($_ce0) as a second source. The bridge's 'a = d.a' reads as '1:a → 0:d.a', the
         // reverse, through the group of the copy's property with both its sources: a property (a field path) is no
         // recipient of alternatives (Graph.markMultiValuedRecipients), only a whole variable is.
-        // a constant takes no fields (#158, KEEPCONSTFACES restores the two '§m≡$_ce0*.§m' links)
+        // a constant takes no fields (#158; before, also the two '§m≡$_ce0*.§m' links)
         // #9 (Bart, 12-21): the bridge assigns its parameters' locals: no modification, and b takes the null
         assertEquals(ParameterLocals.ON
                      ? "[-, 1:a.§m≡0:d.a.§m,1:a→0:d.a] --> "

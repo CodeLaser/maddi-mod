@@ -150,7 +150,7 @@ public final class GraphLog {
             // the table's switches as the core reports them, not the gates read a second time (they changed defaults)
             log.line("create", objectGraphLinks, nullTerminal, altSourcesOff, t.inner.switches(),
                     esc(t.inner.methodName()), IncrementalFixpointEngine.workCeiling(),
-                    IdGraph.DEGRADE_ON_ALT_SOURCES_FOR_TESTING, IdGraph.CONST_NO_FACES, "ordered",
+                    IdGraph.DEGRADE_ON_ALT_SOURCES_FOR_TESTING, true, "ordered",
                     "ownFieldFaces=" + IdSharedVariables.FIELD_FACES_FROM,
                     "outerIndexFaces=" + IdSharedVariables.OUTER_INDEX_FACES);
             if (t.typeOrder != null) {

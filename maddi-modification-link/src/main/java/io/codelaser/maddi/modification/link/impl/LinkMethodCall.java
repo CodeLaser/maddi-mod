@@ -692,7 +692,7 @@ public record LinkMethodCall(JavaInspector javaInspector,
                     expandedVarargs, varargElements, builder)) {
                 continue;
             }
-            if (expandedVarargs != null && !NO_VARARGS_WHOLE && varargArrayToReturnValue(tm, link,
+            if (expandedVarargs != null && varargArrayToReturnValue(tm, link,
                     ofReturnValue.primary(), newPrimary, expandedVarargs, varargElements, builder,
                     ofReturnValue.linkSet())) {
                 continue;
@@ -772,9 +772,8 @@ public record LinkMethodCall(JavaInspector javaInspector,
      index that is not a constant, or a member of the array, is one of the arguments. The parameter used to be
      translated to the LAST argument ('rv ← y', 'rv ← y[0]'), so guava's 'ImmutableList.of(e1, e2)', whose array is
      the list's own, took e2 for its array and e2 was modified with it. Deeper parts of a slot keep the old
-     translation. Gate NOVARARGSWHOLE.
+     translation.
      */
-    private static final boolean NO_VARARGS_WHOLE = Gate.isSet("NOVARARGSWHOLE");
 
     private static boolean slotKnown(Iterable<Link> allLinks, Variable from, ParameterInfo varargs) {
         for (Link l : allLinks) {

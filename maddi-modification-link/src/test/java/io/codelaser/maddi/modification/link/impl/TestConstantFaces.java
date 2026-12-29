@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 import org.intellij.lang.annotations.Language;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import io.codelaser.maddi.cst.api.info.MethodInfo;
@@ -32,7 +31,6 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.statement.Statement;
 import io.codelaser.maddi.modification.link.CommonTest;
 import io.codelaser.maddi.modification.link.LinkComputer;
-import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 import io.codelaser.maddi.modification.prepwork.variable.Links;
 import io.codelaser.maddi.modification.prepwork.variable.VariableData;
@@ -40,7 +38,7 @@ import io.codelaser.maddi.modification.prepwork.variable.VariableInfo;
 import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
 
 /**
- * Constant faces (#158, IdGraph.CONST_NO_FACES, default; KEEPCONSTFACES turns it off): no face of a constant marker enters a method's link graph. The shape
+ * Constant faces (#158): no face of a constant marker enters a method's link graph. The shape
  * of guava's SubtypeTester.isSubtype: a callee's summary applied with a literal argument ('null', a format string)
  * puts the callee's links on that parameter's fields onto the constant ('$_ce0.§$s', '$_ce2.names').
  */
@@ -87,26 +85,10 @@ public class TestConstantFaces extends CommonTest {
 
     private static final Pattern FACE = Pattern.compile("\\$_ce\\d+\\.");
 
-    @AfterEach
-    public void restore() {
-        IdGraph.CONST_NO_FACES = !Gate.isSet("KEEPCONSTFACES");
-    }
-
+    // 9 of them before #158: 'copyInto(dst, null)' gave 'dst.§$s ~ $_ce0.§$s'; 'wrap(.., null)' gave 't.names ← $_ce2.names'
     @Test
-    public void off() {
-        IdGraph.CONST_NO_FACES = false;
-        List<String> faces = faces();
-        System.out.println("off: " + faces.size() + " " + faces);
-        // 'copyInto(dst, null)' gives 'dst.§$s ~ $_ce0.§$s'; 'wrap(.., null)' gives 't.names ← $_ce2.names'
-        assertEquals(9, faces.size());
-    }
-
-    @Test
-    public void on() {
-        IdGraph.CONST_NO_FACES = true;
-        List<String> faces = faces();
-        System.out.println("on: " + faces.size() + " " + faces);
-        assertEquals(List.of(), faces);
+    public void test() {
+        assertEquals(List.of(), faces());
     }
 
     // every statement-level link of 'use' and 'copy' with an end that is a face of a constant

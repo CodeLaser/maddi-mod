@@ -69,7 +69,7 @@ final class ExportCollapse {
 
     /**
      * @param links      a place of the summary (the return value, a parameter), before the export's deletions
-     * @param ocFaces    whether faces of created objects are offending (not under KEEPOCFACES)
+     * @param ocFaces    whether faces of created objects are offending
      * @param fieldCycle whether paths round a field cycle are offending
      * @param nameable   the markers of created objects a caller can reach: see {@link #nameableMarkers}
      */

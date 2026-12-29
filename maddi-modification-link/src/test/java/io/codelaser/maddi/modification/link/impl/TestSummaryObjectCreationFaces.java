@@ -44,7 +44,7 @@ import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
  * return value's own one-hop virtual provenance ('fillAfter ≻ oc:15-31.§$s'): keeping those ~450 links on timefold
  * cost two extra MODREACH re-derivation rounds (56 -> 101 iterations, 818 -> 1536 s), the whole slow-battery
  * budget. A consumer that needs where a returned object's elements came from reads the callee's return statement,
- * where the statement-level links are intact. Gate KEEPOCFACES restores the old export (A/B only).
+ * where the statement-level links are intact.
  * <p>
  * PRODUCTION options: object creations are tracked (TEST switches them off, so it never sees a marker).
  */
@@ -107,35 +107,30 @@ public class TestSummaryObjectCreationFaces extends CommonTest {
         new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(X);
         LinkComputer tlc = new LinkComputerImpl(javaInspector, LinkComputer.Options.PRODUCTION);
         tlc.doPrimaryType(X);
-        boolean pruned = !Gate.isSet("KEEPOCFACES");
         for (String name : new String[]{"fillAfter", "storeInto", "withSupplier", "wrap", "top"}) {
             String s = summary(X, name);
             assertFalse(s.contains("$__sv_"), name + " summary carries a shared-variable rep: " + s);
-            if (pruned) {
-                assertFalse(s.matches("(?s).*oc:\\d+-\\d+\\..*"), name + " summary carries a face of an object-creation marker: " + s);
-            }
+            assertFalse(s.matches("(?s).*oc:\\d+-\\d+\\..*"), name + " summary carries a face of an object-creation marker: " + s);
         }
-        if (pruned) {
-            // with KEEPOCFACES: [0:keys.§$s~oc:15-31.§$s] --> ..., fillAfter≻oc:15-31.§$s, ..., fillAfter.keys.§m≡oc:15-31.§m
-            // collapse at the export (#158, TestExportCollapse): 'fillAfter≻oc:15-31.§$s' and '0:keys.§$s~oc:15-31.§$s'
-            // survive on the marker as overlaps; under NOCOLLAPSEEXPORT the two '∩' links are absent
-            String collapsed = ExportCollapse.ON ? "[0:keys.§es∩oc:15-31] --> " : "[-] --> ";
-            assertEquals(collapsed + "fillAfter.keys←oc:15-31,fillAfter←oc:15-20,fillAfter.keys.§es~0:keys.§es"
-                         + (ExportCollapse.ON ? ",fillAfter∩oc:15-31" : ""), summary(X, "fillAfter"));
-            // with KEEPOCFACES: ..., withSupplier.first←Λoc:26-20.first, ...; collapse keeps it on the marker as '≤',
-            // true and redundant next to 'withSupplier←oc:26-20', and left out (#285, NOCREATEDASSIGNEDONLY)
-            assertEquals("[-] --> withSupplier.first←Λ$_fi2,withSupplier←oc:26-20"
-                         + (ExportCollapse.ON && !ExportCollapse.CREATED_ASSIGNED_ONLY ? ",withSupplier.first≤oc:26-20" : ""), summary(X, "withSupplier"));
-            // with KEEPOCFACES: ..., top.size←oc:39-16.size, ...; collapsed: 'top.size≤oc:39-16'
-            // 'oc:43-20:43-42|..': the objects of the call at 43-20 (CodeLaser/maddi-mod#260)
-            // the other links to these objects are left out (#285, NOCREATEDASSIGNEDONLY)
-            assertEquals(ExportCollapse.ON && ExportCollapse.CREATED_ASSIGNED_ONLY
-                    ? "[-, -] --> top.selector←oc:43-20:43-42|38-29,top.size←$_ce2,top.selector.names←1:names,"
-                      + "top←oc:43-20:43-42|39-16,top.selector.names.§m≡1:names.§m"
-                    : "[-, -] --> top.selector≈oc:43-20:43-42|34-22,top.selector≈oc:43-20:43-42|36-22,top.selector←oc:43-20:43-42|38-29,top.size←$_ce2,"
-                         + "top.selector.names←1:names,top≈oc:43-20:43-42|34-22,top≈oc:43-20:43-42|36-22,top←oc:43-20:43-42|39-16,top.selector.names.§m≡1:names.§m"
-                         + (ExportCollapse.ON ? ",top.size≤oc:43-20:43-42|39-16" : ""), summary(X, "top"));
-        }
+        // before the prune: [0:keys.§$s~oc:15-31.§$s] --> ..., fillAfter≻oc:15-31.§$s, ..., fillAfter.keys.§m≡oc:15-31.§m
+        // collapse at the export (#158, TestExportCollapse): 'fillAfter≻oc:15-31.§$s' and '0:keys.§$s~oc:15-31.§$s'
+        // survive on the marker as overlaps; under NOCOLLAPSEEXPORT the two '∩' links are absent
+        String collapsed = ExportCollapse.ON ? "[0:keys.§es∩oc:15-31] --> " : "[-] --> ";
+        assertEquals(collapsed + "fillAfter.keys←oc:15-31,fillAfter←oc:15-20,fillAfter.keys.§es~0:keys.§es"
+                     + (ExportCollapse.ON ? ",fillAfter∩oc:15-31" : ""), summary(X, "fillAfter"));
+        // before the prune: ..., withSupplier.first←Λoc:26-20.first, ...; collapse keeps it on the marker as '≤',
+        // true and redundant next to 'withSupplier←oc:26-20', and left out (#285, NOCREATEDASSIGNEDONLY)
+        assertEquals("[-] --> withSupplier.first←Λ$_fi2,withSupplier←oc:26-20"
+                     + (ExportCollapse.ON && !ExportCollapse.CREATED_ASSIGNED_ONLY ? ",withSupplier.first≤oc:26-20" : ""), summary(X, "withSupplier"));
+        // before the prune: ..., top.size←oc:39-16.size, ...; collapsed: 'top.size≤oc:39-16'
+        // 'oc:43-20:43-42|..': the objects of the call at 43-20 (CodeLaser/maddi-mod#260)
+        // the other links to these objects are left out (#285, NOCREATEDASSIGNEDONLY)
+        assertEquals(ExportCollapse.ON && ExportCollapse.CREATED_ASSIGNED_ONLY
+                ? "[-, -] --> top.selector←oc:43-20:43-42|38-29,top.size←$_ce2,top.selector.names←1:names,"
+                  + "top←oc:43-20:43-42|39-16,top.selector.names.§m≡1:names.§m"
+                : "[-, -] --> top.selector≈oc:43-20:43-42|34-22,top.selector≈oc:43-20:43-42|36-22,top.selector←oc:43-20:43-42|38-29,top.size←$_ce2,"
+                     + "top.selector.names←1:names,top≈oc:43-20:43-42|34-22,top≈oc:43-20:43-42|36-22,top←oc:43-20:43-42|39-16,top.selector.names.§m≡1:names.§m"
+                     + (ExportCollapse.ON ? ",top.size≤oc:43-20:43-42|39-16" : ""), summary(X, "top"));
         // the object stored into a parameter's field keeps its path spelled on the parameter, in both modes
         // the parameter that is stored there does not say so without OWNERNAMES=all (CodeLaser/maddi-mod#118)
         assertEquals("[-, 1:h*.selector←oc:22-22,1:h*.selector.sorter←oc:21-20,1:h*.selector.sorter.keys←0:keys,"

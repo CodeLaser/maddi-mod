@@ -1399,7 +1399,7 @@ public class IdGraph {
      Alternatives whose grouping claims nothing the method can observe keep their group (CodeLaser/maddi-mod#89):
      - a value without identity: 'type = getType(c)', one of CodeConstants' ints; 'wildcard = switch (..) { case '*' ->
        WILDCARD_UNBOUND; .. }'. As plain edges each constant became a source of its own, and the summaries of
-       fernflower's VarType.getType and getMinTypeInFamily changed for nothing. Gate NOALTPRIMITIVE.
+       fernflower's VarType.getType and getMinTypeInFamily changed for nothing.
      - sources that are all objects created by a callee: 'descriptor.superclass = GenericType.parse(superCl)', whose
        summary returns one of four 'new GenericType(..)' (oc:122, oc:126, oc:129, oc:133). No variable of this method is
        among them, so the group aliases nothing here; as plain edges the result's fields went from '≺ oc' (field of)
@@ -1407,13 +1407,11 @@ public class IdGraph {
      Public for TestAlternativeSources.
      */
     public boolean aliasingIsMoot(int recipient, Set<Integer> sources) {
-        if (!NO_ALT_PRIMITIVE && t.typeFlag(t.type(recipient), VertexTable.T_PRIMITIVE_STRING_CLASS)) {
+        if (t.typeFlag(t.type(recipient), VertexTable.T_PRIMITIVE_STRING_CLASS)) {
             return true;
         }
         return sources.stream().allMatch(v -> t.kind(v) == Kind.OBJECT_CREATION);
     }
-
-    private static final boolean NO_ALT_PRIMITIVE = Gate.isSet("NOALTPRIMITIVE");
 
     /*
      EDGEORDER=reverse: the links of one statement, and the mirrors of one expansion round, enter the graph in the
@@ -1482,7 +1480,7 @@ public class IdGraph {
     private boolean formsGroup(int from, LinkNature linkNature, int to) {
         return !NOSV && linkNature.isAssignedFrom() && !isMarker(to) && !t.virtual(from) && !t.virtual(to)
                && !multiValued.contains(from)
-               && !(CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to)));
+               && !(isFaceOfConstant(from) || isFaceOfConstant(to));
     }
 
     /*
@@ -1564,8 +1562,7 @@ public class IdGraph {
     }
 
     /*
-     CodeLaser/maddi-mod#158, on by default since 2026-12-01 (opt-out KEEPCONSTFACES; it was the experiment gate
-     CONSTNOFACES): no edge with an end that is a face of a
+     CodeLaser/maddi-mod#158, on by default since 2026-12-01; it was the experiment gate CONSTNOFACES: no edge with an end that is a face of a
      constant marker ('$_ce0.§$s', '$_ce2.names') enters the graph. A constant (null, a string, a number) has no fields
      the analysis tracks, and one marker stands for the constant at every place it reaches. Such faces are made where
      a callee's summary is applied with a literal argument ('copyInto(dst, null)' gives 'dst.§$s ~ $_ce0.§$s') and
@@ -1574,7 +1571,6 @@ public class IdGraph {
      over the work ceiling). The edge to the bare marker stays.
      */
     // settable for tests
-    public static boolean CONST_NO_FACES = !Gate.isSet("KEEPCONSTFACES");
 
     boolean isFaceOfConstant(int v) {
         int primary = t.primary(v);
@@ -1593,7 +1589,7 @@ public class IdGraph {
     public static final boolean MARKER_REASSIGN = !Gate.isSet("NOMARKERREASSIGN");
 
     private boolean mergeEdgeBi0(int from, LinkNature linkNature, int to, String statementIndex) {
-        if (CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to))) return false;
+        if (isFaceOfConstant(from) || isFaceOfConstant(to)) return false;
         if (!engine.isValid(linkNature)) {
             return false;
         }
@@ -2041,7 +2037,7 @@ public class IdGraph {
     }
 
     boolean simpleAddToGraph(int from, LinkNature linkNature, int to, String statementIndex, boolean mediated) {
-        if (CONST_NO_FACES && (isFaceOfConstant(from) || isFaceOfConstant(to))) return false;
+        if (isFaceOfConstant(from) || isFaceOfConstant(to)) return false;
         if (mediated) markMediated(from, to);
         boolean change = mergeEdgeBi(from, linkNature, to, statementIndex);
         change |= addField(from, t.primary(from), statementIndex);

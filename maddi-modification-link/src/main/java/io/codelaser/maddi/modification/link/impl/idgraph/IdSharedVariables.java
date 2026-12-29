@@ -139,7 +139,6 @@ public class IdSharedVariables {
     private Map<Integer, Set<IdSharedVariable>> evictedFrom = new LinkedHashMap<>();
 
     // #158, see isAssignedFrom
-    private static final boolean NO_RECORD_SAME_GROUP = Gate.isSet("NORECORDSAMEGROUP");
 
     // #77, see evictSource and Graph.mergeEdgeBi
 
@@ -624,13 +623,10 @@ public class IdSharedVariables {
             }
             /*
              Already in the same group: no change of membership, but the assignment is recorded all the same. The
-             reconstruction walks records, not memberships (assignmentEdgeStream); #158. Gate
-             NORECORDSAMEGROUP restores the old behaviour.
+             reconstruction walks records, not memberships (assignmentEdgeStream); #158.
              */
-            if (!NO_RECORD_SAME_GROUP) {
-                IdSharedVariable.Assignment a = new IdSharedVariable.Assignment(from, to, statementIndex);
-                if (!sv1.assignments().contains(a)) sv1.addAssignment(from, to, statementIndex);
-            }
+            IdSharedVariable.Assignment a = new IdSharedVariable.Assignment(from, to, statementIndex);
+            if (!sv1.assignments().contains(a)) sv1.addAssignment(from, to, statementIndex);
             return null; // already in the same group
         }
         if (sv1 == null) {

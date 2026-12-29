@@ -611,12 +611,10 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      holder knows nothing of a T, so it cannot be the one modifying it. Not when the callee modifies the parameter only
      after a downcast (DOWNCAST_PARAMETER: 'if (o instanceof Disposable d) d.dispose()'): through the cast the code
      knows the object, and the modification is real. 'tryDispose(outcome.result())' left 'this.outcome' unmodified,
-     while 'T r = outcome.result(); tryDispose(r)' modified it (Polly, TaskExecution.Outcome). Gate NODOWNCASTHIDDEN.
+     while 'T r = outcome.result(); tryDispose(r)' modified it (Polly, TaskExecution.Outcome).
      */
-    private static final boolean NO_DOWNCAST_HIDDEN = Gate.isSet("NODOWNCASTHIDDEN");
 
     public static boolean modifiedThroughDowncast(ParameterInfo pi) {
-        if (NO_DOWNCAST_HIDDEN) return false;
         Value.VariableToTypeInfoSet casts = pi.analysis().getOrNull(PropertyImpl.DOWNCAST_PARAMETER,
                 ValueImpl.VariableToTypeInfoSetImpl.class);
         if (casts == null) return false;

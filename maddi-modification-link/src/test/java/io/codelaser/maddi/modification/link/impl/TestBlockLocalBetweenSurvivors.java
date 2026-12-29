@@ -103,11 +103,10 @@ public class TestBlockLocalBetweenSurvivors extends CommonTest {
         String linked = "[-, 1:out*.§ess∩this.first.map.§<$$>s,1:out*.§ess∩this.first.map.§<$$>s[-1],"
                         + "1:out*.§ess∩this.first.map.§<$$>s[-2]] --> -";
         // the write-out keeps the nearest hop, 'out.§ess ≥ fs.§es', and the merge of the block lost what followed
-        // from it when fs left scope. Gate NOSCOPEHOPS.
-        String inBlock = System.getenv("NOSCOPEHOPS") != null ? "[-, -] --> -" : linked;
+        // from it when fs left scope.
         assertEquals("[-] --> get.§es∩this.map.§<$$>s[-1],get.§es∩this.map.§<$$>s[-2]", mlv("get"));
         assertEquals(linked, mlv("noBlock"));
-        assertEquals(inBlock, mlv("inIf"));
-        assertEquals(inBlock, mlv("inLoop"));
+        assertEquals(linked, mlv("inIf"));
+        assertEquals(linked, mlv("inLoop"));
     }
 }

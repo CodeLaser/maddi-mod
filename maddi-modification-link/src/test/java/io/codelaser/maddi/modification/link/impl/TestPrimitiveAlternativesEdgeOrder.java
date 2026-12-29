@@ -41,12 +41,12 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.VariableDataImpl;
  * primitive, a String or a Class (Graph.aliasingIsMoot): then the two assignments are group-forming, and which
  * variables end in the group depends on which is entered first. In the usual order {@code index} joins the group
  * of {@code from} and its own link to its constant is gone; with the links reversed ({@code EDGEORDER=links}) it
- * stays outside. Without the exception ({@code NOALTPRIMITIVE}) the two orders give the same closure.
+ * stays outside.
  * <p>
  * The written links are the same in both orders, as on fernflower, where no verdict line follows the order: only
  * the closure differs. The edge order is fixed when the JVM starts, so one run pins one order; the closure sizes
  * are checked when {@code CLOSUREDIGEST} is set ({@code CLOSUREDIGEST=C.pick} prints the pairs too). Run with
- * {@code EDGEORDER=links} and with {@code NOALTPRIMITIVE=1} for the other arms.
+ * {@code EDGEORDER=links} for the other arm.
  */
 public class TestPrimitiveAlternativesEdgeOrder extends CommonTest {
 
@@ -77,19 +77,16 @@ public class TestPrimitiveAlternativesEdgeOrder extends CommonTest {
         } finally {
             System.setOut(out);
         }
-        boolean noException = System.getenv("NOALTPRIMITIVE") != null;
         String order = System.getenv("EDGEORDER");
         boolean linksReversed = "links".equals(order) || "reverse".equals(order);
 
-        // what is written for the statement 'int k = from < 0 ? index : from' does not follow the order. With the
-        // exception, k is from ('≡'), which it need not be; without, it is assigned from it.
+        // what is written for the statement 'int k = from < 0 ? index : from' does not follow the order. Because
+        // of the exception, k is from ('≡'), which it need not be.
         VariableData vd = VariableDataImpl.of(pick.methodBody().statements().get(2));
         String links = "index: " + vd.variableInfo("index").linkedVariables()
                        + "; from: " + vd.variableInfo("from").linkedVariables()
                        + "; k: " + vd.variableInfo("k").linkedVariables();
-        assertEquals(noException
-                ? "index: index→from; from: from←$_ce0,from←$_ce1,from←index,from→k; k: k←from"
-                : "index: index→from; from: from←$_ce0,from←$_ce1,from←index,from≡k,from→k; k: k≡from,k←from", links);
+        assertEquals("index: index→from; from: from←$_ce0,from←$_ce1,from←index,from≡k,from→k; k: k≡from,k←from", links);
 
         // the closure does: its vertices and pairs after that statement, when CLOSUREDIGEST prints them
         if (System.getenv("CLOSUREDIGEST") != null) {
@@ -99,9 +96,8 @@ public class TestPrimitiveAlternativesEdgeOrder extends CommonTest {
                     .reduce((_, last) -> last).orElse("no digest line");
             // usual order: index is in the group of from, its link to its constant is the group's.
             // links reversed: index stays outside, 'index ← $_ce1' is a pair of its own. The order dependence.
-            String expected = noException ? "6 vertices, 18 pairs"
-                    : linksReversed ? "4 vertices, 6 pairs" : "3 vertices, 4 pairs";
-            assertEquals(expected, sizes, "noException=" + noException + " linksReversed=" + linksReversed);
+            String expected = linksReversed ? "4 vertices, 6 pairs" : "3 vertices, 4 pairs";
+            assertEquals(expected, sizes, "linksReversed=" + linksReversed);
         }
     }
 }

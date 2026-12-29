@@ -98,7 +98,7 @@ public class TestBareBlockStatement extends CommonTest {
         assertEquals("[TryStatementImpl@0, BlockImpl@1, ReturnStatementImpl@2]",
                 m.methodBody().statements().stream().map(s -> s.getClass().getSimpleName() + "@" + s.source().index()).toList().toString());
         // the return value of findMethod.invoke(plugin, ...) inside the bare block is linked to the parameter
-        // a constant takes no fields (#158, KEEPCONSTFACES restores '0:plugin.§$∩$_ce18.§$' and '.§$←$_ce18.§$')
+        // a constant takes no fields (#158; before, also '0:plugin.§$∩$_ce18.§$' and '.§$←$_ce18.§$')
         // 'plugin' is the target of Method.invoke, in the try and in the bare block: a reflective call can run any
         // method on its target, so the JDK hint declares it modified since 2026-12-13 (maddi 7505b6ef0). 'name' is
         // the control for the block merge: it stays unmodified at every statement.

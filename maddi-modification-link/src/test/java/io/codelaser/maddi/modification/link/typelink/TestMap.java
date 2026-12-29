@@ -198,7 +198,7 @@ public class TestMap extends CommonTest {
         VariableInfo values1 = vd1.variableInfo(values);
         // the keys have '∩ this.map.§<$$>s[-2]', written at the put; the values' '∩ this.map.§<$$>s[-1]' follows from
         // 'values.§es ∩ key' and 'key ∈ this.map.§<$$>s[-1]' and was dropped as redundant by the hop over the local,
-        // which the merge of the loop now follows (CodeLaser/maddi-mod#244, gate NOSCOPEHOPS)
+        // which the merge of the loop now follows (CodeLaser/maddi-mod#244)
         // no longer dropped in the loop, the method's last statement (CodeLaser/maddi-mod#292)
         assertEquals("1:values.§es∩0:keys.§es,1:values.§es∩this.map.§<$$>s[-1],1:values.§es~this.map.§<$$>s[-2],"
                      + "1:values.§es∩key", values1.linkedVariables().toString());

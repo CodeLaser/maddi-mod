@@ -1138,15 +1138,14 @@ class WriteLinksAndModification {
      statement, whether the modification arrives directly ('done(this.valueField)') or through a link
      ('local ← this.valueField'). The local, the parameter and the owner keep their own verdicts. Guava:
      AbstractFutureState.valueField, read modified in blockingGet(), was the seed that made Function.apply's
-     parameter modified. Gate NOOBJECTFIELDCUT (presence): as before.
+     parameter modified.
      */
-    private static final boolean OBJECT_FIELD_CUT = !Gate.isSet("NOOBJECTFIELDCUT");
 
     private static boolean objectField(Variable variable) {
         // the object's own field ('this.valueField'), which is what the field's verdict is read from. A field of
         // another variable ('r.object', r a parameter) stays in the summary's modified set: that is how the
         // parameter's @Modified(downcast) is recorded (TestCast)
-        if (!OBJECT_FIELD_CUT || !(variable instanceof FieldReference fr) || Util.virtual(fr)
+        if (!(variable instanceof FieldReference fr) || Util.virtual(fr)
             || !fr.scopeIsThis()) return false;
         ParameterizedType pt = fr.fieldInfo().type();
         return pt != null && pt.arrays() == 0 && pt.isJavaLangObject();
@@ -2866,12 +2865,10 @@ class WriteLinksAndModification {
      which this rule accepts). So what modifies y does not reach x; what modifies the holder still reaches x through
      x's own links, as before. ⛔ the constructor's modification of 'out' (#218), and before it any use of
      the writer ('w.write(..)', 'out.§m ≡ w.§m'), made the Charset parameter modified (TestShadowCloneBench:
-     isEqual's two Charsets, TextFileWriter.write). Gate NOIMMUTABLESTOREDCUT (presence): as before.
+     isEqual's two Charsets, TextFileWriter.write).
      */
-    private static final boolean IMMUTABLE_STORED_CUT = !Gate.isSet("NOIMMUTABLESTOREDCUT");
 
     private boolean immutableStoredNextTo(Links.Builder builder, Variable other) {
-        if (!IMMUTABLE_STORED_CUT) return false;
         Variable primary = builder.primary();
         ParameterizedType pt = primary.parameterizedType();
         if (pt == null || pt.typeParameter() != null || pt.arrays() > 0

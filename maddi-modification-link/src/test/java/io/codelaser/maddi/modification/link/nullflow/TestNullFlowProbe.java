@@ -314,7 +314,7 @@ public class TestNullFlowProbe extends CommonTest {
         assertEquals("[] --> direct←$_ce0", summary(t, "direct"));
         assertEquals("$_ce0=null", markers(t, "direct"));
         // the null now crosses the call
-        // the callee's null, renamed at the call site (#180; NOCALLEECONSTANTS restores '$_ce0')
+        // the callee's null, renamed at the call site (#180)
         assertEquals("[] --> viaCall←$_ce0@a09af2c1:0-31:0-38", summary(t, "viaCall"));
         assertEquals("$_ce0@a09af2c1:0-31:0-38=null", markers(t, "viaCall"));
         // only NULL constants are kept: a returned non-null literal still empties the summary
