@@ -3317,6 +3317,27 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          */
         static boolean LOOP_STEP = !Gate.isSet("NOLOOPSTEP");
 
+        /*
+         Opt-in LOOPOTHER (CodeLaser/maddi-mod#342): 'for (..) { r.value = null; r = e; }' changes e from the second round on. An assignment of another variable,
+         or a field, that the loop does not declare, is linked before the body as well, as a step is. Not a call: 'r = r.append(x)'
+         makes a value. Settable for tests.
+         */
+        static boolean LOOP_OTHER = Gate.isSet("LOOPOTHER");
+
+        // 'e', 'e.next', '(T) e', not what the loop itself declares
+        private static boolean otherObject(Expression value, Variable target, Map<Variable, Expression> declared) {
+            return switch (value) {
+                case Cast cast -> otherObject(cast.expression(), target, declared);
+                case EnclosedExpression ee -> otherObject(ee.inner(), target, declared);
+                case VariableExpression ve -> {
+                    Variable root = Util.primary(ve.variable());
+                    yield root != null && !target.equals(root) && !declared.containsKey(root)
+                          && !(ve.variable() instanceof DependentVariable);
+                }
+                case null, default -> false;
+            };
+        }
+
         private void linkSteps(Statement loop, List<Block> blocks, VariableData vd) {
             if (!LOOP_STEP || NO_FORK) return;
             List<Assignment> steps = steps(loop, blocks);
@@ -3368,7 +3389,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     value = declared.get(ve.variable());
                     step = javaInspector.runtime().newAssignment(a.target(), value);
                 }
-                if (reachedFrom(value, target)) steps.add(step);
+                if (reachedFrom(value, target) || LOOP_OTHER && otherObject(value, target, declared)) steps.add(step);
             }
             return steps;
         }
