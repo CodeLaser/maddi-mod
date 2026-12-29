@@ -2389,6 +2389,20 @@ public class ShadowModificationPass {
         return mlv == null ? null : MethodModification.bodyModifies(mlv);
     }
 
+    /*
+     CodeLaser/maddi-mod#349, opt-in STOREDTOFUNCTION: 'f.accept(either.getLeft())', 'for (E e : list) f.accept(e)', with f
+     a parameter of the method. The argument is known as an L, or an E, only: the type stores it, and cannot modify it
+     (the book's §080). What f does to it is for the caller that supplies f, so neither the field that led to the object
+     nor the method is modified. Util.isHiddenContentField has it for the object in a field, 'f.accept(this.t)'. The
+     method's own parameters stay: 'each(either, f)' has its caller see it through them.
+     */
+    private static final boolean STORED_TO_FUNCTION = Gate.isSet("STOREDTOFUNCTION");
+
+    private static boolean storedObject(ParameterInfo pi, List<Expression> argumentExpressions) {
+        return STORED_TO_FUNCTION && !pi.isVarArgs() && pi.index() < argumentExpressions.size()
+               && argumentExpressions.get(pi.index()).parameterizedType().isUnboundTypeParameter();
+    }
+
     private void handleCallSite(MethodInfo mi, VariableData vd, MethodInfo callee, PropertyValueMap analysis,
                                 List<Expression> argumentExpressions,
                                 ParameterizedType receiverType,
@@ -2515,6 +2529,9 @@ public class ShadowModificationPass {
                 }
             } else {
                 links.stream().forEach(link -> targets.addAll(project(mi, vd, Util.firstRealVariable(link.to()))));
+            }
+            if (ownFunctionalReceiver && effect == null && storedObject(pi, argumentExpressions)) {
+                targets.removeIf(node -> !(unwrap(node) instanceof ParameterInfo));
             }
             if (effect != null) {
                 boolean elements = effect == PassedFunction.Effect.ELEMENTS;
