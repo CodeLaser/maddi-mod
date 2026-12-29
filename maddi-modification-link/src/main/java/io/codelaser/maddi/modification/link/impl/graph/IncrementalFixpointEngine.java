@@ -1158,7 +1158,7 @@ public final class IncrementalFixpointEngine<V, L> {
      another (TestImplicitSnapshotJoin, test5; measured on four corpora, one verdict depends on it).
      */
     public void unionWith(IncrementalFixpointEngine<V, L> other) {
-        if (split == null || !LAZY) {
+        if (split == null) {
             clean();
             other.clean();
         }
@@ -1173,7 +1173,7 @@ public final class IncrementalFixpointEngine<V, L> {
         graph.unionWith(other.graph, best);
         // the pairs this side gets or sees raised: with both sides closed, only they can compose into anything new
         List<Fact<V, L>> raised = new ArrayList<>();
-        boolean saturateNow = split != null && LAZY && EAGER_JOIN && !stale && !other.stale;
+        boolean saturateNow = split != null && !stale && !other.stale;
         if (saturateNow) {
             other.closure.factStream().toList().forEach(x -> {
                 if (closure.add(x.source(), x.target(), x.label())) raised.add(x);
@@ -1205,7 +1205,7 @@ public final class IncrementalFixpointEngine<V, L> {
                         .forEach(raised::add);
             }
             exact("join", () -> saturate(raised));
-        } else if (split != null && LAZY) staleAll();
+        } else if (split != null) staleAll();
         else if (split != null || DIAG_JOIN) exact("join", this::saturate);
     }
 
@@ -1465,7 +1465,7 @@ public final class IncrementalFixpointEngine<V, L> {
     public void renameVertices(Map<V, V> rename, String statementIndex) {
         assert split != null;
         // CHEAPRENAME: the closure of the vertices that stay is kept, so it has to be up to date
-        boolean keeping = CHEAP_RENAME && loopLabel != null;
+        boolean keeping = loopLabel != null;
         if (keeping) clean();
         List<Fact<V, L>> moved = new ArrayList<>();
         for (V v : List.copyOf(graph.vertices())) {
@@ -1589,29 +1589,24 @@ public final class IncrementalFixpointEngine<V, L> {
             } else System.err.println("INCRSAME");
             return;
         }
-        if (LAZY) {
-            Set<V> around = new HashSet<>(rename.values());
-            for (Fact<V, L> f : moved) {
-                around.add(f.source());
-                around.add(f.target());
-            }
-            staleAround(around);
-        } else exact("rename", this::rebuildFromRaw);
+        Set<V> around = new HashSet<>(rename.values());
+        for (Fact<V, L> f : moved) {
+            around.add(f.source());
+            around.add(f.target());
+        }
+        staleAround(around);
     }
 
     /*
      Combination labels: after a rename, a weakening or a join the closure is the fixpoint of the raw edges as they
      are then. It is not recomputed at once but when it is next read, or changed by anything other than one of those
      three or a new raw edge: what comes between costs one recomputation (section 32: the rename alone was 80% of
-     the exact steps' work on langchain4j). The closure every reader sees is the same. Gate EAGEREXACT: at once.
+     the exact steps' work on langchain4j). The closure every reader sees is the same.
      */
-    private static final boolean LAZY = !Gate.isSet("EAGEREXACT");
-    private static final boolean EAGER_JOIN = !Gate.isSet("DEFERJOIN");
     /*
-     With loops (section 35; gate EXACTRENAME for the recomputation): the rename keeps the closure of the vertices that stay. The renamed
+     With loops (section 35): the rename keeps the closure of the vertices that stay. The renamed
      raw edges enter as new edges do, and the facts of a vertex that got a loop pass through it.
      */
-    private static final boolean CHEAP_RENAME = !Gate.isSet("EXACTRENAME");
 
     private void renameKeeping(List<Fact<V, L>> moved, Map<V, V> rename, String statementIndex) {
         Map<V, Map<V, L>> now = new LinkedHashMap<>();
@@ -2992,7 +2987,7 @@ public final class IncrementalFixpointEngine<V, L> {
     }
 
     public void recompute(Set<V> affected, String statementIndex, Predicate<Fact<V, L>> acceptRemoval) {
-        if (split != null && LAZY) {
+        if (split != null) {
             staleAround(affected);
             return;
         }

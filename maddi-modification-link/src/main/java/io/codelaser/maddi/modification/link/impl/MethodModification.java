@@ -191,7 +191,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
 
     public Modified go(Variable objectPrimary, List<Result> params, MethodLinkedVariables methodLinkedVariables) {
         return go(objectPrimary, params, methodLinkedVariables,
-                !NO_CONSTRUCTOR_BODY_ONLY && mc.methodInfo().isConstructor()
+                mc.methodInfo().isConstructor()
                         ? bodyModifies(methodLinkedVariables) : pi -> true);
     }
 
@@ -201,10 +201,8 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      the parameter is stored in, and the links of the object carry that already. Applied at 'super(base)' with
      'Assembled(Chrono base) { this.base = base; }', base @Modified through a field modified elsewhere, the verdict put
      base into the modified set of Limit's constructor, and 'new Limit(getBase().withZone(z), low)' then modified
-     Limit.withZone's own object (TestAbstractMethodLoopThroughCopy, #218). Gate NOCONSTRUCTORBODYONLY: the verdict, as
-     before, at 'super(..)'.
+     Limit.withZone's own object (TestAbstractMethodLoopThroughCopy, #218).
      */
-    private static final boolean NO_CONSTRUCTOR_BODY_ONLY = System.getenv("NOCONSTRUCTORBODYONLY") != null;
 
     public static java.util.function.Predicate<ParameterInfo> bodyModifies(MethodLinkedVariables summary) {
         return pi -> summary.modified().stream().anyMatch(v -> Util.primary(v) == pi);
@@ -388,8 +386,8 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         // and a disclaimed CALLEE (@IgnoreModifications on the method): its callers do not count a call to it, so
         // neither what its body does to its receiver's fields ('this.cache' of a lookup filling an array cache). The
         // receiver itself was spared above; with the summary's 'this.cache' the caller was marked all the same
-        // (TestIgnoreModificationsArrayField, MethodAnnotated.year). Gate NOCALLEEDISCLAIMER: as before.
-        boolean calleeDisclaimed = !NO_CALLEE_DISCLAIMER && methodInfo.isIgnoreModification();
+        // (TestIgnoreModificationsArrayField, MethodAnnotated.year).
+        boolean calleeDisclaimed = methodInfo.isIgnoreModification();
         if (NO_PARAMETER_FIELDS) markedArguments.clear();
         if (!receiverDisclaimed && !calleeDisclaimed && calleeHasEffects
             && (objectPrimary != null || !markedArguments.isEmpty())) {
@@ -512,7 +510,6 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         return set;
     }
     private static final boolean NO_MODIFIED_ONLY_SUMMARY = Gate.isSet("NOMODIFIEDONLYSUMMARY");
-    private static final boolean NO_CALLEE_DISCLAIMER = Gate.isSet("NOCALLEEDISCLAIMER");
 
     // the caller's own object, or the outer instance of an enclosing type, seen through any of their supertypes
     private boolean ownThis(This thisVar) {

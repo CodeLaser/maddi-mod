@@ -53,8 +53,6 @@ public record LinkMethodCall(JavaInspector javaInspector,
                              VariableData variableData,
                              Stage stage) {
 
-    private static final boolean NO_CONCRETE_COLLECT = Gate.isSet("NOCONCRETECOLLECT");
-
     // #224: a mark without a calling cause is the current method's own (Util.VARIABLE_CAUSES); before, it had none
     private MethodInfo own() {
         return Util.NO_VARIABLE_CAUSES ? null : currentMethod;
@@ -562,8 +560,8 @@ public record LinkMethodCall(JavaInspector javaInspector,
         // CodeLaser/maddi-mod#138: at concrete types the hidden content is the element type itself ('List<Part>',
         // 'Part[] §$s'), and when Part's fields carry no type parameter, retTps is empty: 'parts.stream().filter(..)
         // .collect(Collectors.toList())' lost its link to 'parts'. The same hidden content on both sides (the same
-        // concrete element type) is the accumulating collector's shape. Gate NOCONCRETECOLLECT
-        boolean sameConcrete = !NO_CONCRETE_COLLECT && retTps.isEmpty() && !hcRet.type().isTypeParameter()
+        // concrete element type) is the accumulating collector's shape.
+        boolean sameConcrete = retTps.isEmpty() && !hcRet.type().isTypeParameter()
                                && hcRet.type().typeInfo() != null && hcRet.type().equals(hcObj.type());
         if (!sameConcrete && (retTps.isEmpty()
                               || !collectTypeParametersFromVirtualField(hcObj.type()).containsAll(retTps))) {
@@ -1176,7 +1174,6 @@ public record LinkMethodCall(JavaInspector javaInspector,
                 // link from the method call object (list) into this (not into the parameter, not the return value)
                 // returnPrimary ~ this
                 // fromTranslated ~ upscale this
-                //
                 List<Links> linksList = r.extra().map().entrySet().stream()
                         .filter(e -> e.getKey() instanceof ParameterInfo)
                         .map(Map.Entry::getValue)

@@ -999,7 +999,6 @@ public class IdSharedVariables {
 
     // the same for all members of all groups: made once per primary
     private List<DerivedFace> derivedFacesOf(int primary) {
-        if (Gate.isSet("NODF")) return List.of();
         Set<DerivedFace> result = new LinkedHashSet<>();
         // the candidates are the members that are PARTS of the primary, in first-membership order (membersByPrefix)
         for (int pf : membersRootedAt(primary)) {
@@ -1039,7 +1038,6 @@ public class IdSharedVariables {
     // ($__rv124.variables[1]) and return THEIR groups' members ({matrix, 0:ld.variables[1], ...}): they denote the
     // same runtime slot, so a modification of the key is a modification of each of them.
     public Set<Integer> derivedShared(int key) {
-        if (Gate.isSet("NODF")) return Set.of();
         if (memberToGroup.containsKey(key)) return Set.of(); // allShared covers group members
         Set<Integer> result = new LinkedHashSet<>();
         for (int pf : memberToGroup.keySet()) {

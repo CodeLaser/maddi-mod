@@ -34,8 +34,6 @@ import io.codelaser.maddi.modification.link.impl.vertex.VertexTable;
  */
 public record IdComposite(VertexTable t, boolean nullTerminal) {
 
-    private static final boolean NO_ARRAY_DEPTH_SHARE = Gate.isSet("NOARRAYDEPTHSHARE");
-
     private boolean isMarker(int v) {
         Kind k = t.kind(v);
         return k == Kind.MARKER || k == Kind.FUNCTIONAL || k == Kind.APPLIED_FUNCTIONAL;
@@ -54,7 +52,7 @@ public record IdComposite(VertexTable t, boolean nullTerminal) {
     // the direct 'add ← $_v' edge itself stays)
     public Predicate<Integer> acceptForComposite() {
         return v -> t.kind(v) != Kind.RETURN
-                    && (Gate.isSet("NOACM") || !(isMarker(v) && t.flag(v, VertexTable.SOME_VALUE)));
+                    && !(isMarker(v) && t.flag(v, VertexTable.SOME_VALUE));
     }
 
     // no derived identity or assignment between a variable and its own real field path
@@ -109,10 +107,9 @@ public record IdComposite(VertexTable t, boolean nullTerminal) {
      copied, transposed or packed row by row came out @Modified (TestArrayRowsRead; the shadow clone-bench's
      70 reverse divergences of 2026-11-30). A middle with fewer dimensions than both array endpoints is such a
      member; a middle of the endpoints' own depth ('A ⊆ M ~ B') is a container, not judged here.
-     Gate NOARRAYDEPTHSHARE.
      */
     private boolean sharesAtElementDepth(Fact<Integer, LinkNature> fact, int middle) {
-        if (NO_ARRAY_DEPTH_SHARE || fact.label() != LinkNatureImpl.SHARES_ELEMENTS) return true;
+        if (fact.label() != LinkNatureImpl.SHARES_ELEMENTS) return true;
         int a = fact.source();
         int b = fact.target();
         if (t.virtual(a) || t.virtual(b) || t.virtual(middle)) return true;

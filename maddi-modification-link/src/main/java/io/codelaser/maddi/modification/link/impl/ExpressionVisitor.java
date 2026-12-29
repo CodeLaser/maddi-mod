@@ -93,14 +93,10 @@ public record ExpressionVisitor(Runtime runtime,
     private static final Logger LOGGER = LoggerFactory.getLogger(ExpressionVisitor.class);
     // gate NOEXPRSCOPEFIELD: a field of an expression's result is not linked to that result (variableExpression)
     static final boolean NO_EXPRESSION_SCOPE_FIELD = Gate.isSet("NOEXPRSCOPEFIELD");
-    // gate NOCALLRESULTFIELD: a call result its callee calls a field of the receiver is no genuine containment
-    private static final boolean NO_CALL_RESULT_FIELD = Gate.isSet("NOCALLRESULTFIELD");
     // gate NOEVALELEMENT: an array element's links are built on the element before evaluation (variableExpression)
     private static final boolean NO_EVALUATED_ELEMENT = Gate.isSet("NOEVALELEMENT");
     // gate NOELEMENTOWNER: a modified receiver that is an element of a variable unknown here modifies nothing more
     private static final boolean NO_ELEMENT_OWNER = Gate.isSet("NOELEMENTOWNER");
-    // gate NOCHAINSTRUCTURAL: a chained call does not take its receiver call's structural verdict (#114)
-    private static final boolean NO_CHAIN_STRUCTURAL = Gate.isSet("NOCHAINSTRUCTURAL");
 
     // gate NOGETTERRECEIVER: an inlined getter drops its receiver expression's links and modifications
     private static final boolean NO_GETTER_RECEIVER = Gate.isSet("NOGETTERRECEIVER");
@@ -451,7 +447,6 @@ public record ExpressionVisitor(Runtime runtime,
                && !from.equals(to)
                && runtime.widestType(from, to).equals(from);
     }
-
 
     /*
      The binding's links -- `a ≡ b`, a record pattern's `a ≻ x` -- are links of the variables, side links of the
@@ -1191,7 +1186,7 @@ public record ExpressionVisitor(Runtime runtime,
                 .constructorCall(cc, object, params, mlvTranslated1);
         sourceMethodComputer.resultOfCall(created.links());
         sourceMethodComputer.storedByCallee(mlvTranslated1, params);
-        if (!NO_CONSTRUCTOR_ARGUMENTS) created = constructorArgumentsModified(cc, lv, created, params, mlvTranslated1,
+        created = constructorArgumentsModified(cc, lv, created, params, mlvTranslated1,
                 variableData, stage);
         created = carried(created, extraModified, deepOnlyAmong(params, extraModified), params)
                 .addVariablesRepresentingConstant(params)
@@ -1299,9 +1294,8 @@ public record ExpressionVisitor(Runtime runtime,
      in, 'Box(List l) { this.l = l; }' with 'add' modifying l, and the links of the new object carry that already;
      with the verdict 'box.copy() { return new Box(l); }' modified 'this.l' (TestCopyModification). Without it 'new Base(r)' left r unmodified when
      Base(Request r) { r.set("id"); }, outside the reachability pass, which links a creation's arguments itself
-     (TestSuperConstructorArgumentModified, jetty HashSessionManager.newSession(request)). Gate NOCONSTRUCTORARGUMENTS.
+     (TestSuperConstructorArgumentModified, jetty HashSessionManager.newSession(request)).
      */
-    private static final boolean NO_CONSTRUCTOR_ARGUMENTS = Gate.isSet("NOCONSTRUCTORARGUMENTS");
 
     private Result constructorArgumentsModified(ConstructorCall cc, LocalVariable newObject, Result created,
                                                 List<Result> params, MethodLinkedVariables mlv,
@@ -1744,7 +1738,6 @@ public record ExpressionVisitor(Runtime runtime,
         return methods.getFirst();
     }
 
-
     /*
      the callee's code reaches its supertypes' fields through their 'this' ('fix() { p.set(2); }' in a subclass of the
      type declaring p: this{Base}.p): the same object, as LinkMethodCall's addThisHierarchyToObjectPrimaryToTmBuilder
@@ -1829,7 +1822,7 @@ public record ExpressionVisitor(Runtime runtime,
         // facts about the result's own parts ('pick.array ← 0:e' beside 'pick ← X.EMPTYR', a callee returning EMPTY
         // or 'new Reg(e)'; #246): the result is not just that variable, and the evaluation would drop them
         // (TestAlternativeResultFields.read2)
-        if (!NO_CALL_RESULT_PARTS && links.stream().anyMatch(l -> !l.from().equals(primary)
+        if (links.stream().anyMatch(l -> !l.from().equals(primary)
                                                                   && Util.isPartOf(primary, l.from())
                                                                   && !Util.virtual(l.from()))) {
             return r;
@@ -1883,7 +1876,6 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     private static final boolean NO_CALL_RESULT_EVAL = Gate.isSet("NOCALLRESULTEVAL");
-    private static final boolean NO_CALL_RESULT_PARTS = Gate.isSet("NOCALLRESULTPARTS");
     private static final boolean NO_CALL_RESULT_CREATION = Gate.isSet("NOCALLRESULTCREATION");
 
     private Result methodCall(VariableData variableData, Stage stage, MethodCall mc) {
@@ -1993,7 +1985,7 @@ public record ExpressionVisitor(Runtime runtime,
         // filter must keep for the local holding the result, as it does for a pattern binding. Unlike an accessor
         // copy ('o ← 0:r.object', TestCast), the callee itself asserted it. Dropped, 'parent.getWrapper().x = 1'
         // did not reach 'parent' (fernflower ClassNode.getWrapper, CodeLaser/maddi-mod#80)
-        if (!NO_CALL_RESULT_FIELD && r.links().primary() != null) {
+        if (r.links().primary() != null) {
             for (Link link : r.links().linkSet()) {
                 if (link.linkNature() == LinkNatureImpl.IS_FIELD_OF && link.from().equals(r.links().primary())) {
                     sourceMethodComputer.followGraph.graph().markPatternBinding(link.to(), link.from());
@@ -2049,7 +2041,7 @@ public record ExpressionVisitor(Runtime runtime,
         // structurally, but m has links of its own in the object's result, so the filter above, meant for arguments
         // consumed into a builder, drops it; add's modification then reaches m only through its element (∋), deep.
         // The receiver of the inner call is no consumed argument: carry its structural modification forward.
-        Set<Variable> innerReceiver = NO_CHAIN_STRUCTURAL ? Set.of() : innerReceiverModified(mc, object, objectModified);
+        Set<Variable> innerReceiver = innerReceiverModified(mc, object, objectModified);
         Set<Variable> lazyStageElements = MethodModification.lazyStageModifiedLambdaParameters(mc);
         if (!lazyStageElements.isEmpty()) r = withElementLinks(r, objectPrimary, lazyStageElements);
         // #159: an owner of the modified elements is modified in its hidden content; a scope of it whose declared type

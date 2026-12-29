@@ -196,7 +196,6 @@ public final class CanonicalVirtuals {
     private record TypeShape(int kind, int base, int index, String wildcard, List<Integer> parameters, int arrays) {
     }
 
-
     /*
      The key a virtual field is compared by: its owner, its slot ('M' the modification, 'H' the hidden content; 'N' a
      field of a synthetic owner, which keeps its name), the type parameter whose content it holds (tp, a TypeShape
@@ -1143,7 +1142,6 @@ public final class CanonicalVirtuals {
                && ia.equals(ib);
     }
 
-
     private static int indexOf(List<FieldInfo> fields, FieldInfo field) {
         for (int i = 0; i < fields.size(); i++) if (fields.get(i) == field) return i;
         return -1;
@@ -1190,12 +1188,11 @@ public final class CanonicalVirtuals {
      The owner's number in a field's position. A container is one by its position, its identity's number: by the
      object (an Id), two equal containers numbered apart when one was numbered before it had its identity, and a field
      of one name on each, kept by name ('N'), became two positions printing alike ('Map.Entry.§KV.§k' twice, the
-     translations of K to another K; TestVirtualNameUnicity). Gate NOCONTAINEROWNERID.
+     translations of K to another K; TestVirtualNameUnicity).
      */
-    private static final boolean NO_CONTAINER_OWNER_ID = System.getenv("NOCONTAINEROWNERID") != null;
 
     private static int ownerId(Table t, TypeInfo owner) {
-        if (!NO_CONTAINER_OWNER_ID && owner.identity() instanceof VirtualIdentity(int id, String _)) return id;
+        if (owner.identity() instanceof VirtualIdentity(int id, String _)) return id;
         return t.infoId(owner);
     }
 

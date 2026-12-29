@@ -19,7 +19,7 @@ import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.modification.prepwork.Util;
 
 /*
- #224, gate NOCLEARBYCALL. 'b = box.copy(); b.set(new ArrayList<>())', with 'void set(List<String> x) { l = x; }': the
+ #224. 'b = box.copy(); b.set(new ArrayList<>())', with 'void set(List<String> x) { l = x; }': the
  call replaces b.l as 'b.l = new ArrayList<>()' does, and its old links ('b.l ← this.box.l', which made this.box and b
  share) must go the same way (LinkGraph.clear). Only when the replacement is certain:
  - the statement is the call itself, 'b.set(x);': within an expression the call may not be evaluated ('c && b.set(x)');
@@ -29,14 +29,13 @@ import io.codelaser.maddi.modification.prepwork.Util;
  - no argument mentions b, whose old field the callee may read ('b.set(b.l)').
  */
 public final class DefinitelyAssigned {
-    public static final boolean NO_CLEAR_BY_CALL = Gate.isSet("NOCLEARBYCALL");
 
     private DefinitelyAssigned() {
     }
 
     /** the fields of the receiver this statement certainly reassigns, spelled in the caller's terms; empty otherwise */
     public static Set<Variable> clearedBy(Runtime runtime, Statement statement) {
-        if (NO_CLEAR_BY_CALL || !(statement instanceof ExpressionAsStatement eas)
+        if (!(statement instanceof ExpressionAsStatement eas)
             || !(eas.expression() instanceof MethodCall mc)
             || !(mc.object() instanceof VariableExpression ve)) {
             return Set.of();

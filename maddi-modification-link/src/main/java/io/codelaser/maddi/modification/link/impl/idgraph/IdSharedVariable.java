@@ -303,9 +303,8 @@ public final class IdSharedVariable {
      and root together. Their relation was recorded through the leaving member ('r ← n', 'n ← root'), and summary
      extraction reconstructs it by following the chain; cut out the middle and 'r ← root' is gone
      (CodeLaser/maddi-mod#72, 4a). So bridge it: every 'x ← variable' and 'variable ← y' leave 'x ← y', at the
-     index where x was assigned. Gate NOBRIDGE: drop the assignments, as before.
+     index where x was assigned.
      */
-    private static final boolean NO_BRIDGE = Gate.isSet("NOBRIDGE");
 
     public void remove(int variable) {
         // neither a member nor in an assignment: nothing changes (IdSharedVariables.remove asks every group)
@@ -317,19 +316,17 @@ public final class IdSharedVariable {
         membershipVersion[0]++;
         data.variables.remove(variable);
         List<Assignment> bridges = new ArrayList<>();
-        if (!NO_BRIDGE) {
-            // one pass, in the list's order (a nested scan was quadratic in a large group, #268)
-            List<Assignment> intos = new ArrayList<>();
-            List<Assignment> outOfs = new ArrayList<>();
-            for (Assignment a : data.assignments) {
-                if (variable == a.to() && variable != a.from()) intos.add(a);
-                if (variable == a.from() && variable != a.to()) outOfs.add(a);
-            }
-            for (Assignment into : intos) {
-                for (Assignment outOf : outOfs) {
-                    if (outOf.to() != into.from()) {
-                        bridges.add(new Assignment(into.from(), outOf.to(), into.statementIndex()));
-                    }
+        // one pass, in the list's order (a nested scan was quadratic in a large group, #268)
+        List<Assignment> intos = new ArrayList<>();
+        List<Assignment> outOfs = new ArrayList<>();
+        for (Assignment a : data.assignments) {
+            if (variable == a.to() && variable != a.from()) intos.add(a);
+            if (variable == a.from() && variable != a.to()) outOfs.add(a);
+        }
+        for (Assignment into : intos) {
+            for (Assignment outOf : outOfs) {
+                if (outOf.to() != into.from()) {
+                    bridges.add(new Assignment(into.from(), outOf.to(), into.statementIndex()));
                 }
             }
         }

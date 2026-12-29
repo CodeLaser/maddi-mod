@@ -316,13 +316,11 @@ public class IdLinkGraph {
      ('if (..) return stat; return c ? null : findFirstData(stat.getFirst())') linked nothing
      (CodeLaser/maddi-mod#127). The link computer hands over what the return variable held before this statement;
      after the clear it goes back in, as further values of this statement (several values: plain edges, no group).
-     Gate NOCARRYRETURN: nothing is carried, as before.
      */
-    private static final boolean NO_CARRY_RETURN = Gate.isSet("NOCARRYRETURN");
     private IdLinks carriedReturn;
 
     public void carryReturn(IdLinks linksBeforeThisStatement) {
-        if (NO_CARRY_RETURN || linksBeforeThisStatement == null
+        if (linksBeforeThisStatement == null
             || linksBeforeThisStatement.primary() == VertexTable.NONE) return;
         int rv = linksBeforeThisStatement.primary();
         IdLinks.Builder builder = new IdLinks.Builder(t, rv);

@@ -507,9 +507,7 @@ class WriteLinksAndModification {
      only a variable-arity one. Gate NOARRAYCONTENTONLY (presence; the reachability pass reads the same one): any
      modification of the array by a method with a body, as before.
      */
-    // NOARRAYCONTENTONLYLINK: this half only, to measure it apart from the pass's
-    private static final boolean ARRAY_CONTENT_ONLY = !Gate.isSet("NOARRAYCONTENTONLY")
-                                                      && !Gate.isSet("NOARRAYCONTENTONLYLINK");
+    private static final boolean ARRAY_CONTENT_ONLY = !Gate.isSet("NOARRAYCONTENTONLY");
     private final Map<MethodInfo, Boolean> arrayContentModifiers = new HashMap<>();
 
     /*
@@ -2601,7 +2599,6 @@ class WriteLinksAndModification {
      * the over-approximation stays. ⛔ {@code instance.setKind(command.getKind())}, an enum: {@code command ≈ instance},
      * and the setter's modification of {@code instance} made {@code command} modified.
      */
-    private static final boolean DEEP_IMMUTABLE_SHARES = !Gate.isSet("NODEEPIMMUTABLESHARES");
 
     /*
      #189, the call-result form ('getDirect().after = new Slice(value)'). 'value ≈ this.direct' has no field-level
@@ -2665,13 +2662,11 @@ class WriteLinksAndModification {
             if (LinkComputerImpl.PRIMITIVE_SHARES
                 ? !Util.scopeVariables(from).contains(primary) || !Util.scopeVariables(to).contains(other)
                 : !primary.equals(from.fieldReferenceBase()) || !other.equals(to.fieldReferenceBase())) continue;
-            // #189 (default; NODEEPIMMUTABLESHARES): a link below a field of a field ('p.after.text ← value.text', from
+            // #189: a link below a field of a field ('p.after.text ← value.text', from
             // 'p.after = new Slice(value)') is judged as a direct one is, when every step down from the two
             // variables is a real field: what is shared is the value at the end, and its type decides. Through a
             // virtual field or an element the sharing is still not this method's to judge.
-            if (DEEP_IMMUTABLE_SHARES
-                ? !realFieldsDownFrom(primary, from) || !realFieldsDownFrom(other, to)
-                : !primary.equals(from.scopeVariable()) || !other.equals(to.scopeVariable())) return false;
+            if (!realFieldsDownFrom(primary, from) || !realFieldsDownFrom(other, to)) return false;
             if (Util.isVirtualModificationField(from.fieldInfo()) || Util.isVirtualModificationField(to.fieldInfo())) {
                 return false;
             }

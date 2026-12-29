@@ -88,8 +88,6 @@ Secondary synchronization takes place in PropertyValueMapImpl.getOrCreate().
  */
 
 public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
-    private static final boolean NO_ARRAY_LOOP_ELEMENT = Gate.isSet("NOARRAYLOOPELEMENT");
-
     private static final Logger LOGGER = LoggerFactory.getLogger(LinkComputerImpl.class);
     private static final TimedLogger TIMED = new TimedLogger(LOGGER, 1000L);
     private static final String GRAPH_DUMP = Gate.get("GRAPHDUMP");
@@ -425,8 +423,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     @Override
     public MethodLinkedVariables doMethod(MethodInfo method) {
         // one object per link end within this method's links: the private doMethod opens the LinkEndInterner scope
-        // (gate NOCALLEESCOPE: only here, as before)
-        try (LinkEndInterner _ = CALLEE_SCOPE_OFF ? LinkEndInterner.open() : null) {
+        try {
             TypeInfo typeInfo = method.typeInfo();
             boolean placeholder = placeholderWithImplementations(method);
             boolean shallow = options.forceShallow() || method.isAbstract() || typeInfo.compilationUnit().externalLibrary()
@@ -574,15 +571,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     /*
      Callers read a method's causes (Util.MODIFICATION_CAUSES, Util.VARIABLE_CAUSES) when they are computed: a change
      must bring them back, as a summary's does, or which causes a caller ends with depends on the order of the
-     computation (TestIncrementalFernflower's oracle, ConstExprent.toString with or without getPiFloat). Gate
-     NOCAUSESFIXPOINT.
+     computation (TestIncrementalFernflower's oracle, ConstExprent.toString with or without getPiFloat).
      ⛔ Compared once per computation of the method, the final value against the one before it, not per write: a method
      that calls itself is computed in two rounds (#127, secondRound), and each writes its causes. The first round's,
      without the self summary, differ from the second's; counted per write, the two rounds changed them every
      iteration, back and forth, and the analysis never settled (fernflower MergeHelper.getLastDirectData: 30 of 30
      iterations, every TestIncrementalFernflower re-analysis fell back to the cold one; TestCausesOfARecursiveMethod).
      */
-    private static final boolean NO_CAUSES_FIXPOINT = Gate.isSet("NOCAUSESFIXPOINT");
 
     /*
      The link cache (#76) must not see this comparison. The causes of before are no input of the computation: a read
@@ -620,7 +615,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     }
 
     private void causesChanged(MethodInfo methodInfo, CausesSnapshot before) {
-        if (NO_CAUSES_FIXPOINT) return;
         CausesSnapshot now = CausesSnapshot.of(methodInfo);
         if (before.sameAs(now)) {
             if (!CAUSES_RECORDED) {
@@ -677,9 +671,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      is a local, equal to any local of its name, so the callee's '$_ce4' (its 'return null') became the caller's
      '$_ce4' (another null, in another method), and the nullability pass took the callee's own null for the caller's
      (fernflower MergeHelper.getFirstDirectData, a non-null 'Statement' in J2K; CodeLaser/maddi-mod#127 had shifted
-     the marker numbering onto a collision). Gate NOCALLEESCOPE (presence) restores the single scope.
+     the marker numbering onto a collision).
      */
-    static final boolean CALLEE_SCOPE_OFF = System.getenv("NOCALLEESCOPE") != null;
     /*
      On by default (gate NOECILINKS, presence). Opt-in from 2026-11-29 until dispatch narrowing reached the plain
      layer (docs/design/dispatch-narrowing.md, step 2): with the links, ~55 CST methods building a fresh object
@@ -692,7 +685,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         java.util.Deque<MethodInfo> current = CURRENT_METHOD.get();
         current.push(methodInfo);
         try {
-            if (CALLEE_SCOPE_OFF) return doMethodInScope(methodInfo, shallow, write, writeShallow);
             try (LinkEndInterner _ = LinkEndInterner.open()) {
                 return doMethodInScope(methodInfo, shallow, write, writeShallow);
             }
@@ -1164,8 +1156,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     }
 
     /*
-     CodeLaser/maddi-mod#158, on by default since 2026-12-01 (opt-out EXPORTCONSTFACES; it was the experiment gate
-     DROPCONSTFACES). '$_ce2.ownerType', '$_ce2.§$': a face of a
+     CodeLaser/maddi-mod#158, on by default since 2026-12-01; it was the experiment gate
+     DROPCONSTFACES. '$_ce2.ownerType', '$_ce2.§$': a face of a
      constant marker. A constant has no fields, and one marker stands for the constant at every place it reaches, so
      its faces tie together the fields of everything that was ever assigned it. The rules that keep the marker itself
      out of compositions (see the engine's composite predicate) do not see a field reference scoped on it. In guava's
@@ -1174,7 +1166,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      summaries of 22 methods alternate between two states for good. As for created objects (isFaceOfObjectCreation),
      the summary does not export them; the bare marker ('return ← $_ce2', a returned null) stays.
      */
-    private static final boolean DROP_CONSTANT_FACES = !Gate.isSet("EXPORTCONSTFACES");
 
     /*
      CodeLaser/maddi-mod#174, on by default since 2026-12-01 (opt-out NOPRIMITIVESHARES; it was the experiment gate
@@ -1503,7 +1494,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             // COLLAPSEPROBE (measurement only): the summary before the export's deletions, see CollapseProbe
             CollapseProbe.Export probe = CollapseProbe.ON ? CollapseProbe.export(methodInfo.fullyQualifiedName()) : null;
             Links fullReturnValue = ofReturnValue;
-            if (DROP_CONSTANT_FACES && ofReturnValue.primary() != null) {
+            if (ofReturnValue.primary() != null) {
                 ofReturnValue = ofReturnValue.removeIfFromTo(LinkComputerImpl::isFaceOfConstant);
             }
             ofReturnValue = withoutImpossibleFields(ofReturnValue);
@@ -2222,7 +2213,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                                                         || isInClosure(v, inClosure))
                                                       || isParameterOfSiblingMethod(v)
                                                       || !keepOcFaces && isFaceOfObjectCreation(v)
-                                                      || DROP_CONSTANT_FACES && isFaceOfConstant(v));
+                                                      || isFaceOfConstant(v));
             if (ignoreReturnValue.contains(pi)) {
                 // the parameter's link to this method's own return variable is the return's link, read there, and
                 // one to the return variable of an ENCLOSED method (an anonymous class returning the captured
@@ -2531,7 +2522,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     eci.isSuper() && eci.isSynthetic()) continue; // ignore, artifact of openjdk
                 VariableData before = vd;
                 boolean lastStatement = topBlock && statement == block.statements().getLast();
-                if (GONE_LOCALS && previous != null) removeGoneLocals(previous, statement);
+                if (previous != null) removeGoneLocals(previous, statement);
                 previous = statement;
                 if (statement instanceof Block b && VariableDataImpl.of(b) == null) {
                     // a block without variable data of its own (prepwork skipped it): linked as its statements;
@@ -2568,8 +2559,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          a sub-block (so the end of the sub-blocks does not remove it) and not of the statement after. It stayed,
          with its fields, until the method ended.
          */
-        // decision 23: the links are withheld by default; gate KEEPGONELINKS to go back
-        private static final boolean GONE_LOCALS = !Gate.isSet("KEEPGONELINKS");
+        // decision 23: the links are withheld by default
         // only the links are withheld, the vertex stays until the method ends (taking it out is unsound after a loop:
         // section 38)
 
@@ -2750,8 +2740,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 // loop variable to the array's hidden-content face, which the slots written in this method are not
                 // connected to: 'for (Conn x : a) x.set()' reached neither the array nor what was put in it. Then the
                 // loop variable is an element, as for a type-parameter array. An array in a field or a parameter keeps
-                // the iterable path, whose faces its stores use ('this.elements.§$s'). Gate NOARRAYLOOPELEMENT.
-                if (!NO_ARRAY_LOOP_ELEMENT && !arrayOfTypeParameter && e.parameterizedType().arrays() > 0
+                // the iterable path, whose faces its stores use ('this.elements.§$s').
+                if (!arrayOfTypeParameter && e.parameterizedType().arrays() > 0
                     && e instanceof VariableExpression ave
                     && ave.variable() instanceof LocalVariable) {
                     u = forEach.linkIntoArray(e, previousVd, stageOfPrevious);
@@ -2884,7 +2874,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             if (linked != null) {
                 this.erase.addAll(linked.erase());
                 computeLinks(statement, linked,
-                        GONE_LOCALS ? withoutGoneLocals(linked.extra().map(), vd) : linked.extra().map(),
+                        withoutGoneLocals(linked.extra().map(), vd),
                         replaceConstants);
             }
             // after this statement's own links: a return clears the return variable, and what the alternatives set
