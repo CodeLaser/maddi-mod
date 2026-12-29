@@ -583,7 +583,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      */
     private static final boolean CAUSES_RECORDED = Gate.isSet("CAUSESRECORDED");
 
-    private record CausesSnapshot(Value.SetOfMethodInfo methodCauses, VariableCauses variableCauses) {
+    record CausesSnapshot(Value.SetOfMethodInfo methodCauses, VariableCauses variableCauses) {
         static CausesSnapshot of(MethodInfo methodInfo) {
             return new CausesSnapshot((Value.SetOfMethodInfo) peek(methodInfo, MODIFICATION_CAUSES),
                     (VariableCauses) peek(methodInfo, Util.VARIABLE_CAUSES));
@@ -678,7 +678,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
     }
 
-    private void causesChanged(MethodInfo methodInfo, CausesSnapshot before) {
+    void causesChanged(MethodInfo methodInfo, CausesSnapshot before) {
         CausesSnapshot now = CausesSnapshot.of(methodInfo);
         if (CAUSES_GROW) now = grown(methodInfo, before, now);
         if (before.sameAs(now)) {
