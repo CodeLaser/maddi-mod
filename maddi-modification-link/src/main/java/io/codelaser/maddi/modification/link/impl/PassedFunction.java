@@ -149,6 +149,32 @@ public final class PassedFunction {
     }
 
     /**
+     * 'void on(@IgnoreModifications Consumer<T> f) { one(t, f); }', where one applies f to t, does to its field t what
+     * 'f.accept(t)' does: nothing that counts. True when every function passed here that may modify the argument is a
+     * parameter of the caller that is annotated @IgnoreModifications; without the annotation the argument still counts, as
+     * for a direct call (#160). For an argument that is not the caller's to pass on: see forwardedEntries. Shared by the
+     * engine and the reachability pass. CodeLaser/maddi-mod#327, opt-in DISCLAIMEDFUNCTION.
+     */
+    public static boolean onlyThroughDisclaimed(ParameterInfo calleeParameter, List<Expression> arguments,
+                                                MethodInfo caller) {
+        if (!MethodModification.DISCLAIMED_FUNCTION) return false;
+        Set<String> through = entries(calleeParameter);
+        if (through.isEmpty()) return false;
+        for (String s : through) {
+            Entry entry = Entry.parse(s);
+            if (entry.functionalParameterIndex >= arguments.size()) return false;
+            Expression function = arguments.get(entry.functionalParameterIndex);
+            Boolean modifies = modifiesArgument(function, entry.samArgumentIndex);
+            if (modifies != null && !modifies) continue;
+            if (!(function instanceof VariableExpression ve) || !(ve.variable() instanceof ParameterInfo own)
+                || own.methodInfo() != caller || !functional(own) || !own.isIgnoreModifications()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * The entries the CALLER takes over when it passes its own functional parameters on: for
      * {@code forward(list, f) { return listElement(list, f); }}, {@code listElement}'s {@code 1:0:e} becomes
      * {@code forward}'s own {@code 1:0:e}, for its callers to resolve. Null when a function that may modify is not one

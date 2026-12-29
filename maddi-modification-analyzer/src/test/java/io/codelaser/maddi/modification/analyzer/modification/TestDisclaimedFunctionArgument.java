@@ -30,9 +30,11 @@ import org.junit.jupiter.api.Test;
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 import io.codelaser.maddi.modification.link.impl.MethodModification;
+import io.codelaser.maddi.modification.link.impl.MethodLinkedVariablesImpl;
 
 /**
  * The book's §080: a disclaimed function is not a modification by the method that applies it, but what the function does
@@ -61,6 +63,42 @@ public class TestDisclaimedFunctionArgument extends CommonTest {
                 static void modClearsIndirectly(List<StringBuilder> list) { okPassesOn(list, s -> s.setLength(0)); }
             }
             """;
+
+    @Language("java")
+    private static final String FIELD = """
+            package a.b;
+            import io.codelaser.maddi.annotation.rare.IgnoreModifications;
+            import java.util.function.*;
+            class X {
+                final StringBuilder t = new StringBuilder();
+                static void one(StringBuilder sb, @IgnoreModifications Consumer<StringBuilder> f) { f.accept(sb); }
+                static void both(StringBuilder sb, @IgnoreModifications Consumer<StringBuilder> f,
+                                 @IgnoreModifications Consumer<StringBuilder> g) { f.accept(sb); g.accept(sb); }
+                void okDirect(@IgnoreModifications Consumer<StringBuilder> f) { f.accept(t); }
+                void okPassesOn(@IgnoreModifications Consumer<StringBuilder> f) { one(t, f); }
+                void okBoth(@IgnoreModifications Consumer<StringBuilder> f, @IgnoreModifications Consumer<StringBuilder> g) { both(t, f, g); }
+                void okBothReads(@IgnoreModifications Consumer<StringBuilder> f) { both(t, f, s -> s.length()); }
+                void modDirect(Consumer<StringBuilder> f) { f.accept(t); }
+                void modPassesOn(Consumer<StringBuilder> f) { one(t, f); }
+                void modBoth(@IgnoreModifications Consumer<StringBuilder> f) { both(t, f, s -> s.append("x")); }
+                void modLambda() { one(t, s -> s.append("x")); }
+            }
+            """;
+
+    @DisplayName("passing a disclaimed function on, with a field, is as calling it; the link computer's side")
+    @Test
+    public void field() {
+        MethodModification.DISCLAIMED_FUNCTION = true;
+        TypeInfo X = javaInspector.parse("a.b.X", FIELD);
+        List<Info> ao = prepWork(X);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
+                .setModificationViaReachability(true).build()).analyze(ao);
+        assertEquals("", X.methods().stream().filter(m -> m.name().matches("(ok|mod)[A-Z].*"))
+                .filter(m -> m.name().startsWith("ok") == m.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                                MethodLinkedVariablesImpl.class).modified().stream()
+                        .anyMatch(v -> v instanceof FieldReference fr && "t".equals(fr.fieldInfo().name())))
+                .map(MethodInfo::name).sorted().collect(Collectors.joining(", ")));
+    }
 
     private final boolean before = MethodModification.DISCLAIMED_FUNCTION;
 
