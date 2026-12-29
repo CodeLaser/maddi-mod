@@ -138,7 +138,9 @@ public class TestCallReachesHeldObject extends CommonTest {
                 static class D {
                     final List<String> l5 = new ArrayList<>();
                     Hook hook() { return new Hook(l5); }
-                    int modOverride() { return hook().template(); }
+                    Hook some(boolean b) { if (b) return new SubHook(l5); return new Hook(l5); }
+                    int modOverride(boolean b) { return some(b).template(); }
+                    int okExact() { return hook().template(); } // a Hook, not a SubHook
                     int okOverride() { return hook().quiet(); }
                     void modInLambda() { hook().lambda(); }
                 }
@@ -226,6 +228,7 @@ public class TestCallReachesHeldObject extends CommonTest {
                 modLocal=mod
                 modOverride=mod
                 okBoth=ok
+                okExact=ok
                 okFunction=ok
                 okMentions=ok
                 okOverride=ok

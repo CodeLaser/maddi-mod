@@ -971,10 +971,10 @@ public class ShadowModificationPass {
     }
 
     /** reached when 'by', and one of the methods called, are */
-    private record BothModified(Object by, Set<MethodInfo> called) {
+    private record BothModified(Object by, Set<?> called) {
     }
 
-    private Object bothModified(Object by, Set<MethodInfo> called) {
+    private Object bothModified(Object by, Set<?> called) {
         BothModified both = new BothModified(by, called);
         successors.computeIfAbsent(by, _ -> new HashSet<>()).add(both);
         called.forEach(m -> successors.computeIfAbsent(m, _ -> new HashSet<>()).add(both));
@@ -1879,9 +1879,10 @@ public class ShadowModificationPass {
                             for (MethodInfo implementation : cone) addEdge(implementation, node);
                         }
                     }
-                    if (!receiverExempt) {
+                    // nothing beyond the new object: then nothing that a field of it holds either
+                    if (!receiverExempt && (beyondNew == null || beyond != null)) {
                         for (MethodInfo called : cone == null ? List.of(mc.methodInfo()) : cone) {
-                            modifiedThroughFieldOfResult(mi, vd, mc.object(), called);
+                            modifiedThroughFieldOfResult(mi, vd, mc.object(), called, beyond);
                         }
                     }
                     // #231: the callee, a method of an inner class, modifies its outer instance, the caller's object.
@@ -2778,6 +2779,8 @@ public class ShadowModificationPass {
      the field is modified by any method, the called one modifies its object, and can get at the field (FieldOfResult).
      Not for a field that holds a function: it counts as modified when it is called (#141; vavr's
      BitSet.Builder.fromInt).
+     Where NewResult (#332) knows the object, it must also find that the call modifies more than that object: it knows
+     which implementation runs ('new Closing(PLAIN).close(1)', where only another Rule than PLAIN's modifies itself).
      CodeLaser/maddi-mod#317. Opt-in, FIELDOFRESULT.
      */
     private static final boolean FIELD_OF_RESULT = Gate.isSet("FIELDOFRESULT");
@@ -2812,7 +2815,9 @@ public class ShadowModificationPass {
                 ? new FieldIn(mi, field) : null;
     }
 
-    private void modifiedThroughFieldOfResult(MethodInfo mi, VariableData vd, Expression object, MethodInfo called) {
+    // beyondNew: reached when the call modifies more than a new object, see beyondNewNode; null when that is not known
+    private void modifiedThroughFieldOfResult(MethodInfo mi, VariableData vd, Expression object, MethodInfo called,
+                                              Object beyondNew) {
         if (!FIELD_OF_RESULT || !(unwrap(object) instanceof MethodCall inner) || inner.methodInfo() == null
             || !orderMethods.contains(called) && !carried(called)) return;
         MethodLinkedVariables mlv = inner.methodInfo().analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
@@ -2835,15 +2840,23 @@ public class ShadowModificationPass {
                 // code outside the analysis order (an anonymous class's) has no FieldIn nodes
                 if (code != null && code.stream().allMatch(m -> orderMethods.contains(m)
                                                                 || m.methodBody() == null || m.methodBody().isEmpty())) {
-                    for (MethodInfo m : code) nodes.forEach(node -> addEdge(new FieldIn(m, by.field), node));
+                    for (MethodInfo m : code) {
+                        Object in = andBeyondNew(new FieldIn(m, by.field), beyondNew);
+                        nodes.forEach(node -> addEdge(in, node));
+                    }
                 } else {
                     FieldOfResult both = new FieldOfResult(called, by.field);
                     successors.computeIfAbsent(called, _ -> new HashSet<>()).add(both);
                     successors.computeIfAbsent(by.field, _ -> new HashSet<>()).add(both);
-                    nodes.forEach(node -> addEdge(both, node));
+                    Object in = andBeyondNew(both, beyondNew);
+                    nodes.forEach(node -> addEdge(in, node));
                 }
             }
         }
+    }
+
+    private Object andBeyondNew(Object by, Object beyondNew) {
+        return beyondNew == null ? by : bothModified(by, Set.of(beyondNew));
     }
 
     /*
@@ -5356,7 +5369,7 @@ public class ShadowModificationPass {
                 // both of its ends, whichever comes last
                 if (next instanceof FieldOfResult both
                     && !(reached.contains(both.called) && reached.contains(both.field))) continue;
-                if (next instanceof BothModified(Object by, Set<MethodInfo> called)
+                if (next instanceof BothModified(Object by, Set<?> called)
                     && !(reached.contains(by) && called.stream().anyMatch(reached::contains))) continue;
                 if (FUNCTION_PARAMETER_IGNORED && ignoredFunction(next)) continue;
                 if (!deepOnly.contains(next) && reached.add(next)) {

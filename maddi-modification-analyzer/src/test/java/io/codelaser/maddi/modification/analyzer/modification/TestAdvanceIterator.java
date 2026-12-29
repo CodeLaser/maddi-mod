@@ -458,9 +458,9 @@ public class TestAdvanceIterator extends CommonTest {
         List<Info> ao = prepWork(X);
         new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
                 .setModificationViaReachability(true).build()).analyze(ao);
-        // the name says what is expected; missed with and without the rule: what next() takes out of the collection when
-        // iterator() is not abstract (CodeLaser/maddi-mod#317)
-        String missed = "DrainArray.modFirstHere";
+        // the name says what is expected; missed with and without the rule, unless FIELDOFRESULT is on: what next() takes
+        // out of the collection when iterator() is not abstract (CodeLaser/maddi-mod#317)
+        String missed = Gate.isSet("FIELDOFRESULT") ? "" : "DrainArray.modFirstHere";
         String tooCautious = "AbstractItems.okElementReturned, AbstractItems.okRead, AliasColl.okFirst, GetColl.okFirst, ItemColl.okRead, LoopColl.okFirst, OuterColl.okFirst, PairColl.okFirst, PosColl.okCount, PosColl.okFirst, "
                              + "PosColl.okFirstLocal, RemColl.okFirst, Wrap.okFirst, Wrap.okIterator";
         assertEquals(missed, wrong(ao, "mod"));
