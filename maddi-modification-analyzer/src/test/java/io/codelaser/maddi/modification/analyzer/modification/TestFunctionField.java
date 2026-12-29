@@ -130,4 +130,30 @@ public class TestFunctionField extends CommonTest {
                 .filter(i -> i instanceof MethodInfo mi && mi.name().equals("okHands")).map(i -> (MethodInfo) i)
                 .map(mi -> "Hands.okHands:s " + mi.parameters().getFirst().isUnmodified()).findFirst().orElseThrow());
     }
+
+    @Language("java")
+    private static final String STORES = """
+            package a.b;
+            import java.util.function.*;
+            class S {
+                static class Fn { private final Function<String, String> f; Fn(Function<String, String> f) { this.f = f; } }
+                static class NotFn { private final StringBuilder f; NotFn(StringBuilder f) { this.f = f; } }
+                static class Two { private final Function<String, String> f; private final String g;
+                    Two(Function<String, String> f, String g) { this.f = f; this.g = g; } }
+                static class Empty { private final Runnable r = null; Empty() { } }
+            }
+            """;
+
+    // a constructor that stores a function writes to the new object, as with a field of any other type
+    @Test
+    public void stores() {
+        TypeInfo S = javaInspector.parse("a.b.S", STORES);
+        List<Info> ao = prepWork(S);
+        new IteratingAnalyzerImpl(javaInspector, new IteratingAnalyzerImpl.ConfigurationBuilder().setMaxIterations(10)
+                .setModificationViaReachability(true).build()).analyze(ao);
+        assertEquals("Empty false, Fn true, NotFn true, Two true", S.subTypes().stream()
+                .map(t -> t.simpleName() + " " + t.constructors().getFirst().isModifying()).collect(Collectors.joining(", ")));
+        assertEquals("true, true", S.findSubType("Fn").fields().getFirst().isUnmodified() + ", "
+                                   + S.findSubType("Fn").constructors().getFirst().parameters().getFirst().isUnmodified());
+    }
 }

@@ -547,7 +547,12 @@ public class ShadowModificationPass {
             Links links = mlv.ofParameters().get(pi.index());
             for (Link link : links) {
                 FieldReference fr = TypeModIndyAnalyzerImpl.relevantLinkForModification(pi, link);
-                if (fr != null && !fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo())) addEdge(fr.fieldInfo(), pi);
+                if (fr != null && !fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo())) {
+                    addEdge(fr.fieldInfo(), pi);
+                    if (ELEMENTS_OF_COPY) {
+                        successors.computeIfAbsent(new ContentOfField(fr.fieldInfo()), k -> new HashSet<>()).add(new Content(pi));
+                    }
+                }
             }
         }
         returnedFieldEdges(mi, mlv.ofReturnValue());
@@ -2125,7 +2130,9 @@ public class ShadowModificationPass {
             case FieldReference fr -> {
                 // a lazily cached value or view: its slot write is a memo (LazyCacheField, maddi-mod#136)
                 if (fr.isIgnoreModifications() || LazyCacheField.isMemoSlot(fr.fieldInfo())) return;
-                if (belowDisclaimer(fr)) return;
+                // storing a function changes the object that holds it; only a call through the field is exempt (#141)
+                if (!Util.NO_DISCLAIMED_SCOPES
+                    && Util.variableAndScopes(fr).anyMatch(Variable::isIgnoreModifications)) return;
                 if (fr.scopeIsRecursivelyThis()) {
                     seedWithOrigin(mi, mi, "assignment to " + fr.fullyQualifiedName());
                 } else if (fr.scopeVariable() != null) {
@@ -2600,6 +2607,27 @@ public class ShadowModificationPass {
                 if (!pi.isVarArgs() && pi.index() < argumentExpressions.size() && knowsItsContent(pi.parameterizedType())) {
                     for (Object node : ownersOfView(mi, vd, argumentExpressions.get(pi.index()))) {
                         addEdge(content, deepOnly(unwrap(node)));
+                    }
+                    for (Variable original : sharingElements(vd, links)) {
+                        if (immutableElements(original.parameterizedType())) continue;
+                        for (Object node : project(mi, vd, original)) {
+                            addEdge(content, deepOnly(unwrap(node)));
+                            whileConstructing(mi, content, deepOnly(unwrap(node)));
+                        }
+                        // 'l = List.of(a); all(new ArrayList<>(l))': the element itself
+                        List<Variable> members = new ArrayList<>();
+                        coElementsOfOwner(vd, original, "", members);
+                        VariableInfoContainer vic = vd.variableInfoContainerOrNull(original.fullyQualifiedName());
+                        if (vic != null && vic.best().linkedVariables() != null) {
+                            contentMembers(original, vic.best().linkedVariables(), members);
+                        }
+                        for (Variable member : members) {
+                            if (immutableVariable(member)) continue;
+                            for (Object node : project(mi, vd, member)) {
+                                addEdge(content, node);
+                                whileConstructing(mi, content, node);
+                            }
+                        }
                     }
                 }
             }
@@ -3363,6 +3391,7 @@ public class ShadowModificationPass {
                                                     // element's own mode, structural when it is
                                                     List<Variable> co = new ArrayList<>();
                                                     coElements(vd, l.to(), co);
+                                                    nestedCoElements(vd, l.to(), v, co);
                                                     co.forEach(c -> pushT(todo, v, parents, c));
                                                 }
                                             }
@@ -4414,6 +4443,35 @@ public class ShadowModificationPass {
      */
     private static final boolean NO_CONTENT_OF_VIEW = Gate.isSet("NOCONTENTOFVIEW");
 
+    /*
+     CodeLaser/maddi-mod#347, opt-in ELEMENTSOFCOPY: 'all(new ArrayList<>(a))', where all modifies the elements it is given.
+     The copy's elements are a's: '$__c0.§es ⊆ 0:a.§es' in the argument's links, or in those of the local that holds the
+     copy. So a is modified in its hidden content; from the parameter's content only, as clearing the copy leaves a alone.
+     */
+    private static final boolean ELEMENTS_OF_COPY = Gate.isSet("ELEMENTSOFCOPY");
+
+    private static List<Variable> sharingElements(VariableData vd, Links argument) {
+        Variable owner = argument.primary();
+        if (!ELEMENTS_OF_COPY || owner == null) return List.of();
+        VariableInfoContainer vic = vd.variableInfoContainerOrNull(owner.fullyQualifiedName());
+        Links ofLocal = vic == null ? null : vic.best().linkedVariables();
+        return Stream.concat(argument.stream(), ofLocal == null ? Stream.of() : ofLocal.stream())
+                .filter(l -> l.linkNature() == LinkNatureImpl.IS_SUBSET_OF || l.linkNature() == LinkNatureImpl.IS_SUPERSET_OF
+                             || l.linkNature() == LinkNatureImpl.SHARES_ELEMENTS)
+                .filter(l -> contentFace(l.from()) && contentFace(l.to()) && owner.equals(Util.firstRealVariable(l.from())))
+                .map(l -> Util.firstRealVariable(l.to())).filter(v -> v != null && !v.equals(owner)).distinct().toList();
+    }
+
+    // 'change(Arrays.asList(strings))': whatever change does, not to a String
+    private boolean immutableElements(ParameterizedType type) {
+        if (type.arrays() > 0) return immutableForModification(type.copyWithOneFewerArrays());
+        return !type.parameters().isEmpty() && type.parameters().stream().allMatch(this::immutableForModification);
+    }
+
+    private static boolean contentFace(Variable v) {
+        return Util.virtual(v) && !Util.isVirtualModification(v);
+    }
+
     private Set<Object> ownersOfView(MethodInfo mi, VariableData vd, Expression argument) {
         if (NO_CONTENT_OF_VIEW || !(unwrap(argument) instanceof MethodCall mc) || mc.methodInfo() == null
             || mc.object() == null || immutableForModification(mc.parameterizedType())) return Set.of();
@@ -4778,6 +4836,29 @@ public class ShadowModificationPass {
         }
     }
 
+    /*
+     CodeLaser/maddi-mod#347, opt-in NESTEDCOELEMENT: 'l = List.of(a); for (List<F> k : l) all(k)', where a is a list too.
+     What was put in is 'l.§es ∋ 0:a'; what comes out is 'k ∈∈ l.§ess', with the content of the lists as a second
+     dimension. The same list l, so k may be a, when the types allow it. Without slices only: a map's keys are not its values.
+     */
+    private static final boolean NESTED_CO_ELEMENT = Gate.isSet("NESTEDCOELEMENT");
+
+    private static void nestedCoElements(VariableData vd, Variable face, Variable element, List<Variable> out) {
+        if (!NESTED_CO_ELEMENT || !contentFace(face) || !"".equals(faceSlice(face))) return;
+        Variable container = Util.firstRealVariable(face);
+        VariableInfoContainer vic = container == null ? null
+                : vd.variableInfoContainerOrNull(container.fullyQualifiedName());
+        Links links = vic == null ? null : vic.best().linkedVariables();
+        if (links == null) return;
+        links.stream().filter(l -> l.linkNature() == LinkNatureImpl.CONTAINS_AS_MEMBER
+                                   && contentFace(l.from()) && "".equals(faceSlice(l.from()))
+                                   && container.equals(Util.firstRealVariable(l.from()))
+                                   && l.from().parameterizedType().arrays() != face.parameterizedType().arrays()
+                                   && !Util.virtual(l.to()) && !l.to().equals(element) && !out.contains(l.to())
+                                   && Util.mayBeSameObject(l.to().parameterizedType(), element.parameterizedType()))
+                .forEach(l -> out.add(l.to()));
+    }
+
     private static void coElements(VariableData vd, Variable hiddenContent, List<Variable> out) {
         if (!Util.virtual(hiddenContent) || Util.isVirtualModification(hiddenContent)) return;
         Variable container = Util.firstRealVariable(hiddenContent);
@@ -4841,6 +4922,14 @@ public class ShadowModificationPass {
     private record Content(ParameterInfo parameter) {
     }
 
+    /*
+     #347: the hidden content of a field, as Content is for a parameter: 'Own(List<F> fs) { this.fs = fs; init(); }', where
+     init() modifies the elements of this.fs, does so to those of the list it was given, and of what that is a copy of.
+     guava's Futures.allAsList. Never written.
+     */
+    private record ContentOfField(FieldInfo field) {
+    }
+
     private static final boolean NO_WHILE_CONSTRUCTING = Gate.isSet("NOWHILECONSTRUCTING");
     private boolean constructorInvocation; // the call site at hand is a super(..) or this(..)
 
@@ -4872,6 +4961,10 @@ public class ShadowModificationPass {
             Content content = new Content(pi);
             seeds.add(content);
             structuralSeeds.add(content); // the element's own state may be what was modified
+        }
+        if (ELEMENTS_OF_COPY && node instanceof FieldInfo field) {
+            seeds.add(new ContentOfField(field));
+            structuralSeeds.add(new ContentOfField(field));
         }
     }
 
@@ -5098,6 +5191,9 @@ public class ShadowModificationPass {
         if (to instanceof DeepOnly && !NO_CONTAINED_ELEMENT_MOD && node instanceof ParameterInfo pi
             && !(from instanceof Content)) {
             successors.computeIfAbsent(from, k -> new HashSet<>()).add(new Content(pi));
+        }
+        if (ELEMENTS_OF_COPY && to instanceof DeepOnly && node instanceof FieldInfo field) {
+            successors.computeIfAbsent(from, k -> new HashSet<>()).add(new ContentOfField(field));
         }
         if (successors.computeIfAbsent(from, k -> new HashSet<>()).add(node)) {
             edgeCount++;
