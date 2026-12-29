@@ -676,10 +676,10 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      'void each(List<T> list, @IgnoreModifications Consumer<T> f) { for (T t : list) f.accept(t); }': what the function
      does is not a modification by this method, so nothing is marked. What it does to its argument is still for the
      caller that supplies the function (the book's §080): 'each(list, s -> s.setLength(0))' modifies the elements of
-     list. So the same entries as for a function that is not disclaimed. CodeLaser/maddi-mod#327, opt-in
-     DISCLAIMEDFUNCTION. Settable for tests.
+     list. So the same entries as for a function that is not disclaimed. CodeLaser/maddi-mod#327, on by default since
+     2026-12-29, opt-out NODISCLAIMEDFUNCTION. Settable for tests.
      */
-    public static boolean DISCLAIMED_FUNCTION = Gate.isSet("DISCLAIMEDFUNCTION");
+    public static boolean DISCLAIMED_FUNCTION = !Gate.isSet("NODISCLAIMEDFUNCTION");
 
     private void passedToDisclaimedFunction(ParameterInfo function, List<Result> params,
                                             java.util.function.Predicate<ParameterInfo> parameterPart) {

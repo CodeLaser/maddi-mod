@@ -28,6 +28,8 @@ public class TestArgumentLocals extends CommonTest {
                 static void copy(F a) { List<F> l = List.of(a); all(new ArrayList<>(l)); }
                 static void wrapper(F a) { List<F> l = List.of(a); all(named(l)); }
                 static void both(F a) { List<F> l = List.of(a); all(named(new ArrayList<>(l))); }
+                static void nested(List<List<F>> ls) { all(new ArrayList<>(ls.get(0))); }
+                static void nestedSize(List<List<F>> ls) { all(new ArrayList<>(ls.get(0).size())); }
                 static void size(F a) { List<F> l = List.of(a); all(new ArrayList<>(l.size())); }
                 static void itself(F a) { List<F> l = List.of(a); all(l); }
             }
@@ -47,7 +49,7 @@ public class TestArgumentLocals extends CommonTest {
         LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector,
                 new LinkComputer.Options.Builder().setRecurse(true).setTrackObjectCreations(true).build());
         StringBuilder sb = new StringBuilder();
-        for (String name : new String[]{"parameter", "copy", "wrapper", "both", "size", "itself"}) {
+        for (String name : new String[]{"parameter", "copy", "wrapper", "both", "nested", "nestedSize", "size", "itself"}) {
             MethodInfo method = X.findUniqueMethod(name, 1);
             linkComputer.doMethod(method);
             MethodCall all = (MethodCall) method.methodBody().lastStatement().expression();
@@ -64,6 +66,8 @@ public class TestArgumentLocals extends CommonTest {
                 copy [$__c.§es⊆l.§es]
                 wrapper [$__rv≻l.§es,$__rv.§ts⊇l.§es]
                 both [$__rv∩l.§es,$__rv.§ts~l.§es]
+                nested [$__c.§es≤0:ls.§ess]
+                nestedSize [-]
                 size [-]
                 itself [-]
                 """, links("a.b", true));
@@ -76,6 +80,8 @@ public class TestArgumentLocals extends CommonTest {
                 copy [-]
                 wrapper [-]
                 both [-]
+                nested [-]
+                nestedSize [-]
                 size [-]
                 itself [-]
                 """, links("a.c", false));
