@@ -9,6 +9,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -40,8 +41,11 @@ public class TestStoredInField extends CommonTest {
                 void moved(Object o) { N n = new N(); tail.next = n; tail = n; n.value = o; }
                 void writtenFirst(Object o) { N n = new N(); n.value = o; tail.next = n; tail = n; }
                 void movedReassigned(Object o) { N n = new N(); tail.next = n; tail = n; n = new N(); n.value = o; }
+                static void otherClass(Other p, Object o) { N n = p.add(); n.value = o; }
+                static void otherClassMoved(Other p, Other q, Object o) { N n = new N(); p.held = n; p = q; n.value = o; }
                 Object movedOnlyRead() { N n = new N(); tail.next = n; tail = n; return n.value; }
             }
+            class Other { X.N held; X.N add() { X.N n = new X.N(); held = n; return n; } }
             """;
 
     private final boolean before = WriteLinksAndModification.storedInField;
@@ -53,8 +57,10 @@ public class TestStoredInField extends CommonTest {
 
     private String modified(String pkg, boolean on) {
         WriteLinksAndModification.storedInField = on;
-        TypeInfo X = javaInspector.parse(pkg + ".X", INPUT.replace("PACKAGE", pkg));
-        new PrepAnalyzer(runtime).doPrimaryType(X);
+        // parse returns either of the two types of the file
+        List<TypeInfo> types = javaInspector.parse(pkg + ".X", INPUT.replace("PACKAGE", pkg)).compilationUnit().types();
+        types.forEach(t -> new PrepAnalyzer(runtime).doPrimaryType(t));
+        TypeInfo X = types.stream().filter(t -> "X".equals(t.simpleName())).findFirst().orElseThrow();
         LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector,
                 new LinkComputer.Options.Builder().setRecurse(true).setTrackObjectCreations(true).build());
         return X.methods().stream().filter(m -> m.methodBody().size() > 1 && !m.name().matches("add|append|in"))
@@ -76,6 +82,8 @@ public class TestStoredInField extends CommonTest {
                 moved [this, this.tail, this.tail.next]
                 writtenFirst [this, this.tail]
                 movedReassigned [this, this.tail]
+                otherClass [0:p]
+                otherClassMoved [0:p]
                 movedOnlyRead [this, this.tail]
                 """, modified("a.b", true));
     }
@@ -92,6 +100,8 @@ public class TestStoredInField extends CommonTest {
                 moved [this, this.tail]
                 writtenFirst [this, this.tail]
                 movedReassigned [this, this.tail]
+                otherClass [0:p]
+                otherClassMoved [0:p]
                 movedOnlyRead [this, this.tail]
                 """, modified("a.c", false));
     }

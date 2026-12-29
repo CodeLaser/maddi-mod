@@ -762,7 +762,7 @@ class WriteLinksAndModification {
             for (Link link : ofM) {
                 if (link.linkNature() == IS_ASSIGNED_TO && link.from().equals(m) && link.to() instanceof FieldReference fr
                     && !Util.virtual(fr) && !rootedInLocal(fr) && !vd.isKnown(fr.fullyQualifiedName())
-                    && LinkVariable.acceptForLinkedVariables(fr) && canBeModified(fr)) {
+                    && LinkVariable.acceptForLinkedVariables(fr) && ofThisPrimaryType(fr) && canBeModified(fr)) {
                     result.merge(fr, entry.getValue(), WriteLinksAndModification::union);
                     if (structurally.contains(m)) storedStructurally.add(fr);
                 }
@@ -786,6 +786,12 @@ class WriteLinksAndModification {
     // of this statement: the fields that hold, or held, an object that is modified now, with the causes
     private final Map<Variable, Set<MethodInfo>> storedBeforeNow = new HashMap<>();
     private final Set<Variable> storedBeforeStructurally = new HashSet<>();
+
+    // 'Builder.of().model(m).build(); m.change()' in another class: what others do to an object that they put in the field is
+    // no modification by the field's own code; the reachability pass has the same limit
+    private boolean ofThisPrimaryType(FieldReference fr) {
+        return fr.fieldInfo().owner().primaryType() == methodInfo.typeInfo().primaryType();
+    }
 
     private void storedBeforeThis(Statement statement, VariableData vd, Map<Variable, Set<MethodInfo>> modified,
                                   Set<Variable> structurally) {
@@ -812,7 +818,7 @@ class WriteLinksAndModification {
             if (!(v instanceof io.codelaser.maddi.cst.api.variable.LocalVariable) || Util.virtual(v)) return;
             for (Link link : ofV) {
                 if (link.linkNature() == IS_ASSIGNED_TO && link.from().equals(v) && link.to() instanceof FieldReference fr
-                    && !Util.virtual(fr) && !rootedInLocal(fr) && canBeModified(fr)) {
+                    && !Util.virtual(fr) && !rootedInLocal(fr) && ofThisPrimaryType(fr) && canBeModified(fr)) {
                     storedEarlier.computeIfAbsent(v, _ -> new HashSet<>()).add(fr);
                 }
             }
