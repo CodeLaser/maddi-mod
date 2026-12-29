@@ -779,10 +779,27 @@ class WriteLinksAndModification {
 
     /*
      The same, 'tail.next = n; tail = n; n.value = o': after 'tail = n', tail.next is a field of another object, and n → tail.next is
-     gone. What a local's object was stored in is remembered until the local gets another object. A local that gets one in
-     a branch forgets it as well: 'if (b) n = new N(); n.value = o' is still missed.
+     gone. What a local's object was stored in is remembered until the local gets another object. An alternative starts with
+     what was remembered before it, and what it stored is forgotten when it leaves: 'if (n == 0) return new X(a); a[0] = o;'.
      */
-    private final Map<Variable, Set<Variable>> storedEarlier = new HashMap<>();
+    private Map<Variable, Set<Variable>> storedEarlier = new HashMap<>();
+
+    /** What is remembered now; the caller may keep it, it does not change. */
+    Map<Variable, Set<Variable>> stores() {
+        if (storedEarlier.isEmpty()) return Map.of();
+        Map<Variable, Set<Variable>> copy = new HashMap<>();
+        storedEarlier.forEach((v, set) -> copy.put(v, Set.copyOf(set)));
+        return copy;
+    }
+
+    /** Continue with what any of these alternatives remembers. */
+    void continueWithStores(List<Map<Variable, Set<Variable>>> alternatives) {
+        Map<Variable, Set<Variable>> union = new HashMap<>();
+        for (Map<Variable, Set<Variable>> alternative : alternatives) {
+            alternative.forEach((v, set) -> union.computeIfAbsent(v, _ -> new HashSet<>()).addAll(set));
+        }
+        storedEarlier = union;
+    }
     // of this statement: the fields that hold, or held, an object that is modified now, with the causes
     private final Map<Variable, Set<MethodInfo>> storedBeforeNow = new HashMap<>();
     private final Set<Variable> storedBeforeStructurally = new HashSet<>();

@@ -41,6 +41,9 @@ public class TestStoredInField extends CommonTest {
                 void moved(Object o) { N n = new N(); tail.next = n; tail = n; n.value = o; }
                 void writtenFirst(Object o) { N n = new N(); n.value = o; tail.next = n; tail = n; }
                 void movedReassigned(Object o) { N n = new N(); tail.next = n; tail = n; n = new N(); n.value = o; }
+                void left(boolean b, Object o) { N n = new N(); if (b) { tail.next = n; tail = n; return; } n.value = o; }
+                void replacedInBranch(boolean b, Object o) { N n = new N(); tail.next = n; tail = n; if (b) n = new N(); n.value = o; }
+                void otherBranch(boolean b, Object o) { N n = new N(); if (b) { tail.next = n; tail = n; } else { n.value = o; } }
                 static void otherClass(Other p, Object o) { N n = p.add(); n.value = o; }
                 static void otherClassMoved(Other p, Other q, Object o) { N n = new N(); p.held = n; p = q; n.value = o; }
                 Object movedOnlyRead() { N n = new N(); tail.next = n; tail = n; return n.value; }
@@ -82,6 +85,9 @@ public class TestStoredInField extends CommonTest {
                 moved [this, this.tail, this.tail.next]
                 writtenFirst [this, this.tail]
                 movedReassigned [this, this.tail]
+                left [left, this, this.tail]
+                replacedInBranch [this, this.tail, this.tail.next]
+                otherBranch [this, this.tail]
                 otherClass [0:p]
                 otherClassMoved [0:p]
                 movedOnlyRead [this, this.tail]
@@ -100,6 +106,9 @@ public class TestStoredInField extends CommonTest {
                 moved [this, this.tail]
                 writtenFirst [this, this.tail]
                 movedReassigned [this, this.tail]
+                left [left, this, this.tail]
+                replacedInBranch [this, this.tail]
+                otherBranch [this, this.tail]
                 otherClass [0:p]
                 otherClassMoved [0:p]
                 movedOnlyRead [this, this.tail]
