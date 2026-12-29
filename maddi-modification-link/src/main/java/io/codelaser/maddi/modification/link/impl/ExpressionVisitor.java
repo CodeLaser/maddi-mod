@@ -1021,8 +1021,8 @@ public record ExpressionVisitor(Runtime runtime,
         if (refLocations.isEmpty()) result.addErase(a.variableTarget());
         // maddi#248, form 2: 'ref T x = ref y; x = v' with y a plain local writes y: y may now hold v. A may-alias
         // (RefLocals is flow-insensitive), so y keeps what it held as well: added, not erased. A field or an element
-        // aliased is modified through its scope, below. Gate NOREFLOCALALIAS.
-        if (!NO_REF_LOCAL_ALIAS && !refLocations.isEmpty() && rValue.links() != null
+        // aliased is modified through its scope, below.
+        if (!refLocations.isEmpty() && rValue.links() != null
             && rValue.links().primary() != null) {
             Map<Variable, Links> aliased = new HashMap<>();
             for (Variable location : refLocations) {
@@ -1109,8 +1109,6 @@ public record ExpressionVisitor(Runtime runtime,
             v = scope;
         }
     }
-
-    private static final boolean NO_REF_LOCAL_ALIAS = Gate.isSet("NOREFLOCALALIAS");
 
     private Result constructorCall(VariableData variableData, Stage stage, ConstructorCall cc) {
         if (cc.object() != null && !cc.object().isEmpty()) {
@@ -1730,7 +1728,6 @@ public record ExpressionVisitor(Runtime runtime,
      dropped the result as unknown in the caller: 's.fix()' did not modify what 's.p' holds (CodeLaser/maddi-mod#150,
      the fixpoint's mkSub). Gate NOSUPERTHIS (presence): the callee's own type only, as before.
      */
-    private static final boolean NO_ORPHAN_THIS = Gate.isSet("NOORPHANTHIS");
 
     private static MethodLinkedVariables withoutCalleeThis(MethodLinkedVariables mlv, MethodInfo callee) {
         Set<TypeInfo> hierarchy = new HashSet<>(callee.typeInfo().superTypesExcludingJavaLangObject());
@@ -1939,8 +1936,8 @@ public record ExpressionVisitor(Runtime runtime,
             // 'newBuilder().context(c)'): what the callee says of its own 'this', or of a supertype's ('super'),
             // concerns that unknown object. Left in, the callee's 'this' and 'super' reached the caller as its own:
             // a builder chain stored into the caller's 'super.context' (langchain4j's fireObservabilityEvent,
-            // whose verdict then varied by run). Gate NOORPHANTHIS
-            if (!NO_ORPHAN_THIS && !mc.methodInfo().isStatic()) mlv = withoutCalleeThis(mlv, mc.methodInfo());
+            // whose verdict then varied by run).
+            if (!mc.methodInfo().isStatic()) mlv = withoutCalleeThis(mlv, mc.methodInfo());
             // static method, without object; but there may be method type parameters involved
             TranslationMap vfTm = new VirtualFieldTranslationMapForMethodParameters(virtualFieldComputer, runtime)
                     .staticCall(mc);
@@ -2199,9 +2196,8 @@ public record ExpressionVisitor(Runtime runtime,
      current method alone (7c2a827e: a lambda calling its enclosing method) emptied EVERY call in a recursive body,
      library calls included: 'component.push(t)' in a recursive 'visit(t)' linked nothing. A callee that is not itself
      recursive cannot be in the current method's cycle, so it keeps its summary. There is no cycle identity, so a
-     recursive callee of another cycle still gets the empty one. Gate NONARROWRECURSION restores the old rule.
+     recursive callee of another cycle still gets the empty one.
      */
-    static final boolean NO_NARROW_RECURSION = System.getenv("NONARROWRECURSION") != null;
     /*
      #127: inside a recursive method, only callees WITHOUT a source body (library, JDK) keep their summary: those are
      what the issue is about (Deque.push, Map.put, List.getFirst), and they are cheap. Keeping the summaries of source
@@ -2215,9 +2211,8 @@ public record ExpressionVisitor(Runtime runtime,
      library method's, and it carries what its implementations do (their verdicts' union). fernflower's recursive
      collector 'Exprent.getAllExprents(boolean, List)' calls the abstract 'getAllExprents(List)', which every
      subclass implements by adding its subexpressions: with the empty summary the list was independent of the
-     expression, and so was what 'getAllExprents(true)' returns. Gate NORECURSIONABSTRACT: library callees only.
+     expression, and so was what 'getAllExprents(true)' returns.
      */
-    static final boolean NO_RECURSION_ABSTRACT = System.getenv("NORECURSIONABSTRACT") != null;
 
     /*
      #127, case 1: a recursive walker reads its argument through a source callee with a body
@@ -2228,9 +2223,8 @@ public record ExpressionVisitor(Runtime runtime,
      not recursive itself (that case keeps the empty summary), so computing it cannot re-enter the cycle.
      On since 2026-11-18. Fernflower: contradicted 2a claims 26 -> 23 (cleanUpUnreachableBlocks,
      simplifyStackVarsStatement, lowClosures cleared; four more lose their deep contradiction), verdict run +11%.
-     Guava: run +26%, TypeToken.isSubtypeOf over the work ceiling. Gate NORECURSIONRETURNSUMMARIES: the empty summary.
+     Guava: run +26%, TypeToken.isSubtypeOf over the work ceiling.
      */
-    static final boolean RECURSION_RETURN_SUMMARIES = System.getenv("NORECURSIONRETURNSUMMARIES") == null;
     // diagnostics: one line per bounded summary handed out (size, caller, callee, return type, links)
     static final boolean RECURSION_RETURN_DUMP = System.getenv("RECURSIONRETURNDUMP") != null;
 
@@ -2267,7 +2261,7 @@ public record ExpressionVisitor(Runtime runtime,
 
     private static boolean withoutBody(MethodInfo methodInfo) {
         return methodInfo.typeInfo().compilationUnit().externalLibrary()
-               || !NO_RECURSION_ABSTRACT && methodInfo.isAbstract();
+               || methodInfo.isAbstract();
     }
 
     private static boolean recursive(MethodInfo methodInfo) {
@@ -2312,10 +2306,10 @@ public record ExpressionVisitor(Runtime runtime,
         }
         boolean returnLinksOnly = false;
         if (methodInfo.equals(currentMethod)
-            || recursive(currentMethod) && (NO_NARROW_RECURSION || recursive(methodInfo)
+            || recursive(currentMethod) && (recursive(methodInfo)
                                             || CALL_CYCLE_EMPTY && linkComputer.sameCallCycle(currentMethod, methodInfo)
                                             || !RECURSION_SOURCE_SUMMARIES && !withoutBody(methodInfo)
-                                               && !(returnLinksOnly = RECURSION_RETURN_SUMMARIES))) {
+                                               && !(returnLinksOnly = true))) {
             // direct recursion, lambda to enclosing method
             return new MethodLinkedVariablesImpl(LinksImpl.EMPTY,
                     methodInfo.parameters().stream().map(_ -> LinksImpl.EMPTY).toList(), Set.of());

@@ -40,7 +40,6 @@ import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
  */
 public record IdFollowGraph(VertexTable t, IdGraph graph) {
 
-    private static final boolean RETURN_FIELD_FACE = !Gate.isSet("NORETURNFIELDFACE");
     private static final boolean NO_RV_REV = Gate.isSet("NORVREV");
 
     private record FromPair(int queryFrom, int emitFrom) {
@@ -188,8 +187,7 @@ public record IdFollowGraph(VertexTable t, IdGraph graph) {
                                                       + (t.virtual(to) ? 'v' : 'r'));
                     }
                     if (linkNature.isIdenticalToOrAssignedFromTo()
-                        && (RETURN_FIELD_FACE ? t.kind(to) != Kind.RETURN && t.kind(from) != Kind.RETURN
-                            : t.kind(primaryTo) != Kind.RETURN && t.kind(primaryFrom) != Kind.RETURN)
+                        && t.kind(to) != Kind.RETURN && t.kind(from) != Kind.RETURN
                         && !t.virtual(from)
                         && !t.virtual(to)
                         && !(t.kind(primaryTo) == Kind.MARKER && t.flag(primaryTo, VertexTable.SOME_VALUE))

@@ -653,7 +653,7 @@ public class IdSharedVariables {
         // merge 2 groups: sv2 folds into sv1; the caller must re-key sv2's graph vertices onto sv1
         // (Graph.mergeEdgeBi does, via lastMergedAway)
         int byType = IdGraph.GROUPS_DEPTH ? t.typeOrder(t.type(sv2.rep()), t.type(sv1.rep())) : 0;
-        if (byType < 0 || byType == 0 && MERGE_OLDEST && olderThan(sv2, sv1)) {
+        if (byType < 0 || byType == 0 && olderThan(sv2, sv1)) {
             // the group that stays is the one whose type comes first, not the one on the assigned side
             merge(sv2, sv1, from, to, statementIndex);
             return sv2;
@@ -671,13 +671,12 @@ public class IdSharedVariables {
      variable whose type comes first gets a representative of its own type, and the group merges into it.
      */
     /*
-     MERGEOLDEST (the default since 2026-12-12, Bart; gate NOMERGEOLDEST; notes section 39). Of two groups of one type that merge, the one on the assigned
+     MERGEOLDEST (the default since 2026-12-12, Bart; notes section 39). Of two groups of one type that merge, the one on the assigned
      side stayed, so the representative that survives followed the order of the statement's edges. The join of
      alternatives (planJoin) keeps a member whose representative is the same object in every alternative, so it
      kept and evicted other members in another order (TestLoopLocalEdgeOrder, Guava's Stats.meanOf). With the gate
      the group that was made first stays.
      */
-    private static final boolean MERGE_OLDEST = !Gate.isSet("NOMERGEOLDEST");
 
     private boolean olderThan(IdSharedVariable a, IdSharedVariable b) {
         for (IdSharedVariable sv : sharedVariablesByName.values()) {
@@ -829,11 +828,10 @@ public class IdSharedVariables {
                 }
                 for (int emitM : spellings) {
                 // Chain through method-internal locals only when reconstructing the return value (the whole
-                // return, or one of its faces) or a parameter (gate NOPDEEP); for a plain local stay shallow.
+                // return, or one of its faces) or a parameter; for a plain local stay shallow.
                 int emitPrimary = t.primary(emitM);
                 boolean deep = isKind(emitPrimary, Kind.RETURN)
-                               || !Gate.isSet("NOPDEEP")
-                                  && isKind(emitPrimary, Kind.PARAMETER);
+                               || isKind(emitPrimary, Kind.PARAMETER);
                 Set<Integer> fwdReachU = reachable(m, fwdU, deep);
                 for (int target : reachable(m, fwd, deep)) {
                     if (emitM != target) {

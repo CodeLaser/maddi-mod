@@ -238,7 +238,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
          bestTypeInfo() made 'parameters' modified once List.getFirst kept its summary. An undecided in-recursion
          verdict marks nothing; a decided FALSE (the body modifies directly) marks when the worklist recomputes.
          */
-        boolean inRecursion = !ExpressionVisitor.NO_NARROW_RECURSION && currentMethod != null
+        boolean inRecursion = currentMethod != null
                               && ExpressionVisitor.inRecursion(currentMethod, methodInfo);
         // the decision rests on the callee's verdict: recompute this method when it changes (worklist)
         if (inRecursion) dependsOn.accept(methodInfo);
@@ -380,15 +380,13 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         // the author's, that includes the ones the callee's body performs on variables translated into our scope
         // MethodLinkedVariables.isEmpty() looks at the links only: a summary with no links and a modified set (a void
         // method without parameters modifying a field's object, 'fix() { p.set(i); }': this, this.p) is not empty
-        // here (CodeLaser/maddi-mod#150, the fixpoint's mkV). Gate NOMODIFIEDONLYSUMMARY (presence): skipped, as before.
-        boolean calleeHasEffects = NO_MODIFIED_ONLY_SUMMARY ? !methodLinkedVariables.isEmpty()
-                : !methodLinkedVariables.isEmpty() || !methodLinkedVariables.modified().isEmpty();
+        // here (CodeLaser/maddi-mod#150, the fixpoint's mkV).
+        boolean calleeHasEffects = !methodLinkedVariables.isEmpty() || !methodLinkedVariables.modified().isEmpty();
         // and a disclaimed CALLEE (@IgnoreModifications on the method): its callers do not count a call to it, so
         // neither what its body does to its receiver's fields ('this.cache' of a lookup filling an array cache). The
         // receiver itself was spared above; with the summary's 'this.cache' the caller was marked all the same
         // (TestIgnoreModificationsArrayField, MethodAnnotated.year).
         boolean calleeDisclaimed = methodInfo.isIgnoreModification();
-        if (NO_PARAMETER_FIELDS) markedArguments.clear();
         if (!receiverDisclaimed && !calleeDisclaimed && calleeHasEffects
             && (objectPrimary != null || !markedArguments.isEmpty())) {
             VariableTranslationMap vtm = new VariableTranslationMap(runtime);
@@ -504,7 +502,6 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
         causes.methodInfoSet().forEach(set::add);
         return set;
     }
-    private static final boolean NO_MODIFIED_ONLY_SUMMARY = Gate.isSet("NOMODIFIEDONLYSUMMARY");
 
     // the caller's own object, or the outer instance of an enclosing type, seen through any of their supertypes
     private boolean ownThis(This thisVar) {
@@ -539,9 +536,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      stayed unmodified. The parameters whose argument was marked are translated onto their arguments, as the
      callee's 'this' is onto the receiver, for a static callee too. Only the parameters of this callee, only through
      the translation: the rule of 'ownParameter' stands for every parameter left as it was.
-     Gate NOPARAMETERFIELDS (presence): as before.
      */
-    private static final boolean NO_PARAMETER_FIELDS = Gate.isSet("NOPARAMETERFIELDS");
 
     private static Variable root(Variable v) {
         Variable root = v;
@@ -1054,9 +1049,8 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
      TestConsumers). The engine already links the lambda's parameter as an element of the stream's source
      ('0:list.§$s ∋ 0:h'); what it does not know is that the parameter is modified. These are the lambda parameters that
      are, structurally; marked modified (deep-only) at the call, the ∋ completion carries that to the source.
-     Lambdas only: a method reference has no parameter variable to link. Gate NOLAZYSTAGEELEMENT.
+     Lambdas only: a method reference has no parameter variable to link.
      */
-    public static final boolean NO_LAZY_STAGE_ELEMENT = Gate.isSet("NOLAZYSTAGEELEMENT");
 
     public static Set<Variable> lazyStageModifiedLambdaParameters(MethodCall mc) {
         Set<Variable> result = new HashSet<>();
@@ -1066,7 +1060,7 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
 
     /** The lambdas of a lazy stream stage ('filter', 'map') that modify the receiver's elements. */
     public static List<ElementFunction> lazyStageElementFunctions(MethodCall mc) {
-        if (NO_LAZY_STAGE_ELEMENT || NO_ELEMENT_FUNCTION) return List.of();
+        if (NO_ELEMENT_FUNCTION) return List.of();
         MethodInfo methodInfo = mc.methodInfo();
         if (!methodInfo.typeInfo().compilationUnit().externalLibrary() || methodInfo.isStatic()) return List.of();
         List<Expression> arguments = mc.parameterExpressions();

@@ -50,8 +50,6 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.LinksImpl;
 public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virtualFieldComputer,
                                       MethodInfo currentMethod) {
     private static final Logger LOGGER = LoggerFactory.getLogger(LinkFunctionalInterface.class);
-    private static final boolean NO_ORDERED_PRIMARIES = Gate.isSet("NOORDEREDPRIMARIES");
-    private static final boolean NO_MAP_FIELD = Gate.isSet("NOMAPFIELD");
 
     record Triplet(Variable from, LinkNature linkNature, Variable to) {
     }
@@ -228,12 +226,10 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
                 // in the links' order (CodeLaser/maddi-mod#103): the loop below adds per primary, and an unmodifiable
                 // set iterates in an order salted per JVM start. fernflower's SwitchPatternHelper
                 // .findNestedLastStatement, an Optional chain with 'p -> { ... return x; ... return null; }', came out
-                // 'rv ∩ null' in one JVM and 'rv ≈ null, rv.§$ ≺ null' in the next. Gate NOORDEREDPRIMARIES
+                // 'rv ∩ null' in one JVM and 'rv ≈ null, rv.§$ ≺ null' in the next.
                 Stream<Variable> primaries = links.stream().map(l -> Util.primary(l.to()))
                         .filter(v -> !(v instanceof ObjectCreationVariable));
-                Set<Variable> toPrimaries = NO_ORDERED_PRIMARIES
-                        ? primaries.collect(Collectors.toUnmodifiableSet())
-                        : primaries.collect(Collectors.toCollection(LinkedHashSet::new));
+                Set<Variable> toPrimaries = primaries.collect(Collectors.toCollection(LinkedHashSet::new));
 
                 VirtualFields vfMapSource = virtualFieldComputer.compute(objectPrimary.parameterizedType(),
                         false).virtualFields();
@@ -267,9 +263,9 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
                          CodeLaser/maddi-mod#138: 'a -> a.statement()', the function's result a real field of its
                          parameter: the result's elements are in the object graph of the source's ('map.§$s ≤
                          source.§$s', as 'items.get(0).statement()' is '≤ items.§$s'). Translated as is, the field
-                         hung off the map source ('$__rv0.statement'), which became a mere '∩'. Gate NOMAPFIELD
+                         hung off the map source ('$__rv0.statement'), which became a mere '∩'.
                          */
-                        if (!NO_MAP_FIELD && to instanceof FieldReference toFr && !virtual(toFr)
+                        if (to instanceof FieldReference toFr && !virtual(toFr)
                             && from != null && from.equals(returnPrimary)
                             && objectPrimary.equals(Util.primary(toFr))
                             && vfMapSource.hiddenContent() != null && vfMapTarget.hiddenContent() != null

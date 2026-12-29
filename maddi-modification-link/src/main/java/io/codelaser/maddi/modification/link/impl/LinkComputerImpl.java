@@ -468,12 +468,10 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
     public MethodLinkedVariables recurseMethod(MethodInfo method) {
         MethodLinkedVariables alreadyDone = method.analysis().getOrNull(METHOD_LINKS, MethodLinkedVariablesImpl.class);
         if (alreadyDone != null) return alreadyDone;
-        if (!NO_PROVISIONAL_DEMAND) {
-            MethodLinkedVariables provisional = provisionalDemand.get(method);
-            if (provisional != null) {
-                ++IN_PROGRESS_FALLBACKS.get()[0]; // what is built on it is provisional as well
-                return provisional;
-            }
+        MethodLinkedVariables provisional = provisionalDemand.get(method);
+        if (provisional != null) {
+            ++IN_PROGRESS_FALLBACKS.get()[0]; // what is built on it is provisional as well
+            return provisional;
         }
         try {
             TypeInfo typeInfo = method.typeInfo();
@@ -484,7 +482,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             // Guava's Network.incidentNodes). Gate NOABSTRACTDEMAND: as before.
             boolean shallow = options.forceShallow() || typeInfo.compilationUnit().externalLibrary() || placeholder
                               || !NO_ABSTRACT_DEMAND && method.isAbstract();
-            if (NO_PROVISIONAL_DEMAND || shallow) return doMethod(method, shallow, true, !placeholder);
+            if (shallow) return doMethod(method, shallow, true, !placeholder);
             int[] fallbacks = IN_PROGRESS_FALLBACKS.get();
             int before = fallbacks[0];
             MethodLinkedVariables mlv = doMethod(method, false, false, true);
@@ -516,9 +514,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
      reached on demand first, nested in which other, varies with the scheduling: fernflower's
      SwitchPatternHelper.JavacReferenceFinder.findCandidate() kept a pass-1 summary that no recomputation reproduces,
      and that under-reports what it modifies (CodeLaser/maddi-mod#103: 7 refused overwrites). Kept per pass (reset):
-     the callers of one pass reuse it, as they reused the stored value. Gate NOPROVISIONALDEMAND: stored, as before.
+     the callers of one pass reuse it, as they reused the stored value.
      */
-    private static final boolean NO_PROVISIONAL_DEMAND = System.getenv("NOPROVISIONALDEMAND") != null;
     private static final ThreadLocal<int[]> IN_PROGRESS_FALLBACKS = ThreadLocal.withInitial(() -> new int[1]);
     private final Map<MethodInfo, MethodLinkedVariables> provisionalDemand = new ConcurrentHashMap<>();
 
@@ -2224,12 +2221,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          dropped with the local. Extraction prefers the element form and blocks the array form as redundant, so dropping
          lost the link altogether ('Entry[] a = ..; for (..) a[i] = new Entry(s); return a;' exported nothing about
          'in'). CodeLaser/maddi-mod#72 4a exposed it for 'a[index++]': once 'index' is no constant across the loop, the
-         element became a vertex of its own. Gate NOLIFTINDEX.
+         element became a vertex of its own.
          */
-        private static final boolean NO_LIFT_INDEX = Gate.isSet("NOLIFTINDEX");
 
         private static Links liftLocallyIndexed(Links links, Set<Variable> inClosure) {
-            if (NO_LIFT_INDEX || links.stream().noneMatch(l -> locallyIndexed(l.from()) || locallyIndexed(l.to()))) {
+            if (links.stream().noneMatch(l -> locallyIndexed(l.from()) || locallyIndexed(l.to()))) {
                 return links;
             }
             Links.Builder builder = new LinksImpl.Builder(links.primary());
@@ -2278,7 +2274,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          So the lifted link goes to the return value, reversed: 'create.entries ∩ 0:in.§$s'.
          */
         private Links withLiftedIntoReturnValue(Links ofReturnValue, VariableData vd) {
-            if (NO_LIFT_INDEX || vd == null || returnVariable == null) return ofReturnValue;
+            if (vd == null || returnVariable == null) return ofReturnValue;
             Links.Builder builder = null;
             for (ParameterInfo pi : methodInfo.parameters()) {
                 VariableInfoContainer vic = vd.variableInfoContainerOrNull(pi.fullyQualifiedName());
@@ -2312,35 +2308,33 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
              Lifted past the index, reversed into the return value: 'ret.§$s ∩ this.elements…'. Before, the method read
              independent of the field whose content it returns (fernflower's SFormsFastMapDirect.entryList()).
              */
-            if (!NO_LIFT_FIELD_INDEX) {
-                for (VariableInfo vi : (Iterable<VariableInfo>) vd.variableInfoStream()::iterator) {
-                    if (!(vi.variable() instanceof FieldReference fr) || !rootedAtThis(fr)) continue;
-                    Links links = vi.linkedVariables();
-                    if (links == null || links.primary() == null
-                        || links.stream().noneMatch(l -> locallyIndexed(l.from()) && rootedAtReturn(l.to()))) {
+            for (VariableInfo vi : (Iterable<VariableInfo>) vd.variableInfoStream()::iterator) {
+                if (!(vi.variable() instanceof FieldReference fr) || !rootedAtThis(fr)) continue;
+                Links links = vi.linkedVariables();
+                if (links == null || links.primary() == null
+                    || links.stream().noneMatch(l -> locallyIndexed(l.from()) && rootedAtReturn(l.to()))) {
+                    continue;
+                }
+                for (Link original : links) {
+                    if (!locallyIndexed(original.from()) || !rootedAtReturn(original.to())) continue;
+                    Link link = liftOne(original, null, Set.of());
+                    // a row's hidden-content face lifted field by field: a '~' composes to an overlap with the
+                    // whole array ('this.elements ∩ x'), which says less than the array's own face
+                    if (link == null || !Util.virtual(link.from())) {
+                        Link face = liftHiddenContentFace(original);
+                        if (face != null) link = face;
+                    }
+                    if (link == null || !LinkVariable.acceptForLinkedVariables(link.to())
+                        || !LinkVariable.acceptForLinkedVariables(link.from())) {
                         continue;
                     }
-                    for (Link original : links) {
-                        if (!locallyIndexed(original.from()) || !rootedAtReturn(original.to())) continue;
-                        Link link = liftOne(original, null, Set.of());
-                        // a row's hidden-content face lifted field by field: a '~' composes to an overlap with the
-                        // whole array ('this.elements ∩ x'), which says less than the array's own face
-                        if (link == null || !Util.virtual(link.from())) {
-                            Link face = liftHiddenContentFace(original);
-                            if (face != null) link = face;
-                        }
-                        if (link == null || !LinkVariable.acceptForLinkedVariables(link.to())
-                            || !LinkVariable.acceptForLinkedVariables(link.from())) {
-                            continue;
-                        }
-                        if (builder == null) {
-                            builder = ofReturnValue.primary() == null ? new LinksImpl.Builder(returnVariable)
-                                    : new LinksImpl.Builder(ofReturnValue);
-                        }
-                        LinkNature reverse = link.linkNature().reverse();
-                        if (!builder.contains(link.to(), reverse, link.from())) {
-                            builder.add(link.to(), reverse, link.from(), link.mediated(), true);
-                        }
+                    if (builder == null) {
+                        builder = ofReturnValue.primary() == null ? new LinksImpl.Builder(returnVariable)
+                                : new LinksImpl.Builder(ofReturnValue);
+                    }
+                    LinkNature reverse = link.linkNature().reverse();
+                    if (!builder.contains(link.to(), reverse, link.from())) {
+                        builder.add(link.to(), reverse, link.from(), link.mediated(), true);
                     }
                 }
             }
@@ -2379,7 +2373,6 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
         }
 
         // CodeLaser/maddi-mod#148, gate for A/B
-        private static final boolean NO_LIFT_FIELD_INDEX = System.getenv("NOLIFTFIELDINDEX") != null;
 
         private boolean rootedAtReturn(Variable v) {
             return returnVariable.equals(Util.primary(v));
@@ -3149,7 +3142,7 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             if (statement instanceof IfElseStatement ie) registerIdentityGuards(ie);
             List<Block> blocks = subBlocksForLinking(statement).filter(block -> !block.isEmpty()).toList();
             List<VariableData> vds = new ArrayList<>();
-            Set<LocalVariable> varied = !NO_LOOP_VARIED && statement instanceof LoopStatement ? variedIn(blocks) : Set.of();
+            Set<LocalVariable> varied = statement instanceof LoopStatement ? variedIn(blocks) : Set.of();
             variedInOpenLoops.addAll(varied);
             try {
                 List<Block> cases = NO_SWITCH_FORK || !(statement instanceof SwitchStatementOldStyle ss)
@@ -3231,12 +3224,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          the body ends and the state before it, as for an if without an else. Linked one after the other, a
          reassignment in the body ('n = n.next', 'n = other') erased the value from before the loop, so 'Node n =
          root; while (..) n = n.next; return n;' lost 'return ← this.root' (CodeLaser/maddi-mod#72, 4a). A do-while
-         body runs at least once. Gate NOLOOPFORK: link loop bodies one after the other, as before.
+         body runs at least once.
          */
-        private static final boolean NO_LOOP_FORK = Gate.isSet("NOLOOPFORK");
 
         private static boolean isLoopThatMayRunNone(Statement statement) {
-            return !NO_LOOP_FORK && statement instanceof LoopStatement && !(statement instanceof DoStatement);
+            return statement instanceof LoopStatement && !(statement instanceof DoStatement);
         }
 
         // true when control may pass the statement without running any of its non-empty sub-blocks
@@ -3736,9 +3728,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
          The same holds for a local declared before a loop and assigned anywhere in its body ('int index = 0; for (..)
          { a[index] = ..; index++; }'): from the second iteration on, it is no longer its initializer's constant, so
          'a[index]' is not 'a[0]' (CodeLaser/maddi-mod#79). A local declared in the body starts afresh each iteration
-         and keeps its constant. A multiset: nested loops can both assign the same local. Gate NOLOOPVARIED.
+         and keeps its constant. A multiset: nested loops can both assign the same local.
          */
-        private static final boolean NO_LOOP_VARIED = Gate.isSet("NOLOOPVARIED");
         private final List<LocalVariable> variedInOpenLoops = new ArrayList<>();
 
         private static Set<LocalVariable> variedIn(List<Block> blocks) {

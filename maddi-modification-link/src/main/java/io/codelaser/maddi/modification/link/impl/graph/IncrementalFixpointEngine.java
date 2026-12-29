@@ -1914,13 +1914,11 @@ public final class IncrementalFixpointEngine<V, L> {
         loops.keySet().removeAll(vertices);
         if (tap != null) tap.removeVertices(vertices);
         if (WORK_OPS) op = "removeVertices";
-        if (!Gate.isSet("NOMAT")) {
-            if (implicit != null) {
-                touchImplicitPartners(vertices);
-                recordGhostRows(vertices);
-            }
-            if (split == null) materializeWitnessOrphans(vertices);
+        if (implicit != null) {
+            touchImplicitPartners(vertices);
+            recordGhostRows(vertices);
         }
+        if (split == null) materializeWitnessOrphans(vertices);
         // combination labels: what the survivors hold among themselves, before the removal
         List<Fact<V, L>> survivorFacts = split == null || !EXACT_REMOVE ? null : closure.factStream()
                 .filter(f -> !vertices.contains(f.source()) && !vertices.contains(f.target())).toList();

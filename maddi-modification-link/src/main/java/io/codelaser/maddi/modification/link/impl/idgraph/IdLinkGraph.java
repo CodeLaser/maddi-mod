@@ -271,7 +271,6 @@ public class IdLinkGraph {
     }
 
     private Map<Integer, IdLinks> respellSelfReassignment(Map<Integer, IdLinks> newLinks) {
-        if (Gate.isSet("NOOLDVALUE")) return newLinks;
         Map<Integer, IdLinks> res = newLinks;
         for (Map.Entry<Integer, IdLinks> entry : newLinks.entrySet()) {
             int target = entry.getKey();
@@ -362,9 +361,9 @@ public class IdLinkGraph {
         // the intermediate's links become target's: so does a containment marked genuine on it (#80)
         graph.markPatternBindingAlias(source, target);
         // 'node = node.next': respell the old value on a sibling of target's group (#72, 4a)
-        int oldValueAlias = Gate.isSet("NOOLDVALUE") ? VertexTable.NONE : graph.survivingAlias(target);
+        int oldValueAlias = graph.survivingAlias(target);
         IntUnaryOperator oldValue = oldValueAlias == VertexTable.NONE ? null : v -> t.rehome(v, tgt, oldValueAlias);
-        if (oldValue == null && !Gate.isSet("NOOLDVALUE")) {
+        if (oldValue == null) {
             List<Integer> values = oldValuesOf(target);
             IdLinks assignment = skip;
             if (!values.isEmpty() && newLinks.values().stream().filter(links -> links != assignment).flatMap(IdLinks::stream)
