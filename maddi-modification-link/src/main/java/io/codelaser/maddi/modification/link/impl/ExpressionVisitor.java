@@ -39,6 +39,7 @@ import io.codelaser.maddi.modification.common.FunctionTypes;
 import io.codelaser.maddi.modification.common.util.TolerantWrite;
 import io.codelaser.maddi.modification.link.LinkComputer;
 import io.codelaser.maddi.modification.link.impl.localvar.FunctionalInterfaceVariable;
+import io.codelaser.maddi.modification.link.impl.localvar.SharedVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.IntermediateVariable;
 import io.codelaser.maddi.modification.link.impl.localvar.MarkerVariable;
 import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
@@ -1189,17 +1190,40 @@ public record ExpressionVisitor(Runtime runtime,
     private record Via(Variable variable, LinkNature nature) {
     }
 
+    /*
+     CodeLaser/maddi-mod#347, opt-in ARGUMENTLOCALS: 'List<F> l = List.of(a); all(new ArrayList<>(l))': the argument has the elements of l, a
+     local of the method. A summary does not name it, but these links are read at the call, next to the variable data that say
+     what l holds. Its content only. Settable for tests.
+     */
+    static boolean ARGUMENT_LOCALS = Gate.isSet("ARGUMENTLOCALS");
+
+    private static boolean namedAtCall(Variable v) {
+        return LinkVariable.acceptForLinkedVariables(v)
+               || ARGUMENT_LOCALS && v instanceof FieldReference fr && Util.virtual(fr.fieldInfo()) && !Util.isVirtualModification(fr)
+               && fr.scopeVariable() instanceof LocalVariable local && !(local instanceof LinkVariable)
+                  && !(local instanceof SharedVariable);
+    }
+
     private static Links argumentLinks(Result r) {
         Links links = r.links();
         if (links.primary() == null) return links;
-        Links kept = links.removeIfTo(v -> !LinkVariable.acceptForLinkedVariables(v));
+        Links kept;
+        if (ARGUMENT_LOCALS) {
+            LinksImpl.Builder named = new LinksImpl.Builder(links.primary());
+            for (Link link : links) {
+                if (namedAtCall(link.to())) named.add(link.from(), link.linkNature(), link.to(), link.mediated());
+            }
+            kept = named.build();
+        } else {
+            kept = links.removeIfTo(v -> !LinkVariable.acceptForLinkedVariables(v));
+        }
         if (!NESTED_ARGUMENTS || kept.size() == links.size()) return kept;
         LinksImpl.Builder builder = new LinksImpl.Builder(kept);
         Set<List<Variable>> known = new HashSet<>();
         kept.forEach(l -> known.add(List.of(l.from(), l.to())));
         Map<Variable, Set<Via>> start = new LinkedHashMap<>();
         for (Link link : links) {
-            if (!LinkVariable.acceptForLinkedVariables(link.to())) {
+            if (!namedAtCall(link.to())) {
                 start.computeIfAbsent(link.from(), _ -> new LinkedHashSet<>()).add(new Via(link.to(), link.linkNature()));
             }
         }
@@ -1218,7 +1242,7 @@ public record ExpressionVisitor(Runtime runtime,
                     if (!next.from().equals(via.variable) && !sameContent(next.from(), via.variable)) continue;
                     LinkNature combined = via.nature.combine(next.linkNature());
                     if (!combined.valid()) continue;
-                    if (!LinkVariable.acceptForLinkedVariables(next.to())) {
+                    if (!namedAtCall(next.to())) {
                         Via further = new Via(next.to(), combined);
                         if (seen.add(further)) todo.addLast(further);
                     } else if (known.add(List.of(entry.getKey(), next.to()))) {
