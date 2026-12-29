@@ -56,6 +56,9 @@ public class TestKeepStores extends CommonTest {
                     return r;
                 }
 
+                static N pick(N e, Object q, boolean b) { if (b) return e; N n = new N(); n.value = q; return n; }
+                static void ofResult(N e, Object q, N f, boolean b) { N r = pick(e, q, b); r = f; }
+
                 static void noStore(N e, Object q, N f) { N r = e; r = f; r.value = q; }
                 static void overwritten(N e, Object q, Object p, N f) { N r = e; r.value = q; r.value = p; r = f; }
                 static void twoNames(N e, Object q, Object p, N f) { N r = e; e.value = p; r.value = q; r = f; }
@@ -106,6 +109,7 @@ public class TestKeepStores extends CommonTest {
         Map<String, MethodLinkedVariables> links = links(true);
         assertEquals("1:q→2:f.value", ofQ(links, "noStore"));
         assertEquals("-", ofQ(links, "overwritten"));
+        assertEquals("-", ofQ(links, "ofResult"));
         // not covered: r is one of two objects
         assertEquals("-", ofQ(links, "ternary"));
         // not covered: the slot has a value under its other name

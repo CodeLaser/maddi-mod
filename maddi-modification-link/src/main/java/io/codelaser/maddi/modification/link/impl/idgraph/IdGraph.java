@@ -441,28 +441,37 @@ public class IdGraph {
      elements were assigned is said of another name of r's object: 'e.value ← q'. Settable for tests.
      Not when that name has a value already ('e.value = p; r.value = q'): the two are values of one slot in two groups, and
      one group would make p and q the same object. Not when r can be one of several objects ('r = b ? e : f'): after
-     'if (c) { r = new N(); r.next = e; }' nothing says that the store was in the new object only.
+     'if (c) { r = new N(); r.next = e; }' nothing says that the store was in the new object only. And not what a statement
+     that assigns r says of it: 'r = take(n).appendAll(that)' is that, or a new array with this array's elements.
      */
     public static boolean KEEP_STORES = Gate.isSet("KEEPSTORES");
+
+    // the statements that assign a local
+    private final Map<Integer, Set<String>> assignedAt = new HashMap<>();
 
     void keepStores(Set<Integer> assigned, String statementIndex) {
         for (int v : assigned) {
             if (t.kind(v) != Kind.LOCAL) continue;
+            Set<String> before = assignedAt.computeIfAbsent(v, _ -> new HashSet<>());
+            Set<String> assignments = Set.copyOf(before);
+            before.add(statementIndex);
             Set<Integer> faces = sharedVariables.membersRootedAt(v);
             if (faces.isEmpty() || faces.size() == 1 && faces.contains(v)) continue;
             int name = survivingAlias(v);
             if (name == VertexTable.NONE || assigned.contains(name) || t.kind(name) == Kind.RETURN) continue;
             for (int face : List.copyOf(faces)) {
-                if (face != v && !t.virtual(face)) keepStore(face, rehome(face, v, name), v, statementIndex);
+                if (face != v && !t.virtual(face)) {
+                    keepStore(face, rehome(face, v, name), v, assignments, statementIndex);
+                }
             }
         }
     }
 
-    private void keepStore(int face, int other, int variable, String statementIndex) {
+    private void keepStore(int face, int other, int variable, Set<String> assignments, String statementIndex) {
         IdSharedVariable group = sharedVariables.groupOf(face);
         if (group == null || sharedVariables.isKnown(other) || engine.isKnown(other)) return;
         for (IdSharedVariable.Assignment a : List.copyOf(group.assignments())) {
-            if (a.from() == face && !t.isPartOf(variable, a.to())) {
+            if (a.from() == face && !t.isPartOf(variable, a.to()) && !assignments.contains(a.statementIndex())) {
                 addStatementLink(other, LinkNatureImpl.IS_ASSIGNED_FROM, a.to(), statementIndex, false);
             }
         }
