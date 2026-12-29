@@ -58,6 +58,34 @@ public class TestElementsOfCopy extends CommonTest {
                     private final List<F> fs;
                     Holder(List<F> fs) { this.fs = fs; for (F f : fs) f.sub(); }
                 }
+                // stored in a field, the elements are modified by another method: guava's Futures.allAsList
+                static class Base {
+                    private final List<F> fs;
+                    Base(List<F> fs) { this.fs = fs; }
+                    final void init() { for (F f : fs) f.sub(); }
+                }
+                static final class Sub extends Base { Sub(List<F> fs) { super(fs); init(); } }
+                static final class Clears {
+                    private final List<F> fs;
+                    Clears(List<F> fs) { this.fs = fs; }
+                    void empty() { fs.clear(); }
+                }
+                // a 'new' that only stores the list does not modify it (#218)
+                static Base okOnlyStoredDirect(List<F> a) { return new Base(a); }
+                static Base okOnlyStored(List<F> a) { return new Base(new ArrayList<>(a)); }
+                static Base modStoredSuper(List<F> a) { return new Sub(new ArrayList<>(a)); }
+                static Base modStoredSuperDirect(List<F> a) { return new Sub(a); }
+                static final class Own {
+                    private final List<F> fs;
+                    Own(List<F> fs) { this.fs = fs; init(); }
+                    private void init() { for (F f : fs) f.sub(); }
+                }
+                static Own modOwnDirect(List<F> a) { return new Own(a); }
+                static Own modOwn(List<F> a) { return new Own(new ArrayList<>(a)); }
+                static Base modStoredArray(F[] a) { return new Sub(Arrays.asList(a)); }
+                static Clears okStoredClears(List<F> a) { return new Clears(new ArrayList<>(a)); }
+                static <E> void change(Iterable<? extends E> es) { for (E e : es) ((F) e).sub(); }
+                static void okStrings(String[] a) { change(Arrays.asList(a)); }
                 static void modDirect(List<F> a) { all(a); }
                 static void modLoop(List<F> a) { List<F> n = new ArrayList<>(a); for (F f : n) f.sub(); }
                 static void modCopy(List<F> a) { all(new ArrayList<>(a)); }
@@ -93,9 +121,12 @@ public class TestElementsOfCopy extends CommonTest {
         String wrong = X.methods().stream().filter(m -> m.name().matches("(ok|mod)[A-Z].*"))
                 .filter(m -> m.name().startsWith("ok") != m.parameters().getFirst().isUnmodified())
                 .map(MethodInfo::name).sorted().collect(Collectors.joining(", "));
-        // still missed with the rule: a copy of a local, made in the call; the argument's links do not have the local
-        assertEquals(Gate.isSet("ELEMENTSOFCOPY") ? "modCopyOfList, modElementCopy, modElementNamed"
+        // a copy of a local, made in the call, needs ARGUMENTLOCALS: the argument's links leave the local out otherwise
+        boolean on = Gate.isSet("ELEMENTSOFCOPY");
+        assertEquals(on && Gate.isSet("ARGUMENTLOCALS") ? "modCopyOfList"
+                : on ? "modCopyOfList, modElementCopy, modElementNamed"
                 : "modAddAll, modArray, modConstructor, modCopy, modCopyLocal, modCopyOf, modCopyOfList, modElementCopy,"
-                  + " modElementCopyLocal, modElementNamed, modNamed, modNamedLocal, modValues", wrong);
+                  + " modElementCopyLocal, modElementNamed, modNamed, modNamedLocal, modOwn, modStoredArray,"
+                  + " modStoredSuper, modValues", wrong);
     }
 }

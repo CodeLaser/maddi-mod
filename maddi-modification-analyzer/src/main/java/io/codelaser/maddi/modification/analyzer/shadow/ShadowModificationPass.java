@@ -547,7 +547,12 @@ public class ShadowModificationPass {
             Links links = mlv.ofParameters().get(pi.index());
             for (Link link : links) {
                 FieldReference fr = TypeModIndyAnalyzerImpl.relevantLinkForModification(pi, link);
-                if (fr != null && !fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo())) addEdge(fr.fieldInfo(), pi);
+                if (fr != null && !fr.isIgnoreModifications() && isFieldNode(fr.fieldInfo())) {
+                    addEdge(fr.fieldInfo(), pi);
+                    if (ELEMENTS_OF_COPY) {
+                        successors.computeIfAbsent(new ContentOfField(fr.fieldInfo()), k -> new HashSet<>()).add(new Content(pi));
+                    }
+                }
             }
         }
         returnedFieldEdges(mi, mlv.ofReturnValue());
@@ -2602,6 +2607,7 @@ public class ShadowModificationPass {
                         addEdge(content, deepOnly(unwrap(node)));
                     }
                     for (Variable original : sharingElements(vd, links)) {
+                        if (immutableElements(original.parameterizedType())) continue;
                         for (Object node : project(mi, vd, original)) {
                             addEdge(content, deepOnly(unwrap(node)));
                             whileConstructing(mi, content, deepOnly(unwrap(node)));
@@ -4453,6 +4459,12 @@ public class ShadowModificationPass {
                 .map(l -> Util.firstRealVariable(l.to())).filter(v -> v != null && !v.equals(owner)).distinct().toList();
     }
 
+    // 'change(Arrays.asList(strings))': whatever change does, not to a String
+    private boolean immutableElements(ParameterizedType type) {
+        if (type.arrays() > 0) return immutableForModification(type.copyWithOneFewerArrays());
+        return !type.parameters().isEmpty() && type.parameters().stream().allMatch(this::immutableForModification);
+    }
+
     private static boolean contentFace(Variable v) {
         return Util.virtual(v) && !Util.isVirtualModification(v);
     }
@@ -4884,6 +4896,14 @@ public class ShadowModificationPass {
     private record Content(ParameterInfo parameter) {
     }
 
+    /*
+     #347: the hidden content of a field, as Content is for a parameter: 'Own(List<F> fs) { this.fs = fs; init(); }', where
+     init() modifies the elements of this.fs, does so to those of the list it was given, and of what that is a copy of.
+     guava's Futures.allAsList. Never written.
+     */
+    private record ContentOfField(FieldInfo field) {
+    }
+
     private static final boolean NO_WHILE_CONSTRUCTING = Gate.isSet("NOWHILECONSTRUCTING");
     private boolean constructorInvocation; // the call site at hand is a super(..) or this(..)
 
@@ -4915,6 +4935,10 @@ public class ShadowModificationPass {
             Content content = new Content(pi);
             seeds.add(content);
             structuralSeeds.add(content); // the element's own state may be what was modified
+        }
+        if (ELEMENTS_OF_COPY && node instanceof FieldInfo field) {
+            seeds.add(new ContentOfField(field));
+            structuralSeeds.add(new ContentOfField(field));
         }
     }
 
@@ -5141,6 +5165,9 @@ public class ShadowModificationPass {
         if (to instanceof DeepOnly && !NO_CONTAINED_ELEMENT_MOD && node instanceof ParameterInfo pi
             && !(from instanceof Content)) {
             successors.computeIfAbsent(from, k -> new HashSet<>()).add(new Content(pi));
+        }
+        if (ELEMENTS_OF_COPY && to instanceof DeepOnly && node instanceof FieldInfo field) {
+            successors.computeIfAbsent(from, k -> new HashSet<>()).add(new ContentOfField(field));
         }
         if (successors.computeIfAbsent(from, k -> new HashSet<>()).add(node)) {
             edgeCount++;
