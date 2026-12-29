@@ -65,10 +65,10 @@ public class TestKotlinAnalyzerQueryBuilderCycle extends CommonKotlinAnalyzerTes
             """;
 
     /*
-     the seed, as in Exposed: CustomEnumerationColumnType.notNullValueToDB = toDb(value) invokes a function-typed field,
-     which modifies it (as Java's Function.apply does), and the dispatch union makes IColumnType.valueToString modifying
+     as in Exposed: CustomEnumerationColumnType.notNullValueToDB = toDb(value) calls the function in a field. That does
+     not modify the column type (CodeLaser/maddi-mod#141)
      */
-    private static final String SEED = """
+    private static final String FUNCTION_FIELD = """
             interface IColumnType {
                 fun valueToString(value: Any?): String
             }
@@ -81,6 +81,10 @@ public class TestKotlinAnalyzerQueryBuilderCycle extends CommonKotlinAnalyzerTes
                 override fun toQueryBuilder(queryBuilder: QueryBuilder): Unit = queryBuilder { +columnType.valueToString(value) }
             }
             """;
+
+    // the seed: this implementation does modify its object, and the dispatch union makes IColumnType.valueToString modifying
+    private static final String SEED = FUNCTION_FIELD.replace("String = toDb(value)", "String { count++; return toDb(value) }")
+            .replace("EnumColumnType(val toDb", "EnumColumnType(var count: Int, val toDb");
 
     private static String verdicts(String kotlin, boolean seeded) {
         Analyzed a = analyze(List.of("X.kt", kotlin), List.of(), true);
@@ -113,8 +117,8 @@ public class TestKotlinAnalyzerQueryBuilderCycle extends CommonKotlinAnalyzerTes
 
     /*
      PIN of #140's Exposed outcome: one implementation that modifies its receiver makes the abstract toQueryBuilder
-     modifying, append's parameter with it, and through append every expression that holds a sub-expression. Sound
-     under the current semantics of invoking a function value; changes only if that semantics does (#140).
+     modifying, append's parameter with it, and through append every expression that holds a sub-expression. In
+     Exposed, the implementation only called the function in a field, which counted as modifying until #141.
      */
     @DisplayName("one modifying implementation carries through the cycle to every expression")
     @Test
@@ -133,5 +137,29 @@ public class TestKotlinAnalyzerQueryBuilderCycle extends CommonKotlinAnalyzerTes
                 field columnType: final=true unmodified=false @Dependent
                 method toQueryBuilder: nonModifying=false @Independent | 0: unmodified=false @Independent""",
                 verdicts(KOTLIN.replace("class EqOp(", SEED + "\nclass EqOp("), true));
+    }
+
+    /*
+     Calling toDb does not modify the column type: LiteralOp.columnType is unmodified (CodeLaser/maddi-mod#141). The
+     expressions still are modified, for another reason: the function comes from outside, and may modify its argument,
+     which is LiteralOp's own field 'value: Any?'. This is why Exposed's types did not become immutable with #141.
+     */
+    @DisplayName("calling the function in a field leaves its holder alone, not the argument")
+    @Test
+    public void functionField() {
+        assertEquals("""
+                method append: nonModifying=false @Independent | 0: unmodified=false @Independent
+                type Expression: @FinalFields @Independent
+                method toQueryBuilder: nonModifying=false @Independent | 0: unmodified=false @Independent
+                type NoOpConversion: @FinalFields @Dependent
+                field expr: final=true unmodified=false @Dependent
+                method toQueryBuilder: nonModifying=false @Independent | 0: unmodified=false @Independent
+                type EqOp: @FinalFields @Dependent
+                field left: final=true unmodified=false @Dependent
+                method toQueryBuilder: nonModifying=false @Independent | 0: unmodified=false @Independent
+                type LiteralOp: @FinalFields @Independent(hc=true)
+                field columnType: final=true unmodified=true @Independent(hc=true)
+                method toQueryBuilder: nonModifying=false @Independent | 0: unmodified=false @Independent""",
+                verdicts(KOTLIN.replace("class EqOp(", FUNCTION_FIELD + "\nclass EqOp("), true));
     }
 }

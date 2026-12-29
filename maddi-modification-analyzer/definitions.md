@@ -191,6 +191,11 @@ on library and source methods alike, unless it is annotated `@Modified` (CodeLas
 modifies its parameter. Only the function itself is disclaimed. What it does to its argument still counts: against the
 caller that supplies the function when the argument is a parameter of the method, on the spot otherwise.
 
+The same holds for a **final field** of function type (CodeLaser/maddi-mod#141): `add.apply(a, b)` does not modify the
+object that holds `add`. It does when the type itself put a modifying function there, in the initializer or a
+constructor: `final Runnable inc = () -> n++`, or §070's `getAndIncrement = myCounter::increment`; nobody else would see
+it. A function object from outside that changes its own state when called goes unnoticed. Switch: `NOFUNCTIONFIELDIGNORED`.
+
 ## Immutability (§050)
 
 Intuitively: *after construction, an immutable type holds a number of objects; the type will not change their content,

@@ -1688,13 +1688,13 @@ public class ShadowModificationPass {
     }
 
     /*
-     CodeLaser/maddi-mod#141, opt-in FUNCTIONFIELDIGNORED: as a parameter of function type does (#160), a final field of
+     CodeLaser/maddi-mod#141, gate NOFUNCTIONFIELDIGNORED: as a parameter of function type does (#160), a final field of
      function type ignores modifications, unless it is annotated @Modified: 'add.apply(container, elem)' does not modify
      the object that holds add. What the function does to its argument is not ignored. Nor is what a function does that
      the type itself puts in the field, 'final Runnable inc = () -> n++': nobody else would see that inc.run() modifies
      n's owner (functionsOfField).
      */
-    private static final boolean FUNCTION_FIELD_IGNORED = Gate.isSet("FUNCTIONFIELDIGNORED");
+    private static final boolean FUNCTION_FIELD_IGNORED = !Gate.isSet("NOFUNCTIONFIELDIGNORED");
 
     private static boolean ignoredFunctionField(Variable v) {
         return FUNCTION_FIELD_IGNORED && v instanceof FieldReference fr && ignoredFunctionField(fr.fieldInfo());

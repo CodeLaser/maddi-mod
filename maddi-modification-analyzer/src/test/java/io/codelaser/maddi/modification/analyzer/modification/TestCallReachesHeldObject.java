@@ -260,7 +260,7 @@ public class TestCallReachesHeldObject extends CommonTest {
                 okKind=%s
                 okMentions=ok
                 okOverride=ok
-                okReading=ok""".formatted(Gate.isSet("FUNCTIONFIELDIGNORED") ? "ok" : "mod"), verdicts(ao, false));
+                okReading=ok""".formatted(Gate.isSet("NOFUNCTIONFIELDIGNORED") ? "mod" : "ok"), verdicts(ao, false));
         TypeInfo R = ao.stream().filter(i -> i instanceof TypeInfo ti && "R".equals(ti.simpleName()))
                 .map(i -> (TypeInfo) i).findFirst().orElseThrow();
         assertEquals("[false, true, true]", R.fields().stream().map(f -> f.isUnmodified()).toList().toString());
