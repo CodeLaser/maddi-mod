@@ -448,6 +448,12 @@ public class ShadowModificationPass {
             // but not a parameter that its body never mentions (CodeLaser/maddi-mod#285)
             mi.parameters().stream().filter(pi -> !AbandonedMethod.leavesAlone(pi))
                     .forEach(pi -> seedWithOrigin(pi, mi, "its analysis was abandoned: taken as modifying"));
+            // nor is a field safe that the body reads, whosever it is: 'Container c = p.local; c.removeFirst()'
+            // (CodeLaser/maddi-mod#354, opt-in ABANDONEDFIELDS)
+            if (AbandonedMethod.abandonedFields) {
+                AbandonedMethod.fieldsRead(mi).stream().filter(f -> isFieldNode(f) && !immutableForModification(f))
+                        .forEach(f -> seedWithOrigin(f, mi, "its analysis was abandoned: taken as modifying the fields it reads"));
+            }
         }
         MethodLinkedVariables mlv = mi.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                 MethodLinkedVariablesImpl.class);
