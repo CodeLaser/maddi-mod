@@ -26,11 +26,13 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
+import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.api.variable.This;
 import io.codelaser.maddi.cst.api.variable.Variable;
+import io.codelaser.maddi.modification.link.impl.translate.VariableTranslationMap;
 import io.codelaser.maddi.modification.prepwork.Util;
 import io.codelaser.maddi.modification.prepwork.variable.Link;
 import io.codelaser.maddi.modification.prepwork.variable.LinkNature;
@@ -158,6 +160,75 @@ final class ExportCollapse {
             }
         }
         return places.stream().map(links -> withoutCreated(links, only)).toList();
+    }
+
+    /*
+     CodeLaser/maddi-mod#209, opt-in OWNERSFACTSONCE: 'children[count] = item; item.parent = this' links 'item.parent ← this' and,
+     through it, 'item.parent.children ← this.children', 'item.parent.children ∋ this.children[this.count]', ... With 'this' written
+     for 'item.parent' these are true by themselves, or repeat another link of the summary. Every caller that adds a second child
+     got them again for each name of the first one. A caller finds them through the assignment. Not the links between §m faces, which
+     carry modifications. Settable for tests.
+     */
+    static boolean OWNERS_FACTS_ONCE = Gate.isSet("OWNERSFACTSONCE");
+
+    /**
+     * @param places the links of the parameters, in order, and those of the return value last; as is the result
+     */
+    static List<Links> ownersFactsOnce(Runtime runtime, List<Links> places) {
+        Set<List<Object>> present = null;
+        List<Links> result = new ArrayList<>(places.size());
+        for (Links links : places) {
+            List<Link> assigned = links.primary() == null ? List.of()
+                    : links.stream().filter(ExportCollapse::isOwnerInField).toList();
+            if (assigned.isEmpty()) {
+                result.add(links);
+                continue;
+            }
+            if (present == null) {
+                present = new HashSet<>();
+                for (Links all : places) {
+                    if (all.primary() == null) continue;
+                    for (Link l : all) {
+                        present.add(List.of(l.from(), l.linkNature(), l.to()));
+                        present.add(List.of(l.to(), l.linkNature().reverse(), l.from()));
+                    }
+                }
+            }
+            Set<List<Object>> inSummary = present;
+            List<Link> kept = links.stream().filter(l -> assigned.stream().noneMatch(a -> a != l
+                    && followsFrom(runtime, a, l, inSummary))).toList();
+            result.add(kept.size() == links.size() ? links : new LinksImpl(links.primary(), List.copyOf(kept)));
+        }
+        return result;
+    }
+
+    // 'item.parent ← this', 'item.parent ← 1:other': a real field that is given an object that has a name outside
+    private static boolean isOwnerInField(Link l) {
+        return l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM && l.from() instanceof FieldReference
+               && !Util.virtual(l.from()) && !Util.virtual(l.to())
+               && !(l.to() instanceof ObjectCreationVariable)
+               && !Util.primary(l.from()).equals(Util.primary(l.to()));
+    }
+
+    private static boolean followsFrom(Runtime runtime, Link assigned, Link l, Set<List<Object>> present) {
+        if (Util.isVirtualModification(l.from()) || Util.isVirtualModification(l.to())) return false;
+        VariableTranslationMap toOwner = new VariableTranslationMap(runtime).put(assigned.from(), assigned.to());
+        Variable from = toOwner.translateVariableRecursively(l.from());
+        Variable to = toOwner.translateVariableRecursively(l.to());
+        if (from.equals(l.from()) && to.equals(l.to())) return false;
+        return trueOfItself(from, l.linkNature(), to) || present.contains(List.of(from, l.linkNature(), to));
+    }
+
+    // 'this.children ← this.children', 'this.children ∋ this.children[i]'. Not 'this.a ← this.b': it says something, and in
+    // 'x.p = c ? y.a : y.b' each of the two assignments would make the other one look like that
+    private static boolean trueOfItself(Variable from, LinkNature nature, Variable to) {
+        if (from.equals(to)) return true;
+        if (nature == LinkNatureImpl.CONTAINS_AS_MEMBER || nature == LinkNatureImpl.CONTAINS_AS_FIELD
+            || nature == LinkNatureImpl.OBJECT_GRAPH_CONTAINS) return Util.scopeVariables(to).contains(from);
+        if (nature == LinkNatureImpl.IS_ELEMENT_OF || nature == LinkNatureImpl.IS_FIELD_OF
+            || nature == LinkNatureImpl.IS_IN_OBJECT_GRAPH) return Util.scopeVariables(from).contains(to);
+        return nature == LinkNatureImpl.OBJECT_GRAPH_OVERLAPS
+               && (Util.scopeVariables(to).contains(from) || Util.scopeVariables(from).contains(to));
     }
 
     /*
