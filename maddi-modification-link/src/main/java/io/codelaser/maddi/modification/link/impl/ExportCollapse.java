@@ -166,7 +166,7 @@ final class ExportCollapse {
     /*
      CodeLaser/maddi-mod#209, opt-in OWNERSFACTSONCE: 'children[count] = item; item.parent = this' links 'item.parent ← this' and,
      through it, 'item.parent.children ← this.children', 'item.parent.children ∋ this.children[this.count]', ... With 'this' written
-     for 'item.parent' these are true by themselves, or repeat another link of the summary. Every caller that adds a second child
+     for 'item.parent' these are true by themselves, or repeat another link of the same parameter. Every caller that adds a second child
      got them again for each name of the first one. A caller finds them through the assignment. Not the links between §m faces, which
      carry modifications. Settable for tests.
      */
@@ -176,7 +176,6 @@ final class ExportCollapse {
      * @param places the links of the parameters, in order, and those of the return value last; as is the result
      */
     static List<Links> ownersFactsOnce(Runtime runtime, List<Links> places) {
-        Set<List<Object>> present = null;
         List<Links> result = new ArrayList<>(places.size());
         for (Links links : places) {
             List<Link> assigned = links.primary() == null ? List.of()
@@ -185,19 +184,15 @@ final class ExportCollapse {
                 result.add(links);
                 continue;
             }
-            if (present == null) {
-                present = new HashSet<>();
-                for (Links all : places) {
-                    if (all.primary() == null) continue;
-                    for (Link l : all) {
-                        present.add(List.of(l.from(), l.linkNature(), l.to()));
-                        present.add(List.of(l.to(), l.linkNature().reverse(), l.from()));
-                    }
-                }
+            // of this parameter only: with 'edge.source = value; this.sources.add(value)', 'value' has the link to
+            // this.sources, but the verdict on 'edge' is read off the links of 'edge'
+            Set<List<Object>> present = new HashSet<>();
+            for (Link l : links) {
+                present.add(List.of(l.from(), l.linkNature(), l.to()));
+                present.add(List.of(l.to(), l.linkNature().reverse(), l.from()));
             }
-            Set<List<Object>> inSummary = present;
             List<Link> kept = links.stream().filter(l -> assigned.stream().noneMatch(a -> a != l
-                    && followsFrom(runtime, a, l, inSummary))).toList();
+                    && followsFrom(runtime, a, l, present))).toList();
             result.add(kept.size() == links.size() ? links : new LinksImpl(links.primary(), List.copyOf(kept)));
         }
         return result;

@@ -133,6 +133,9 @@ public class TestParentPointers extends CommonTest {
                 }
                 static class Pair { Block a; Block b; }
                 static class Holder { Block p; }
+                static class Edge { Block source; }
+                static class Node { final List<Block> sources = new ArrayList<>();
+                    void change(Edge edge, Block value) { sources.add(value); edge.source = value; } }
                 static void either(boolean c, Holder x, Pair y) { x.p = c ? y.a : y.b; }
             }
             """;
@@ -142,7 +145,7 @@ public class TestParentPointers extends CommonTest {
 
     // the callees first, as the analyzer does
     private static final List<String> ORDER = List.of("grow", "updateEnd", "lastChild", "get", "add", "insert", "removeAt",
-            "normalize", "terminate", "throughParent", "either");
+            "normalize", "terminate", "throughParent", "either", "change");
 
     private Map<String, Outcome> compute(String pkg, String ownerNames, boolean rules) {
         String ownerNamesBefore = WriteLinksAndModification.ownerNames;
@@ -216,6 +219,10 @@ public class TestParentPointers extends CommonTest {
             MethodLinkedVariables through = with.get("throughParent").mlv;
             assertTrue(through.modified().stream().anyMatch(v -> "table".equals(v.simpleName())), through.toString());
             assertTrue(through.toString().contains("table") && through.toString().contains("2:doc"), through.toString());
+            // the edge shares 'value' with the node: its own links have to say so (fernflower's Statement.changeEdgeNode)
+            String change = with.get("change").mlv.ofParameters().getFirst().toString();
+            assertEquals(without.get("change").mlv.ofParameters().getFirst().toString(), change);
+            assertTrue(change.contains("0:edge.source∈this.sources.§es"), change);
             // each of two alternatives stays
             String either = with.get("either").mlv.toString();
             assertEquals(without.get("either").mlv.toString().replace("w" + ownerNames, "x" + ownerNames), either);
