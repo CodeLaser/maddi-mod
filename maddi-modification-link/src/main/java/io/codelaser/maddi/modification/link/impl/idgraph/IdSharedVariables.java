@@ -530,20 +530,89 @@ public class IdSharedVariables {
      slot a second time: what the second expands to includes the first.
      */
     private Set<Integer> withoutRespelled(Set<Integer> members) {
+        Set<List<Integer>> fields = new HashSet<>();
+        for (int m : members) {
+            if (t.kind(m) == Kind.FIELD && t.parent(m) != NONE) fields.add(List.of(t.parent(m), t.fieldOf(m)));
+        }
         Set<Integer> result = new LinkedHashSet<>();
         for (int m : members) {
             if (t.kind(m) == Kind.FIELD && !t.virtual(m) && t.parent(m) != NONE) {
                 IdSharedVariable scope = memberToGroup.get(t.parent(m));
                 if (scope != null && !expanding.contains(scope.rep())
-                    && members.stream().anyMatch(o -> t.kind(o) == Kind.FIELD && t.parent(o) == scope.rep()
-                                                      && t.fieldOf(o) == t.fieldOf(m))) continue;
+                    && fields.contains(List.of(scope.rep(), t.fieldOf(m)))) continue;
             }
             result.add(m);
         }
         return result;
     }
 
+    /*
+     Groups whose members are faces of other groups were expanded again along every path to them. The answer depends on the
+     memberships, and on which of the reps that the group can reach are being expanded: it is kept for those. It comes with the
+     steps it took, which count again each time, so that the own names stop at the same point as without this memory.
+     */
+    private record FacesKey(int rep, boolean fieldFaces, Set<Integer> expanding) {
+    }
+
+    private record Faces(List<Integer> names, long steps) {
+    }
+
+    private final Map<FacesKey, Faces> facesMemory = new HashMap<>();
+    private final Map<Integer, Set<Integer>> reachableReps = new HashMap<>();
+    private long facesVersion = -1;
+    /** Tests: without, every expansion is computed. */
+    public static volatile boolean rememberFaces = true;
+
     Stream<Integer> expandFaces(int rep, Function<Integer, Stream<Integer>> expand) {
+        if (!rememberFaces || !ELEMSIB || expanding.contains(rep)) return computeFaces(rep, expand);
+        if (facesVersion != membershipVersion[0]) {
+            facesMemory.clear();
+            reachableReps.clear();
+            facesVersion = membershipVersion[0];
+        }
+        Set<Integer> cutShort = Set.of();
+        if (!expanding.isEmpty()) {
+            cutShort = new HashSet<>(expanding);
+            cutShort.retainAll(reachableReps(rep));
+        }
+        FacesKey key = new FacesKey(rep, fieldFaces, cutShort);
+        Faces known = facesMemory.get(key);
+        if (known != null) {
+            if (known.steps > 0) countOwnNames(known.steps);
+            return known.names.stream();
+        }
+        long before = ownNamesSteps;
+        List<Integer> names = computeFaces(rep, expand).toList();
+        facesMemory.put(key, new Faces(names, fieldFacesForOwnNames() ? ownNamesSteps - before : 0));
+        return names.stream();
+    }
+
+    // the reps in the names of the members, in the names of the members of those, ...
+    private Set<Integer> reachableReps(int rep) {
+        Set<Integer> known = reachableReps.get(rep);
+        if (known != null) return known;
+        Set<Integer> reached = new HashSet<>();
+        Deque<Integer> todo = new ArrayDeque<>();
+        todo.add(rep);
+        while (!todo.isEmpty()) {
+            for (int member : groupVariables(todo.remove())) {
+                addRepsIn(member, reached, todo);
+                IdSharedVariable scope = t.parent(member) == NONE ? null : memberToGroup.get(t.parent(member));
+                if (scope != null && reached.add(scope.rep())) todo.add(scope.rep());
+            }
+        }
+        reachableReps.put(rep, reached);
+        return reached;
+    }
+
+    private void addRepsIn(int name, Set<Integer> reached, Deque<Integer> todo) {
+        for (int x = name; x != NONE; x = t.parent(x)) {
+            if (t.kind(x) == Kind.SHARED && reached.add(x)) todo.add(x);
+            if (t.kind(x) == Kind.ELEMENT && t.indexVertex(x) != NONE) addRepsIn(t.indexVertex(x), reached, todo);
+        }
+    }
+
+    private Stream<Integer> computeFaces(int rep, Function<Integer, Stream<Integer>> expand) {
         Set<Integer> all = groupVariables(rep);
         if (!ELEMSIB) return all.stream();
         if (!expanding.add(rep)) return all.stream().filter(m -> !isElementFaceOfRep(m));

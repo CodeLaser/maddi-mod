@@ -121,11 +121,11 @@ public class TestArmNames extends CommonTest {
 
     private record Outcome(MethodLinkedVariables mlv, long work) {
         List<String> modified() {
-            return mlv.modified().stream().map(v -> v.toString().replaceAll("\\b(off|on|shortest)\\.", "")).sorted().toList();
+            return mlv.modified().stream().map(v -> v.toString().replaceAll("\\b(off|on|shortest)2?\\.", "")).sorted().toList();
         }
 
         String links() {
-            return mlv.toString().replaceAll("\\b(off|on|shortest)\\.", "");
+            return mlv.toString().replaceAll("\\b(off|on|shortest)2?\\.", "");
         }
     }
 
@@ -133,7 +133,7 @@ public class TestArmNames extends CommonTest {
         boolean before = IdSharedVariables.armNames;
         IdSharedVariables.armNames = on;
         try {
-            String pkg = on ? IdGraph.shortScopes ? "shortest" : "on" : "off";
+            String pkg = (on ? IdGraph.shortScopes ? "shortest" : "on" : "off") + (IdSharedVariables.rememberFaces ? "" : "2");
             TypeInfo X = javaInspector.parse(pkg + ".X", INPUT.formatted(pkg));
             new PrepAnalyzer(runtime).doPrimaryType(X);
             LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector,
@@ -203,6 +203,28 @@ public class TestArmNames extends CommonTest {
             atMost(180_000, shortest.get("loopEither"));
             atMost(37_000, shortest.get("loopAppend"));
         } finally {
+            IdGraph.shortScopes = before;
+        }
+    }
+
+    @DisplayName("remembering the expansion of a group changes nothing but the time")
+    @Test
+    public void testRememberFaces() {
+        boolean before = IdGraph.shortScopes;
+        try {
+            for (boolean shortScopes : new boolean[]{false, true}) {
+                IdGraph.shortScopes = shortScopes;
+                Map<String, Outcome> with = compute(true);
+                IdSharedVariables.rememberFaces = false;
+                Map<String, Outcome> without = compute(true);
+                IdSharedVariables.rememberFaces = true;
+                for (String name : ORDER) {
+                    assertEquals(without.get(name).links(), with.get(name).links(), name);
+                    assertEquals(without.get(name).work(), with.get(name).work(), name);
+                }
+            }
+        } finally {
+            IdSharedVariables.rememberFaces = true;
             IdGraph.shortScopes = before;
         }
     }
