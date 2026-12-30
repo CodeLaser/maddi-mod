@@ -20,6 +20,7 @@ package io.codelaser.maddi.modification.prepwork.escape;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
 import io.codelaser.maddi.cst.api.expression.Expression;
@@ -35,24 +36,39 @@ public class ComputeAlwaysEscapes {
     /*
     How control can leave a statement (subtree):
      - fallsThrough: it can complete normally, reaching the point right after it;
-     - breaksOut:    it can execute a 'break' that targets the nearest enclosing loop or switch.
-    A statement "always escapes" (return/throw, or an infinite loop) exactly when it can do neither.
+     - breaksOut:    it can execute a 'break' that targets the nearest enclosing loop or switch;
+     - breakLabels:  the labels L for which it can execute a 'break L' that leaves it.
+    A statement "always escapes" (return/throw, or an infinite loop) exactly when it can do none of these.
 
-    These two facts are independent: '{ if(c) break; return x; }' never falls through yet can break out. A single
+    These facts are independent: '{ if(c) break; return x; }' never falls through yet can break out. A single
     ordinal lattice cannot represent that, which is why a 'break' followed by an unconditional escape used to hide
     the break from the enclosing loop.
      */
-    private record Flow(boolean fallsThrough, boolean breaksOut) {
-        static final Flow ESCAPES = new Flow(false, false);
-        static final Flow FALLS_THROUGH = new Flow(true, false);
-        static final Flow BREAKS = new Flow(false, true);
+    private record Flow(boolean fallsThrough, boolean breaksOut, Set<String> breakLabels) {
+        static final Flow ESCAPES = new Flow(false, false, Set.of());
+        static final Flow FALLS_THROUGH = new Flow(true, false, Set.of());
+        static final Flow BREAKS = new Flow(false, true, Set.of());
 
         boolean alwaysEscapes() {
-            return !fallsThrough && !breaksOut;
+            return !fallsThrough && !breaksOut && breakLabels.isEmpty();
         }
 
         Flow union(Flow other) {
-            return new Flow(fallsThrough || other.fallsThrough, breaksOut || other.breaksOut);
+            return new Flow(fallsThrough || other.fallsThrough, breaksOut || other.breaksOut,
+                    union(breakLabels, other.breakLabels));
+        }
+
+        // the flow of a statement with this label: a 'break label' inside it goes to the point right after it
+        Flow labelled(String label) {
+            if (!breakLabels.contains(label)) return this;
+            return new Flow(true, breaksOut,
+                    breakLabels.stream().filter(l -> !l.equals(label)).collect(Collectors.toUnmodifiableSet()));
+        }
+
+        static Set<String> union(Set<String> s1, Set<String> s2) {
+            if (s1.isEmpty()) return s2;
+            if (s2.isEmpty()) return s1;
+            return Stream.concat(s1.stream(), s2.stream()).collect(Collectors.toUnmodifiableSet());
         }
     }
 
@@ -86,8 +102,8 @@ public class ComputeAlwaysEscapes {
             flow = sequence(block.statements());
         } else if (statement instanceof ThrowStatement || statement instanceof ReturnStatement) {
             flow = Flow.ESCAPES;
-        } else if (statement instanceof BreakStatement) {
-            flow = Flow.BREAKS;
+        } else if (statement instanceof BreakStatement bs) {
+            flow = bs.goToLabel() == null ? Flow.BREAKS : new Flow(false, false, Set.of(bs.goToLabel()));
         } else if (statement instanceof IfElseStatement ifElse) {
             // the if takes either branch, so its outcomes are the union of the two branches' outcomes
             flow = alwaysEscapes(ifElse.block()).union(alwaysEscapes(ifElse.elseBlock()));
@@ -97,7 +113,7 @@ public class ComputeAlwaysEscapes {
             // ('while(true)', 'for(;;)') completes normally only via such a break; any other loop can also complete
             // by its condition turning false.
             boolean infinite = loop.expression().isBoolValueTrue();
-            flow = new Flow(infinite ? body.breaksOut() : true, false);
+            flow = new Flow(infinite ? body.breaksOut() : true, false, body.breakLabels());
         } else if (statement instanceof TryStatement ts) {
             flow = tryFlow(ts);
         } else if (statement instanceof SwitchStatementNewStyle newStyle) {
@@ -120,7 +136,7 @@ public class ComputeAlwaysEscapes {
             flow = Flow.FALLS_THROUGH;
         }
 
-        return mark(statement, flow);
+        return mark(statement, statement.label() == null ? flow : flow.labelled(statement.label()));
     }
 
     private static Flow mark(Statement statement, Flow flow) {
@@ -141,14 +157,16 @@ public class ComputeAlwaysEscapes {
     private static Flow sequence(List<Statement> statements, Set<Integer> entries) {
         boolean fallsThrough = true;
         boolean breaksOut = false;
+        Set<String> breakLabels = Set.of();
         for (int i = 0; i < statements.size(); i++) {
             Flow f = alwaysEscapes(statements.get(i));
             if (fallsThrough || entries.contains(i)) {
                 breaksOut = breaksOut || f.breaksOut();
+                breakLabels = Flow.union(breakLabels, f.breakLabels());
                 fallsThrough = f.fallsThrough();
             }
         }
-        return new Flow(fallsThrough, breaksOut);
+        return new Flow(fallsThrough, breaksOut, breakLabels);
     }
 
     private static Flow tryFlow(TryStatement ts) {
@@ -163,18 +181,21 @@ public class ComputeAlwaysEscapes {
             return fin;
         }
         // the finally completes normally: the try's outcome is main/catch, plus any break the finally itself adds
-        return new Flow(mainAndCatch.fallsThrough(), mainAndCatch.breaksOut() || fin.breaksOut());
+        return new Flow(mainAndCatch.fallsThrough(), mainAndCatch.breaksOut() || fin.breaksOut(),
+                Flow.union(mainAndCatch.breakLabels(), fin.breakLabels()));
     }
 
     private static Flow switchNewStyle(SwitchStatementNewStyle newStyle) {
         // without a 'default' an unmatched selector falls straight through (we do not prove enum/sealed exhaustiveness)
         boolean canFallThrough = !hasDefault(newStyle.entries().stream().flatMap(e -> e.conditions().stream()).toList());
+        Set<String> breakLabels = Set.of();
         for (SwitchEntry entry : newStyle.entries()) {
             Flow f = alwaysEscapes(entry.statement());
             // a 'break' inside an arm leaves the switch (it completes normally), as does an arm that falls through
             if (f.fallsThrough() || f.breaksOut()) canFallThrough = true;
+            breakLabels = Flow.union(breakLabels, f.breakLabels());
         }
-        return new Flow(canFallThrough, false); // a switch consumes the breaks of its arms
+        return new Flow(canFallThrough, false, breakLabels); // a switch consumes the unlabelled breaks of its arms
     }
 
     private static Flow switchOldStyle(SwitchStatementOldStyle oldStyle) {
@@ -190,7 +211,8 @@ public class ComputeAlwaysEscapes {
         // a 'break' inside the switch leaves the switch (it completes normally); the body falling off its end, or no
         // 'default' for an unmatched selector, also lets the switch complete
         boolean canFallThrough = !hasDefault || body.fallsThrough() || body.breaksOut();
-        return new Flow(canFallThrough, false); // a switch consumes the breaks of its cases
+        // a switch consumes the unlabelled breaks of its cases
+        return new Flow(canFallThrough, false, body.breakLabels());
     }
 
     private static boolean hasDefault(List<Expression> conditions) {
