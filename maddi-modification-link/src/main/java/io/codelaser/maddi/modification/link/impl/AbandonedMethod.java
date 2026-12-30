@@ -36,10 +36,10 @@ import java.util.Set;
 public final class AbandonedMethod {
     private static final boolean NO_UNMENTIONED = Gate.isSet("NOUNMENTIONEDPARAMETER");
     /**
-     * CodeLaser/maddi-mod#354, opt-in ABANDONEDFIELDS: the fields that an abandoned method reads ({@link #fieldsRead}) are taken as
-     * modified, as its parameters are. Settable for tests.
+     * CodeLaser/maddi-mod#354, on by default since 2026-12-30, opt-out NOABANDONEDFIELDS: the fields that an abandoned
+     * method reads ({@link #fieldsRead}) are taken as modified, as its parameters are. Settable for tests.
      */
-    public static volatile boolean abandonedFields = Gate.isSet("ABANDONEDFIELDS");
+    public static volatile boolean abandonedFields = !Gate.isSet("NOABANDONEDFIELDS");
 
     private AbandonedMethod() {
     }
