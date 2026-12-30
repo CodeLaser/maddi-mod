@@ -346,7 +346,7 @@ public class PrepAnalyzer {
         typesCarried = skipped.size();
         typesPrepped = total - typesCarried;
         typesReprepped = 0;
-        reprepWhereGetSetChanged(primaryTypes);
+        reprepWhereGetSetChanged(primaryTypes, parallel);
         MethodAnalyzer.releaseHeldTestImplementations(heldTestImplementations, implementationSets);
         implementationSets.order();
         implementationSets.dropEmptied();
@@ -407,12 +407,20 @@ public class PrepAnalyzer {
      current status; where one differs from what the type recorded, its carried data is dropped and it is prepped again
      (TestPrepAfterPartialReparse.testGetterStatusChange).
      */
-    private void reprepWhereGetSetChanged(Set<TypeInfo> primaryTypes) {
+    private void reprepWhereGetSetChanged(Set<TypeInfo> primaryTypes, boolean parallel) {
         // per method, once for all its callers; until a type is prepped again, which may change it
-        Map<MethodInfo, String> statusNow = new IdentityHashMap<>();
+        Map<MethodInfo, String> statusNow = Collections.synchronizedMap(new IdentityHashMap<>());
+        // the first answer for every type, on several threads: it stands until a type is prepped again
+        Set<TypeInfo> hold = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
+        Stream<TypeInfo> arrivedPrepped = primaryTypes.stream().filter(skipped::contains).toList().stream();
+        (parallel ? arrivedPrepped.parallel() : arrivedPrepped)
+                .filter(type -> getSetAssumptionsHold(type, statusNow)).forEach(hold::add);
+        boolean anyReprepped = false;
         for (TypeInfo primaryType : primaryTypes) {
-            if (!skipped.remove(primaryType) || getSetAssumptionsHold(primaryType, statusNow)) continue;
+            if (!skipped.remove(primaryType)) continue;
+            if (anyReprepped ? getSetAssumptionsHold(primaryType, statusNow) : hold.contains(primaryType)) continue;
             statusNow.clear();
+            anyReprepped = true;
             LOGGER.debug("Re-prepping {}: a callee's getter/setter status changed", primaryType);
             clearCarriedPrep(primaryType);
             ++typesReprepped;
@@ -442,8 +450,11 @@ public class PrepAnalyzer {
         if (assumptions == null) return true; // prepped before the assumptions were recorded
         if (assumptions.unresolved()) return false;
         for (Map.Entry<MethodInfo, String> e : assumptions.statusByCallee().entrySet()) {
-            String now = statusNow.computeIfAbsent(e.getKey(),
-                    m -> ApplyGetSetTranslation.describe(ApplyGetSetTranslation.currentGetSet(m)));
+            String now = statusNow.get(e.getKey());
+            if (now == null) { // two threads may both compute it: the same answer
+                now = ApplyGetSetTranslation.describe(ApplyGetSetTranslation.currentGetSet(e.getKey()));
+                statusNow.put(e.getKey(), now);
+            }
             if (!now.equals(e.getValue())) return false;
         }
         return true;
