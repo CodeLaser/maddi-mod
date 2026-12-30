@@ -17,20 +17,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * CodeLaser/maddi-mod#209, reduced from trino's BenchmarkUnnestOperator.createInputPages: elements of an array come from a method
  * whose result holds one object in many fields. Every two field paths that hold the object share an element ('~'), within one
- * element of the array and across all of them. Work of 'pages' on 2026-12-26, the ceiling being 10M:
+ * element of the array and across all of them. Work of 'pages' on 2026-12-30, the ceiling being 10M, and on 2026-12-26:
  * <pre>
- *   fields  stores     work     links followed / written for 'blocks'
- *     2       2       135,844        58 /   245
- *     4       2       537,103       134 /   697
- *     8       2     2,849,491       382 / 2,321
- *    16       2       ceiling     1,262 / 8,449
- *     8       1       619,768       149 /   821
- *     8       3     7,854,423       815 / 5,018
- *     8       4       ceiling     1,410 / 8,741
- *     8      loop   2,178,012       344 / 1,699
- *    16      loop     ceiling     1,192 / 6,195
+ *   fields  stores       work     2026-12-26   most links written for 'blocks'
+ *     2       2        38,168        135,844        94
+ *     4       2        94,562        537,103       284
+ *     8       2       323,750      2,849,491     1,000
+ *    16       2     1,484,387        ceiling     3,776
+ *     8       1        94,816        619,768       267
+ *     8       3       756,785      7,854,423     2,170
+ *     8       4     1,443,176        ceiling     3,788
+ *     8      loop     687,074      2,178,012       785
+ *    16      loop   3,875,775        ceiling     2,841
  * </pre>
- * The graph stays small: 47 vertices and 1,692 pairs for 8 fields and 2 stores. The assertions are upper limits, 10% above these
+ * Nearly all these links are '~' pairs, so their number is still quadratic in the number of field paths.
+ * The assertions are upper limits, 10% above these
  * numbers, which do not vary between runs: lower them when the work goes down.
  */
 public class TestArrayOfLargeSummaries extends CommonTest {
@@ -92,21 +93,22 @@ public class TestArrayOfLargeSummaries extends CommonTest {
     @DisplayName("more fields that hold the same object")
     @Test
     public void fields() {
-        atMost(150_000, work(2, 2));
-        atMost(590_000, work(4, 2));
-        atMost(3_130_000, work(8, 2));
+        atMost(42_000, work(2, 2));
+        atMost(105_000, work(4, 2));
+        atMost(357_000, work(8, 2));
+        atMost(1_633_000, work(16, 2));
     }
 
     @DisplayName("more elements stored into one array")
     @Test
     public void stores() {
-        atMost(680_000, work(8, 1));
-        atMost(8_640_000, work(8, 3));
+        atMost(105_000, work(8, 1));
+        atMost(833_000, work(8, 3));
     }
 
     @DisplayName("the shape of trino: one store before the loop, one in it")
     @Test
     public void loop() {
-        atMost(2_400_000, work(8, 0));
+        atMost(756_000, work(8, 0));
     }
 }

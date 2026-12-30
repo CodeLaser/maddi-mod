@@ -1960,13 +1960,54 @@ public class IdGraph {
         }
         if (k == Kind.FIELD && t.parent(variable) != VertexTable.NONE) {
             int scope0 = t.parent(variable);
-            return expandRepToMembers(scope0)
+            return expandScope(scope0)
                     .map(scope -> scope == scope0 ? variable : expandedReference(variable, scope));
         }
         if (k == Kind.ELEMENT && t.parent(variable) != VertexTable.NONE) {
-            return expandDependent(variable, this::expandRepToMembers);
+            return expandDependent(variable, v -> v == t.parent(variable) ? expandScope(v) : expandIndex(v));
         }
         return Stream.of(variable);
+    }
+
+    /*
+     CodeLaser/maddi-mod#209, opt-in ACYCLICNAMES: the names of one object, to be used as the scope of a longer name. After
+     'children[i] = child; child.parent = this' the names of 'this' include 'this.children[i].parent'; its fields need no
+     names through that one, 'this.children[i].parent.children' is 'this.children'. Without this rule the names go round, and
+     every store multiplies them, at both ends of every link. The link of 'children[i].parent' to 'this' stays.
+     Settable for tests.
+     */
+    public static volatile boolean acyclicNames = Gate.isSet("ACYCLICNAMES");
+
+    private Stream<Integer> expandScope(int scope) {
+        if (!acyclicNames) return expandRepToMembers(scope);
+        List<Integer> names = expandRepToMembers(scope).toList();
+        if (names.size() < 2) return names.stream();
+        Set<Integer> set = new HashSet<>(names);
+        return names.stream().filter(name -> t.scopeVariables(name).stream().noneMatch(set::contains));
+    }
+
+    // an index is a number: of its names, those that read the fewest arrays say all there is to say. With 'row.count',
+    // 'row.children[row.count].parent.count' adds nothing, and as an index of 'row.children' it doubles at every level
+    private Stream<Integer> expandIndex(int index) {
+        if (!acyclicNames) return expandRepToMembers(index);
+        List<Integer> names = expandRepToMembers(index).toList();
+        if (names.size() < 2) return names.stream();
+        int fewest = names.stream().mapToInt(this::arraysRead).min().orElseThrow();
+        return names.stream().filter(name -> arraysRead(name) == fewest);
+    }
+
+    // a representative that is still in the name counts as well: a member says it better
+    private int arraysRead(int name) {
+        int count = 0;
+        for (int x = name; x != VertexTable.NONE; x = t.parent(x)) {
+            Kind k = t.kind(x);
+            if (k == Kind.SHARED) ++count;
+            if (k == Kind.ELEMENT) {
+                ++count;
+                if (t.indexVertex(x) != VertexTable.NONE) count += arraysRead(t.indexVertex(x));
+            }
+        }
+        return count;
     }
 
     /*
