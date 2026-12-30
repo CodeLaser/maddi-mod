@@ -18,6 +18,8 @@
 package io.codelaser.maddi.modification.prepwork.escape;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
 import io.codelaser.maddi.cst.api.expression.Expression;
@@ -118,6 +120,10 @@ public class ComputeAlwaysEscapes {
             flow = Flow.FALLS_THROUGH;
         }
 
+        return mark(statement, flow);
+    }
+
+    private static Flow mark(Statement statement, Flow flow) {
         if (flow.alwaysEscapes() && !statement.analysis().haveAnalyzedValueFor(PropertyImpl.ALWAYS_ESCAPES)) {
             statement.analysis().set(PropertyImpl.ALWAYS_ESCAPES, ValueImpl.BoolImpl.TRUE);
         }
@@ -128,11 +134,16 @@ public class ComputeAlwaysEscapes {
     // the last reached statement does, and can break out if any reached statement can. (All statements are still
     // visited, to set the flag on nested statements, even where source were to contain unreachable code.)
     private static Flow sequence(List<Statement> statements) {
+        return sequence(statements, Set.of());
+    }
+
+    // 'entries': positions in the list that can also be reached from elsewhere, whatever the statements before them do
+    private static Flow sequence(List<Statement> statements, Set<Integer> entries) {
         boolean fallsThrough = true;
         boolean breaksOut = false;
-        for (Statement s : statements) {
-            Flow f = alwaysEscapes(s);
-            if (fallsThrough) {
+        for (int i = 0; i < statements.size(); i++) {
+            Flow f = alwaysEscapes(statements.get(i));
+            if (fallsThrough || entries.contains(i)) {
                 breaksOut = breaksOut || f.breaksOut();
                 fallsThrough = f.fallsThrough();
             }
@@ -168,7 +179,14 @@ public class ComputeAlwaysEscapes {
 
     private static Flow switchOldStyle(SwitchStatementOldStyle oldStyle) {
         boolean hasDefault = oldStyle.switchLabels().stream().anyMatch(l -> l.literal().isEmpty());
-        Flow body = alwaysEscapes(oldStyle.block());
+        // the selector jumps to any label, so the statement after a label is reached even when the case before it
+        // returns; a label with no statement after it, 'default: }', goes straight to the end of the switch
+        Set<Integer> starts = oldStyle.switchLabels().stream()
+                .map(SwitchStatementOldStyle.SwitchLabel::startFromPosition).collect(Collectors.toSet());
+        List<Statement> statements = oldStyle.block().statements();
+        Flow cases = sequence(statements, starts);
+        boolean labelAtEnd = starts.stream().anyMatch(start -> start >= statements.size());
+        Flow body = mark(oldStyle.block(), labelAtEnd ? cases.union(Flow.FALLS_THROUGH) : cases);
         // a 'break' inside the switch leaves the switch (it completes normally); the body falling off its end, or no
         // 'default' for an unmatched selector, also lets the switch complete
         boolean canFallThrough = !hasDefault || body.fallsThrough() || body.breaksOut();

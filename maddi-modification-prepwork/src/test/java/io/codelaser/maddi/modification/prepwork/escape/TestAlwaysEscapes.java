@@ -20,6 +20,8 @@ package io.codelaser.maddi.modification.prepwork.escape;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -427,6 +429,83 @@ public class TestAlwaysEscapes extends CommonTest {
         Statement s0 = method.methodBody().statements().getFirst();
         // the switch break exits the switch only; the while(true) is infinite and always escapes
         assertTrue(s0.alwaysEscapes());
+    }
+
+
+    // an old-style switch: each label is reached from the selector, whatever the case before it does
+    @Language("java")
+    private static final String INPUT11 = """
+            package a.b;
+            class X {
+                static int breakAfterReturn(int x) {
+                    switch (x) {
+                        case 1: return 1;
+                        case 2: break;
+                        default: return 3;
+                    }
+                    return 0;
+                }
+                static int lastFallsOut(int x) {
+                    switch (x) {
+                        case 1: return 1;
+                        default: System.out.println(x);
+                    }
+                    return 0;
+                }
+                static int emptyDefault(int x) {
+                    switch (x) {
+                        case 1: return 1;
+                        default:
+                    }
+                    return 0;
+                }
+                static int conditionalBreak(int x) {
+                    switch (x) {
+                        case 1: throw new IllegalStateException();
+                        default: if (x > 5) break; return 2;
+                    }
+                    return 0;
+                }
+                static int noDefault(int x) {
+                    switch (x) {
+                        case 1: return 1;
+                        case 2: return 2;
+                    }
+                    return 0;
+                }
+                static int all(int x) {
+                    switch (x) {
+                        case 1: return 1;
+                        case 2: System.out.println(x);
+                        case 3: throw new IllegalStateException();
+                        default: return 3;
+                    }
+                }
+                static int breakOfALoop(int x) {
+                    switch (x) {
+                        case 1: return 1;
+                        default: while (x > 0) { break; } return 3;
+                    }
+                }
+            }
+            """;
+
+    @DisplayName("old-style switch: a case that returns does not hide the cases after it")
+    @Test
+    public void test11() {
+        TypeInfo X = javaInspector.parse(ABX, INPUT11);
+        for (String name : List.of("breakAfterReturn", "lastFallsOut", "emptyDefault", "conditionalBreak", "noDefault")) {
+            assertFalse(firstEscapes(X, name), name + ": the 'return 0' after the switch can be reached");
+        }
+        for (String name : List.of("all", "breakOfALoop")) {
+            assertTrue(firstEscapes(X, name), name + ": every case returns or throws");
+        }
+    }
+
+    private static boolean firstEscapes(TypeInfo type, String methodName) {
+        MethodInfo method = type.findUniqueMethod(methodName, 1);
+        ComputeAlwaysEscapes.go(method);
+        return method.methodBody().statements().getFirst().alwaysEscapes();
     }
 
 }
