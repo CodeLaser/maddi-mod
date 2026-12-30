@@ -10,9 +10,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 
+import io.codelaser.maddi.cst.api.analysis.Value;
+import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
+import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
+import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.link.CommonTest;
 import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
+import io.codelaser.maddi.modification.link.impl.MethodModification;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
 
@@ -65,10 +70,12 @@ public class TestStreamForEachSpec extends CommonTest {
             """;
 
     private Map<String, MethodLinkedVariables> cache;
+    private TypeInfo type;
 
     private MethodLinkedVariables mlvOf(String methodName) {
         if (cache == null) {
             TypeInfo c = javaInspector.parse("a.b.C", INPUT);
+            type = c;
             new PrepAnalyzer(runtime, new PrepAnalyzer.Options.Builder().build()).doPrimaryType(c);
             LinkComputerImpl lc = new LinkComputerImpl(javaInspector);
             cache = new HashMap<>();
@@ -159,7 +166,14 @@ public class TestStreamForEachSpec extends CommonTest {
         // we cannot see into c, so no element-level link is produced, but the modification is conservative:
         // both the source list and the consumer c are marked modified.
         assertEquals("[-, -] --> -", link("applyConsumer"));
-        assertEquals("a.b.C.applyConsumer(java.util.List,java.util.function.Consumer):0:list, "
+        // with STOREDTOFUNCTION (#349), what c does to the elements is up to the caller, who passes it: the list is modified through
+        // the function only
+        boolean upToCaller = MethodModification.STORED_TO_FUNCTION;
+        assertEquals((upToCaller ? "" : "a.b.C.applyConsumer(java.util.List,java.util.function.Consumer):0:list, ")
                      + "a.b.C.applyConsumer(java.util.List,java.util.function.Consumer):1:c", modified("applyConsumer"));
+        ParameterInfo list = type.findUniqueMethod("applyConsumer", 2).parameters().getFirst();
+        Value.SetOfStrings through = list.analysis().getOrNull(PropertyImpl.MODIFIED_THROUGH_PASSED_FUNCTION,
+                ValueImpl.SetOfStringsImpl.class);
+        assertEquals(upToCaller, through != null && !through.set().isEmpty(), "through " + through);
     }
 }
