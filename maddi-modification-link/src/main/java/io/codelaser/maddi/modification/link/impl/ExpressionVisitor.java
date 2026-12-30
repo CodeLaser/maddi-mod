@@ -1239,8 +1239,10 @@ public record ExpressionVisitor(Runtime runtime,
                 if (ofVia == null) continue;
                 for (Link next : ofVia) {
                     if (++steps > NESTED_ARGUMENTS_STEPS) return added ? builder.build() : kept;
-                    if (!next.from().equals(via.variable) && !sameContent(next.from(), via.variable)) continue;
-                    LinkNature combined = via.nature.combine(next.linkNature());
+                    LinkNature nature = next.from().equals(via.variable) || sameContent(next.from(), via.variable)
+                            ? next.linkNature() : contentOfElement(via.variable, next);
+                    if (nature == null) continue;
+                    LinkNature combined = via.nature.combine(nature);
                     if (!combined.valid()) continue;
                     if (!namedAtCall(next.to())) {
                         Via further = new Via(next.to(), combined);
@@ -1253,6 +1255,17 @@ public record ExpressionVisitor(Runtime runtime,
             }
         }
         return added ? builder.build() : kept;
+    }
+
+    // ARGUMENTLOCALS: 'new ArrayList<>(ls.get(0))' with ls a List<List<F>>: of '$__rv1.§es' it is only known that $__rv1 is an
+    // element, '$__rv1 ∈∈ ls.§ess': then $__rv1.§es ≤ ls.§ess
+    private static LinkNature contentOfElement(Variable content, Link ofOwner) {
+        return ARGUMENT_LOCALS && ofOwner.linkNature() == LinkNatureImpl.IS_ELEMENT_OF
+               && content instanceof FieldReference fr && Util.virtual(fr.fieldInfo()) && !Util.isVirtualModification(fr)
+               && ofOwner.from().equals(fr.scopeVariable())
+               && ofOwner.to() instanceof FieldReference container && Util.virtual(container.fieldInfo())
+               && fr.parameterizedType().arrays() == 1 && container.parameterizedType().arrays() == 2
+                ? LinkNatureImpl.IS_IN_OBJECT_GRAPH : null;
     }
 
     // '$__rv1.§es' of a List<F<V>> and of a List<F<?>>: the target type of the outer call decides which

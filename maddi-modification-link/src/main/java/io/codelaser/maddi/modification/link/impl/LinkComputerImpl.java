@@ -3314,6 +3314,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             List<Graph.State> ends = new ArrayList<>(blocks.size() + 1);
             List<Graph.State> exited = new ArrayList<>();
             List<VariableData> exitedVds = new ArrayList<>();
+            Map<Variable, Set<Variable>> storesBefore = writeLinksAndModification.stores();
+            List<Map<Variable, Set<Variable>>> storesAtEnds = new ArrayList<>();
             PendingUpdaters updaters = pendingUpdaters.remove(statement);
             graph.enterAlternatives();
             try {
@@ -3327,9 +3329,11 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     if (i > 0) {
                         boolean lastUse = i == blocks.size() - 1 && !none;
                         graph.restore(lastUse ? before : before.copy());
+                        writeLinksAndModification.continueWithStores(List.of(storesBefore));
                     }
                     VariableData subVd = doBlock(blocks.get(i), vd);
                     if (subVd != null) vds.add(subVd);
+                    if (!endsInExit(blocks.get(i))) storesAtEnds.add(writeLinksAndModification.stores());
                     commitUpdaters(statement, updaters);
                     if (EXIT_FORK && !inLastStatement && statement instanceof IfElseStatement
                         && endsInExit(blocks.get(i))) {
@@ -3344,6 +3348,8 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                 if (updaters != null) assignedByOpenUpdaters.removeAll(updaters.assigned());
             }
             if (none) ends.add(before);
+            if (none || storesAtEnds.isEmpty()) storesAtEnds.add(storesBefore);
+            writeLinksAndModification.continueWithStores(storesAtEnds);
             setAsideExited(ends, exited, exitedVds);
             graph.join(ends, statement.source().index());
         }
@@ -3611,9 +3617,13 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
             List<Graph.State> ends = new ArrayList<>();
             List<Graph.State> exited = new ArrayList<>();
             List<VariableData> exitedVds = new ArrayList<>();
+            Map<Variable, Set<Variable>> storesBefore = writeLinksAndModification.stores();
+            List<Map<Variable, Set<Variable>>> storesAtEnds = new ArrayList<>();
             graph.enterAlternatives();
             try {
                 endOfAlternative(tryBlock, vd, vds, ends, exited, exitedVds);
+                Map<Variable, Set<Variable>> storesOfTry = writeLinksAndModification.stores();
+                if (!endsInExit(tryBlock)) storesAtEnds.add(storesOfTry);
                 if (!ts.catchClauses().isEmpty()) {
                     Graph.State end = ends.isEmpty() ? exited.getFirst() : ends.getFirst();
                     Graph.State start = null;
@@ -3623,13 +3633,17 @@ public class LinkComputerImpl implements LinkComputer, LinkComputerRecursion {
                     }
                     for (Block clause : clauses) {
                         graph.restore((needBefore.contains(clause) ? start : end).copy());
+                        writeLinksAndModification.continueWithStores(List.of(storesBefore, storesOfTry));
                         endOfAlternative(clause, vd, vds, ends, exited, exitedVds);
+                        if (!endsInExit(clause)) storesAtEnds.add(writeLinksAndModification.stores());
                     }
                 }
             } finally {
                 graph.leaveAlternatives();
             }
             setAsideExited(ends, exited, exitedVds);
+            if (storesAtEnds.isEmpty()) storesAtEnds.add(storesBefore);
+            writeLinksAndModification.continueWithStores(storesAtEnds);
             if (finallyNeedsBefore) ends.add(before);
             graph.join(ends, statementIndex);
             if (!ts.finallyBlock().isEmpty()) {
