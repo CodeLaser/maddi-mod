@@ -160,12 +160,15 @@ public class TestOwnerNames extends CommonTest {
                 store [0:p→this*.root] --> store→this*.root,store←0:p
                 findOrMake [-] --> findOrMake←this*.root,findOrMake→this*.root,findOrMake←oc:25-75
                 putGet [0:v→this.root*.key] --> -
-                putMake [0:v→this*.root.key] --> -
+                putMake [0:v→ROOT.key] --> -
                 putMakeDirect [0:v→this*.root.key] --> -
                 putStore [0:v→1:q*.key,0:v→this*.root.key, 1:q*.key←0:v,1:q*→this*.root] --> -
                 putStoreNew [0:v→this*.root.key] --> -
-                putFindOrMake [0:v→this*.root.key] --> -
-                """, summaries("a.d", "all"));
+                putFindOrMake [0:v→ROOT.key] --> -
+                """
+                // 'n = make(); n.key = v' modifies the object in root, as in putGet: seen with STOREDINFIELD (#351)
+                .replace("ROOT", WriteLinksAndModification.storedInField ? "this.root*" : "this*.root"),
+                summaries("a.d", "all"));
     }
 
     @Language("java")
