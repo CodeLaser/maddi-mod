@@ -1438,12 +1438,12 @@ public class IdSharedVariables {
     }
 
     /*
-     CodeLaser/maddi-mod#209, opt-in ARMNAMES: a member that starts at a rep that was made in one alternative, or at a call result or
-     a new object of it. The other alternatives do not know the name: they cannot disagree on what it holds, and its group
+     CodeLaser/maddi-mod#209, on by default, opt-out NOARMNAMES: a member that starts at a rep that was made in one alternative, or at
+     a call result or a new object of it. The other alternatives do not know the name: they cannot disagree on what it holds, and its group
      is no false identity. Evicted, each of the names of one slot became a vertex, linked to all the others: where
      siblings and parents point at each other, '$__sv_prev.parent.first', '$__sv_next.prev.parent.first', ... Settable for tests.
      */
-    public static volatile boolean armNames = Gate.isSet("ARMNAMES");
+    public static volatile boolean armNames = !Gate.isSet("NOARMNAMES");
 
     private boolean onlyThere(List<State> alternatives, IdSharedVariable[] reps, int member) {
         if (!armNames) return false;

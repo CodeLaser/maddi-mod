@@ -17,7 +17,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * CodeLaser/maddi-mod#209, ARMNAMES: the join after 'if (nc != null) nc.append(child); else last.insertAfter(child);', where siblings
+ * CodeLaser/maddi-mod#209, opt-out NOARMNAMES: the join after 'if (nc != null) nc.append(child); else last.insertAfter(child);', where siblings
  * and parents point at each other. One slot has a name through each of the groups of an arm; at the join each became a vertex:
  * 14 and 8 vertices in the arms, 77 after the join. The names that start at something only that arm knows stay in their group.
  * Work on 2026-12-30, off and on: loopEither 2,173,107 and 227,335; loopAfter 31,583 and 10,718; loopAppend 125,161 and 72,371.
