@@ -320,7 +320,8 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
                     // the callee hands the argument (ANY) or only its elements (ELEMENTS) to functions we pass, and
                     // one of them may modify it; when those are our own functional parameters, passed on, the entries
                     // become ours, for our caller to resolve
-                    if (throughPassedFunction == null || !forward(pi, rp)) {
+                    if ((throughPassedFunction == null || !forward(pi, rp))
+                        && !PassedFunction.onlyThroughDisclaimed(pi, mc.parameterExpressions(), currentMethod)) {
                         handleModifiedParameter(argument, rp, modified, effect == PassedFunction.Effect.ANY);
                     }
                 } else if (functionalReceiver != null && throughPassedFunction != null
