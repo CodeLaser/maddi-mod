@@ -4971,7 +4971,14 @@ public class ShadowModificationPass {
     // Not when the type knows the content as a type parameter only: 'List<E> delegate' of guava's ImmutableList is one node
     // for all lists, and would carry what is done to the elements of one to everything ever put in another (isFieldNode)
     private boolean contentOfField(FieldInfo field) {
-        return ELEMENTS_OF_COPY && knowsItsContent(field.type());
+        return ELEMENTS_OF_COPY && knowsItsContent(field.type()) && !objectsOnly(field.type());
+    }
+
+    // 'static final RegularImmutableSet<Object> EMPTY' (guava) says no more about its content than a type parameter
+    private static boolean objectsOnly(ParameterizedType type) {
+        return !type.parameters().isEmpty() && type.parameters().stream().allMatch(p -> p.arrays() == 0
+                && (p.typeParameter() != null ? !boundIsKnown(p.typeParameter(), new HashSet<>())
+                : p.bestTypeInfo() == null || p.bestTypeInfo().isJavaLangObject()));
     }
 
     /*

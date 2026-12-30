@@ -94,6 +94,13 @@ public class TestElementsOfCopy extends CommonTest {
                 }
                 static Store<F> okStore(List<F> a) { return new Store<>(new ArrayList<>(a)); }
                 static Store<F> okStoreElement(F a) { List<F> l = new ArrayList<>(); l.add(a); return new Store<>(l); }
+                // ... nor when it knows them as Object only (guava's RegularImmutableSet.EMPTY)
+                static final class Seen {
+                    private final List<Object> os;
+                    Seen(List<Object> os) { os.remove(null); this.os = os; }
+                    void feed(Consumer<Object> sink) { for (Object o : os) sink.accept(o); }
+                }
+                static Seen okSeenElement(F a) { List<Object> l = new ArrayList<>(); l.add(a); return new Seen(l); }
                 static <E> void change(Iterable<? extends E> es) { for (E e : es) ((F) e).sub(); }
                 static void okStrings(String[] a) { change(Arrays.asList(a)); }
                 static void modDirect(List<F> a) { all(a); }
