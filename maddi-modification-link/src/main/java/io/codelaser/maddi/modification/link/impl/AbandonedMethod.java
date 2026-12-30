@@ -1,14 +1,25 @@
 package io.codelaser.maddi.modification.link.impl;
 
+import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.element.Element;
+import io.codelaser.maddi.cst.api.element.RecordPattern;
+import io.codelaser.maddi.cst.api.expression.Assignment;
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
+import io.codelaser.maddi.cst.api.expression.MethodCall;
+import io.codelaser.maddi.cst.api.expression.MethodReference;
+import io.codelaser.maddi.cst.api.expression.VariableExpression;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.statement.LocalTypeDeclaration;
+import io.codelaser.maddi.cst.api.variable.FieldReference;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
+
+import java.util.LinkedHashSet;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * What is still known of a method whose analysis was abandoned ({@code DEGRADED_ANALYSIS_METHOD}: the work ceiling, a
@@ -18,6 +29,11 @@ import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
  */
 public final class AbandonedMethod {
     private static final boolean NO_UNMENTIONED = Gate.isSet("NOUNMENTIONEDPARAMETER");
+    /**
+     * CodeLaser/maddi-mod#354, opt-in ABANDONEDFIELDS: the fields that an abandoned method reads ({@link #fieldsRead}) are taken as
+     * modified, as its parameters are. Settable for tests.
+     */
+    public static volatile boolean abandonedFields = Gate.isSet("ABANDONEDFIELDS");
 
     private AbandonedMethod() {
     }
@@ -56,5 +72,59 @@ public final class AbandonedMethod {
         return typeInfo.recursiveSubTypeStream().anyMatch(t ->
                 t.fields().stream().map(FieldInfo::initializer).anyMatch(i -> i != null && mentions(i, pi))
                 || t.constructorAndMethodStream().anyMatch(m -> m.methodBody() != null && mentions(m.methodBody(), pi)));
+    }
+
+    /**
+     * CodeLaser/maddi-mod#354: the fields that the body of this method reads, its own, static ones and those of other objects. In
+     * an abandoned method any of them may be modified through a local variable, 'Container c = p.local; c.removeFirst()', and
+     * nothing says so. A call or a reference of a getter reads its field, a record pattern those of the record. A field that is only
+     * assigned is not read; one with '+=' or '++' is. Lambdas, anonymous and local classes included, constructors as well.
+     * Whether the type of the field can be modified is for the caller to decide. Not seen: a method that returns a field and
+     * is no getter.
+     */
+    public static Set<FieldInfo> fieldsRead(MethodInfo methodInfo) {
+        Set<FieldInfo> fields = new LinkedHashSet<>();
+        if (methodInfo.methodBody() != null) fieldsRead(methodInfo.methodBody(), fields);
+        return fields;
+    }
+
+    private static void fieldsRead(Element element, Set<FieldInfo> fields) {
+        element.visit(e -> {
+            switch (e) {
+                case Assignment a when a.assignmentOperator() == null && a.prefixPrimitiveOperator() == null
+                                       && a.variableTarget() instanceof FieldReference target -> {
+                    fieldsRead(a.value(), fields);
+                    fieldsRead(target.scope(), fields);
+                    return false;
+                }
+                // the variable itself is not offered; with 'p.next.f' both fields
+                case VariableExpression ve -> ve.variable().variableStreamDescend().forEach(v -> {
+                    if (v instanceof FieldReference fr) fields.add(fr.fieldInfo());
+                });
+                case MethodCall mc -> addGetter(mc.methodInfo(), fields);
+                case MethodReference mr -> addGetter(mr.methodInfo(), fields);
+                case RecordPattern rp when rp.recordType() != null && rp.recordType().typeInfo() != null ->
+                        fields.addAll(rp.recordType().typeInfo().fields().stream().filter(f -> !f.isStatic()).toList());
+                // the walk does not enter these
+                case ConstructorCall cc when cc.anonymousClass() != null -> fieldsRead(cc.anonymousClass(), fields);
+                case LocalTypeDeclaration ltd -> fieldsRead(ltd.typeInfo(), fields);
+                default -> {
+                }
+            }
+            return true;
+        });
+    }
+
+    private static void fieldsRead(TypeInfo typeInfo, Set<FieldInfo> fields) {
+        typeInfo.recursiveSubTypeStream().forEach(t -> {
+            t.fields().stream().map(FieldInfo::initializer).filter(Objects::nonNull).forEach(i -> fieldsRead(i, fields));
+            t.constructorAndMethodStream().filter(m -> m.methodBody() != null)
+                    .forEach(m -> fieldsRead(m.methodBody(), fields));
+        });
+    }
+
+    private static void addGetter(MethodInfo methodInfo, Set<FieldInfo> fields) {
+        Value.FieldValue getSet = methodInfo == null ? null : methodInfo.getSetField();
+        if (getSet != null && getSet.field() != null && !getSet.setter()) fields.add(getSet.field());
     }
 }
