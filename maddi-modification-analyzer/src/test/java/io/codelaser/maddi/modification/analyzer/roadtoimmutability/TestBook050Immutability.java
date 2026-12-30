@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.util.Map;
 
+import io.codelaser.maddi.modification.link.impl.Gate;
+
 /**
  * The examples of road-to-immutability §050, "Immutability: definition, examples, abstract methods".
  */
@@ -261,8 +263,8 @@ public class TestBook050Immutability extends BookTest {
                 "OneWithOne = @FinalFields @Container",
                 "OneWithOne.first() = @NotModified",
                 "OneWithOne.setFirst() = @Modified",
-                // DEVIATION: the book says @NotModified
-                "OneWithOne.visit() = @Modified",
+                // DEVIATION: the book says @NotModified, as computed with STOREDTOFUNCTION (CodeLaser/maddi-mod#349)
+                "OneWithOne.visit() = " + (Gate.isSet("STOREDTOFUNCTION") ? "@NotModified" : "@Modified"),
                 "ReceiveStrings = @FinalFields @Container",
                 "ReceiveStrings.list = @Modified",
                 "ReceiveStrings.accept() = @Modified");

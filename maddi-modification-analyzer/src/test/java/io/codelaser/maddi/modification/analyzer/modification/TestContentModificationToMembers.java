@@ -8,6 +8,7 @@ import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
@@ -20,7 +21,7 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
  * A callee that knows the content as a type parameter only does not modify it: vavr's Vector.append(element) hands
  * List.of(element) to an appendAll(Iterable<? extends T>) that counts with 'foldLeft(0, (acc, ignored) -> acc + 1)',
  * and some function of that type modifies its argument (useCountAll; 'countAll=modified' and 'count=modified' are
- * overcautious for that reason).
+ * overcautious for that reason; not with STOREDTOFUNCTION, CodeLaser/maddi-mod#349).
  * <p>
  * addNewLine, and with it useAddNewLine and useOne, is the book's own example: a function handed to the visit method of
  * an interface in the sources modifies the content of the container it visits (TestFunctionToSourceMethod).
@@ -136,15 +137,15 @@ public class TestContentModificationToMembers extends CommonTest {
                 useCopy=unmodified
                 useSecond=modified
                 useOneFirst=modified
-                count=modified
-                countAll=modified
+                count=%1$s
+                countAll=%1$s
                 useCountAll=unmodified
                 useCount=unmodified
                 number=modified
                 useAppend=unmodified
                 useNumber=modified
                 useOther=unmodified
-                """, sb.toString());
+                """.formatted(Gate.isSet("STOREDTOFUNCTION") ? "unmodified" : "modified"), sb.toString());
         assertEquals(true, X.findSubType("Vec").findUniqueMethod("append", 1).parameters().getFirst().isUnmodified());
     }
 }

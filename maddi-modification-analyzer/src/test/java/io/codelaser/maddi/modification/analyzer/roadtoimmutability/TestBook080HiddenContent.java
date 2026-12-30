@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.util.Map;
 
+import io.codelaser.maddi.modification.link.impl.Gate;
+
 /**
  * The examples of road-to-immutability §080, "More on hidden content".
  */
@@ -144,8 +146,8 @@ public class TestBook080HiddenContent extends BookTest {
                 "ImmutableOne.first() = @NotModified @Independent(hc=true)",
                 "ImmutableOne.visit() = @NotModified",
                 "ImmutableOne.visit(consumer) = @NotModified @Independent(hc=true)",
-                // DEVIATION: the book's generic forEach is @NotModified
-                "Lists.forEach() = @Modified",
+                // DEVIATION: the book's generic forEach is @NotModified, as computed with STOREDTOFUNCTION (CodeLaser/maddi-mod#349)
+                "Lists.forEach() = " + (Gate.isSet("STOREDTOFUNCTION") ? "@NotModified" : "@Modified"),
                 "Lists.forEach(consumer) = @NotModified @Independent(hc=true)",
                 "X.print(list) = @NotModified",
                 // DEVIATION: the book says @Modified; on a NonEmptyList it says @Modified(hc=true), as computed
