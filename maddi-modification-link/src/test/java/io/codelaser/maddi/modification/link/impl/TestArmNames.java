@@ -4,6 +4,7 @@ import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.link.CommonTest;
 import io.codelaser.maddi.modification.link.LinkComputer;
+import io.codelaser.maddi.modification.link.impl.idgraph.IdGraph;
 import io.codelaser.maddi.modification.link.impl.idgraph.IdSharedVariables;
 import io.codelaser.maddi.modification.prepwork.PrepAnalyzer;
 import io.codelaser.maddi.modification.prepwork.variable.MethodLinkedVariables;
@@ -98,6 +99,8 @@ public class TestArmNames extends CommonTest {
                         child = n;
                     }
                 }
+                // after append, the previous one's next is the child, and its parent is 'a' itself
+                static Container parentAgain(Container a, Inline c) { a.append(c); return c.getPrev().getNext().getParent(); }
                 static class Node { Node next; int i; Node getNext() { return next; } }
                 // each arm gives r another object
                 static void disagree(boolean c, Node a, Node b, Node v, Node w) {
@@ -114,15 +117,15 @@ public class TestArmNames extends CommonTest {
             """;
 
     private static final List<String> ORDER = List.of("onChildInsert", "onChildRemove", "insertAfter", "insertBefore",
-            "remove", "append", "loopAfter", "loopAppend", "loopEither", "disagree", "oneArm");
+            "remove", "append", "parentAgain", "loopAfter", "loopAppend", "loopEither", "disagree", "oneArm");
 
     private record Outcome(MethodLinkedVariables mlv, long work) {
         List<String> modified() {
-            return mlv.modified().stream().map(v -> v.toString().replaceAll("\\b(off|on)\\.", "")).sorted().toList();
+            return mlv.modified().stream().map(v -> v.toString().replaceAll("\\b(off|on|shortest)\\.", "")).sorted().toList();
         }
 
         String links() {
-            return mlv.toString().replaceAll("\\b(off|on)\\.", "");
+            return mlv.toString().replaceAll("\\b(off|on|shortest)\\.", "");
         }
     }
 
@@ -130,7 +133,7 @@ public class TestArmNames extends CommonTest {
         boolean before = IdSharedVariables.armNames;
         IdSharedVariables.armNames = on;
         try {
-            String pkg = on ? "on" : "off";
+            String pkg = on ? IdGraph.shortScopes ? "shortest" : "on" : "off";
             TypeInfo X = javaInspector.parse(pkg + ".X", INPUT.formatted(pkg));
             new PrepAnalyzer(runtime).doPrimaryType(X);
             LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector,
@@ -171,5 +174,36 @@ public class TestArmNames extends CommonTest {
         assertTrue(on.get("disagree").modified().containsAll(List.of("a.next", "b.next")), on.get("disagree").modified().toString());
         String links = on.get("disagree").links();
         assertTrue(links.contains("1:a.next*≥3:v") && links.contains("2:b.next*≥4:w"), links);
+    }
+
+    /**
+     * SHORTSCOPES: with the groups kept together, one object has many names that differ only in how they reach its parent:
+     * 'child.parent.first', 'child.prev.parent.first'. A longer name starts at the shortest ones.
+     */
+    @DisplayName("names built on the shortest scopes: smaller summaries, the same modifications")
+    @Test
+    public void testShortScopes() {
+        boolean before = IdGraph.shortScopes;
+        try {
+            IdGraph.shortScopes = false;
+            Map<String, Outcome> all = compute(true);
+            IdGraph.shortScopes = true;
+            Map<String, Outcome> shortest = compute(true);
+            for (String name : ORDER) assertEquals(all.get(name).modified(), shortest.get(name).modified(), name);
+            long before0 = all.get("append").mlv.ofParameters().getFirst().size();
+            long now = shortest.get("append").mlv.ofParameters().getFirst().size();
+            assertTrue(now <= 30 && now < before0, "links of append's parameter: " + before0 + ", now " + now);
+            // a longer name of the parent is still known to be the parent, and so is what a caller reads through it
+            for (Map<String, Outcome> outcomes : List.of(all, shortest)) {
+                String links = outcomes.get("append").links();
+                assertTrue(links.contains("0:child.prev*.next.parent←this*"), links);
+                String returned = outcomes.get("parentAgain").links();
+                assertTrue(returned.contains("parentAgain←0:a*"), returned);
+            }
+            atMost(180_000, shortest.get("loopEither"));
+            atMost(37_000, shortest.get("loopAppend"));
+        } finally {
+            IdGraph.shortScopes = before;
+        }
     }
 }

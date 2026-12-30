@@ -525,10 +525,29 @@ public class IdSharedVariables {
         if (OWN_NAMES_CEILING > 0 && ownNamesSteps > OWN_NAMES_CEILING) throw new TooManyOwnNames();
     }
 
+    /*
+     SHORTSCOPES (CodeLaser/maddi-mod#209): 'x.parent.first' next to '$__sv_p.first', where 'x.parent' is in the group of '$__sv_p', is the same
+     slot a second time: what the second expands to includes the first.
+     */
+    private Set<Integer> withoutRespelled(Set<Integer> members) {
+        Set<Integer> result = new LinkedHashSet<>();
+        for (int m : members) {
+            if (t.kind(m) == Kind.FIELD && !t.virtual(m) && t.parent(m) != NONE) {
+                IdSharedVariable scope = memberToGroup.get(t.parent(m));
+                if (scope != null && !expanding.contains(scope.rep())
+                    && members.stream().anyMatch(o -> t.kind(o) == Kind.FIELD && t.parent(o) == scope.rep()
+                                                      && t.fieldOf(o) == t.fieldOf(m))) continue;
+            }
+            result.add(m);
+        }
+        return result;
+    }
+
     Stream<Integer> expandFaces(int rep, Function<Integer, Stream<Integer>> expand) {
-        Set<Integer> members = groupVariables(rep);
-        if (!ELEMSIB) return members.stream();
-        if (!expanding.add(rep)) return members.stream().filter(m -> !isElementFaceOfRep(m));
+        Set<Integer> all = groupVariables(rep);
+        if (!ELEMSIB) return all.stream();
+        if (!expanding.add(rep)) return all.stream().filter(m -> !isElementFaceOfRep(m));
+        Set<Integer> members = IdGraph.shortScopes ? withoutRespelled(all) : all;
         try {
             Set<Integer> alternatives = fieldFaces ? alternativesOfReturn(members) : Set.of();
             List<Integer> spelled = members.stream()
@@ -539,7 +558,7 @@ public class IdSharedVariables {
             if (fieldFacesForOwnNames()) countOwnNames(1 + (long) spelled.size() * spelled.size());
             // an object is no part of itself: 'x.delegate' next to a member 'x.delegate.delegate' is the same slot named
             // through two alternatives, and naming it so again every round has no end (TestAdapterChainGrowth)
-            return spelled.stream().filter(e -> members.contains(e)
+            return spelled.stream().filter(e -> all.contains(e)
                     || spelled.stream().noneMatch(o -> !o.equals(e) && (t.isPartOf(o, e) || t.isPartOf(e, o))))
                     .toList().stream();
         } finally {

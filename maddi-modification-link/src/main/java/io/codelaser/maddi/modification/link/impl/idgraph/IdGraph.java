@@ -1978,7 +1978,36 @@ public class IdGraph {
      */
     public static volatile boolean acyclicNames = Gate.isSet("ACYCLICNAMES");
 
+    /*
+     CodeLaser/maddi-mod#209, opt-in SHORTSCOPES: of the names that one object has through one variable, only the shortest are the
+     scope of a longer name. With siblings and parents that point at each other 'child.parent', 'child.prev.parent' and
+     'child.prev.next.parent' are one object; 'child.parent.first' says what 'child.prev.parent.first' says, as the link
+     between the two parents stays. Names of another type are kept: they can have other content. SHORTSCOPES=respelled: only
+     what IdSharedVariables.withoutRespelled does. Settable for tests.
+     */
+    public static volatile boolean shortScopes = Gate.isSet("SHORTSCOPES");
+    private static final boolean ONLY_RESPELLED = "respelled".equals(Gate.get("SHORTSCOPES"));
+
+    private Stream<Integer> shortest(List<Integer> names) {
+        Map<List<Integer>, Integer> lengths = new HashMap<>();
+        for (int name : names) lengths.merge(List.of(t.primary(name), t.type(name)), length(name), Math::min);
+        return names.stream().filter(name -> length(name) == lengths.get(List.of(t.primary(name), t.type(name))));
+    }
+
+    private int length(int name) {
+        int count = 0;
+        for (int x = name; x != VertexTable.NONE; x = t.parent(x)) {
+            ++count;
+            if (t.kind(x) == Kind.ELEMENT && t.indexVertex(x) != VertexTable.NONE) count += length(t.indexVertex(x));
+        }
+        return count;
+    }
+
     private Stream<Integer> expandScope(int scope) {
+        if (shortScopes && !ONLY_RESPELLED) {
+            List<Integer> names = expandRepToMembers(scope).toList();
+            return names.size() < 2 ? names.stream() : shortest(names);
+        }
         if (!acyclicNames) return expandRepToMembers(scope);
         List<Integer> names = expandRepToMembers(scope).toList();
         if (names.size() < 2) return names.stream();
