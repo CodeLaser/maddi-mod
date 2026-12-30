@@ -44,6 +44,13 @@ public class TestFieldsReadByAbandoned extends CommonTest {
                 void element(P<?> p, Container c) { p.array[0] = c; }
                 void compound(P<?> p) { p.i += 1; }
                 void increment(P<?> p) { p.i++; }
+                boolean compared(P<?> p, Container c) { return p.f == c || null != p.g || p.getF() == c; }
+                int onlyNumbers(P<?> p, int[] ks) { return p.list.size() + p.next.i + ks[p.next.next.i] + p.array.length; }
+                boolean onlyBoolean(P<?> p) { return p.list.isEmpty() && !p.f.children.isEmpty(); }
+                void incrementInside(P<?> p) { p.next.i++; }
+                void assignedInside(P<?> p) { p.next.i = 3; }
+                boolean objectArgument(P<?> p, Container c) { return p.list.contains(c); }
+                void viaIterator(P<?> p) { p.list.iterator().next().removeFirst(); }
                 void inLambda(P<?> p) { Runnable r = () -> { Container c = p.f; c.removeFirst(); }; r.run(); }
                 void inAnonymous(P<?> p) { new Object() { final Container c = p.g; void go() { Container d = p.f; d.removeFirst(); } }.go(); }
                 void inLocalClass(P<?> p) { class L { void go() { Container d = p.f; d.removeFirst(); } } new L().go(); }
@@ -61,7 +68,7 @@ public class TestFieldsReadByAbandoned extends CommonTest {
         new PrepAnalyzer(runtime).doPrimaryType(X);
         assertEquals("""
                 <init> f
-                direct f
+                direct -
                 local f
                 ownAndStatic own stat
                 getter f
@@ -75,6 +82,13 @@ public class TestFieldsReadByAbandoned extends CommonTest {
                 element array
                 compound i
                 increment i
+                compared f
+                onlyNumbers -
+                onlyBoolean -
+                incrementInside i next
+                assignedInside next
+                objectArgument list
+                viaIterator list
                 inLambda f
                 inAnonymous f g
                 inLocalClass f

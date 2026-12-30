@@ -3,8 +3,11 @@ package io.codelaser.maddi.modification.link.impl;
 import io.codelaser.maddi.cst.api.analysis.Value;
 import io.codelaser.maddi.cst.api.element.Element;
 import io.codelaser.maddi.cst.api.element.RecordPattern;
+import io.codelaser.maddi.cst.api.expression.ArrayLength;
 import io.codelaser.maddi.cst.api.expression.Assignment;
+import io.codelaser.maddi.cst.api.expression.BinaryOperator;
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
+import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.expression.MethodReference;
 import io.codelaser.maddi.cst.api.expression.VariableExpression;
@@ -13,7 +16,10 @@ import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.api.statement.LocalTypeDeclaration;
+import io.codelaser.maddi.cst.api.type.ParameterizedType;
+import io.codelaser.maddi.cst.api.variable.DependentVariable;
 import io.codelaser.maddi.cst.api.variable.FieldReference;
+import io.codelaser.maddi.cst.api.variable.Variable;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 
@@ -78,7 +84,8 @@ public final class AbandonedMethod {
      * CodeLaser/maddi-mod#354: the fields that the body of this method reads, its own, static ones and those of other objects. In
      * an abandoned method any of them may be modified through a local variable, 'Container c = p.local; c.removeFirst()', and
      * nothing says so. A call or a reference of a getter reads its field, a record pattern those of the record. A field that is only
-     * assigned is not read; one with '+=' or '++' is. Lambdas, anonymous and local classes included, constructors as well.
+     * assigned is not read; one with '+=' or '++' is. Nor is one that is only compared ('p.f == x'), or only asked for a number, a boolean
+     * or a string ('p.f.size()', 'p.f.i'): no object of it reaches a variable. Lambdas, anonymous and local classes included, constructors as well.
      * Whether the type of the field can be modified is for the caller to decide. Not seen: a method that returns a field and
      * is no getter.
      */
@@ -91,18 +98,46 @@ public final class AbandonedMethod {
     private static void fieldsRead(Element element, Set<FieldInfo> fields) {
         element.visit(e -> {
             switch (e) {
-                case Assignment a when a.assignmentOperator() == null && a.prefixPrimitiveOperator() == null
-                                       && a.variableTarget() instanceof FieldReference target -> {
+                case Assignment a -> {
                     fieldsRead(a.value(), fields);
-                    fieldsRead(target.scope(), fields);
+                    if (a.assignmentOperator() == null && a.prefixPrimitiveOperator() == null
+                        && a.variableTarget() instanceof FieldReference target) {
+                        fieldsRead(target.scope(), fields);
+                    } else {
+                        // 'p.array[0] = x', 'p.f.i++': what p.array and p.f hold changes
+                        addAll(a.variableTarget(), fields);
+                        fieldsInside(a.variableTarget(), fields);
+                    }
                     return false;
                 }
-                // the variable itself is not offered; with 'p.next.f' both fields
-                case VariableExpression ve -> ve.variable().variableStreamDescend().forEach(v -> {
-                    if (v instanceof FieldReference fr) fields.add(fr.fieldInfo());
-                });
-                case MethodCall mc -> addGetter(mc.methodInfo(), fields);
+                case VariableExpression ve -> {
+                    if (carriesNoObject(ve.parameterizedType())) {
+                        // 'p.f.i', 'p.array[i]' of int: a value is all that leaves p.f
+                        fieldsInside(ve.variable(), fields);
+                        return false;
+                    }
+                    addAll(ve.variable(), fields);
+                }
+                case MethodCall mc -> {
+                    addGetter(mc.methodInfo(), fields);
+                    // 'p.f.size()': whether the call itself modifies p.f, is seen without the links
+                    if (mc.object() instanceof VariableExpression ve && carriesNoObject(mc.concreteReturnType())
+                        && mc.parameterExpressions().stream().allMatch(x -> carriesNoObject(x.parameterizedType()))) {
+                        fieldsInside(ve.variable(), fields);
+                        mc.parameterExpressions().forEach(x -> fieldsRead(x, fields));
+                        return false;
+                    }
+                }
                 case MethodReference mr -> addGetter(mr.methodInfo(), fields);
+                case BinaryOperator bo when "==".equals(bo.operator().name()) || "!=".equals(bo.operator().name()) -> {
+                    withoutObject(bo.lhs(), fields);
+                    withoutObject(bo.rhs(), fields);
+                    return false;
+                }
+                case ArrayLength al -> {
+                    withoutObject(al.scope(), fields);
+                    return false;
+                }
                 case RecordPattern rp when rp.recordType() != null && rp.recordType().typeInfo() != null ->
                         fields.addAll(rp.recordType().typeInfo().fields().stream().filter(f -> !f.isStatic()).toList());
                 // the walk does not enter these
@@ -113,6 +148,38 @@ public final class AbandonedMethod {
             }
             return true;
         });
+    }
+
+    // the variable itself is not offered by the walk; with 'p.next.f' both fields
+    private static void addAll(Variable variable, Set<FieldInfo> fields) {
+        variable.variableStreamDescend().forEach(v -> {
+            if (v instanceof FieldReference fr) fields.add(fr.fieldInfo());
+        });
+    }
+
+    // an operand of '==', the array of 'p.array.length'
+    private static void withoutObject(Expression operand, Set<FieldInfo> fields) {
+        if (operand instanceof VariableExpression ve) fieldsInside(ve.variable(), fields);
+        else fieldsRead(operand, fields);
+    }
+
+    // not the fields on the path of this variable, but what its indices and its scope read: 'k' in 'p.array[k]', 'p.id(q.f).g'
+    private static void fieldsInside(Variable variable, Set<FieldInfo> fields) {
+        Expression scope;
+        if (variable instanceof FieldReference fr) {
+            scope = fr.scope();
+        } else if (variable instanceof DependentVariable dv) {
+            fieldsRead(dv.indexExpression(), fields);
+            scope = dv.arrayExpression();
+        } else {
+            return;
+        }
+        if (scope instanceof VariableExpression ve) fieldsInside(ve.variable(), fields);
+        else if (scope != null) fieldsRead(scope, fields);
+    }
+
+    private static boolean carriesNoObject(ParameterizedType type) {
+        return type.arrays() == 0 && (type.isVoid() || type.isPrimitiveStringClass());
     }
 
     private static void fieldsRead(TypeInfo typeInfo, Set<FieldInfo> fields) {
