@@ -46,12 +46,14 @@ public class TestAbandonedMethodFields extends CommonTest {
             package a.b;
             import java.util.*;
             class X {
-                static class Container { final List<String> children = new ArrayList<>(); void removeFirst() { children.remove(0); } }
+                static class Container { final List<String> children = new ArrayList<>(); void removeFirst() { children.remove(0); }
+                    int removeAndCount() { children.remove(0); return children.size(); } boolean same(Container o) { o.removeFirst(); return true; } }
                 static class P {
                     Container modDirect; Container modLocal; Container modPassedOn; Container modInLambda;
                     private Container modGetter; Container getModGetter() { return modGetter; }
                     List<Container> modLoop;
-                    Container readOnly; Container okAssigned; Container okNotMentioned; String okString;
+                    Container modAskedValue; Container modArgument; Container modGetterValue; Container getModGetterValue() { return modGetterValue; }
+                    Container okCompared; Container okValue; Container readOnly; Container okAssigned; Container okNotMentioned; String okString;
                 }
                 static class G<T> { T okT; }
                 static class Own { final List<String> modOwn = new ArrayList<>(); void goOwn() { List<String> l = modOwn; l.add("x"); } }
@@ -64,7 +66,13 @@ public class TestAbandonedMethodFields extends CommonTest {
                 static void go5(P p) { Container c = p.getModGetter(); c.removeFirst(); }
                 static void go6(P p) { for (Container c : p.modLoop) c.removeFirst(); }
                 static void go7() { List<String> l = modStatic; l.add("x"); }
-                static int go8(P p) { return p.readOnly.children.size() + p.okString.length(); }
+                static int go8(P p) { Container c = p.readOnly; return c.children.size() + p.okString.length(); }
+                // a call that returns a number can modify its object, or its argument
+                static int go11(P p) { return p.modAskedValue.removeAndCount(); }
+                static boolean go12(P p, Container o) { return o.same(p.modArgument); }
+                static int go13(P p) { return p.getModGetterValue().removeAndCount(); }
+                static boolean go14(P p, Container o) { return p.okCompared == o; }
+                static int go15(P p) { return p.okValue.children.size(); }
                 static void go9(P p) { p.okAssigned = new Container(); }
                 static <T> T go10(G<T> g) { T t = g.okT; return t; }
                 static void unrelated(P p) { System.out.println(p.okNotMentioned); }
@@ -80,7 +88,8 @@ public class TestAbandonedMethodFields extends CommonTest {
         LinkComputerImpl.DEGRADE_FOR_TESTING = null;
     }
 
-    private static final String ALL = "modDirect, modGetter, modInLambda, modLocal, modLoop, modOwn, modPassedOn, modStatic";
+    private static final String ALL = "modArgument, modAskedValue, modDirect, modGetter, modGetterValue, modInLambda, modLocal, modLoop, "
+                                      + "modOwn, modPassedOn, modStatic";
 
     @DisplayName("analyzed: what is modified")
     @Test
@@ -97,7 +106,7 @@ public class TestAbandonedMethodFields extends CommonTest {
     @DisplayName("abandoned, without it: modifications are lost, also those of the parameter that is stored in the field")
     @Test
     public void without() {
-        assertEquals("modDirect, modGetter, modInLambda; ", modified(true, false));
+        assertEquals("modArgument, modAskedValue, modDirect, modGetter, modGetterValue, modInLambda; ", modified(true, false));
     }
 
     private String modified(boolean abandon, boolean gate) {
