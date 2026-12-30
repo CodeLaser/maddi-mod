@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
+import io.codelaser.maddi.cst.api.info.ParameterInfo;
 import io.codelaser.maddi.cst.api.runtime.Runtime;
 import io.codelaser.maddi.cst.api.type.ParameterizedType;
 import io.codelaser.maddi.cst.api.variable.DependentVariable;
@@ -202,12 +203,13 @@ final class ExportCollapse {
         return result;
     }
 
-    // 'item.parent ← this', 'item.parent ← 1:other': a real field that is given an object that has a name outside
+    // 'item.parent ← this', 'item.parent ← 1:other': the field of a parameter is given an object that points back, or may. Only an
+    // object that a caller has under a name of its own, and no field of it: 'setS.s ← this.s' does not replace 'setS.s ← 0:s'
     private static boolean isOwnerInField(Link l) {
         return l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM && l.from() instanceof FieldReference
-               && !Util.virtual(l.from()) && !Util.virtual(l.to())
-               && !(l.to() instanceof ObjectCreationVariable)
-               && !Util.primary(l.from()).equals(Util.primary(l.to()));
+               && !Util.virtual(l.from()) && Util.primary(l.from()) instanceof ParameterInfo
+               && (l.to() instanceof This || l.to() instanceof ParameterInfo)
+               && !Util.primary(l.from()).equals(l.to());
     }
 
     private static boolean followsFrom(Runtime runtime, Link assigned, Link l, Set<List<Object>> present) {
