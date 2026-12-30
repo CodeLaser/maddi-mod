@@ -2531,6 +2531,9 @@ public class ShadowModificationPass {
                 && !PassedFunction.ownParametersHolding(links, vd, Stage.EVALUATION, mi).isEmpty()) {
                 continue;
             }
+            // engine mirror (#327, opt-in DISCLAIMEDFUNCTION): the functions that may modify it are our own parameters
+            // with @IgnoreModifications; passing them on is as applying them
+            if (effect != null && PassedFunction.onlyThroughDisclaimed(pi, argumentExpressions, mi)) continue;
             if (links.primary() != null) {
                 // the argument OBJECT and its whole-object aliases; links on component faces
                 // (oc.field <- ...) must not widen "argument modified" to "field modified"

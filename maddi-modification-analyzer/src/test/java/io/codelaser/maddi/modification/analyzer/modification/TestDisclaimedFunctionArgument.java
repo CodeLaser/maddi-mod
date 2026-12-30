@@ -85,7 +85,7 @@ public class TestDisclaimedFunctionArgument extends CommonTest {
             }
             """;
 
-    @DisplayName("passing a disclaimed function on, with a field, is as calling it; the link computer's side")
+    @DisplayName("passing a disclaimed function on, with a field, is as calling it; in the link computer and in the verdict")
     @Test
     public void field() {
         MethodModification.DISCLAIMED_FUNCTION = true;
@@ -97,6 +97,9 @@ public class TestDisclaimedFunctionArgument extends CommonTest {
                 .filter(m -> m.name().startsWith("ok") == m.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                                 MethodLinkedVariablesImpl.class).modified().stream()
                         .anyMatch(v -> v instanceof FieldReference fr && "t".equals(fr.fieldInfo().name())))
+                .map(MethodInfo::name).sorted().collect(Collectors.joining(", ")));
+        assertEquals("", X.methods().stream().filter(m -> m.name().matches("(ok|mod)[A-Z].*"))
+                .filter(m -> m.name().startsWith("ok") != m.isNonModifying())
                 .map(MethodInfo::name).sorted().collect(Collectors.joining(", ")));
     }
 
