@@ -389,7 +389,7 @@ public class PrepAnalyzer {
         LOGGER.info("Set recursive methods");
         ccg.setRecursiveMethods();
         LOGGER.info("Start compute part of construction, final field");
-        ComputePartOfConstructionFinalField cp = new ComputePartOfConstructionFinalField(options.parallel);
+        ComputePartOfConstructionFinalField cp = new ComputePartOfConstructionFinalField(options.parallel || parallel);
         // PREPPED is exactly "doType ran over this type", i.e. "its method bodies were analyzed" — the precondition
         // the computation silently assumes. Types the graph merely REACHED (a caller prepping one primary type at a
         // time) and binary types accepted by externalsToAccept are left undecided instead; see go()'s javadoc.
