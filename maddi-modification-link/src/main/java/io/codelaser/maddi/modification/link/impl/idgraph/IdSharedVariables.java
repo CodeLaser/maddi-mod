@@ -1369,7 +1369,7 @@ public class IdSharedVariables {
                     if (isRecipient(alternatives.get(i), reps[i], member)) pureSource = false;
                 }
             }
-            if (distinct.size() == 1 && (everywhere || pureSource)) {
+            if (distinct.size() == 1 && (everywhere || pureSource || onlyThere(alternatives, reps, member))) {
                 kept.put(member, distinct.iterator().next());
             } else {
                 evicted.add(member);
@@ -1435,6 +1435,29 @@ public class IdSharedVariables {
         });
         return new JoinPlan(edges, new State(byName, new LinkedHashMap<>(kept), vtm, prefixes, data, detached,
                 evictedFrom));
+    }
+
+    /*
+     CodeLaser/maddi-mod#209, opt-in ARMNAMES: a member that starts at a rep that was made in one alternative, or at a call result or
+     a new object of it. The other alternatives do not know the name: they cannot disagree on what it holds, and its group
+     is no false identity. Evicted, each of the names of one slot became a vertex, linked to all the others: where
+     siblings and parents point at each other, '$__sv_prev.parent.first', '$__sv_next.prev.parent.first', ... Settable for tests.
+     */
+    public static volatile boolean armNames = Gate.isSet("ARMNAMES");
+
+    private boolean onlyThere(List<State> alternatives, IdSharedVariable[] reps, int member) {
+        if (!armNames) return false;
+        int root = t.primary(member);
+        if (root == NONE || root == member) return false;
+        Kind kind = t.kind(root);
+        if (kind != Kind.SHARED && kind != Kind.INTERMEDIATE) return false;
+        for (int i = 0; i < reps.length; i++) {
+            if (reps[i] != null) continue;
+            State other = alternatives.get(i);
+            if (kind == Kind.SHARED ? other.sharedVariablesByName().containsKey(t.key(root))
+                    : other.memberToGroup().containsKey(root) || other.membersByPrefix().containsKey(root)) return false;
+        }
+        return true;
     }
 
     private static boolean isRecipient(State state, IdSharedVariable rep, int member) {
