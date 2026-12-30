@@ -331,7 +331,9 @@ public class PrepAnalyzer {
                                                                  List<ByNameSink> byNameSinks,
                                                                  ParseResult parseResult,
                                                                  CallGraphContributions callGraphContributions) {
-        if (callGraphContributions != null) forgetReplaced(callGraphContributions.primaryTypes(), primaryTypes);
+        if (callGraphContributions != null) {
+            forgetReplaced(callGraphContributions.primaryTypes(), primaryTypes, parallel);
+        }
         AtomicInteger count = new AtomicInteger();
         int total = primaryTypes.size();
         Stream<TypeInfo> stream = parallel ? primaryTypes.parallelStream() : primaryTypes.stream();
@@ -422,14 +424,14 @@ public class PrepAnalyzer {
      only takes the place of a method of the same name. So the types of the previous run that are no longer in this one
      take their methods back first; the run adds those of every present type (TestPrepAfterRemoval).
      */
-    private void forgetReplaced(Set<TypeInfo> previous, Set<TypeInfo> primaryTypes) {
+    private void forgetReplaced(Set<TypeInfo> previous, Set<TypeInfo> primaryTypes, boolean parallel) {
         Set<TypeInfo> present = Collections.newSetFromMap(new IdentityHashMap<>());
         present.addAll(primaryTypes);
-        for (TypeInfo type : previous) {
-            if (present.contains(type)) continue;
+        Stream<TypeInfo> replaced = List.copyOf(previous).stream().filter(type -> !present.contains(type));
+        (parallel ? replaced.parallel() : replaced).forEach(type -> {
             forEachMethod(type, m -> MethodAnalyzer.unregisterImplementation(m, implementationSets));
             MethodReferenceImplementation.unregister(type, implementationSets);
-        }
+        });
     }
 
     private static boolean getSetAssumptionsHold(TypeInfo primaryType) {
