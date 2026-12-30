@@ -18,7 +18,9 @@
 package io.codelaser.maddi.modification.prepwork;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import io.codelaser.maddi.cst.api.analysis.PropertyValueMap;
 import org.slf4j.Logger;
@@ -29,6 +31,7 @@ import io.codelaser.maddi.cst.api.expression.Expression;
 import io.codelaser.maddi.cst.api.expression.MethodCall;
 import io.codelaser.maddi.cst.api.expression.Lambda;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
+import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.InfoMapView;
 import io.codelaser.maddi.cst.api.info.MethodInfo;
 import io.codelaser.maddi.cst.api.info.ParameterInfo;
@@ -57,6 +60,9 @@ import io.codelaser.maddi.modification.prepwork.variable.impl.VariableInfoImpl;
  * The target's derived tier is cleared first: prep may have written some of it, and {@code setAll} refuses to
  * overwrite. The carried values are the previous analysis' for a type whose source did not change; when an input
  * did change, the seeded worklist reaches the type, and {@link ClearDerived} clears it before its first recompute.
+ * <p>
+ * An element with a value that names a declaration the new generation no longer has, such as a private field that was
+ * renamed, carries nothing, and is to be analysed again ({@link CarryView}, CodeLaser/maddi-mod#353).
  */
 public class CarryDerived {
 
@@ -74,11 +80,38 @@ public class CarryDerived {
         return false;
     }
 
-    /** Carry everything of {@code oldType}, a primary type the rewire copied, onto its copy in {@code view}. */
-    public static void primaryType(TypeInfo oldType, InfoMapView view) {
-        type(oldType, view);
+    /**
+     * Carry everything of {@code oldType}, a primary type the rewire copied, onto its copy in {@code view}.
+     *
+     * @return the elements, of the new generation, whose values could not be carried: they have no derived values, and
+     * must be in the seed of the analysis
+     */
+    public static Set<Info> primaryType(TypeInfo oldType, InfoMapView view) {
+        InfoMapView carryView = new CarryView(view);
+        Set<Info> notCarried = new HashSet<>();
+        oldType.recursiveSubTypeStream().forEach(type -> {
+            TypeInfo newType = view.typeInfoNullIfAbsent(type);
+            if (newType == null || newType == type) return;
+            element(newType, notCarried, () -> map(type.analysis(), newType.analysis(), carryView));
+            type.constructorAndMethodStream()
+                    .forEach(m -> element(view.methodInfo(m), notCarried, () -> method(m, carryView)));
+            for (FieldInfo f : type.fields()) element(view.fieldInfo(f), notCarried, () -> field(f, carryView));
+        });
+        return notCarried;
     }
 
+    // an element of the analysis order, with everything declared in its body: all of its values, or none
+    private static void element(Info newInfo, Set<Info> notCarried, Runnable carry) {
+        try {
+            carry.run();
+        } catch (CarryView.Gone gone) {
+            LOGGER.debug("Not carried: {}, which names {}", newInfo, gone.getMessage());
+            ClearDerived.element(newInfo);
+            notCarried.add(newInfo);
+        }
+    }
+
+    // a type declared in a body
     private static void type(TypeInfo oldType, InfoMapView view) {
         oldType.recursiveSubTypeStream().forEach(type -> {
             TypeInfo newType = view.typeInfoNullIfAbsent(type);

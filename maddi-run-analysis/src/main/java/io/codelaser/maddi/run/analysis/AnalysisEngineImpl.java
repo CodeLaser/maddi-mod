@@ -264,20 +264,32 @@ public class AnalysisEngineImpl implements AnalysisEngine {
                     new File(checkpointDir)));
             LOGGER.info("CHECKPOINT: writing pass-boundary deltas to {}", checkpointDir);
         }
+        // what the carry could not bring along, as it names a declaration that is gone: analysed again (#353)
+        Set<Info> notCarried = new HashSet<>();
+        Set<TypeInfo> notCarriedFrom = new HashSet<>();
         if (request.carryFrom() != null) {
             InfoMapView view = javaInspector.lastRewireInfoMap();
             if (view == null) throw new IllegalArgumentException("carryFrom without a re-parse that rewired");
             for (TypeInfo oldType : request.carryFrom()) {
-                CarryDerived.primaryType(oldType, view);
+                Set<Info> ofType = CarryDerived.primaryType(oldType, view);
+                if (!ofType.isEmpty()) {
+                    notCarried.addAll(ofType);
+                    notCarriedFrom.add(oldType);
+                }
             }
             // the carry was the memo's last reader: let the previous generation go
             view.releaseRewireMemo();
-            LOGGER.info("Carried the analyzer output of {} rewired primary type(s)", request.carryFrom().size());
+            LOGGER.info("Carried the analyzer output of {} rewired primary type(s); {} element(s) name something that is "
+                        + "gone, and are analysed again", request.carryFrom().size(), notCarried.size());
         }
         // a seeded request is a warm analysis of the objects an earlier analysis left; the environment gate is the
         // CLI's INCREMENTAL=<checkpoint dir>, a cold parse with restored values
         Set<Info> initialDirty = request.seed() != null ? request.seed()
                 : o.environmentGates() ? incrementalSeed(request, analyzer) : null;
+        if (initialDirty != null && !notCarried.isEmpty()) {
+            initialDirty = new HashSet<>(initialDirty);
+            initialDirty.addAll(notCarried);
+        }
 
         DependencyGraph graph = request.graph();
         if (initialDirty != null) {
@@ -286,8 +298,9 @@ public class AnalysisEngineImpl implements AnalysisEngine {
             // (statement- and variable-level values included: see ClearDerived)
             Consumer<Info> clearHook = ClearDerived::element;
             if (request.seedPrevious() != null) {
-                analyzer.setPriorSummaries(ElementSummary
-                        .ofTypes(request.seedPrevious()));
+                Set<TypeInfo> previous = new HashSet<>(request.seedPrevious());
+                previous.addAll(notCarriedFrom);
+                analyzer.setPriorSummaries(ElementSummary.ofTypes(previous));
             }
             analyzer.analyze(order, graph, initialDirty, clearHook);
         } else if (graph != null) {
