@@ -17,6 +17,8 @@
 
 package io.codelaser.maddi.modification.prepwork;
 
+import java.util.function.BiConsumer;
+
 import io.codelaser.maddi.cst.api.expression.ConstructorCall;
 import io.codelaser.maddi.cst.api.expression.MethodReference;
 import io.codelaser.maddi.cst.api.info.FieldInfo;
@@ -85,13 +87,22 @@ public final class MethodReferenceImplementation {
      * (conservative: as before, it is no implementation there). Gate NOMETHODREFERENCEIMPLEMENTATION.
      */
     static void register(TypeInfo typeInfo, ImplementationSets sets) {
+        forEach(typeInfo, (sam, target) -> sets.add(sam, PropertyImpl.METHOD_REFERENCE_IMPLEMENTATIONS, target));
+    }
+
+    /** Undoes {@link #register}, for a type that was replaced or removed. */
+    static void unregister(TypeInfo typeInfo, ImplementationSets sets) {
+        forEach(typeInfo, (sam, target) -> sets.remove(sam, PropertyImpl.METHOD_REFERENCE_IMPLEMENTATIONS, target));
+    }
+
+    private static void forEach(TypeInfo typeInfo, BiConsumer<MethodInfo, MethodInfo> sets) {
         if (NO_METHOD_REFERENCE_IMPLEMENTATION) return;
         boolean inTest = inTestSources(typeInfo);
         typeInfo.recursiveSubTypeStream().forEach(type -> registerOwn(type, inTest, sets));
     }
 
     // a type's own code; visit descends into lambdas, not into anonymous classes or local types, so those recurse
-    private static void registerOwn(TypeInfo type, boolean inTest, ImplementationSets sets) {
+    private static void registerOwn(TypeInfo type, boolean inTest, BiConsumer<MethodInfo, MethodInfo> sets) {
         type.constructorAndMethodStream().forEach(mi -> {
             if (mi.methodBody() != null) register(mi.methodBody(), inTest, sets);
         });
@@ -100,7 +111,7 @@ public final class MethodReferenceImplementation {
         }
     }
 
-    private static void register(Element root, boolean inTest, ImplementationSets sets) {
+    private static void register(Element root, boolean inTest, BiConsumer<MethodInfo, MethodInfo> sets) {
         root.visit(e -> {
             if (e instanceof MethodReference mr) register(mr, inTest, sets);
             if (e instanceof ConstructorCall cc && cc.anonymousClass() != null) {
@@ -113,7 +124,7 @@ public final class MethodReferenceImplementation {
         });
     }
 
-    private static void register(MethodReference mr, boolean inTest, ImplementationSets sets) {
+    private static void register(MethodReference mr, boolean inTest, BiConsumer<MethodInfo, MethodInfo> sets) {
         MethodInfo target = mr.methodInfo();
         TypeInfo functional = mr.parameterizedType().typeInfo();
         if (target == null || functional == null) return;
@@ -121,7 +132,7 @@ public final class MethodReferenceImplementation {
         if (sam == null || sam.typeInfo().compilationUnit().externalLibrary()) return;
         if (inTest && !inTestSources(sam.typeInfo())) return;
         if (kind(sam, target) == null) return;
-        sets.add(sam, PropertyImpl.METHOD_REFERENCE_IMPLEMENTATIONS, target);
+        sets.accept(sam, target);
     }
 
     private static boolean inTestSources(TypeInfo typeInfo) {
