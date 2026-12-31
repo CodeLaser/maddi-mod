@@ -85,6 +85,9 @@ class AlternativeEnds {
 
     private final Set<Part> parts = new HashSet<>(); // by the temporary for the result
     private final Set<Part> partsOfStatement = new HashSet<>(); // the same without it, for the local it is assigned to
+    // both without the nature, to look up what is said of a part: a method can have thousands of links and parts
+    private final Set<Part> said = new HashSet<>();
+    private final Set<Part> saidInStatement = new HashSet<>();
 
     AlternativeEnds(MethodInfo methodInfo) {
         this.methodInfo = methodInfo;
@@ -99,6 +102,8 @@ class AlternativeEnds {
             Part part = part(links.primary(), link);
             parts.add(part);
             partsOfStatement.add(new Part(null, part.path, part.nature, part.to));
+            said.add(new Part(part.result, part.path, null, part.to));
+            saidInStatement.add(new Part(null, part.path, null, part.to));
         }
     }
 
@@ -195,15 +200,14 @@ class AlternativeEnds {
         List<String> path = path(field);
         if (path.isEmpty() || !(Util.primary(field) instanceof LocalVariable local)) return;
         // not what a call or a constructor in this statement says of its result, seen from either end
-        for (Set<Part> made : List.of(parts, partsOfStatement)) {
-            for (Part p : made) {
-                if ((p.result == null || p.result.equals(local)) && p.path.equals(path) && p.to.equals(value)) return;
-                // 'bal(ln.color(1))': a part of the result is ln.color(1).e; nothing is stored in what color returned
-                if (local instanceof IntermediateVariable && p.to.equals(field) && p.path.equals(path(value))
-                    && (p.result == null || p.result.equals(Util.primary(value)))) return;
-            }
-        }
+        if (isSaid(local, path, value)) return;
+        // 'bal(ln.color(1))': a part of the result is ln.color(1).e; nothing is stored in what color returned
+        if (local instanceof IntermediateVariable && isSaid(Util.primary(value), path(value), field)) return;
         storedIn.add(new Part(null, path, null, value));
+    }
+
+    private boolean isSaid(Variable result, List<String> path, Variable to) {
+        return said.contains(new Part(result, path, null, to)) || saidInStatement.contains(new Part(null, path, null, to));
     }
 
     private static Part part(Variable result, Link link) {
@@ -290,6 +294,7 @@ class AlternativeEnds {
             if (inLoop(statementIndex)) inLoop.add(local);
         });
         partsOfStatement.clear();
+        saidInStatement.clear();
     }
 
     private void flow(Link link) {
