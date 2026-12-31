@@ -145,7 +145,7 @@ public class TestContentModificationToMembers extends CommonTest {
                 useAppend=unmodified
                 useNumber=modified
                 useOther=unmodified
-                """.formatted(Gate.isSet("STOREDTOFUNCTION") ? "unmodified" : "modified"), sb.toString());
+                """.formatted(Gate.isSet("NOSTOREDTOFUNCTION") ? "modified" : "unmodified"), sb.toString());
         assertEquals(true, X.findSubType("Vec").findUniqueMethod("append", 1).parameters().getFirst().isUnmodified());
     }
 }

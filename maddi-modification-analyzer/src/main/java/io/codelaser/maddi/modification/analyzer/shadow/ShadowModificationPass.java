@@ -895,12 +895,12 @@ public class ShadowModificationPass {
     }
 
     /*
-     CodeLaser/maddi-mod#351, opt-in STOREDINFIELD, with the engine's half in WriteLinksAndModification: 'N n = add();
+     CodeLaser/maddi-mod#351, opt-out NOSTOREDINFIELD, with the engine's half in WriteLinksAndModification: 'N n = add();
      n.value = o', where add() stores the new object in head.next. The method does not mention that field, so its variable
      data do not have it; its summary does: 'this.head.next' in modified(). The same guards as above, and as in the engine only a field of
      this, of a parameter, or a static one: not of an object that the method creates or returns.
      */
-    private static final boolean STORED_IN_FIELD = Gate.isSet("STOREDINFIELD");
+    private static final boolean STORED_IN_FIELD = !Gate.isSet("NOSTOREDINFIELD");
 
     private void seedFieldsStoredInByCallee(MethodInfo mi, VariableData vd, FieldInfo getSetField) {
         MethodLinkedVariables mlv = mi.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
@@ -2445,13 +2445,13 @@ public class ShadowModificationPass {
     }
 
     /*
-     CodeLaser/maddi-mod#349, opt-in STOREDTOFUNCTION: 'f.accept(either.getLeft())', 'for (E e : list) f.accept(e)', with f
+     CodeLaser/maddi-mod#349, opt-out NOSTOREDTOFUNCTION: 'f.accept(either.getLeft())', 'for (E e : list) f.accept(e)', with f
      a parameter of the method. The argument is known as an L, or an E, only: the type stores it, and cannot modify it
      (the book's §080). What f does to it is for the caller that supplies f, so neither the field that led to the object
      nor the method is modified. Util.isHiddenContentField has it for the object in a field, 'f.accept(this.t)'. The
      method's own parameters stay: 'each(either, f)' has its caller see it through them.
      */
-    private static final boolean STORED_TO_FUNCTION = Gate.isSet("STOREDTOFUNCTION");
+    private static final boolean STORED_TO_FUNCTION = !Gate.isSet("NOSTOREDTOFUNCTION");
 
     private static boolean storedObject(ParameterInfo pi, List<Expression> argumentExpressions) {
         return STORED_TO_FUNCTION && !pi.isVarArgs() && pi.index() < argumentExpressions.size()
@@ -4502,11 +4502,11 @@ public class ShadowModificationPass {
     private static final boolean NO_CONTENT_OF_VIEW = Gate.isSet("NOCONTENTOFVIEW");
 
     /*
-     CodeLaser/maddi-mod#347, opt-in ELEMENTSOFCOPY: 'all(new ArrayList<>(a))', where all modifies the elements it is given.
+     CodeLaser/maddi-mod#347, opt-out NOELEMENTSOFCOPY: 'all(new ArrayList<>(a))', where all modifies the elements it is given.
      The copy's elements are a's: '$__c0.§es ⊆ 0:a.§es' in the argument's links, or in those of the local that holds the
      copy. So a is modified in its hidden content; from the parameter's content only, as clearing the copy leaves a alone.
      */
-    private static final boolean ELEMENTS_OF_COPY = Gate.isSet("ELEMENTSOFCOPY");
+    private static final boolean ELEMENTS_OF_COPY = !Gate.isSet("NOELEMENTSOFCOPY");
 
     private static List<Variable> sharingElements(VariableData vd, Links argument) {
         Variable owner = argument.primary();
@@ -4898,11 +4898,11 @@ public class ShadowModificationPass {
     }
 
     /*
-     CodeLaser/maddi-mod#347, opt-in NESTEDCOELEMENT: 'l = List.of(a); for (List<F> k : l) all(k)', where a is a list too.
+     CodeLaser/maddi-mod#347, opt-out NONESTEDCOELEMENT: 'l = List.of(a); for (List<F> k : l) all(k)', where a is a list too.
      What was put in is 'l.§es ∋ 0:a'; what comes out is 'k ∈∈ l.§ess', with the content of the lists as a second
      dimension. The same list l, so k may be a, when the types allow it. Without slices only: a map's keys are not its values.
      */
-    private static final boolean NESTED_CO_ELEMENT = Gate.isSet("NESTEDCOELEMENT");
+    private static final boolean NESTED_CO_ELEMENT = !Gate.isSet("NONESTEDCOELEMENT");
 
     private static void nestedCoElements(VariableData vd, Variable face, Variable element, List<Variable> out) {
         if (!NESTED_CO_ELEMENT || !contentFace(face) || !"".equals(faceSlice(face))) return;
@@ -5724,11 +5724,11 @@ public class ShadowModificationPass {
     }
 
     /*
-     CodeLaser/maddi-mod#349, opt-in STATELESSOBJECT: 'static final FloatArrayType INSTANCE = new FloatArrayType()' (vavr),
+     CodeLaser/maddi-mod#349, opt-out NOSTATELESSOBJECT: 'static final FloatArrayType INSTANCE = new FloatArrayType()' (vavr),
      of a class without instance fields. Whatever a method of its interface does in other implementations, this object has
      nothing to change. Not an inner class, which has its outer object.
      */
-    private static final boolean STATELESS_OBJECT = Gate.isSet("STATELESSOBJECT");
+    private static final boolean STATELESS_OBJECT = !Gate.isSet("NOSTATELESSOBJECT");
 
     private static boolean stateless(TypeInfo typeInfo) {
         if (typeInfo.isInnerClass()) return false;

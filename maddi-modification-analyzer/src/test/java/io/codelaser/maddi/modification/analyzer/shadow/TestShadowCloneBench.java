@@ -450,7 +450,10 @@ public class TestShadowCloneBench extends CommonTest {
         //     two in the _RV classes, 'final BiFunction<..> concatWithKey = (k, v) -> k + v': calling the function in a
         //     final field does not modify it. Only the pass has the rule, and it is right: the lambdas modify nothing.
         //     With the gate, the list is that of the entry above.
-        Assertions.assertEquals(119, totalRev,
+        //   2026-12-31, the opt-ins of CodeLaser/maddi-mod#347, #349 and #351 by default: 119 -> 118, divergences unchanged.
+        //     Closed: Map_Foreach.forEachUsingMapForEach(Map, BiConsumer):0:map, 'map.forEach(action)'. The pass had it
+        //     unmodified, and now the fixpoint does too: what the action does is up to the caller (NOSTOREDTOFUNCTION).
+        Assertions.assertEquals(118, totalRev,
                 "reverse divergences are expected since design A (110695ece) retired the "
                 + "walkable-summary seed channel; re-baseline deliberately, and reclassify");
         // Re-baselined 2026-09-22 for the RECEIVER-DISCLAIMER rule (@IgnoreModifications on a parameter now

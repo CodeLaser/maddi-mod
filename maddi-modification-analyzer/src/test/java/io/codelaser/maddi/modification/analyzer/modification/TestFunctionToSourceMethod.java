@@ -127,6 +127,6 @@ public class TestFunctionToSourceMethod extends CommonTest {
                 other unmodified modified
                 subscribe modified
                 set modified
-                """.formatted(Gate.isSet("STOREDTOFUNCTION") ? "unmodified" : "modified"), parameters(false));
+                """.formatted(Gate.isSet("NOSTOREDTOFUNCTION") ? "modified" : "unmodified"), parameters(false));
     }
 }

@@ -30,13 +30,12 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.link.impl.Gate;
-import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 
 /**
  * CodeLaser/maddi-mod#351: an object is stored in a field, and modified afterwards through a local: the field is modified.
- * Opt-in STOREDINFIELD, half in the link engine, half in the reachability pass.
+ * Opt-out NOSTOREDINFIELD, half in the link engine, half in the reachability pass.
  */
 public class TestModifiedAfterStoring extends CommonTest {
 
@@ -96,6 +95,6 @@ public class TestModifiedAfterStoring extends CommonTest {
         String modified = X.subTypes().stream().filter(t -> t.simpleName().matches("(Mod|Ok)[0-9]"))
                 .filter(t -> !t.getFieldByName("next", true).isUnmodified())
                 .map(TypeInfo::simpleName).sorted().collect(Collectors.joining(", "));
-        assertEquals(Gate.isSet("STOREDINFIELD") ? "Mod1, Mod2, Mod3, Mod4, Mod5" : "Mod2", modified);
+        assertEquals(Gate.isSet("NOSTOREDINFIELD") ? "Mod2" : "Mod1, Mod2, Mod3, Mod4, Mod5", modified);
     }
 }

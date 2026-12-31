@@ -31,13 +31,12 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.link.impl.Gate;
-import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 
 /**
  * CodeLaser/maddi-mod#347: a called method that modifies the elements of a copy, or of a wrapper, modifies those of the
- * collection it was made from. Opt-in ELEMENTSOFCOPY.
+ * collection it was made from. Opt-out NOELEMENTSOFCOPY.
  */
 public class TestElementsOfCopy extends CommonTest {
 
@@ -168,9 +167,9 @@ public class TestElementsOfCopy extends CommonTest {
                 .map(MethodInfo::name).sorted().collect(Collectors.joining(", "));
         // a copy of a local, made in the call, needs ARGUMENTLOCALS: the argument's links leave the local out otherwise.
         // A list put in a list and taken out again needs NESTEDCOELEMENT, with or without a copy.
-        boolean on = Gate.isSet("ELEMENTSOFCOPY");
-        boolean locals = on && Gate.isSet("ARGUMENTLOCALS");
-        boolean nested = Gate.isSet("NESTEDCOELEMENT");
+        boolean on = !Gate.isSet("NOELEMENTSOFCOPY");
+        boolean locals = on && !Gate.isSet("NOARGUMENTLOCALS");
+        boolean nested = !Gate.isSet("NONESTEDCOELEMENT");
         List<String> expected = new java.util.ArrayList<>();
         if (!locals || !nested) expected.add("modCopyOfList");
         if (!locals) expected.addAll(List.of("modElementCopy", "modElementNamed", "modLists", "modListsGet"));
