@@ -137,8 +137,8 @@ public class ComputePartOfConstructionFinalField {
                     .filter(v -> v.t() instanceof MethodInfo)
                     .map(v -> (MethodInfo) v.t())
                     .collect(Collectors.groupingByConcurrent(MethodInfo::primaryType, Collectors.toList()))
-                    .forEach((primaryType, methodsAndConstructors) -> {
-                        if (bodiesAnalyzed.test(primaryType)) internalGo(primaryType, methodsAndConstructors, cg);
+                    .entrySet().parallelStream().forEach(e -> { // a primary type's values are written by its own go only
+                        if (bodiesAnalyzed.test(e.getKey())) internalGo(e.getKey(), e.getValue(), cg);
                     });
         } else {
             cg.vertices().stream()

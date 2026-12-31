@@ -331,7 +331,9 @@ public class PrepAnalyzer {
                                                                  List<ByNameSink> byNameSinks,
                                                                  ParseResult parseResult,
                                                                  CallGraphContributions callGraphContributions) {
-        if (callGraphContributions != null) forgetReplaced(callGraphContributions.primaryTypes(), primaryTypes);
+        if (callGraphContributions != null) {
+            forgetReplaced(callGraphContributions.primaryTypes(), primaryTypes, parallel);
+        }
         AtomicInteger count = new AtomicInteger();
         int total = primaryTypes.size();
         Stream<TypeInfo> stream = parallel ? primaryTypes.parallelStream() : primaryTypes.stream();
@@ -344,7 +346,7 @@ public class PrepAnalyzer {
         typesCarried = skipped.size();
         typesPrepped = total - typesCarried;
         typesReprepped = 0;
-        reprepWhereGetSetChanged(primaryTypes);
+        reprepWhereGetSetChanged(primaryTypes, parallel);
         MethodAnalyzer.releaseHeldTestImplementations(heldTestImplementations, implementationSets);
         implementationSets.order();
         implementationSets.dropEmptied();
@@ -389,7 +391,7 @@ public class PrepAnalyzer {
         LOGGER.info("Set recursive methods");
         ccg.setRecursiveMethods();
         LOGGER.info("Start compute part of construction, final field");
-        ComputePartOfConstructionFinalField cp = new ComputePartOfConstructionFinalField(options.parallel);
+        ComputePartOfConstructionFinalField cp = new ComputePartOfConstructionFinalField(options.parallel || parallel);
         // PREPPED is exactly "doType ran over this type", i.e. "its method bodies were analyzed" — the precondition
         // the computation silently assumes. Types the graph merely REACHED (a caller prepping one primary type at a
         // time) and binary types accepted by externalsToAccept are left undecided instead; see go()'s javadoc.
@@ -405,9 +407,20 @@ public class PrepAnalyzer {
      current status; where one differs from what the type recorded, its carried data is dropped and it is prepped again
      (TestPrepAfterPartialReparse.testGetterStatusChange).
      */
-    private void reprepWhereGetSetChanged(Set<TypeInfo> primaryTypes) {
+    private void reprepWhereGetSetChanged(Set<TypeInfo> primaryTypes, boolean parallel) {
+        // per method, once for all its callers; until a type is prepped again, which may change it
+        Map<MethodInfo, String> statusNow = Collections.synchronizedMap(new IdentityHashMap<>());
+        // the first answer for every type, on several threads: it stands until a type is prepped again
+        Set<TypeInfo> hold = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
+        Stream<TypeInfo> arrivedPrepped = primaryTypes.stream().filter(skipped::contains).toList().stream();
+        (parallel ? arrivedPrepped.parallel() : arrivedPrepped)
+                .filter(type -> getSetAssumptionsHold(type, statusNow)).forEach(hold::add);
+        boolean anyReprepped = false;
         for (TypeInfo primaryType : primaryTypes) {
-            if (!skipped.remove(primaryType) || getSetAssumptionsHold(primaryType)) continue;
+            if (!skipped.remove(primaryType)) continue;
+            if (anyReprepped ? getSetAssumptionsHold(primaryType, statusNow) : hold.contains(primaryType)) continue;
+            statusNow.clear();
+            anyReprepped = true;
             LOGGER.debug("Re-prepping {}: a callee's getter/setter status changed", primaryType);
             clearCarriedPrep(primaryType);
             ++typesReprepped;
@@ -422,22 +435,26 @@ public class PrepAnalyzer {
      only takes the place of a method of the same name. So the types of the previous run that are no longer in this one
      take their methods back first; the run adds those of every present type (TestPrepAfterRemoval).
      */
-    private void forgetReplaced(Set<TypeInfo> previous, Set<TypeInfo> primaryTypes) {
+    private void forgetReplaced(Set<TypeInfo> previous, Set<TypeInfo> primaryTypes, boolean parallel) {
         Set<TypeInfo> present = Collections.newSetFromMap(new IdentityHashMap<>());
         present.addAll(primaryTypes);
-        for (TypeInfo type : previous) {
-            if (present.contains(type)) continue;
+        Stream<TypeInfo> replaced = List.copyOf(previous).stream().filter(type -> !present.contains(type));
+        (parallel ? replaced.parallel() : replaced).forEach(type -> {
             forEachMethod(type, m -> MethodAnalyzer.unregisterImplementation(m, implementationSets));
             MethodReferenceImplementation.unregister(type, implementationSets);
-        }
+        });
     }
 
-    private static boolean getSetAssumptionsHold(TypeInfo primaryType) {
+    private static boolean getSetAssumptionsHold(TypeInfo primaryType, Map<MethodInfo, String> statusNow) {
         GetSetAssumptions assumptions = primaryType.analysis().getOrNull(GET_SET_ASSUMPTIONS, GetSetAssumptions.class);
         if (assumptions == null) return true; // prepped before the assumptions were recorded
         if (assumptions.unresolved()) return false;
         for (Map.Entry<MethodInfo, String> e : assumptions.statusByCallee().entrySet()) {
-            String now = ApplyGetSetTranslation.describe(ApplyGetSetTranslation.currentGetSet(e.getKey()));
+            String now = statusNow.get(e.getKey());
+            if (now == null) { // two threads may both compute it: the same answer
+                now = ApplyGetSetTranslation.describe(ApplyGetSetTranslation.currentGetSet(e.getKey()));
+                statusNow.put(e.getKey(), now);
+            }
             if (!now.equals(e.getValue())) return false;
         }
         return true;

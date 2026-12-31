@@ -55,16 +55,19 @@ final class ImplementationSets {
         filled.add(set);
     }
 
-    private final Map<MethodInfo, Set<Property>> removedFrom = new IdentityHashMap<>();
+    private final Map<MethodInfo, Set<Property>> removedFrom = Collections.synchronizedMap(new IdentityHashMap<>());
 
     /**
-     * Before a prep, on one thread: the implementation, of a type that was replaced or removed, leaves the set. A prep
+     * Before a prep, from several threads too: the implementation, of a type that was replaced or removed, leaves the set. A prep
      * adds the methods of every type again, so what is still there comes back.
      */
     void remove(MethodInfo overridden, Property property, MethodInfo implementation) {
         if (!overridden.analysis().haveAnalyzedValueFor(property)) return;
         Value.SetOfMethodInfo set = overridden.analysis().getOrDefault(property, ValueImpl.SetOfMethodInfoImpl.EMPTY);
-        if (!set.isEmpty() && set.remove(implementation)) {
+        synchronized (set) {
+            if (set.isEmpty() || !set.remove(implementation)) return;
+        }
+        synchronized (removedFrom) {
             removedFrom.computeIfAbsent(overridden, _ -> new HashSet<>()).add(property);
         }
     }
