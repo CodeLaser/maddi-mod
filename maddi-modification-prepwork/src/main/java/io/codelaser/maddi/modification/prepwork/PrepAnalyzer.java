@@ -334,6 +334,7 @@ public class PrepAnalyzer {
         if (callGraphContributions != null) {
             forgetReplaced(callGraphContributions.primaryTypes(), primaryTypes, parallel);
         }
+        if (!options.testImplementationsCount()) forgetTestImplementations(primaryTypes, parallel);
         AtomicInteger count = new AtomicInteger();
         int total = primaryTypes.size();
         Stream<TypeInfo> stream = parallel ? primaryTypes.parallelStream() : primaryTypes.stream();
@@ -443,6 +444,18 @@ public class PrepAnalyzer {
             forEachMethod(type, m -> MethodAnalyzer.unregisterImplementation(m, implementationSets));
             MethodReferenceImplementation.unregister(type, implementationSets);
         });
+    }
+
+    /*
+     Without testImplementationsCount, a previous prep may have released a test implementation into the set of a main
+     method that had no other, and main code may have one now. The test types that are still here take their methods back
+     too, so that this run decides again (CodeLaser/maddi-mod#359). Nothing to do in a first prep: there are no sets.
+     */
+    private void forgetTestImplementations(Set<TypeInfo> primaryTypes, boolean parallel) {
+        Stream<TypeInfo> stream = parallel ? primaryTypes.parallelStream() : primaryTypes.stream();
+        stream.filter(type -> type.compilationUnit().sourceSet() != null && type.compilationUnit().sourceSet().test())
+                .forEach(type -> forEachMethod(type,
+                        m -> MethodAnalyzer.unregisterImplementation(m, implementationSets)));
     }
 
     private static boolean getSetAssumptionsHold(TypeInfo primaryType, Map<MethodInfo, String> statusNow) {
