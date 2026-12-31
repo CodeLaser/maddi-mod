@@ -4997,11 +4997,12 @@ public class ShadowModificationPass {
         return ELEMENTS_OF_COPY && knowsItsContent(field.type()) && !objectsOnly(field.type());
     }
 
-    // 'static final RegularImmutableSet<Object> EMPTY' (guava) says no more about its content than a type parameter
-    private static boolean objectsOnly(ParameterizedType type) {
+    // 'static final RegularImmutableSet<Object> EMPTY' (guava) says no more about its content than a type parameter, and
+    // what cannot be modified does not count: 'HashMap<K, Integer> map' (fernflower's VBStyleCollection) knows its K's only
+    private boolean objectsOnly(ParameterizedType type) {
         return !type.parameters().isEmpty() && type.parameters().stream().allMatch(p -> p.arrays() == 0
                 && (p.typeParameter() != null ? !boundIsKnown(p.typeParameter(), new HashSet<>())
-                : p.bestTypeInfo() == null || p.bestTypeInfo().isJavaLangObject()));
+                : p.bestTypeInfo() == null || p.bestTypeInfo().isJavaLangObject() || immutableForModification(p)));
     }
 
     /*

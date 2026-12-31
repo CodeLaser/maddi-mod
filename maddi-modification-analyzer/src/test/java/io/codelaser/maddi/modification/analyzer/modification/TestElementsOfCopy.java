@@ -101,6 +101,22 @@ public class TestElementsOfCopy extends CommonTest {
                     void feed(Consumer<Object> sink) { for (Object o : os) sink.accept(o); }
                 }
                 static Seen okSeenElement(F a) { List<Object> l = new ArrayList<>(); l.add(a); return new Seen(l); }
+                // ... and what cannot be modified does not make it known (fernflower's VBStyleCollection.map)
+                static final class Keyed<K> {
+                    private final Map<K, Integer> ks;
+                    Keyed(Map<K, Integer> ks) { ks.remove(null); this.ks = ks; }
+                    Keyed<K> copy() { return new Keyed<>(new HashMap<>(ks)); }
+                }
+                static void changeOne(Keyed<F> one) { for (F f : one.ks.keySet()) f.sub(); }
+                static Keyed<F> okKeyedCopy(Keyed<F> a) { return a.copy(); }
+                static Keyed<F> okKeyed(Map<F, Integer> a) { return new Keyed<>(new HashMap<>(a)); }
+                static Keyed<F> okKeyedElement(F a) { Map<F, Integer> m = new HashMap<>(); m.put(a, 1); return new Keyed<>(m); }
+                static final class OwnKeys {
+                    private final Map<F, Integer> ks;
+                    OwnKeys(Map<F, Integer> ks) { this.ks = ks; init(); }
+                    private void init() { for (F f : ks.keySet()) f.sub(); }
+                }
+                static OwnKeys modOwnKeys(Map<F, Integer> a) { return new OwnKeys(new HashMap<>(a)); }
                 static <E> void change(Iterable<? extends E> es) { for (E e : es) ((F) e).sub(); }
                 static void okStrings(String[] a) { change(Arrays.asList(a)); }
                 static void modDirect(List<F> a) { all(a); }
@@ -160,7 +176,7 @@ public class TestElementsOfCopy extends CommonTest {
         if (!locals) expected.addAll(List.of("modElementCopy", "modElementNamed", "modLists", "modListsGet"));
         if (!nested) expected.addAll(List.of("modInListClear", "modInListDirect", "modInListLoop"));
         if (!on) expected.addAll(List.of("modAddAll", "modArray", "modConstructor", "modCopy", "modCopyLocal", "modCopyOf",
-                "modElementCopyLocal", "modListsLocal", "modNamed", "modNamedLocal", "modOwn", "modStoredArray",
+                "modElementCopyLocal", "modListsLocal", "modNamed", "modNamedLocal", "modOwn", "modOwnKeys", "modStoredArray",
                 "modStoredSuper", "modValues"));
         assertEquals(expected.stream().sorted().collect(Collectors.joining(", ")), wrong);
     }
