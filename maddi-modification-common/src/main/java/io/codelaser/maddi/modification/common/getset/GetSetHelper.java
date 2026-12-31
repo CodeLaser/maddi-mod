@@ -194,6 +194,19 @@ public class GetSetHelper {
         return owner == type || type.superTypesExcludingJavaLangObject().contains(owner);
     }
 
+    /**
+     * Does this setter return its object? Read from the body when there is one, not only from {@code FLUENT_METHOD}: a
+     * rewired method keeps {@code GET_SET_FIELD}, so that {@link #doGetSetAnalysis} does not run again, but not
+     * {@code FLUENT_METHOD} (see there). Writes nothing.
+     */
+    public static boolean isFluentSetter(MethodInfo setter) {
+        if (setter.analysis().haveAnalyzedValueFor(PropertyImpl.FLUENT_METHOD)) return setter.isFluent();
+        Block body = setter.methodBody();
+        return body != null && !body.isEmpty()
+               && body.statements().getLast() instanceof ReturnStatement rs && !rs.isNonLocal()
+               && rs.expression() instanceof VariableExpression ve && ve.variable() instanceof This;
+    }
+
     // {@code guards} is the number of leading inert-guard statements already peeled (see doGetSetAnalysis): the
     // setter shape is matched on the suffix statements[guards..], so a guarded setter is recognised exactly as
     // the bare one. A plain setter is that suffix of length 1 (the assignment); a fluent setter is length 2

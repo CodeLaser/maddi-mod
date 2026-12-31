@@ -474,6 +474,15 @@ public class MethodAnalyzer {
         }
     }
 
+    /** Undoes {@link #registerImplementation}, for a method of a type that was replaced or removed. */
+    static void unregisterImplementation(MethodInfo methodInfo, ImplementationSets implementationSets) {
+        if (methodInfo.isAbstract()) return;
+        for (MethodInfo override : overridden(methodInfo)) {
+            implementationSets.remove(override, PropertyImpl.IMPLEMENTATIONS, methodInfo);
+            implementationSets.remove(override, PropertyImpl.EXTERNAL_IMPLEMENTATIONS, methodInfo);
+        }
+    }
+
     private static final boolean NO_LAMBDA_IMPLEMENTATION = System.getenv("NOLAMBDAIMPLEMENTATION") != null;
 
     /*

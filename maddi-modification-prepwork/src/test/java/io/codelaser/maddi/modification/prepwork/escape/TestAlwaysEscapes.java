@@ -20,6 +20,8 @@ package io.codelaser.maddi.modification.prepwork.escape;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -427,6 +429,195 @@ public class TestAlwaysEscapes extends CommonTest {
         Statement s0 = method.methodBody().statements().getFirst();
         // the switch break exits the switch only; the while(true) is infinite and always escapes
         assertTrue(s0.alwaysEscapes());
+    }
+
+
+    // an old-style switch: each label is reached from the selector, whatever the case before it does
+    @Language("java")
+    private static final String INPUT11 = """
+            package a.b;
+            class X {
+                static int breakAfterReturn(int x) {
+                    switch (x) {
+                        case 1: return 1;
+                        case 2: break;
+                        default: return 3;
+                    }
+                    return 0;
+                }
+                static int lastFallsOut(int x) {
+                    switch (x) {
+                        case 1: return 1;
+                        default: System.out.println(x);
+                    }
+                    return 0;
+                }
+                static int emptyDefault(int x) {
+                    switch (x) {
+                        case 1: return 1;
+                        default:
+                    }
+                    return 0;
+                }
+                static int conditionalBreak(int x) {
+                    switch (x) {
+                        case 1: throw new IllegalStateException();
+                        default: if (x > 5) break; return 2;
+                    }
+                    return 0;
+                }
+                static int noDefault(int x) {
+                    switch (x) {
+                        case 1: return 1;
+                        case 2: return 2;
+                    }
+                    return 0;
+                }
+                static int all(int x) {
+                    switch (x) {
+                        case 1: return 1;
+                        case 2: System.out.println(x);
+                        case 3: throw new IllegalStateException();
+                        default: return 3;
+                    }
+                }
+                static int breakOfALoop(int x) {
+                    switch (x) {
+                        case 1: return 1;
+                        default: while (x > 0) { break; } return 3;
+                    }
+                }
+            }
+            """;
+
+    @DisplayName("old-style switch: a case that returns does not hide the cases after it")
+    @Test
+    public void test11() {
+        TypeInfo X = javaInspector.parse(ABX, INPUT11);
+        for (String name : List.of("breakAfterReturn", "lastFallsOut", "emptyDefault", "conditionalBreak", "noDefault")) {
+            assertFalse(firstEscapes(X, name), name + ": the 'return 0' after the switch can be reached");
+        }
+        for (String name : List.of("all", "breakOfALoop")) {
+            assertTrue(firstEscapes(X, name), name + ": every case returns or throws");
+        }
+    }
+
+    // 'break label' goes to the point after the statement with that label, past the loops and switches in between
+    @Language("java")
+    private static final String INPUT12 = """
+            package a.b;
+            class X {
+                static int innerLoop(int x) {
+                    outer: while (true) { while (true) { if (x > 0) break outer; } }
+                    return 0;
+                }
+                static int oldSwitch(int x) {
+                    outer: while (true) { switch (x) { case 1: break outer; default: x++; } }
+                    return 0;
+                }
+                static int newSwitch(int x) {
+                    outer: while (true) { switch (x) { case 1 -> { break outer; } default -> x++; } }
+                    return 0;
+                }
+                static int ownLabel(int x) {
+                    outer: while (true) { if (x > 0) break outer; x++; }
+                    return 0;
+                }
+                static int block(int x) {
+                    outer: { if (x > 0) break outer; return 1; }
+                    return 0;
+                }
+                static int inTry(int x) {
+                    outer: while (true) { while (true) { try { if (x > 0) break outer; } finally { x++; } } }
+                    return 0;
+                }
+                static int toTheInner(int x) {
+                    while (true) { inner: while (true) { if (x > 0) break inner; } }
+                }
+                static int finallyReturns(int x) {
+                    outer: while (true) { try { break outer; } finally { return 1; } }
+                }
+            }
+            """;
+
+    @DisplayName("a break to a label leaves the statement with that label, and only that one")
+    @Test
+    public void test12() {
+        TypeInfo X = javaInspector.parse(ABX, INPUT12);
+        for (String name : List.of("innerLoop", "oldSwitch", "newSwitch", "ownLabel", "block", "inTry")) {
+            assertFalse(firstEscapes(X, name), name + ": the 'return 0' after the labelled statement can be reached");
+        }
+        for (String name : List.of("toTheInner", "finallyReturns")) {
+            assertTrue(firstEscapes(X, name), name + ": nothing after the outer loop can be reached");
+        }
+        // the inner loop is left by the break, to the end of the outer one: it does not escape the method
+        Statement outer = X.findUniqueMethod("innerLoop", 1).methodBody().statements().getFirst();
+        assertFalse(outer.block().statements().getFirst().alwaysEscapes(), "the inner loop holds 'break outer'");
+    }
+
+    // 'continue label' goes to the next iteration of the loop with that label, past the loops and switches in between
+    @Language("java")
+    private static final String INPUT13 = """
+            package a.b;
+            class X {
+                static int innerLoop(int x) {
+                    outer: for (int i = 0; i < x; i++) { while (true) { if (x > i) continue outer; x++; } }
+                    return 0;
+                }
+                static int inSwitch(int x) {
+                    outer: for (int i = 0; i < x; i++) { while (true) { switch (x) { case 1: continue outer; default: x++; } } }
+                    return 0;
+                }
+                static int inNewSwitch(int x) {
+                    outer: for (int i = 0; i < x; i++) { while (true) { switch (x) { case 1 -> { continue outer; } default -> x++; } } }
+                    return 0;
+                }
+                static int inTry(int x) {
+                    outer: for (int i = 0; i < x; i++) { while (true) { try { if (x > i) continue outer; } finally { x++; } } }
+                    return 0;
+                }
+                static int finallyReturns(int x) {
+                    outer: for (int i = 0; i < x; i++) { while (true) { try { continue outer; } finally { return 1; } } }
+                    return 0;
+                }
+                static int toItself(int x) {
+                    for (int i = 0; i < x; i++) { inner: while (true) { if (x > i) continue inner; x++; } }
+                    return 0;
+                }
+                static int endless(int x) {
+                    outer: while (true) { while (true) { if (x > 0) continue outer; x++; } }
+                }
+                static int endlessWithBreak(int x) {
+                    outer: while (true) { while (true) { if (x > 0) continue outer; if (x < -9) break outer; x++; } }
+                    return 0;
+                }
+            }
+            """;
+
+    @DisplayName("a continue to a label leaves the statements inside the loop with that label, and not that loop")
+    @Test
+    public void test13() {
+        TypeInfo X = javaInspector.parse(ABX, INPUT13);
+        for (String name : List.of("innerLoop", "inSwitch", "inNewSwitch", "inTry")) {
+            assertFalse(firstEscapes(X, name), name + ": the 'return 0' can be reached");
+            assertFalse(innerLoop(X, name).alwaysEscapes(), name + ": the inner loop holds 'continue outer'");
+        }
+        for (String name : List.of("finallyReturns", "toItself")) {
+            assertFalse(firstEscapes(X, name), name + ": the 'return 0' can be reached");
+            assertTrue(innerLoop(X, name).alwaysEscapes(), name + ": nothing leads from the inner loop to the outer one");
+        }
+        assertTrue(firstEscapes(X, "endless"), "'continue outer' does not leave the outer loop");
+        assertFalse(firstEscapes(X, "endlessWithBreak"), "the 'return 0' can be reached");
+    }
+
+    private static Statement innerLoop(TypeInfo type, String methodName) {
+        return type.findUniqueMethod(methodName, 1).methodBody().statements().getFirst().block().statements().getFirst();
+    }
+
+    private static boolean firstEscapes(TypeInfo type, String methodName) {
+        MethodInfo method = type.findUniqueMethod(methodName, 1);
+        ComputeAlwaysEscapes.go(method);
+        return method.methodBody().statements().getFirst().alwaysEscapes();
     }
 
 }

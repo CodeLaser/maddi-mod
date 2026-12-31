@@ -89,22 +89,18 @@ public class TestParseAnalyzeWrite extends CommonTest {
         List<TypeInfo> types = analysisHintsParser.typesParsed();
         // the WHOLE hints path (prefix io.codelaser.maddi.aapi.archive), so every shadow file counts here --
         // including OrgE2immuSupport, whose library CompileAnalysisHints no longer compiles.
-        // ⛔ NOT the Kotlin files (up to JDK 26). They name kotlin.Pair and kotlin.jvm.functions.Function1 in their
-        // signatures, and this parser runs on the SHARED factory, which carries no kotlin-stdlib -- so both
-        // compilation units are dropped whole ("package kotlin does not exist"). That is deliberate:
-        // CompileAnalysisHints gives libs/kotlin its own factory rather than widen this one, because a jar that
-        // merely makes more types resolvable can move verdicts in every modification-* test that shares it.
-        // ⚠ JDK 27's javac recovers the unresolvable kotlin.* names, maddi stubs them, and the three Kotlin units
-        // (Kotlin, KotlinCollections, KotlinText) survive; the parser then skips each stubbed target with a warning.
-        // KotlinJvmFunctions, KotlinIo, KotlinRanges, KotlinReflect, KotlinJvm and KotlinIoPath import nothing from
-        // kotlin.* (their targets are named by PACKAGE_NAME + class name, kotlin.* types in full), so they survive on
-        // every JDK; their targets are skipped the same way. The five units that do import kotlin.* (Kotlin,
-        // KotlinCollections, KotlinProperties, KotlinSequences, KotlinText) survive on 27 only. Measured on 27 (9 of 9)
-        // and on the JDK 26 gate (4) before KotlinJvm; KotlinJvm and KotlinIoPath (2026-10-10) measured on 27 only, and
-        // counted on 26 as KotlinReflect is.
-        // + KotlinCoroutines, KotlinTime and KotlinUuid (2026-11-15), which import nothing from kotlin.*: on every JDK
-        // + KotlinIoEncoding, KotlinReflectFull and KotlinTimeJdk8 (2026-12-23, #268): the same
-        int kotlinUnits = Runtime.version().feature() >= 27 ? 17 : 12;
+        // The Kotlin files count too, although this parser runs on the SHARED factory, which carries no kotlin-stdlib.
+        // That is deliberate: CompileAnalysisHints gives libs/kotlin its own factory rather than widen this one,
+        // because a jar that merely makes more types resolvable can move verdicts in every modification-* test that
+        // shares it.
+        // Five units import kotlin.* (Kotlin, KotlinCollections, KotlinProperties, KotlinSequences, KotlinText). They
+        // survive because maddi makes a stub of a type whose import does not resolve: on JDK 27 through javac's own
+        // recovery, on JDK 26 since CodeLaser/maddi#320 (before that, they were dropped whole there).
+        // The other twelve import nothing from kotlin.* (their targets are named by PACKAGE_NAME + class name, kotlin.*
+        // types in full): KotlinJvmFunctions, KotlinIo, KotlinRanges, KotlinReflect, KotlinJvm, KotlinIoPath,
+        // KotlinCoroutines, KotlinTime, KotlinUuid, KotlinIoEncoding, KotlinReflectFull and KotlinTimeJdk8.
+        // The parser skips each stubbed target with a warning.
+        int kotlinUnits = 17;
         // The hints of the libraries whose jar is not on the shared factory (the side-loaded libs/eclipsecollections,
         // 43 units naming org.eclipse.collections types; libs/guava, in libs.jar since 2026-10-12 but compiled through
         // its own factory, naming com.google.common.collect ones) are in the same position as the Kotlin ones: no library jar on the
