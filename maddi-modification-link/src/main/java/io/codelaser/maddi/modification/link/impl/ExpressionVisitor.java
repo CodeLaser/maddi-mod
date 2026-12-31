@@ -1191,11 +1191,11 @@ public record ExpressionVisitor(Runtime runtime,
     }
 
     /*
-     CodeLaser/maddi-mod#347, opt-in ARGUMENTLOCALS: 'List<F> l = List.of(a); all(new ArrayList<>(l))': the argument has the elements of l, a
+     CodeLaser/maddi-mod#347, opt out with NOARGUMENTLOCALS: 'List<F> l = List.of(a); all(new ArrayList<>(l))': the argument has the elements of l, a
      local of the method. A summary does not name it, but these links are read at the call, next to the variable data that say
      what l holds. Its content only. Settable for tests.
      */
-    static boolean ARGUMENT_LOCALS = Gate.isSet("ARGUMENTLOCALS");
+    static boolean ARGUMENT_LOCALS = !Gate.isSet("NOARGUMENTLOCALS");
 
     private static boolean namedAtCall(Variable v) {
         return LinkVariable.acceptForLinkedVariables(v)
@@ -1257,7 +1257,7 @@ public record ExpressionVisitor(Runtime runtime,
         return added ? builder.build() : kept;
     }
 
-    // ARGUMENTLOCALS: 'new ArrayList<>(ls.get(0))' with ls a List<List<F>>: of '$__rv1.§es' it is only known that $__rv1 is an
+    // ARGUMENT_LOCALS: 'new ArrayList<>(ls.get(0))' with ls a List<List<F>>: of '$__rv1.§es' it is only known that $__rv1 is an
     // element, '$__rv1 ∈∈ ls.§ess': then $__rv1.§es ≤ ls.§ess
     private static LinkNature contentOfElement(Variable content, Link ofOwner) {
         return ARGUMENT_LOCALS && ofOwner.linkNature() == LinkNatureImpl.IS_ELEMENT_OF

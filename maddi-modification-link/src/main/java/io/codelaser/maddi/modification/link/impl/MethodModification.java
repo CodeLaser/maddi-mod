@@ -1043,11 +1043,11 @@ public record MethodModification(Runtime runtime, VariableData variableData, Sta
     }
 
     /*
-     CodeLaser/maddi-mod#349, opt-in STOREDTOFUNCTION, as in ShadowModificationPass: a container hands an object that it only stores,
+     CodeLaser/maddi-mod#349, opt out with NOSTOREDTOFUNCTION, as in ShadowModificationPass: a container hands an object that it only stores,
      'f.accept(either.getLeft())', 'for (E e : list) f.accept(e)', to f, a parameter of the method. That is no modification
      by the container, and counts for the caller, by what its function does. Settable for tests.
      */
-    public static boolean STORED_TO_FUNCTION = Gate.isSet("STOREDTOFUNCTION");
+    public static boolean STORED_TO_FUNCTION = !Gate.isSet("NOSTOREDTOFUNCTION");
 
     // a value of a type parameter's type, that comes from no parameter of ours: that one's entry is for elementOf
     private boolean storedObject(Expression argument, Result rp) {

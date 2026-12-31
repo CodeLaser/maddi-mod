@@ -742,12 +742,12 @@ class WriteLinksAndModification {
     }
 
     /*
-     Opt-in STOREDINFIELD (CodeLaser/maddi-mod#351): 'N n = add(); n.value = o', where add does 'head.next = n; return n;': n → this.head.next.
+     CodeLaser/maddi-mod#351, opt out with NOSTOREDINFIELD: 'N n = add(); n.value = o', where add does 'head.next = n; return n;': n → this.head.next.
      The method does not mention head.next, so that its variable data do not have it, and the modification of n did not
      reach the field. Only a field that the object was stored in, not one that it may come from: 'r ← X.INSTANCE' says
      nothing of the object in INSTANCE when r is something else. Settable for tests.
      */
-    static boolean storedInField = Gate.isSet("STOREDINFIELD");
+    static boolean storedInField = !Gate.isSet("NOSTOREDINFIELD");
     private final Set<Variable> storedStructurally = new HashSet<>();
 
     // the fields that are not in the variable data, with the causes

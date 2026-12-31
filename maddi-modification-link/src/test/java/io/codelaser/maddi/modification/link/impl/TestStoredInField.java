@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * CodeLaser/maddi-mod#351, opt-in STOREDINFIELD: a called method stores an object in a field and returns it; what is done to it after that
+ * CodeLaser/maddi-mod#351, opt out with NOSTOREDINFIELD: a called method stores an object in a field and returns it; what is done to it after that
  * modifies the field, also when the method does not mention the field.
  */
 public class TestStoredInField extends CommonTest {
