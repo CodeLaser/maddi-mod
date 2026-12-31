@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -330,6 +331,7 @@ public class PrepAnalyzer {
                                                                  List<ByNameSink> byNameSinks,
                                                                  ParseResult parseResult,
                                                                  CallGraphContributions callGraphContributions) {
+        if (callGraphContributions != null) forgetReplaced(callGraphContributions.primaryTypes(), primaryTypes);
         AtomicInteger count = new AtomicInteger();
         int total = primaryTypes.size();
         Stream<TypeInfo> stream = parallel ? primaryTypes.parallelStream() : primaryTypes.stream();
@@ -345,6 +347,7 @@ public class PrepAnalyzer {
         reprepWhereGetSetChanged(primaryTypes);
         MethodAnalyzer.releaseHeldTestImplementations(heldTestImplementations, implementationSets);
         implementationSets.order();
+        implementationSets.dropEmptied();
         LOGGER.info("Prep: {} primary type(s) prepped, {} arrived prepped, {} of those prepped again", typesPrepped,
                 typesCarried, typesReprepped);
 
@@ -411,6 +414,22 @@ public class PrepAnalyzer {
             doType(primaryType);
         }
         skipped.clear();
+    }
+
+    /*
+     What a prep writes onto the methods that a type's own methods override (IMPLEMENTATIONS and its two variants) stays
+     there when the type is replaced or removed: the overridden method is a kept type's, or a library's. A replacement
+     only takes the place of a method of the same name. So the types of the previous run that are no longer in this one
+     take their methods back first; the run adds those of every present type (TestPrepAfterRemoval).
+     */
+    private void forgetReplaced(Set<TypeInfo> previous, Set<TypeInfo> primaryTypes) {
+        Set<TypeInfo> present = Collections.newSetFromMap(new IdentityHashMap<>());
+        present.addAll(primaryTypes);
+        for (TypeInfo type : previous) {
+            if (present.contains(type)) continue;
+            forEachMethod(type, m -> MethodAnalyzer.unregisterImplementation(m, implementationSets));
+            MethodReferenceImplementation.unregister(type, implementationSets);
+        }
     }
 
     private static boolean getSetAssumptionsHold(TypeInfo primaryType) {

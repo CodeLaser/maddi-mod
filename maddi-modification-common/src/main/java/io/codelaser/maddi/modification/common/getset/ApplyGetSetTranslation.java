@@ -186,7 +186,7 @@ public record ApplyGetSetTranslation(Runtime runtime,
                 .setSource(mc.source()).
                 setTarget(target).setValue(replacedValue).build();
 
-        if (mc.methodInfo().isFluent() || previousFluent != null) {
+        if (GetSetHelper.isFluentSetter(mc.methodInfo()) || previousFluent != null) {
             CommaExpression.Builder builder = runtime().newCommaBuilder();
             if (previousFluent != null) {
                 builder.addExpressions(previousFluent.expressions().subList(0, previousFluent.expressions().size() - 1));
