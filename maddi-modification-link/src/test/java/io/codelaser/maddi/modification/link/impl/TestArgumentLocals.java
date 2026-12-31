@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * CodeLaser/maddi-mod#347, opt-in ARGUMENTLOCALS: the links of an argument name the content of a local that it was made from.
+ * CodeLaser/maddi-mod#347, opt out with NOARGUMENTLOCALS: the links of an argument name the content of a local that it was made from.
  */
 public class TestArgumentLocals extends CommonTest {
     @Language("java")

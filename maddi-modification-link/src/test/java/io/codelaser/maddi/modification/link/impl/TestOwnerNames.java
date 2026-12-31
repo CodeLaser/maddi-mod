@@ -166,7 +166,7 @@ public class TestOwnerNames extends CommonTest {
                 putStoreNew [0:v→this*.root.key] --> -
                 putFindOrMake [0:v→ROOT.key] --> -
                 """
-                // 'n = make(); n.key = v' modifies the object in root, as in putGet: seen with STOREDINFIELD (#351)
+                // 'n = make(); n.key = v' modifies the object in root, as in putGet: seen unless NOSTOREDINFIELD (#351)
                 .replace("ROOT", WriteLinksAndModification.storedInField ? "this.root*" : "this*.root"),
                 summaries("a.d", "all"));
     }

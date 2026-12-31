@@ -166,7 +166,7 @@ public class TestStreamForEachSpec extends CommonTest {
         // we cannot see into c, so no element-level link is produced, but the modification is conservative:
         // both the source list and the consumer c are marked modified.
         assertEquals("[-, -] --> -", link("applyConsumer"));
-        // with STOREDTOFUNCTION (#349), what c does to the elements is up to the caller, who passes it: the list is modified through
+        // unless NOSTOREDTOFUNCTION (#349), what c does to the elements is up to the caller, who passes it: the list is modified through
         // the function only
         boolean upToCaller = MethodModification.STORED_TO_FUNCTION;
         assertEquals((upToCaller ? "" : "a.b.C.applyConsumer(java.util.List,java.util.function.Consumer):0:list, ")
