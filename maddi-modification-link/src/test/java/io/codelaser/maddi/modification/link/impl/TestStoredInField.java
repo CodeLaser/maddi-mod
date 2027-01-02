@@ -125,4 +125,43 @@ public class TestStoredInField extends CommonTest {
                 movedOnlyRead [this, this.tail]
                 """, modified("a.c", false));
     }
+
+    @Language("java")
+    private static final String HOLDER = """
+            package PACKAGE;
+            class H {
+                static class M { String key; void setKey(String k) { key = k; } }
+                static abstract class Holder {
+                    private M kept; private int count;
+                    abstract M part();
+                    void keep(M m) { kept = m; }
+                    void touch() { count++; }
+                    int count() { return count; }
+                }
+                static void holderModified(Holder h) { M m = h.part(); if (h.count() > 3) { h.keep(m); } h.touch(); }
+                static void partModified(Holder h, String s) { M m = h.part(); if (h.count() > 3) { h.keep(m); } m.setKey(s); }
+            }
+            """;
+
+    private boolean keptModified(String method, boolean on) {
+        WriteLinksAndModification.storedInField = on;
+        String pkg = "holder." + method + on;
+        TypeInfo H = javaInspector.parse(pkg + ".H", HOLDER.replace("PACKAGE", pkg));
+        new PrepAnalyzer(runtime).doPrimaryType(H);
+        LinkComputerImpl linkComputer = new LinkComputerImpl(javaInspector,
+                new LinkComputer.Options.Builder().setRecurse(true).setTrackObjectCreations(true).build());
+        return linkComputer.doMethod(H.methods().stream().filter(m -> method.equals(m.name())).findFirst().orElseThrow())
+                .modified().stream().anyMatch(v -> "h.kept".equals(v.toString()));
+    }
+
+    /**
+     * 'm' comes out of the holder, so that the modification mark of the holder is also its own. 'h.touch()' modifies the
+     * holder, not what is in its field; what is done to 'm' itself, does modify the field.
+     */
+    @DisplayName("an object that is modified only as part of its holder")
+    @Test
+    public void testOnlyThroughHolder() {
+        assertEquals(false, keptModified("holderModified", true));
+        assertEquals(true, keptModified("partModified", true));
+    }
 }
