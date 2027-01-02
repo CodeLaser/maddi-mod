@@ -256,11 +256,11 @@ public class TestSupplier extends CommonTest {
         VariableInfo viX0 = vd0.variableInfo("xList");
         Links tlvX = viX0.linkedVariablesOrEmpty();
         assertEquals("""
-                xList.§es←1:main.§es,xList.§es⊆0:optional.§ts,xList.§m←1:main.§m,xList.§m←0:optional.§m\
+                xList.§es⊆1:main.§es,xList.§es⊆0:optional.§ts,xList.§m≡1:main.§m,xList.§m←0:optional.§m\
                 """, tlvX.toString());
 
         assertEquals("""
-                [0:optional.§ts⊇1:main.§es, 1:main.§es⊆0:optional.§ts] --> method.§es←1:main.§es,method.§es⊆0:optional.§ts,method.§m←1:main.§m,method.§m←0:optional.§m\
+                [0:optional.§ts~1:main.§es, 1:main.§es~0:optional.§ts] --> method.§es⊆1:main.§es,method.§es⊆0:optional.§ts,method.§m≡1:main.§m,method.§m←0:optional.§m\
                 """, mlvMethod.toString());
     }
 
@@ -282,7 +282,7 @@ public class TestSupplier extends CommonTest {
         assertEquals("lambda←Λ$_fi0", viLambda0.linkedVariables().toString());
 
         assertEquals("""
-                [0:optional.§ts⊇1:main.§es, 1:main.§es⊆0:optional.§ts] --> method2.§es←1:main.§es,method2.§es⊆0:optional.§ts,method2.§m←1:main.§m,method2.§m←0:optional.§m\
+                [0:optional.§ts~1:main.§es, 1:main.§es~0:optional.§ts] --> method2.§es⊆1:main.§es,method2.§es⊆0:optional.§ts,method2.§m≡1:main.§m,method2.§m←0:optional.§m\
                 """, mlvMethod.toString());
     }
 

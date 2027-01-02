@@ -1979,13 +1979,13 @@ public class IdGraph {
     public static volatile boolean acyclicNames = Gate.isSet("ACYCLICNAMES");
 
     /*
-     CodeLaser/maddi-mod#209, opt-in SHORTSCOPES: of the names that one object has through one variable, only the shortest are the
+     CodeLaser/maddi-mod#209, opt-out NOSHORTSCOPES: of the names that one object has through one variable, only the shortest are the
      scope of a longer name. With siblings and parents that point at each other 'child.parent', 'child.prev.parent' and
      'child.prev.next.parent' are one object; 'child.parent.first' says what 'child.prev.parent.first' says, as the link
      between the two parents stays. Names of another type are kept: they can have other content. SHORTSCOPES=respelled: only
      what IdSharedVariables.withoutRespelled does. Settable for tests.
      */
-    public static volatile boolean shortScopes = Gate.isSet("SHORTSCOPES");
+    public static volatile boolean shortScopes = !Gate.isSet("NOSHORTSCOPES");
     private static final boolean ONLY_RESPELLED = "respelled".equals(Gate.get("SHORTSCOPES"));
 
     private Stream<Integer> shortest(List<Integer> names) {

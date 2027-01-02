@@ -55,12 +55,12 @@ public record LinkFunctionalInterface(Runtime runtime, VirtualFieldComputer virt
     }
 
     /*
-     CodeLaser/maddi-mod#209, opt-in SUPPLIEDFIELDS: '() -> new Box(find(key))' applied. What the lambda says of a field of its
+     CodeLaser/maddi-mod#209, opt-out NOSUPPLIEDFIELDS: '() -> new Box(find(key))' applied. What the lambda says of a field of its
      result ('get.owner ≤ this.map') was given the nature of the application itself, ←: the owner was the map, and with it
      went everything the map holds, its columns as well. The result is the object the lambda returns, so its fields keep
      the links they have. Settable for tests.
      */
-    public static boolean SUPPLIED_FIELDS = Gate.isSet("SUPPLIEDFIELDS");
+    public static boolean SUPPLIED_FIELDS = !Gate.isSet("NOSUPPLIEDFIELDS");
 
     List<Triplet> go(ParameterizedType functionalInterfaceType,
                      Variable fromTranslated,
