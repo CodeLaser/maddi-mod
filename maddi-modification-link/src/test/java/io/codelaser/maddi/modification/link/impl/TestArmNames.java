@@ -189,7 +189,15 @@ public class TestArmNames extends CommonTest {
             Map<String, Outcome> all = compute(true);
             IdGraph.shortScopes = true;
             Map<String, Outcome> shortest = compute(true);
-            for (String name : ORDER) assertEquals(all.get(name).modified(), shortest.get(name).modified(), name);
+            for (String name : ORDER) {
+                List<String> modified = new java.util.ArrayList<>(all.get(name).modified());
+                if (List.of("loopAppend", "loopEither").contains(name)) {
+                    // since STOREDINFIELD, longer names of 'nc.last' and 'nc.first', which are there with the shortest scopes too
+                    assertTrue(modified.removeAll(List.of("nc.last.next.prev", "nc.last.parent.first")), modified.toString());
+                    assertTrue(modified.containsAll(List.of("nc.last", "nc.first")), modified.toString());
+                }
+                assertEquals(modified, shortest.get(name).modified(), name);
+            }
             long before0 = all.get("append").mlv.ofParameters().getFirst().size();
             long now = shortest.get("append").mlv.ofParameters().getFirst().size();
             assertTrue(now <= 30 && now < before0, "links of append's parameter: " + before0 + ", now " + now);
