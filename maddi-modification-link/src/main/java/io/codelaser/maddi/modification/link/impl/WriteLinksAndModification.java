@@ -244,6 +244,7 @@ class WriteLinksAndModification {
                 expandedStructurallyModifiedDuringEvaluation.putIfAbsent(element, cause);
             });
         }
+        Set<Variable> modifiedItself = storedInField ? Set.copyOf(expandedModifiedDuringEvaluation.keySet()) : Set.of();
         closeOverModificationGroups(expandedModifiedDuringEvaluation);
         modifiedElementOf = modifiedElementOf(expandedModifiedDuringEvaluation);
         modifiedElementFields = modifiedElementFields(expandedModifiedDuringEvaluation);
@@ -256,7 +257,7 @@ class WriteLinksAndModification {
 
         if (storedInField) {
             storedBeforeThis(statement, vd, expandedModifiedDuringEvaluation,
-                    expandedStructurallyModifiedDuringEvaluation.keySet());
+                    expandedStructurallyModifiedDuringEvaluation.keySet(), modifiedItself);
         }
 
         RedundantLinks redundantLinks = new RedundantLinks();
@@ -339,7 +340,7 @@ class WriteLinksAndModification {
         Map<Variable, Set<MethodInfo>> causesOfStored = Map.of();
         if (storedInField && !expandedModifiedDuringEvaluation.isEmpty()) {
             causesOfStored = fieldsStoredIn(vd, expandedModifiedDuringEvaluation, builtNewLinkedVariables,
-                    expandedStructurallyModifiedDuringEvaluation.keySet());
+                    expandedStructurallyModifiedDuringEvaluation.keySet(), modifiedItself);
             if (!causesOfStored.isEmpty()) {
                 Set<Variable> deep = new HashSet<>(unmarkedDeepOnly);
                 for (Variable field : causesOfStored.keySet()) {
@@ -752,7 +753,8 @@ class WriteLinksAndModification {
 
     // the fields that are not in the variable data, with the causes
     private Map<Variable, Set<MethodInfo>> fieldsStoredIn(VariableData vd, Map<Variable, Set<MethodInfo>> modified,
-                                                          Map<Variable, Links> links, Set<Variable> structurally) {
+                                                          Map<Variable, Links> links, Set<Variable> structurally,
+                                                          Set<Variable> modifiedItself) {
         Map<Variable, Set<MethodInfo>> result = new HashMap<>();
         for (Map.Entry<Variable, Set<MethodInfo>> entry : modified.entrySet()) {
             Variable m = entry.getKey();
@@ -762,13 +764,27 @@ class WriteLinksAndModification {
             for (Link link : ofM) {
                 if (link.linkNature() == IS_ASSIGNED_TO && link.from().equals(m) && link.to() instanceof FieldReference fr
                     && !Util.virtual(fr) && ofObjectFromOutside(fr) && !vd.isKnown(fr.fullyQualifiedName())
-                    && LinkVariable.acceptForLinkedVariables(fr) && ofThisPrimaryType(fr) && canBeModified(fr)) {
+                    && LinkVariable.acceptForLinkedVariables(fr) && ofThisPrimaryType(fr) && canBeModified(fr)
+                    && !onlyThroughHolder(m, fr, modifiedItself)) {
                     result.merge(fr, entry.getValue(), WriteLinksAndModification::union);
                     if (structurally.contains(m)) storedStructurally.add(fr);
                 }
             }
         }
         return result;
+    }
+
+    /*
+     'p.inline.span.end = 3', after 'p.inline = new Pending(n)' in an alternative: the object in p.inline is modified, and its group
+     of modification marks can reach n, through what p holds. Then n is modified because of the object that holds it, which
+     says nothing of the field n was stored in.
+     */
+    private static boolean onlyThroughHolder(Variable stored, FieldReference field, Set<Variable> modifiedItself) {
+        if (modifiedItself.contains(stored)) return false;
+        for (Variable v = field.scopeVariable(); v != null; v = v instanceof FieldReference fr ? fr.scopeVariable() : null) {
+            if (modifiedItself.contains(v)) return true;
+        }
+        return false;
     }
 
     private static Set<MethodInfo> union(Set<MethodInfo> a, Set<MethodInfo> b) {
@@ -820,7 +836,7 @@ class WriteLinksAndModification {
     }
 
     private void storedBeforeThis(Statement statement, VariableData vd, Map<Variable, Set<MethodInfo>> modified,
-                                  Set<Variable> structurally) {
+                                  Set<Variable> structurally, Set<Variable> modifiedItself) {
         storedBeforeNow.clear();
         storedBeforeStructurally.clear();
         if (storedEarlier.isEmpty() || modified.isEmpty()) return;
@@ -830,6 +846,7 @@ class WriteLinksAndModification {
             if (causes == null || !vd.isKnown(local.fullyQualifiedName())
                 || assignedInThisStatement(statement, vd.variableInfo(local))) continue;
             for (Variable field : entry.getValue()) {
+                if (field instanceof FieldReference fr && onlyThroughHolder(local, fr, modifiedItself)) continue;
                 storedBeforeNow.merge(field, causes, WriteLinksAndModification::union);
                 if (structurally.contains(local)) storedBeforeStructurally.add(field);
             }
