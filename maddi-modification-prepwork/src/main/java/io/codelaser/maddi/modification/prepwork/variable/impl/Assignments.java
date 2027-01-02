@@ -49,9 +49,11 @@ public class Assignments {
         this.indexOfDefinition = previous.indexOfDefinition;
     }
 
+    // sorted, as all the searches in it expect: the i++ of a 'for' loop, 1:E, comes in before the assignments in its body,
+    // 1.0.0 and so on, which go before it
     private Assignments(Assignments previous, List<String> indices) {
         this.assignmentIndices = Stream.concat(Arrays.stream(previous.assignmentIndices),
-                indices.stream()).toArray(String[]::new);
+                indices.stream()).sorted().toArray(String[]::new);
         this.indexOfDefinition = previous.indexOfDefinition;
     }
 
