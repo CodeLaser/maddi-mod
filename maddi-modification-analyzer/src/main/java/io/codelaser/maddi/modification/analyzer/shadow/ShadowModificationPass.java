@@ -2572,7 +2572,7 @@ public class ShadowModificationPass {
                 && !PassedFunction.ownParametersHolding(links, vd, Stage.EVALUATION, mi).isEmpty()) {
                 continue;
             }
-            // engine mirror (#327, opt-in DISCLAIMEDFUNCTION): the functions that may modify it are our own parameters
+            // engine mirror (#327, opt-out NODISCLAIMEDFUNCTION): the functions that may modify it are our own parameters
             // with @IgnoreModifications; passing them on is as applying them
             if (effect != null && PassedFunction.onlyThroughDisclaimed(pi, argumentExpressions, mi)) continue;
             if (links.primary() != null) {
