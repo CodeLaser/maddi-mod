@@ -35,8 +35,8 @@ import io.codelaser.maddi.modification.link.impl.AbandonedMethod;
 import io.codelaser.maddi.modification.link.impl.LinkComputerImpl;
 
 /**
- * CodeLaser/maddi-mod#354: the fields that an abandoned method reads are taken as modified, as its parameters are. Opt-in
- * ABANDONEDFIELDS. A field's name says what it is: mod.. is modified by the go methods, read.. is only read, ok.. cannot be
+ * CodeLaser/maddi-mod#354: the fields that an abandoned method reads are taken as modified, as its parameters are. Opt-out
+ * NOABANDONEDFIELDS. A field's name says what it is: mod.. is modified by the go methods, read.. is only read, ok.. cannot be
  * modified or is not read.
  */
 public class TestAbandonedMethodFields extends CommonTest {

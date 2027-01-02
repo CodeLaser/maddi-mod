@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.util.Map;
 
+
 /**
  * The examples of road-to-immutability §080, "More on hidden content".
  */
@@ -144,8 +145,7 @@ public class TestBook080HiddenContent extends BookTest {
                 "ImmutableOne.first() = @NotModified @Independent(hc=true)",
                 "ImmutableOne.visit() = @NotModified",
                 "ImmutableOne.visit(consumer) = @NotModified @Independent(hc=true)",
-                // DEVIATION: the book's generic forEach is @NotModified
-                "Lists.forEach() = @Modified",
+                "Lists.forEach() = @NotModified",
                 "Lists.forEach(consumer) = @NotModified @Independent(hc=true)",
                 "X.print(list) = @NotModified",
                 // DEVIATION: the book says @Modified; on a NonEmptyList it says @Modified(hc=true), as computed

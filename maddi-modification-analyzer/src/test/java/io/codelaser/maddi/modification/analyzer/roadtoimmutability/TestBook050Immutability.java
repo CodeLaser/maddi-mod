@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.util.Map;
 
+
 /**
  * The examples of road-to-immutability §050, "Immutability: definition, examples, abstract methods".
  */
@@ -261,8 +262,7 @@ public class TestBook050Immutability extends BookTest {
                 "OneWithOne = @FinalFields @Container",
                 "OneWithOne.first() = @NotModified",
                 "OneWithOne.setFirst() = @Modified",
-                // DEVIATION: the book says @NotModified
-                "OneWithOne.visit() = @Modified",
+                "OneWithOne.visit() = @NotModified",
                 "ReceiveStrings = @FinalFields @Container",
                 "ReceiveStrings.list = @Modified",
                 "ReceiveStrings.accept() = @Modified");

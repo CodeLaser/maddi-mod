@@ -19,8 +19,10 @@ package io.codelaser.maddi.modification.prepwork;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import io.codelaser.maddi.cst.api.analysis.Property;
@@ -51,6 +53,30 @@ final class ImplementationSets {
             set.add(implementation);
         }
         filled.add(set);
+    }
+
+    private final Map<MethodInfo, Set<Property>> removedFrom = Collections.synchronizedMap(new IdentityHashMap<>());
+
+    /**
+     * Before a prep, from several threads too: the implementation, of a type that was replaced or removed, leaves the set. A prep
+     * adds the methods of every type again, so what is still there comes back.
+     */
+    void remove(MethodInfo overridden, Property property, MethodInfo implementation) {
+        if (!overridden.analysis().haveAnalyzedValueFor(property)) return;
+        Value.SetOfMethodInfo set = overridden.analysis().getOrDefault(property, ValueImpl.SetOfMethodInfoImpl.EMPTY);
+        synchronized (set) {
+            if (set.isEmpty() || !set.remove(implementation)) return;
+        }
+        synchronized (removedFrom) {
+            removedFrom.computeIfAbsent(overridden, _ -> new HashSet<>()).add(property);
+        }
+    }
+
+    /** After the prep: a set that lost its last method is no value at all, as when there never was one. */
+    void dropEmptied() {
+        removedFrom.forEach((overridden, properties) -> overridden.analysis().removeIf(p -> properties.contains(p)
+                && overridden.analysis().getOrDefault(p, ValueImpl.SetOfMethodInfoImpl.EMPTY).isEmpty()));
+        removedFrom.clear();
     }
 
     /** After the parallel part of a prep, on one thread. {@code add} moves a present method to the end of its bucket. */

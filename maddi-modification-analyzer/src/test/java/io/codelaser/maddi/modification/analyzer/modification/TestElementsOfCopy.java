@@ -31,13 +31,12 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.link.impl.Gate;
-import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 
 /**
  * CodeLaser/maddi-mod#347: a called method that modifies the elements of a copy, or of a wrapper, modifies those of the
- * collection it was made from. Opt-in ELEMENTSOFCOPY.
+ * collection it was made from. Opt-out NOELEMENTSOFCOPY.
  */
 public class TestElementsOfCopy extends CommonTest {
 
@@ -101,6 +100,22 @@ public class TestElementsOfCopy extends CommonTest {
                     void feed(Consumer<Object> sink) { for (Object o : os) sink.accept(o); }
                 }
                 static Seen okSeenElement(F a) { List<Object> l = new ArrayList<>(); l.add(a); return new Seen(l); }
+                // ... and what cannot be modified does not make it known (fernflower's VBStyleCollection.map)
+                static final class Keyed<K> {
+                    private final Map<K, Integer> ks;
+                    Keyed(Map<K, Integer> ks) { ks.remove(null); this.ks = ks; }
+                    Keyed<K> copy() { return new Keyed<>(new HashMap<>(ks)); }
+                }
+                static void changeOne(Keyed<F> one) { for (F f : one.ks.keySet()) f.sub(); }
+                static Keyed<F> okKeyedCopy(Keyed<F> a) { return a.copy(); }
+                static Keyed<F> okKeyed(Map<F, Integer> a) { return new Keyed<>(new HashMap<>(a)); }
+                static Keyed<F> okKeyedElement(F a) { Map<F, Integer> m = new HashMap<>(); m.put(a, 1); return new Keyed<>(m); }
+                static final class OwnKeys {
+                    private final Map<F, Integer> ks;
+                    OwnKeys(Map<F, Integer> ks) { this.ks = ks; init(); }
+                    private void init() { for (F f : ks.keySet()) f.sub(); }
+                }
+                static OwnKeys modOwnKeys(Map<F, Integer> a) { return new OwnKeys(new HashMap<>(a)); }
                 static <E> void change(Iterable<? extends E> es) { for (E e : es) ((F) e).sub(); }
                 static void okStrings(String[] a) { change(Arrays.asList(a)); }
                 static void modDirect(List<F> a) { all(a); }
@@ -152,15 +167,15 @@ public class TestElementsOfCopy extends CommonTest {
                 .map(MethodInfo::name).sorted().collect(Collectors.joining(", "));
         // a copy of a local, made in the call, needs ARGUMENTLOCALS: the argument's links leave the local out otherwise.
         // A list put in a list and taken out again needs NESTEDCOELEMENT, with or without a copy.
-        boolean on = Gate.isSet("ELEMENTSOFCOPY");
-        boolean locals = on && Gate.isSet("ARGUMENTLOCALS");
-        boolean nested = Gate.isSet("NESTEDCOELEMENT");
+        boolean on = !Gate.isSet("NOELEMENTSOFCOPY");
+        boolean locals = on && !Gate.isSet("NOARGUMENTLOCALS");
+        boolean nested = !Gate.isSet("NONESTEDCOELEMENT");
         List<String> expected = new java.util.ArrayList<>();
         if (!locals || !nested) expected.add("modCopyOfList");
         if (!locals) expected.addAll(List.of("modElementCopy", "modElementNamed", "modLists", "modListsGet"));
         if (!nested) expected.addAll(List.of("modInListClear", "modInListDirect", "modInListLoop"));
         if (!on) expected.addAll(List.of("modAddAll", "modArray", "modConstructor", "modCopy", "modCopyLocal", "modCopyOf",
-                "modElementCopyLocal", "modListsLocal", "modNamed", "modNamedLocal", "modOwn", "modStoredArray",
+                "modElementCopyLocal", "modListsLocal", "modNamed", "modNamedLocal", "modOwn", "modOwnKeys", "modStoredArray",
                 "modStoredSuper", "modValues"));
         assertEquals(expected.stream().sorted().collect(Collectors.joining(", ")), wrong);
     }

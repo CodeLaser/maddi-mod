@@ -3,6 +3,7 @@ package io.codelaser.maddi.modification.prepwork;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import io.codelaser.maddi.cst.api.statement.ExpressionAsStatement;
 import io.codelaser.maddi.cst.api.statement.Statement;
@@ -82,10 +83,7 @@ public final class ParameterLocals {
     private ParameterLocals() {
     }
 
-    private record Key(MethodInfo methodInfo) {
-    }
-
-    private record Made(Map<ParameterInfo, LocalVariable> locals, TranslationMap translation) {
+    private record Made(MethodInfo methodInfo, Map<ParameterInfo, LocalVariable> locals, TranslationMap translation) {
     }
 
     /** the reassigned parameters of the method and their locals, in parameter order; empty when none or gate off */
@@ -105,8 +103,26 @@ public final class ParameterLocals {
             || methodInfo.methodBody().isEmpty()) {
             return null;
         }
-        Made made = runtime.modelLocal(new Key(methodInfo), () -> make(runtime, methodInfo));
+        Made made = made(runtime.modelLocal(ParameterLocals.class, ConcurrentHashMap::new), runtime, methodInfo);
         return made.locals().isEmpty() ? null : made;
+    }
+
+    /*
+     The runtime outlives a re-parse, and the method of the new parse equals that of the old one, by name: after an edit
+     that removed 'p = f(p)', p kept its local (TestPrepAfterRemoval). What was made for another object is replaced; the
+     old key goes too, it would keep the previous generation reachable.
+     */
+    private static Made made(Map<MethodInfo, Made> all, Runtime runtime, MethodInfo methodInfo) {
+        Made known = all.get(methodInfo);
+        if (known != null && known.methodInfo() == methodInfo) return known;
+        Made made = make(runtime, methodInfo);
+        synchronized (all) {
+            Made raced = all.get(methodInfo);
+            if (raced != null && raced.methodInfo() == methodInfo) return raced;
+            all.remove(methodInfo);
+            all.put(methodInfo, made);
+            return made;
+        }
     }
 
     private static Made make(Runtime runtime, MethodInfo methodInfo) {
@@ -133,6 +149,6 @@ public final class ParameterLocals {
             locals.put(pi, lv);
             tmb.put(pi, lv);
         }
-        return new Made(java.util.Collections.unmodifiableMap(locals), locals.isEmpty() ? null : tmb.build());
+        return new Made(methodInfo, java.util.Collections.unmodifiableMap(locals), locals.isEmpty() ? null : tmb.build());
     }
 }

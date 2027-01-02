@@ -8,6 +8,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.cst.api.info.Info;
 import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
@@ -107,7 +108,9 @@ public class TestFunctionToSourceMethod extends CommonTest {
                 """, parameters(true));
     }
 
-    // viaReference: found by the deep verdict of c::accept, CodeLaser/maddi-mod#310
+    // viaReference: found by the deep verdict of c::accept, CodeLaser/maddi-mod#310. viaLoop, viaLambda: found because loop and
+    // lambda count as modifying; with STOREDTOFUNCTION (CodeLaser/maddi-mod#349) they do not, and it is up to the caller, which is
+    // what is switched off here
     @DisplayName("without it, the modification is missed")
     @Test
     public void off() {
@@ -115,15 +118,15 @@ public class TestFunctionToSourceMethod extends CommonTest {
                 viaInterface unmodified
                 viaClass unmodified
                 viaSecond unmodified
-                viaLoop modified
+                viaLoop %1$s
                 viaLibrary unmodified
-                viaLambda modified
+                viaLambda %1$s
                 viaReference modified
                 viaUnknown modified
                 reads unmodified
                 other unmodified modified
                 subscribe modified
                 set modified
-                """, parameters(false));
+                """.formatted(Gate.isSet("NOSTOREDTOFUNCTION") ? "modified" : "unmodified"), parameters(false));
     }
 }

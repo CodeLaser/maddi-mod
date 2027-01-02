@@ -30,11 +30,10 @@ import io.codelaser.maddi.cst.api.info.TypeInfo;
 import io.codelaser.maddi.cst.impl.analysis.PropertyImpl;
 import io.codelaser.maddi.cst.impl.analysis.ValueImpl;
 import io.codelaser.maddi.modification.link.impl.Gate;
-import io.codelaser.maddi.modification.link.impl.Gate;
 import io.codelaser.maddi.modification.analyzer.CommonTest;
 import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 
-/** CodeLaser/maddi-mod#349, opt-in STATELESSOBJECT: a constant whose object has no fields cannot be modified. */
+/** CodeLaser/maddi-mod#349, opt-out NOSTATELESSOBJECT: a constant whose object has no fields cannot be modified. */
 public class TestStatelessObject extends CommonTest {
 
     @Language("java")
@@ -67,7 +66,7 @@ public class TestStatelessObject extends CommonTest {
                 .setModificationViaReachability(true).build()).analyze(ao);
         String modified = X.fields().stream().filter(f -> !"own".equals(f.name()) && !f.isUnmodified())
                 .map(f -> f.name()).sorted().collect(Collectors.joining(", "));
-        assertEquals("MOD_CONSTANT, MOD_INHERITED, MOD_NOT_FINAL, " + (Gate.isSet("STATELESSOBJECT") ? "" : "OK_CONSTANT, ")
+        assertEquals("MOD_CONSTANT, MOD_INHERITED, MOD_NOT_FINAL, " + (Gate.isSet("NOSTATELESSOBJECT") ? "OK_CONSTANT, " : "")
                      + "modInner", modified);
     }
 }

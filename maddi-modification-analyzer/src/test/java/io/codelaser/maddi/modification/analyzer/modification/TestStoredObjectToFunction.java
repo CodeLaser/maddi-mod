@@ -37,7 +37,7 @@ import io.codelaser.maddi.modification.analyzer.impl.IteratingAnalyzerImpl;
 /**
  * CodeLaser/maddi-mod#349: a container hands an object that it only stores, a value of a type parameter, to a function of
  * its caller. That modifies nothing in the container's method; a caller whose function modifies the object modifies the
- * container (the book's §080). Opt-in STOREDTOFUNCTION, in ShadowModificationPass and MethodModification: nothing is too cautious
+ * container (the book's §080). Opt-out NOSTOREDTOFUNCTION, in ShadowModificationPass and MethodModification: nothing is too cautious
  * ("ok.."), nothing is missed ("mod..").
  */
 public class TestStoredObjectToFunction extends CommonTest {
@@ -151,7 +151,7 @@ public class TestStoredObjectToFunction extends CommonTest {
                 .map(MethodInfo::name).sorted().collect(Collectors.joining(", "));
         String types = X.subTypes().stream().map(t -> t.simpleName() + " " + t.analysis()
                 .getOrNull(PropertyImpl.IMMUTABLE_TYPE, ValueImpl.ImmutableImpl.class)).collect(Collectors.joining(", "));
-        boolean on = Gate.isSet("STOREDTOFUNCTION");
+        boolean on = !Gate.isSet("NOSTOREDTOFUNCTION");
         String type = on ? "@Immutable(hc=true)" : "@FinalFields";
         assertEquals((on ? "cautious:  | missed: "
                 : "cautious: Elements.okEntry, Elements.okLoop, LeftProjection.okMap, LeftProjection.okPeek, X.okReadEachLambda,"
