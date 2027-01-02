@@ -205,8 +205,8 @@ public class TestWarmAnalysisWithCarry {
             """;
 
     /*
-     cold analysis; Circle edited; ReparseWithDependents: Holder is rewired, or parsed again when it relies on
-     Circle's declarations and those moved. Rewired: Holder's output is carried, the seed is Circle. Parsed again:
+     cold analysis; Circle edited; ReparseWithDependents: Holder is rewired, or parsed again when those of
+     Circle's declarations moved that it can notice. Rewired: Holder's output is carried, the seed is Circle. Parsed again:
      Holder is a new type without values, so both are seeded, and nothing is carried. Either way the early cutoff
      compares the seed with its previous generation: a re-parsed dependent's source did not change, so its previous
      output is a prior like the changed type's.
@@ -403,13 +403,13 @@ public class TestWarmAnalysisWithCarry {
                 PLAIN_HOLDER, false));
     }
 
-    @DisplayName("a setter nobody calls makes Circle mutable: a declaration edit, Holder is parsed again")
+    @DisplayName("a setter nobody calls makes Circle mutable: a declaration edit that Holder cannot notice, it is rewired")
     @Test
     public void testTypeBecomesMutable() throws IOException {
         assertAsCold(warmAfterEdit(PLAIN.replace("private double r;", "private final double r;"),
                 PLAIN.replace("public double area() { return r; }",
                         "public double area() { return r; }\n    public void setR(double d) { r = d; }"),
-                PLAIN_HOLDER, true));
+                PLAIN_HOLDER, false));
     }
 
     @DisplayName("with MODREACH: the modification freeze does not outlive a seeded analysis, cutoff or fall-back")

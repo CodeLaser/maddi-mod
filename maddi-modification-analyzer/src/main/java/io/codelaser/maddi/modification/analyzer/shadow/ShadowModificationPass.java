@@ -899,6 +899,8 @@ public class ShadowModificationPass {
      n.value = o', where add() stores the new object in head.next. The method does not mention that field, so its variable
      data do not have it; its summary does: 'this.head.next' in modified(). The same guards as above, and as in the engine only a field of
      this, of a parameter, or a static one: not of an object that the method creates or returns.
+     And not a field that a called method is itself said to modify: 'prefix() { build(); }', where build() goes through
+     this.graph with a new iterator. It is in both summaries, and whether it is modified is decided at build() (#332).
      */
     private static final boolean STORED_IN_FIELD = !Gate.isSet("NOSTOREDINFIELD");
 
@@ -906,6 +908,7 @@ public class ShadowModificationPass {
         MethodLinkedVariables mlv = mi.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                 MethodLinkedVariablesImpl.class);
         if (mlv == null) return;
+        Set<FieldInfo> ofCallees = null;
         for (Variable v : mlv.modified()) {
             if (!(v instanceof FieldReference fr) || Util.virtual(fr) || vd.isKnown(fr.fullyQualifiedName())
                 || fr.isIgnoreModifications() || ignoredFunctionField(fr)) continue;
@@ -914,11 +917,29 @@ public class ShadowModificationPass {
                 || fieldInfo.owner().primaryType() != mi.typeInfo().primaryType()
                 || !(fr.scopeIsRecursivelyThis() || fieldInfo.isStatic() || Util.primary(fr) instanceof ParameterInfo)
                 || writesAreNoModification(fieldInfo.owner(), mi)) continue;
+            if (ofCallees == null) ofCallees = fieldsModifiedByCallees(mi);
+            if (ofCallees.contains(fieldInfo)) continue;
             boolean structural = !mlv.deepOnlyModified().contains(v);
             if (modifiedOnlyThroughAnalyzed(mi, fr, fieldInfo, structural)) continue;
             if (edgesFromCallsOnly(mi, structural ? fieldInfo : new DeepOnly(fieldInfo))) continue;
             seedWithOrigin(fieldInfo, mi, "stored in " + fr + " by a method it calls", structural);
         }
+    }
+
+    // the fields in the summaries of the other methods of the analysis that mi calls
+    private Set<FieldInfo> fieldsModifiedByCallees(MethodInfo mi) {
+        Set<FieldInfo> fields = new HashSet<>();
+        mi.methodBody().visit(e -> {
+            MethodInfo callee = e instanceof MethodCall mc ? mc.methodInfo()
+                    : e instanceof ConstructorCall cc ? cc.constructor() : null;
+            MethodLinkedVariables links = callee == null || callee == mi || !orderMethods.contains(callee) ? null
+                    : callee.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class);
+            if (links != null) {
+                for (Variable v : links.modified()) if (v instanceof FieldReference fr) fields.add(fr.fieldInfo());
+            }
+            return true;
+        });
+        return fields;
     }
 
     /*
@@ -2551,7 +2572,7 @@ public class ShadowModificationPass {
                 && !PassedFunction.ownParametersHolding(links, vd, Stage.EVALUATION, mi).isEmpty()) {
                 continue;
             }
-            // engine mirror (#327, opt-in DISCLAIMEDFUNCTION): the functions that may modify it are our own parameters
+            // engine mirror (#327, opt-out NODISCLAIMEDFUNCTION): the functions that may modify it are our own parameters
             // with @IgnoreModifications; passing them on is as applying them
             if (effect != null && PassedFunction.onlyThroughDisclaimed(pi, argumentExpressions, mi)) continue;
             if (links.primary() != null) {
@@ -2906,6 +2927,10 @@ public class ShadowModificationPass {
                         && unwrap(mc.object()) instanceof VariableExpression ve) {
                         assignedToField(vd, ve.variable(), fr.fieldInfo())
                                 .forEach(w -> out.addAll(project(mi, vd, w)));
+                        if (!NO_HOLDER_READ_BACK) {
+                            assignedToFieldOfElement(vd, ve.variable(), null, fr.fieldInfo())
+                                    .forEach(w -> out.addAll(project(mi, vd, w)));
+                        }
                     }
                 }
                 case ParameterInfo pi -> {
@@ -3314,6 +3339,10 @@ public class ShadowModificationPass {
                     if (!NO_ASSIGNED_TO_FIELD) {
                         assignedToField(vd, fr).forEach(w -> pushT(todo, v, parents, w));
                     }
+                    if (!NO_HOLDER_READ_BACK) {
+                        assignedToFieldOfElement(vd, fr.scopeVariable(), fr.scope(), fr.fieldInfo())
+                                .forEach(w -> pushT(todo, v, parents, w));
+                    }
                     if (fr.scopeIsRecursivelyThis()) out.add(mi);
                     if (fr.scopeVariable() != null) {
                         pushT(todo, v, parents, fr.scopeVariable());
@@ -3373,6 +3402,7 @@ public class ShadowModificationPass {
                 }
                 default -> {
                     if (!NO_VIEW_LOCAL && v instanceof LocalVariable lv) out.addAll(projectViewLocal(mi, vd, lv));
+                    if (!NO_SHARING_COPY && v instanceof LocalVariable lv) out.addAll(projectSharingCopy(mi, vd, lv));
                     if (NEW_RESULT && v instanceof LocalVariable lv) out.addAll(projectPartOfResult(mi, lv, vd));
                     hiddenContentHolders(vd, v, containers);
                     arraysOfHolder(vd, v, containers);
@@ -4686,6 +4716,80 @@ public class ShadowModificationPass {
     }
 
     /*
+     CodeLaser/maddi-mod#350: 'items[0] = new Item(d); items[k].container.clear()', 'items.add(new Item(d));
+     items.get(0).container.clear()': the object whose field is read is an element of an array or a list, and so may be
+     any object put there. What the field was assigned in each of those: 'items[0].container ← 0:d', '0:d →
+     oc.container' with 'items.§es ∋ oc'. Which slot is not looked at, as for the elements themselves (#238).
+     Gate NOHOLDERREADBACK.
+     */
+    private static final boolean NO_HOLDER_READ_BACK = Gate.isSet("NOHOLDERREADBACK");
+
+    // the object is 'owner', or the result of 'expression' when that is null
+    private static List<Variable> assignedToFieldOfElement(VariableData vd, Variable owner, Expression expression,
+                                                           FieldInfo field) {
+        if (vd == null || Util.virtual(field)) return List.of();
+        List<Variable> holders = new ArrayList<>();
+        Variable array = null;
+        switch (owner) {
+            case DependentVariable dv when dv.arrayVariable() != null -> {
+                array = dv.arrayVariable();
+                holders.addAll(arrayElementsOf(vd, array));
+            }
+            case LocalVariable lv -> {
+                VariableInfoContainer vic = vd.variableInfoContainerOrNull(lv.fullyQualifiedName());
+                Links links = vic == null ? null : vic.best().linkedVariables();
+                if (links != null) {
+                    for (Link l : links) {
+                        if (l.linkNature() != LinkNatureImpl.IS_ELEMENT_OF || !lv.equals(l.from())) continue;
+                        if (Util.virtual(l.to())) coElements(vd, l.to(), holders);
+                        else if (l.to().parameterizedType().arrays() > 0) holders.addAll(arrayElementsOf(vd, l.to()));
+                    }
+                }
+            }
+            case null -> {
+                if (unwrap(expression) instanceof MethodCall mc) elementsHandedOut(vd, mc, holders);
+            }
+            default -> {
+            }
+        }
+        if (array == null && holders.isEmpty()) return List.of();
+        Variable slotsOf = array;
+        // a holder that is no variable of the statement ('new Item(d)') has its links with the others
+        Set<Variable> out = new LinkedHashSet<>();
+        vd.variableInfoStream().map(VariableInfo::linkedVariables).filter(Objects::nonNull)
+                .flatMap(Links::stream)
+                .filter(l -> !Util.virtual(l.from()) && !Util.virtual(l.to()))
+                .forEach(l -> {
+                    Variable to = l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM ? l.from()
+                            : l.linkNature() == LinkNatureImpl.IS_ASSIGNED_TO ? l.to() : null;
+                    if (to instanceof FieldReference f && f.fieldInfo().equals(field)
+                        && f.scopeVariable() != null && !f.scopeVariable().equals(owner)
+                        && (holders.contains(f.scopeVariable())
+                            || slotsOf != null && f.scopeVariable() instanceof DependentVariable slot
+                               && slotsOf.equals(slot.arrayVariable()))) {
+                        out.add(to.equals(l.from()) ? l.to() : l.from());
+                    }
+                });
+        return List.copyOf(out);
+    }
+
+    // the objects that the call's result may be, as the element of a container they were put into ('items.get(0)')
+    private static void elementsHandedOut(VariableData vd, MethodCall mc, List<Variable> out) {
+        MethodInfo callee = mc.methodInfo();
+        MethodLinkedVariables mlv = callee == null ? null : callee.analysis().getOrNull(
+                MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class);
+        if (mlv == null || mlv.ofReturnValue().primary() == null
+            || !(unwrap(mc.object()) instanceof VariableExpression ve)) return;
+        String result = mlv.ofReturnValue().primary().fullyQualifiedName();
+        for (Link link : mlv.ofReturnValue()) {
+            if (link.linkNature() == LinkNatureImpl.IS_ELEMENT_OF && result.equals(link.from().fullyQualifiedName())
+                && Util.firstRealVariable(link.to()) instanceof This) {
+                coElementsOfOwner(vd, ve.variable(), faceSlice(link.to()), out);
+            }
+        }
+    }
+
+    /*
      #26: an owner that holds a single object of its content, rather than elements: 'l.set(in)' gives 'l.§t ← 0:in', or
      'l.t ← 0:in' when the implementation is known; 'l.first().append("x")' modifies in. Gate NOHELDOBJECT.
      */
@@ -5057,6 +5161,35 @@ public class ShadowModificationPass {
 
     private static Object unwrap(Object node) {
         return node instanceof DeepOnly(Object inner) ? inner : node;
+    }
+
+    /*
+     CodeLaser/maddi-mod#352: 'Manifest c = new Manifest(m); c.getAttributes("a").clear()'. The hint of the constructor says
+     that the new object shares objects with its argument (dependent): '0:man.§m ≡ this.§m' in its summary. So what modifies the local
+     modifies m, as it does in 'new Manifest(m).getAttributes("a").clear()'. Which part is shared is not known: 'c.clear()' counts too.
+     Only constructors outside the analysis: one that is analysed names the fields. 'new ArrayList<>(l)' has no such link.
+     Gate NOSHARINGCOPY.
+     */
+    private static final boolean NO_SHARING_COPY = Gate.isSet("NOSHARINGCOPY");
+
+    private Set<Object> projectSharingCopy(MethodInfo mi, VariableData vd, LocalVariable lv) {
+        Set<Object> out = new LinkedHashSet<>();
+        for (Expression value : newResult.givenTo(mi, lv)) {
+            if (!(unwrap(value) instanceof ConstructorCall cc) || !cc.callsConstructorOfCreatedType()
+                || orderMethods.contains(cc.constructor()) || carried(cc.constructor())) continue;
+            MethodLinkedVariables mlv = cc.constructor().analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                    MethodLinkedVariablesImpl.class);
+            if (mlv == null) continue;
+            for (ParameterInfo pi : cc.constructor().parameters()) {
+                if (pi.index() >= mlv.ofParameters().size() || pi.index() >= cc.parameterExpressions().size()) break;
+                boolean shares = mlv.ofParameters().get(pi.index()).stream().anyMatch(l ->
+                        l.linkNature().isIdenticalTo() && l.linkNature().pass().isEmpty()
+                        && Util.isVirtualModification(l.from()) && pi.equals(Util.firstRealVariable(l.from()))
+                        && Util.isVirtualModification(l.to()) && Util.firstRealVariable(l.to()) instanceof This);
+                if (shares) out.addAll(projectReceiverChain(mi, vd, cc.parameterExpressions().get(pi.index()), null));
+            }
+        }
+        return out;
     }
 
     private static final boolean NO_VIEW_LOCAL = Gate.isSet("NOVIEWLOCAL");

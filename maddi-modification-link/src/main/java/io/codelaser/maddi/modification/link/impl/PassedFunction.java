@@ -153,7 +153,7 @@ public final class PassedFunction {
      * 'f.accept(t)' does: nothing that counts. True when every function passed here that may modify the argument is a
      * parameter of the caller that is annotated @IgnoreModifications; without the annotation the argument still counts, as
      * for a direct call (#160). For an argument that is not the caller's to pass on: see forwardedEntries. Shared by the
-     * engine and the reachability pass. CodeLaser/maddi-mod#327, opt-in DISCLAIMEDFUNCTION.
+     * engine and the reachability pass. CodeLaser/maddi-mod#327, opt-out NODISCLAIMEDFUNCTION.
      */
     public static boolean onlyThroughDisclaimed(ParameterInfo calleeParameter, List<Expression> arguments,
                                                 MethodInfo caller) {
