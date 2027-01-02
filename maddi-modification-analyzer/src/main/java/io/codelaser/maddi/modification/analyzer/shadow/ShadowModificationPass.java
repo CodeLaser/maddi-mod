@@ -2927,6 +2927,10 @@ public class ShadowModificationPass {
                         && unwrap(mc.object()) instanceof VariableExpression ve) {
                         assignedToField(vd, ve.variable(), fr.fieldInfo())
                                 .forEach(w -> out.addAll(project(mi, vd, w)));
+                        if (!NO_HOLDER_READ_BACK) {
+                            assignedToFieldOfElement(vd, ve.variable(), null, fr.fieldInfo())
+                                    .forEach(w -> out.addAll(project(mi, vd, w)));
+                        }
                     }
                 }
                 case ParameterInfo pi -> {
@@ -3334,6 +3338,10 @@ public class ShadowModificationPass {
                     if (belowDisclaimer(fr)) continue;
                     if (!NO_ASSIGNED_TO_FIELD) {
                         assignedToField(vd, fr).forEach(w -> pushT(todo, v, parents, w));
+                    }
+                    if (!NO_HOLDER_READ_BACK) {
+                        assignedToFieldOfElement(vd, fr.scopeVariable(), fr.scope(), fr.fieldInfo())
+                                .forEach(w -> pushT(todo, v, parents, w));
                     }
                     if (fr.scopeIsRecursivelyThis()) out.add(mi);
                     if (fr.scopeVariable() != null) {
@@ -4704,6 +4712,80 @@ public class ShadowModificationPass {
                                           && l.from() instanceof FieldReference fr && fr.fieldInfo().equals(field)
                                           && owner.equals(fr.scopeVariable()) && !l.to().equals(fr))
                 .map(Link::to).distinct().toList();
+    }
+
+    /*
+     CodeLaser/maddi-mod#350: 'items[0] = new Item(d); items[k].container.clear()', 'items.add(new Item(d));
+     items.get(0).container.clear()': the object whose field is read is an element of an array or a list, and so may be
+     any object put there. What the field was assigned in each of those: 'items[0].container ← 0:d', '0:d →
+     oc.container' with 'items.§es ∋ oc'. Which slot is not looked at, as for the elements themselves (#238).
+     Gate NOHOLDERREADBACK.
+     */
+    private static final boolean NO_HOLDER_READ_BACK = Gate.isSet("NOHOLDERREADBACK");
+
+    // the object is 'owner', or the result of 'expression' when that is null
+    private static List<Variable> assignedToFieldOfElement(VariableData vd, Variable owner, Expression expression,
+                                                           FieldInfo field) {
+        if (vd == null || Util.virtual(field)) return List.of();
+        List<Variable> holders = new ArrayList<>();
+        Variable array = null;
+        switch (owner) {
+            case DependentVariable dv when dv.arrayVariable() != null -> {
+                array = dv.arrayVariable();
+                holders.addAll(arrayElementsOf(vd, array));
+            }
+            case LocalVariable lv -> {
+                VariableInfoContainer vic = vd.variableInfoContainerOrNull(lv.fullyQualifiedName());
+                Links links = vic == null ? null : vic.best().linkedVariables();
+                if (links != null) {
+                    for (Link l : links) {
+                        if (l.linkNature() != LinkNatureImpl.IS_ELEMENT_OF || !lv.equals(l.from())) continue;
+                        if (Util.virtual(l.to())) coElements(vd, l.to(), holders);
+                        else if (l.to().parameterizedType().arrays() > 0) holders.addAll(arrayElementsOf(vd, l.to()));
+                    }
+                }
+            }
+            case null -> {
+                if (unwrap(expression) instanceof MethodCall mc) elementsHandedOut(vd, mc, holders);
+            }
+            default -> {
+            }
+        }
+        if (array == null && holders.isEmpty()) return List.of();
+        Variable slotsOf = array;
+        // a holder that is no variable of the statement ('new Item(d)') has its links with the others
+        Set<Variable> out = new LinkedHashSet<>();
+        vd.variableInfoStream().map(VariableInfo::linkedVariables).filter(Objects::nonNull)
+                .flatMap(Links::stream)
+                .filter(l -> !Util.virtual(l.from()) && !Util.virtual(l.to()))
+                .forEach(l -> {
+                    Variable to = l.linkNature() == LinkNatureImpl.IS_ASSIGNED_FROM ? l.from()
+                            : l.linkNature() == LinkNatureImpl.IS_ASSIGNED_TO ? l.to() : null;
+                    if (to instanceof FieldReference f && f.fieldInfo().equals(field)
+                        && f.scopeVariable() != null && !f.scopeVariable().equals(owner)
+                        && (holders.contains(f.scopeVariable())
+                            || slotsOf != null && f.scopeVariable() instanceof DependentVariable slot
+                               && slotsOf.equals(slot.arrayVariable()))) {
+                        out.add(to.equals(l.from()) ? l.to() : l.from());
+                    }
+                });
+        return List.copyOf(out);
+    }
+
+    // the objects that the call's result may be, as the element of a container they were put into ('items.get(0)')
+    private static void elementsHandedOut(VariableData vd, MethodCall mc, List<Variable> out) {
+        MethodInfo callee = mc.methodInfo();
+        MethodLinkedVariables mlv = callee == null ? null : callee.analysis().getOrNull(
+                MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class);
+        if (mlv == null || mlv.ofReturnValue().primary() == null
+            || !(unwrap(mc.object()) instanceof VariableExpression ve)) return;
+        String result = mlv.ofReturnValue().primary().fullyQualifiedName();
+        for (Link link : mlv.ofReturnValue()) {
+            if (link.linkNature() == LinkNatureImpl.IS_ELEMENT_OF && result.equals(link.from().fullyQualifiedName())
+                && Util.firstRealVariable(link.to()) instanceof This) {
+                coElementsOfOwner(vd, ve.variable(), faceSlice(link.to()), out);
+            }
+        }
     }
 
     /*
