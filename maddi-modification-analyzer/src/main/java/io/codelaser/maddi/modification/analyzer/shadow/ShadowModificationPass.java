@@ -3402,6 +3402,7 @@ public class ShadowModificationPass {
                 }
                 default -> {
                     if (!NO_VIEW_LOCAL && v instanceof LocalVariable lv) out.addAll(projectViewLocal(mi, vd, lv));
+                    if (!NO_SHARING_COPY && v instanceof LocalVariable lv) out.addAll(projectSharingCopy(mi, vd, lv));
                     if (NEW_RESULT && v instanceof LocalVariable lv) out.addAll(projectPartOfResult(mi, lv, vd));
                     hiddenContentHolders(vd, v, containers);
                     arraysOfHolder(vd, v, containers);
@@ -5160,6 +5161,35 @@ public class ShadowModificationPass {
 
     private static Object unwrap(Object node) {
         return node instanceof DeepOnly(Object inner) ? inner : node;
+    }
+
+    /*
+     CodeLaser/maddi-mod#352: 'Manifest c = new Manifest(m); c.getAttributes("a").clear()'. The hint of the constructor says
+     that the new object shares objects with its argument (dependent): '0:man.§m ≡ this.§m' in its summary. So what modifies the local
+     modifies m, as it does in 'new Manifest(m).getAttributes("a").clear()'. Which part is shared is not known: 'c.clear()' counts too.
+     Only constructors outside the analysis: one that is analysed names the fields. 'new ArrayList<>(l)' has no such link.
+     Gate NOSHARINGCOPY.
+     */
+    private static final boolean NO_SHARING_COPY = Gate.isSet("NOSHARINGCOPY");
+
+    private Set<Object> projectSharingCopy(MethodInfo mi, VariableData vd, LocalVariable lv) {
+        Set<Object> out = new LinkedHashSet<>();
+        for (Expression value : newResult.givenTo(mi, lv)) {
+            if (!(unwrap(value) instanceof ConstructorCall cc) || !cc.callsConstructorOfCreatedType()
+                || orderMethods.contains(cc.constructor()) || carried(cc.constructor())) continue;
+            MethodLinkedVariables mlv = cc.constructor().analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
+                    MethodLinkedVariablesImpl.class);
+            if (mlv == null) continue;
+            for (ParameterInfo pi : cc.constructor().parameters()) {
+                if (pi.index() >= mlv.ofParameters().size() || pi.index() >= cc.parameterExpressions().size()) break;
+                boolean shares = mlv.ofParameters().get(pi.index()).stream().anyMatch(l ->
+                        l.linkNature().isIdenticalTo() && l.linkNature().pass().isEmpty()
+                        && Util.isVirtualModification(l.from()) && pi.equals(Util.firstRealVariable(l.from()))
+                        && Util.isVirtualModification(l.to()) && Util.firstRealVariable(l.to()) instanceof This);
+                if (shares) out.addAll(projectReceiverChain(mi, vd, cc.parameterExpressions().get(pi.index()), null));
+            }
+        }
+        return out;
     }
 
     private static final boolean NO_VIEW_LOCAL = Gate.isSet("NOVIEWLOCAL");
