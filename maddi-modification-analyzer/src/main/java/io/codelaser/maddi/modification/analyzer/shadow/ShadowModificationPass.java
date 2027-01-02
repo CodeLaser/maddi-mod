@@ -899,6 +899,8 @@ public class ShadowModificationPass {
      n.value = o', where add() stores the new object in head.next. The method does not mention that field, so its variable
      data do not have it; its summary does: 'this.head.next' in modified(). The same guards as above, and as in the engine only a field of
      this, of a parameter, or a static one: not of an object that the method creates or returns.
+     And not a field that a called method is itself said to modify: 'prefix() { build(); }', where build() goes through
+     this.graph with a new iterator. It is in both summaries, and whether it is modified is decided at build() (#332).
      */
     private static final boolean STORED_IN_FIELD = !Gate.isSet("NOSTOREDINFIELD");
 
@@ -906,6 +908,7 @@ public class ShadowModificationPass {
         MethodLinkedVariables mlv = mi.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS,
                 MethodLinkedVariablesImpl.class);
         if (mlv == null) return;
+        Set<FieldInfo> ofCallees = null;
         for (Variable v : mlv.modified()) {
             if (!(v instanceof FieldReference fr) || Util.virtual(fr) || vd.isKnown(fr.fullyQualifiedName())
                 || fr.isIgnoreModifications() || ignoredFunctionField(fr)) continue;
@@ -914,11 +917,29 @@ public class ShadowModificationPass {
                 || fieldInfo.owner().primaryType() != mi.typeInfo().primaryType()
                 || !(fr.scopeIsRecursivelyThis() || fieldInfo.isStatic() || Util.primary(fr) instanceof ParameterInfo)
                 || writesAreNoModification(fieldInfo.owner(), mi)) continue;
+            if (ofCallees == null) ofCallees = fieldsModifiedByCallees(mi);
+            if (ofCallees.contains(fieldInfo)) continue;
             boolean structural = !mlv.deepOnlyModified().contains(v);
             if (modifiedOnlyThroughAnalyzed(mi, fr, fieldInfo, structural)) continue;
             if (edgesFromCallsOnly(mi, structural ? fieldInfo : new DeepOnly(fieldInfo))) continue;
             seedWithOrigin(fieldInfo, mi, "stored in " + fr + " by a method it calls", structural);
         }
+    }
+
+    // the fields in the summaries of the other methods of the analysis that mi calls
+    private Set<FieldInfo> fieldsModifiedByCallees(MethodInfo mi) {
+        Set<FieldInfo> fields = new HashSet<>();
+        mi.methodBody().visit(e -> {
+            MethodInfo callee = e instanceof MethodCall mc ? mc.methodInfo()
+                    : e instanceof ConstructorCall cc ? cc.constructor() : null;
+            MethodLinkedVariables links = callee == null || callee == mi || !orderMethods.contains(callee) ? null
+                    : callee.analysis().getOrNull(MethodLinkedVariablesImpl.METHOD_LINKS, MethodLinkedVariablesImpl.class);
+            if (links != null) {
+                for (Variable v : links.modified()) if (v instanceof FieldReference fr) fields.add(fr.fieldInfo());
+            }
+            return true;
+        });
+        return fields;
     }
 
     /*
